@@ -1,0 +1,105 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Scenes</title>
+<style>
+  body { margin: 0; padding: 1.2rem 1.5rem; background: #f8f8f8; color: #2b2b2b; font: 15px/1.5 "IBM Plex Sans", system-ui, sans-serif; }
+  button { margin: 0 0.4rem 0.8rem 0; padding: 0.3rem 0.8rem; border: 1px solid #ccc; border-radius: 99px; background: #fff; font: inherit; cursor: pointer; }
+  img { display: block; width: 100%; height: auto; }
+</style>
+<p id="buttons"></p>
+<p id="status">Pick a scene. Rendering takes a few seconds, and the big one takes twenty.</p>
+<div id="pictures"></div>
+<script type="module">
+// Each scene becomes two pictures. The first is grey, three on top of each other: brightness, what is
+// land, where the lamps are. The second, -kinds, says what every point is made of. Clouds have only
+// the first, and in it only brightness and shape.
+const SCENES = {
+  base: { shader: 'scenes.glsl', scene: 1, size: [1920, 1080] },
+  foundations: { shader: 'scenes.glsl', scene: 2 },
+  learning: { shader: 'scenes.glsl', scene: 3 },
+  modelling: { shader: 'scenes.glsl', scene: 4 },
+  systems: { shader: 'scenes.glsl', scene: 5 },
+  decisions: { shader: 'scenes.glsl', scene: 6 },
+  uncertainty: { shader: 'scenes.glsl', scene: 7 },
+  puzzles: { shader: 'scenes.glsl', scene: 8 },
+  // middle x, base y, half width, height of each cloud
+  clouds: { shader: 'clouds.glsl', scene: 3, size: [2400, 460], channels: [0, 2], quality: 0.7,
+    clouds: [0.92, 0.08, 0.72, 0.60, 2.16, 0.54, 0.30, 0.21, 3.12, 0.16, 0.54, 0.43, 4.32, 0.44, 0.38, 0.28, 0, 0, 0, 0] },
+};
+
+const status = document.querySelector('#status'), canvas = document.createElement('canvas');
+const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false, alpha: false, powerPreference: 'high-performance' });
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function render(name) {
+  const { shader, scene, size: [W, H] = [1600, 900], clouds, channels = [0, 2, 1], quality = 0.62 } = SCENES[name];
+  const program = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, '#version 300 es\nin vec2 p; void main() { gl_Position = vec4(p, 0, 1); }'], [gl.FRAGMENT_SHADER, await (await fetch(shader)).text()]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, source); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(program, s);
+  }
+  gl.linkProgram(program); gl.useProgram(program);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const at = (n) => gl.getUniformLocation(program, n);
+  gl.uniform2f(at('uRes'), W, H); gl.uniform1i(at('uScene'), scene); gl.uniform1i(at('uAA'), 1);
+  if (clouds) gl.uniform4fv(at('uCloud'), clouds);
+
+  // In small tiles, with pauses, so that the graphics card is never busy long enough to be reset.
+  canvas.width = W; canvas.height = H;
+  gl.viewport(0, 0, W, H); gl.enable(gl.SCISSOR_TEST);
+  const T = 60, passes = clouds ? 1 : 2, tiles = passes * Math.ceil(W / T) * Math.ceil(H / T), one = new Uint8Array(4);
+  let n = 0;
+  async function draw(pass) {
+    gl.uniform1i(at('uPass'), pass);
+    for (let y = 0; y < H; y += T) for (let x = 0; x < W; x += T) {
+      gl.scissor(x, y, T, T); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one);
+      if (gl.isContextLost()) throw new Error('The graphics card gave up. Reload the page and try again.');
+      if (++n % 3 === 0) { status.textContent = `${name}: ${Math.round((n / tiles) * 100)}%`; await pause(4); }
+    }
+    const px = new Uint8Array(W * H * 4);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return px;
+  }
+  /** A grey picture, top row first. `value(from, k)` is one point of part k; `from` is its place in what was drawn. */
+  function picture(parts, value, q, step = 1) {
+    const sheet = document.createElement('canvas'), w = W / step, h = H / step;
+    sheet.width = w; sheet.height = h * parts;
+    const ctx = sheet.getContext('2d'), image = ctx.createImageData(w, sheet.height);
+    for (let k = 0; k < parts; k++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const to = ((k * h + y) * w + x) * 4;
+      image.data[to] = image.data[to + 1] = image.data[to + 2] = value(((H - 1 - y * step) * W + x * step) * 4, k);
+      image.data[to + 3] = 255;
+    }
+    ctx.putImageData(image, 0, 0);
+    return new Promise((r) => sheet.toBlob(r, 'image/webp', q));
+  }
+
+  const files = {}, px = await draw(0);
+  files[name] = await picture(channels.length, (from, k) => (channels[k] === 0 && px[from + 2] === 0 ? 255 : px[from + channels[k]]), quality);
+  if (!clouds) { const kinds = await draw(1); files[`${name}-kinds`] = await picture(1, (from) => kinds[from], 1, 2); } // at quality 1 nothing is lost
+
+  status.textContent = `${name}: ${W} × ${H}, ${Object.values(files).map((f) => `${Math.round(f.size / 1024)} KB`).join(' and ')}. `;
+  document.querySelector('#pictures').replaceChildren(...Object.values(files).map((f) => Object.assign(new Image(), { src: URL.createObjectURL(f) })));
+  const save = document.createElement('button');
+  save.textContent = `Save in src/img/scenes/`;
+  save.onclick = async () => {
+    const all = await Promise.all(Object.entries(files).map(([n, body]) => fetch(`/save/${n}.webp`, { method: 'POST', body })));
+    save.textContent = all.every((r) => r.ok) ? 'Saved' : 'Could not save';
+  };
+  status.append(save);
+  return Object.fromEntries(Object.entries(files).map(([n, f]) => [n, f.size]));
+}
+
+for (const name of Object.keys(SCENES)) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.onclick = () => render(name).catch((e) => { status.textContent = e.message; });
+  document.querySelector('#buttons').append(b);
+}
+window.render = render;
+</script>
