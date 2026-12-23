@@ -1,0 +1,1176 @@
+<p class="lede"><strong>In short</strong> This chapter follows a walker who leaves every step to chance. The places can be letters, web pages, lengths of a queue, prices or images, and the steps can be large or infinitely small. Where is the walker after a long time? How long does something take? Two questions answer nearly everything. <b>What happens in one step?</b> Write down what you want to know, let one step pass, and you have an equation. <b>Where is the fair game?</b> Find something that stays the same on average, and then stop the clock at a good moment.</p>
+<p>Every theorem here is proved, and the longer proofs are folded away. Three facts are only quoted, and the text says so. There are twenty figures to try. At the end there are 24 problems, from an agent that keeps trying to a model that learns from its own answers.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../probability/">Probability</a>: conditional probability, the Poisson and the exponential distribution, and the race between exponential times.</li>
+      <li>From <a href="../expectation-and-limits/">Expectation, limits and measure</a>: conditional expectation and the tower property, the law of large numbers, the central limit theorem, the lemma of Borel and Cantelli, and dominated convergence.</li>
+      <li>From <a href="../../foundations/eigenvalues-and-svd/">Eigenvalues and the SVD</a>: eigenvectors, and orthonormal eigenvectors of symmetric matrices.</li>
+      <li>$P_i$ and $\E_i$ mean that the walker starts at $i$.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="markov-chains">Markov chains</h2>
+<p>In 1913 Andrey Markov took the first 20,000 letters of Pushkin’s novel <em>Eugene Onegin</em> and marked every letter as a vowel or a consonant. 43% were vowels. But after a vowel, only 13% of the letters were vowels, and after a consonant 66%.<a class="cite" href="#ref-1">[1]</a> So the letters aren’t independent, and yet one can calculate with them. It was the first language model.</p>
+
+<h3 data-covers="The Markov property and transition matrices">Only the present counts</h3>
+<div class="statement">
+  <p><b>Definition (Markov chain).</b> Let $X_0, X_1, X_2, \dots$ take values in a finite or countable set of <b>states</b>. It is a <b>Markov chain</b> with the transition matrix $P = (p_{ij})$ if for all states</p>
+  $$P(X_{n+1} = j \mid X_n = i,\, X_{n-1} = i_{n-1}, \dots, X_0 = i_0) = p_{ij}.$$
+  <p>The entries of $P$ are not negative, and every row adds up to 1.</p>
+</div>
+<p>In words: the past matters for the future only through the present. If you know where the walker is, it doesn’t help to know how it got there.</p>
+<p>Is this a strong restriction? Less than you might think. If the next letter depends on the last three, then take the last three letters as the state. A language model that reads the last 100,000 tokens is a Markov chain too. Its states are the possible contexts. So the Markov property says nothing about the world. It says that you have put everything that matters into the state. The price is the number of states. With 27 signs there are 27 states for a memory of one letter, and 14 million for a memory of five.</p>
+
+<figure class="fig" data-figure="letters">
+  <div class="fig-controls"><label class="slider"><span>Memory in letters</span> <input type="range" min="0" max="7" value="2"> <output></output></label><button type="button" class="button">Write</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Text written letter by letter by a Markov chain, and the chances of the next letter given the last ones."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> A Markov chain that has read the first pages of <em>Alice’s Adventures in Wonderland</em> and now writes on its own, letter by letter. The bars show the chances of the next letter, given the last few. Without a memory it is letter soup. With two or three letters there are syllables, with five there are words. With seven it mostly recites, because it has seen nearly every context only once.</figcaption>
+</figure>
+
+<p>A probability distribution over the states is a <em>row</em> vector $\mu$. After one step it has become $\mu P$, because $\sum_i\mu_ip_{ij}$ is the total probability of being at $j$. A function $f$ on the states is a <em>column</em> vector, and $(Pf)_i = \sum_jp_{ij}f_j = \E_i[f(X_1)]$ is its average after one step. So multiplying from the left moves probabilities forwards in time, and multiplying from the right pulls averages back.</p>
+
+<h3 data-covers="Multi-step transitions and the Chapman–Kolmogorov equations">Several steps</h3>
+<div class="statement">
+  <p><b>Theorem (Chapman and Kolmogorov).</b> Let $p^{(n)}_{ij} = P_i(X_n = j)$. Then $p^{(m+n)}_{ij} = \sum_kp^{(m)}_{ik}\,p^{(n)}_{kj}$. So the matrix of the probabilities for $n$ steps is $P^n$.</p>
+</div>
+<p><b>Proof.</b> After $m$ steps the walker is somewhere, at $k$ say. Given this, the way to $k$ doesn’t matter any more, and the rest has the probability $p^{(n)}_{kj}$. Add up over $k$. This is the rule for multiplying matrices, and the matrix for one step is $P$.<span class="end"></span></p>
+<p>So a question about time has become a question about powers of a matrix. If only the last one of Markov’s letters counts, a vowel is followed two letters later by a vowel with probability $0.13^2 + 0.87 \cdot 0.66 = 59\%$.</p>
+
+<figure class="fig" data-figure="stroll">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Chain"><button type="button" data-value="town">A town</button><button type="button" data-value="ring">A ring</button><button type="button" data-value="trap">A trap</button><button type="button" data-value="rooms">Two rooms</button></div><button type="button" class="button">One step</button><button type="button" class="button">A thousand steps</button><button type="button" class="button">Start again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A graph of states with arrows, a walker on it, and for each state the probability to be there now and the share of the time that the walker has spent there."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> A walker on a graph. The width of an arrow is its probability. For every state, the blue bar is the probability to be there now, $\mu P^n$, and the amber bar is the share of the time that this one walker has spent there. In the town both settle at the same values. On the ring the blue bars never settle, but the amber ones do. The trap swallows the walker. With two rooms it takes very long. Click a state to start there.</figcaption>
+</figure>
+
+<h3 data-covers="Communicating classes and irreducibility">Which states belong together</h3>
+<p>Write $i \to j$ if the walker can get from $i$ to $j$, that is, if $p^{(n)}_{ij} > 0$ for some $n \ge 0$. Two states <b>communicate</b> if $i \to j$ and $j \to i$.</p>
+<div class="statement">
+  <p><b>Theorem (classes).</b> The states fall into <b>classes</b>, so that two states communicate exactly if they are in the same class. If a finite chain can leave a class, it will leave it for ever at some time, with probability 1.</p>
+</div>
+<p><b>Proof.</b> Every state communicates with itself, in 0 steps, and the relation is symmetric. If $i \to j$ in $m$ steps and $j \to k$ in $n$ steps, then $p^{(m+n)}_{ik} \ge p^{(m)}_{ij}\,p^{(n)}_{jk} > 0$. So it is an equivalence relation. For the second claim, from every state of the class there is a way out. Since the class is finite, there are a number $r$ and an $\varepsilon > 0$ such that the walker is outside after at most $r$ steps with probability at least $\varepsilon$, wherever it is in the class. It can’t come back, because then the outside would belong to the class. So the probability to be still inside after $kr$ steps is at most $(1 - \varepsilon)^k$.<span class="end"></span></p>
+<p>A class that can’t be left is called <b>closed</b>. If there is only one class, the chain is <b>irreducible</b>. In the long run a finite chain always ends up in a closed class, and from then on it is irreducible. So it is enough to understand irreducible chains.</p>
+
+<h3 data-covers="Periodicity, recurrence and transience">Coming back</h3>
+<p>On a ring with an even number of places, a walker who always moves is at an even place after an even number of steps. Such a rhythm never dies out.</p>
+<div class="statement">
+  <p><b>Definition (period).</b> The period of $i$ is the greatest common divisor of all $n \ge 1$ with $p^{(n)}_{ii} > 0$. A chain in which all periods are 1 is called <b>aperiodic</b>.</p>
+</div>
+<div class="statement">
+  <p><b>Theorem (periods).</b> In one class all states have the same period. If a finite chain is irreducible and aperiodic, then for some $r$ all entries of $P^r$ are positive.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>Let $i \to j$ in $m$ steps and $j \to i$ in $n$ steps. Then $m + n$ is a possible time for a round trip from $i$. If $s$ is one for $j$, then $m + s + n$ is one for $i$. So the period of $i$ divides $m + n$ and $m + s + n$, and therefore $s$. This holds for every such $s$. So the period of $i$ divides that of $j$, and the other way round.</p>
+    <p>For the second claim let $R$ be the set of all possible times of round trips from $i$, together with 0. It is closed under addition. Since the greatest common divisor is 1, some combination of elements of $R$ with positive and negative whole coefficients gives 1. Collect the positive terms in $a$ and the negative ones in $b$. Then $a$ and $b$ are in $R$, and $a = b + 1$. Every $n \ge b^2$ has the form $n = qb + s$ with $0 \le s < b \le q$. So $n = (q - s)b + sa$ is in $R$ as well. (If $b = 0$, this is clear.) So round trips from $i$ are possible for all large $n$. From $i$ you get to $j$ in some number of steps, so that $p^{(n)}_{ij} > 0$ for all large $n$. There are only finitely many pairs.<span class="end"></span></p>
+  </details>
+</div>
+<p>Will the walker ever come back to where it started? If this is certain, the state is called <b>recurrent</b>, otherwise <b>transient</b>.</p>
+<div class="statement">
+  <p><b>Theorem (counting the visits).</b> Let $f$ be the probability to return to $i$. Then $\sum_{n=0}^\infty p^{(n)}_{ii} = \frac1{1 - f}$. So $i$ is recurrent exactly if this sum is infinite. In one class either all states are recurrent, or none is.</p>
+</div>
+<p><b>Proof.</b> After each return everything begins anew. So the walker comes back at least $k$ times with probability $f^k$, and the average number of visits, with the start, is $\sum_{k \ge 0}f^k = \frac1{1-f}$. On the other hand, it is the sum of the probabilities to be at $i$ at time $n$. For the last claim, $p^{(m+s+n)}_{ii} \ge p^{(m)}_{ij}\,p^{(s)}_{jj}\,p^{(n)}_{ji}$. So if the sum is infinite for $j$, it is infinite for $i$.<span class="end"></span></p>
+<p>In a finite irreducible chain all states are recurrent. For the walker is always somewhere, so at least one state is visited infinitely often. For infinitely many states, it depends on how much room there is.</p>
+<div class="statement">
+  <p><b>Theorem (Pólya, 1921).</b> A walker on the grid of whole numbers in $d$ dimensions goes to one of the $2d$ neighbours, each with the same probability. In one and in two dimensions it comes back with probability 1. In three or more it doesn’t.<a class="cite" href="#ref-2">[2]</a></p>
+  <details>
+    <summary>Proof</summary>
+    <p>The characteristic function of one step is $\varphi(t) = \frac1d\sum_k\cos t_k$, and that of $n$ steps is $\varphi(t)^n$. So by the inversion formula for Fourier series, $p^{(n)}_{00} = \frac1{(2\pi)^d}\int\varphi(t)^n\,dt$ over the cube $[-\pi, \pi]^d$. A return is only possible after an even number of steps. All $\varphi^{2n}$ are at least 0, so sum and integral may be exchanged:</p>
+    $$\sum_{n=0}^\infty p^{(2n)}_{00} = \frac{1}{(2\pi)^d}\int\frac{dt}{1 - \varphi(t)^2}.$$
+    <p>The denominator is 0 only where all $\cos t_k$ are 1, or all are −1. Near $t = 0$, $1 - \varphi(t)^2$ behaves like $\frac{\norm t^2}d$, and at the other points it is the same. So the question is whether $\frac1{\norm t^2}$ has a finite integral near 0 in $d$ dimensions. With spherical shells this is $\int_0\frac{\rho^{d-1}}{\rho^2}\,d\rho$. It is infinite for $d = 1$ and $d = 2$, and finite for $d \ge 3$.<span class="end"></span></p>
+  </details>
+</div>
+<p>In three dimensions the walker comes back with probability 34%. In two dimensions it does come back, but don’t wait for it: after a thousand steps 32% of all walkers have still not been home, and after a million steps still 19%. The average time is infinite.</p>
+
+<figure class="fig" data-figure="homing">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Dimensions"><button type="button" data-value="1">A line</button><button type="button" data-value="2">A plane</button><button type="button" data-value="3">Space</button></div><button type="button" class="button">Other walkers</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The path of a random walker, and the share of many walkers that have come home at least once, on a logarithmic time axis."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Above, one walker. The path is thick until the first time it is home again. Below is the share of the walkers that have been home at least once, against the number of steps. On the line it quickly gets close to 1. In the plane it creeps up, more and more slowly, but without a limit below 1. In space it stops at 34%.</figcaption>
+</figure>
+
+<h3 data-covers="Stationary distributions as left eigenvectors">Where the walker spends the time</h3>
+<div class="statement">
+  <p><b>Definition (stationary).</b> A probability distribution $\pi$ over the states is <b>stationary</b> if $\pi P = \pi$.</p>
+</div>
+<p>If the walker’s position has the distribution $\pi$ now, then it has it at all later times. In the language of matrices, $\pi$ is a left eigenvector with the eigenvalue 1.</p>
+<div class="statement">
+  <p><b>Theorem (there is exactly one).</b> A finite irreducible chain has exactly one stationary distribution. If $T_i$ is the time of the first return to $i$, then $\pi_i = \dfrac1{\E_i[T_i]}$.</p>
+  <details>
+    <summary>Proof</summary>
+    <p><em>There is one.</em> Fix a state $k$, and let $\nu_i$ be the average number of visits to $i$ during one round trip from $k$, at the times $0, 1, \dots, T_k - 1$. From every state the walker reaches $k$ within some fixed number of steps with a probability of at least some $\varepsilon > 0$. So $\E_k[T_k]$ is finite, and so are all $\nu_i$. Now look at all visits one step later, at the times $1, \dots, T_k$. The average number of visits to $j$ at these times is $\sum_i\nu_ip_{ij}$. But it is $\nu_j$ again, because the trip begins and ends at $k$. So $\nu P = \nu$. Divide by the sum of the $\nu_i$, which is $\E_k[T_k]$. Since $\nu_k = 1$, this gives $\pi_k = \frac{1}{\E_k[T_k]}$.</p>
+    <p><em>There is only one.</em> Let $Pf = f$, and let $i$ be a state where $f$ is largest. $f(i)$ is an average of the values one step later, and none of them is larger. So all of them are equal to $f(i)$, and so on, and in the end $f$ is constant, because every state can be reached. So the right eigenvectors for the eigenvalue 1 form a space of dimension 1. Then the left ones do so too. So there is only one $\pi$, and since $k$ was arbitrary, the formula holds for every state.<span class="end"></span></p>
+  </details>
+</div>
+<p>So the walker is at $i$ for the share $\pi_i$ of the time, and comes back every $\frac1{\pi_i}$ steps on average. If something happens once in a thousand steps, it takes a thousand steps from one time to the next. What about the probability to be at $i$ after exactly $n$ steps? For this you need that there is no rhythm.</p>
+<div class="statement">
+  <p><b>Theorem (the start is forgotten).</b> Let a finite chain be irreducible and aperiodic. Then there are $C$ and $\rho < 1$ such that for all states $\frac12\sum_j|p^{(n)}_{ij} - \pi_j| \le C\rho^n$.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>Choose $r$ such that all entries of $P^r$ are positive, and $\delta > 0$ such that $p^{(r)}_{ij} \ge \delta\pi_j$ for all $i$ and $j$. Now let two walkers go in jumps of $r$ steps. The first one starts at $i$, the second one at a place chosen from $\pi$. Before each jump flip a coin that shows heads with probability $\delta$. If it shows heads, choose one place from $\pi$, and both go there. If it shows tails, each of them jumps on its own, from its place $k$ to $j$ with probability $\frac{p^{(r)}_{kj} - \delta\pi_j}{1 - \delta}$. Once they have met, they go together.</p>
+    <p>If you watch only one of them, it makes jumps with the probabilities $\delta\pi_j + (1 - \delta)\frac{p^{(r)}_{kj} - \delta\pi_j}{1 - \delta} = p^{(r)}_{kj}$, as it should. The second one always has the distribution $\pi$. After $m$ jumps, the two have not yet met with probability at most $(1 - \delta)^m$. If they have met, they are at the same place. So for every set $A$ of states, the probabilities that the first and the second one are in $A$ differ by at most $(1 - \delta)^m$. The largest such difference is $\frac12\sum_j|p^{(rm)}_{ij} - \pi_j|$. In the steps between the jumps this can’t grow, since $\sum_j|\sum_k(\mu_k - \pi_k)p_{kj}| \le \sum_k|\mu_k - \pi_k|$.<span class="end"></span></p>
+  </details>
+</div>
+<p>This way of proof is called <b>coupling</b>. You let two walkers run in the same world, and wait until they meet. From then on nobody can tell where the first one has started.</p>
+<div class="statement">
+  <p><b>Theorem (averages over time).</b> In a finite irreducible chain, the share of the first $n$ steps that the walker spends at $i$ tends to $\pi_i$ with probability 1, for every start.</p>
+</div>
+<p><b>Proof.</b> The walker comes to $i$ sooner or later, and from then on makes one round trip after the other. Their lengths are independent, with the same distribution and the mean $\E_i[T_i]$. By the law of large numbers, $m$ round trips take about $m\,\E_i[T_i]$ steps, and there is one visit in each. So the share is $1/\E_i[T_i] = \pi_i$.<span class="end"></span></p>
+<p>So one long walk is as good as many short ones. This is the law of large numbers for things that depend on each other, and it is what lets us learn averages by simulation.</p>
+
+<h3 data-covers="Detailed balance and reversible Markov chains">The film runs backwards</h3>
+<p>Film the walker for a long time, and play the film backwards. Can you notice it? With a clock you can. But sometimes you can’t.</p>
+<div class="statement">
+  <p><b>Definition (detailed balance).</b> $\pi$ and $P$ are in <b>detailed balance</b> if $\pi_ip_{ij} = \pi_jp_{ji}$ for all $i$ and $j$. The chain is then called <b>reversible</b>.</p>
+</div>
+<div class="statement">
+  <p><b>Theorem (reversible chains).</b></p>
+  <ol>
+    <li>If $\pi$ and $P$ are in detailed balance, then $\pi$ is stationary.</li>
+    <li>If a chain runs with its stationary distribution, then backwards in time it is a Markov chain too, with the probabilities $\frac{\pi_jp_{ji}}{\pi_i}$ from $i$ to $j$. So the film looks the same in both directions exactly if there is detailed balance.</li>
+    <li>Give every edge of a graph a weight $w_{ij} = w_{ji} > 0$, and let the walker choose the next edge with probabilities proportional to the weights. This chain is reversible, and $\pi_i$ is proportional to $w_i = \sum_jw_{ij}$. Every reversible chain is of this kind.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> For 1, $\sum_i\pi_ip_{ij} = \sum_i\pi_jp_{ji} = \pi_j$. For 2, the probability to see $i_0, i_1, \dots, i_n$ is $\pi_{i_0}p_{i_0i_1} \cdots p_{i_{n-1}i_n}$. Write $\pi_ip_{ij}$ as $\pi_j$ times the new probability from $j$ to $i$, one factor after the other. For 3, $w_i \cdot \frac{w_{ij}}{w_i} = w_{ij}$ is symmetric. If, on the other hand, a chain is reversible, take $w_{ij} = \pi_ip_{ij}$.<span class="end"></span></p>
+<p>Stationary means that as much flows into every state as out of it. Detailed balance is stronger. It says that between any two states as much flows in one direction as in the other. It also makes some hard questions easy. A knight stands in the corner of an empty chessboard and makes random moves. How long does it take on average until it is back? The board is a graph, and a square has as many edges as the knight has moves there. The corner has 2, and all 64 squares together have 336. So $\pi = \frac2{336}$, and the answer is 168 moves.</p>
+<p>You can also turn the question around. You know $\pi$, and you are looking for a chain that has it. Propose steps with any probabilities $q_{ij}$, and accept a step from $i$ to $j$ only with probability $\min\big(1, \frac{\pi_jq_{ji}}{\pi_iq_{ij}}\big)$. Then $\pi_iq_{ij}\min\big(1, \frac{\pi_jq_{ji}}{\pi_iq_{ij}}\big) = \min(\pi_iq_{ij}, \pi_jq_{ji})$ is symmetric, so there is detailed balance. You only need the quotients of $\pi$. This is the algorithm of Metropolis, and <a href="../bayesian-inference/">Bayesian inference</a> lives on it.<a class="cite" href="#ref-3">[3]</a></p>
+
+<figure class="fig" data-figure="knight">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Piece"><button type="button" data-value="knight">Knight</button><button type="button" data-value="king">King</button><button type="button" data-value="bishop">Bishop</button><button type="button" data-value="rook">Rook</button></div><button type="button" class="button">One move</button><button type="button" class="button">Until it is back</button><button type="button" class="button">A hundred round trips</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A chessboard with a piece that makes random moves from the corner, and the squares coloured by the time that it has spent there."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> A piece makes random moves on an empty board. The colour of a square shows how often it has been there. The number of moves of a square is its share of the time, and for the knight the middle is eight against two in the corner. Count the round trips. A single one can take 2 moves or 800, but the average settles at the number that the edges give.</figcaption>
+</figure>
+<h2 id="hitting-and-mixing">Hitting and mixing</h2>
+<p>Two questions about time. How long does it take the walker to get somewhere? And how long until it has forgotten where it came from?</p>
+
+<h3 data-covers="First-step analysis and gambler’s ruin">Take one step</h3>
+<p>Let $h_i$ be the probability that a walker who starts at $i$ reaches a set $A$ before a set $B$. You don’t need to look at any path. Let one step pass. Afterwards the walker is at $j$ with probability $p_{ij}$, and the question is the same as before, only from there:</p>
+$$h_i = \sum_jp_{ij}\,h_j \quad\text{outside of } A \text{ and } B, \qquad h = 1 \text{ on } A, \qquad h = 0 \text{ on } B.$$
+<p>So every value is the average of its neighbours, and the ends are fixed. For a finite chain that reaches $A \cup B$ from everywhere, there is only one such $h$. The difference of two solutions is 0 at the ends, and in between it is an average of its neighbours too. So it can’t have a largest value above 0 or a smallest one below 0.</p>
+<p>Here is the oldest example. A gambler has $i$ coins and wants to have $N$. In each round a coin is won with probability $p$ and lost with probability $q = 1 - p$.</p>
+<div class="statement">
+  <p><b>Theorem (the gambler’s ruin).</b> Let $r = \frac qp$. The gambler reaches $N$ before 0 with probability $h_i = \dfrac{1 - r^i}{1 - r^N}$ if $p \neq \frac12$, and $h_i = \dfrac iN$ if $p = \frac12$. On average the game lasts $\dfrac{i - Nh_i}{q - p}$ rounds, or $i(N - i)$ rounds if $p = \frac12$.</p>
+</div>
+<p><b>Proof.</b> One step gives $h_i = ph_{i+1} + qh_{i-1}$. Since $p + q = 1$, this says $h_{i+1} - h_i = r\,(h_i - h_{i-1})$. So the differences are a geometric sequence, $h_i$ is proportional to $1 + r + \cdots + r^{i-1}$, and $h_N = 1$ fixes the factor. For the time, one step gives $t_i = 1 + pt_{i+1} + qt_{i-1}$ with $t_0 = t_N = 0$. Put in the two formulas, and you see that they satisfy it.<span class="end"></span></p>
+<p>At a roulette table with 38 numbers you win a bet on red with probability $\frac{18}{38}$. You have 100 coins and want 200. If you put everything on red once, you succeed in 47% of all cases. With bets of 10 it is 26%. With bets of a single coin it is 1 in 38,000. If the game is against you, play as short as possible, because the law of large numbers works for the bank. And if it is for you, play small and long. With $p = 50.5\%$ and bets of 1, you double your 100 coins with probability 88%.</p>
+
+<figure class="fig" data-figure="casino">
+  <div class="fig-controls"><label class="slider"><span>Chance to win $p$</span> <input type="range" min="400" max="600" value="474"> <output></output></label><label class="slider"><span>Each bet</span> <input type="range" min="0" max="7" value="3"> <output></output></label><button type="button" class="button">Other games</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Fortunes of many gamblers over time between ruin and the goal, and the probability of success for every starting amount."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> Forty gamblers begin with 100 coins and stop at 200 or at 0. On the right is the probability to reach the goal from every amount. For a fair game it is a straight line. A tiny disadvantage bends it down, the more, the smaller the bets are. Drag the starting amount.</figcaption>
+</figure>
+
+<h3 data-covers="Absorbing Markov chains and expected hitting times">Until it is over</h3>
+<p>Many processes end sometime. A job is done or given up, a sentence reaches its last token. Call such states <b>absorbing</b>. Number the other states first, and the matrix has the form $P = \begin{pmatrix}Q & R\\0 & I\end{pmatrix}$, where $Q$ belongs to the steps between the states that are not absorbing, and $R$ to the last steps.</p>
+<div class="statement">
+  <p><b>Theorem (the fundamental matrix).</b> Suppose that an absorbing state can be reached from everywhere. Then $N = (I - Q)^{-1}$ exists.</p>
+  <ol>
+    <li>$N_{ij}$ is the average number of visits to $j$ if the walker starts at $i$.</li>
+    <li>$t = N\mathbf 1$, the sums of the rows, are the average times until the end.</li>
+    <li>$B = NR$ gives the probabilities to end in each of the absorbing states.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> The entries of $Q^n$ are the probabilities to be at $j$ after $n$ steps without having ended. As before, they shrink like $(1 - \varepsilon)^{n/r}$. So $\sum_nQ^n$ converges, and $(I - Q)\sum_nQ^n = I$. The sum counts the visits, and this is 1. Every step before the end is a visit somewhere, and this is 2. For 3, the last step goes from some state $k$ to the end, so the probability is $\sum_n(Q^nR)_{ij} = (NR)_{ij}$.<span class="end"></span></p>
+<p>An agent works on a task. It plans, writes code and tests it. After the code it goes back to the plan in one of ten cases. A test succeeds in half of all cases, leads back to the code in 40%, and in 10% the agent gives up.</p>
+<pre class="code"><code>import numpy as np
+
+#             plan  code  test
+Q = np.array([[0.0, 1.0, 0.0],      # plan
+              [0.1, 0.0, 0.9],      # code
+              [0.0, 0.4, 0.0]])     # test
+R = np.array([[0.0, 0.0],           # done, given up
+              [0.0, 0.0],
+              [0.5, 0.1]])
+N = np.linalg.inv(np.eye(3) - Q)
+N[0].round(2)                       # [1.19, 1.85, 1.67]
+(N @ R)[0].round(2)                 # [0.83, 0.17]
+round(N[0] @ [2, 5, 1], 1)          # 13.3</code></pre>
+<p>It writes the code 1.85 times on average, and succeeds in 83% of all cases. If planning, coding and testing cost 2, 5 and 1 units, a task costs 13.3. One matrix has answered all these questions at once, and you can now ask what a better test would be worth.</p>
+
+<h3 data-covers="Random walks on graphs and PageRank">A walk through the web</h3>
+<p>Which page of the web is important? A page is important if important pages link to it. This sounds circular, and it is an eigenvector. Let a walker surf at random. With probability $\alpha$ it follows one of the links on the page, each with the same probability. With probability $1 - \alpha$ it gets bored, and jumps to a page chosen from a distribution $v$, for example to any page of the web. If a page has no links, it always jumps. The <b>PageRank</b> of a page is the share of the time that this walker spends there.<a class="cite" href="#ref-4">[4]</a></p>
+<div class="statement">
+  <p><b>Theorem (PageRank).</b> Let $P$ be the matrix of the links and $0 \le \alpha < 1$. The chain with $G = \alpha P + (1 - \alpha)\,\mathbf 1v$ has exactly one stationary distribution, and it is</p>
+  $$\pi = (1 - \alpha)\sum_{n=0}^\infty\alpha^n\,vP^n.$$
+  <p>For every start $\mu$, $\frac12\norm{\mu G^n - \pi}_1 \le \alpha^n$.</p>
+</div>
+<p><b>Proof.</b> $\pi = \pi G$ says $\pi = \alpha\,\pi P + (1 - \alpha)\,v$, because the entries of $\pi$ add up to 1. So $\pi(I - \alpha P) = (1 - \alpha)\,v$, and the geometric series is the only solution. For the speed, let two walkers get bored at the same moments and then jump to the same page. From the first such moment on they are together, and after $n$ steps it hasn’t come yet with probability $\alpha^n$.<span class="end"></span></p>
+<p>The formula tells a story of its own. Start at a page chosen from $v$, follow links, and stop after each step with probability $1 - \alpha$. The PageRank is the distribution of the place where you stop. The usual $\alpha$ is 0.85. So 50 steps are enough to find $\pi$ up to 0.0003, whether there are a thousand pages or a hundred billion. The eigenvalue 1 of $G$ is followed by one of size at most 0.85, and this is power iteration. If all jumps go back to a few chosen pages, you get the pages that are important <em>for these</em>. Graph neural networks use the same trick to look far without blurring everything.<a class="cite" href="#ref-5">[5]</a></p>
+
+<figure class="fig" data-figure="surf">
+  <div class="fig-controls"><label class="slider"><span>Follows links, $\alpha$</span> <input type="range" min="0" max="99" value="85"> <output></output></label><button type="button" class="button">Another web</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Nine web pages with links as arrows, drawn in the size of their PageRank. Two clicks add or remove a link."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Nine pages, drawn in the size of their PageRank. Click a page and then another one to add a link or to remove it. See how a single link from an important page is worth more than several from small ones. With $\alpha = 0$ all pages are equal. Close to 1, a small group of pages that only link to each other catches nearly everything.</figcaption>
+</figure>
+
+<h3 data-covers="Mixing times and spectral gaps in Markov chains">How long until it forgets</h3>
+<p>We know that the start is forgotten. How fast? The <b>total variation distance</b> between two distributions is the largest difference in probability that any event can show, $\norm{\mu - \nu}_{\text{TV}} = \max_A|\mu(A) - \nu(A)| = \frac12\sum_j|\mu_j - \nu_j|$. The <b>mixing time</b> is the first $n$ for which the distance to $\pi$ is below $\frac14$, for every start. For reversible chains there is an answer from linear algebra.</p>
+<div class="statement">
+  <p><b>Theorem (spectral gap).</b> Let $P$ be irreducible and reversible, with finitely many states. All its eigenvalues are real, $1 = \lambda_1 > \lambda_2 \ge \dots \ge \lambda_s \ge -1$. Let $\lambda_* = \max(|\lambda_2|, |\lambda_s|)$. Then</p>
+  $$\norm{p^{(n)}_{i\cdot} - \pi}_{\text{TV}} \le \frac{\lambda_*^n}{2\sqrt{\pi_i}} \text{ for every } i, \qquad \max_i\norm{p^{(n)}_{i\cdot} - \pi}_{\text{TV}} \ge \frac{\lambda_*^n}2.$$
+  <details>
+    <summary>Proof</summary>
+    <p>Let $D$ be the diagonal matrix with the entries $\pi_i$. By detailed balance, $A = D^{1/2}PD^{-1/2}$ is symmetric, since its entries are $\sqrt{\pi_i/\pi_j}\,p_{ij}$. It has the same eigenvalues as $P$, and orthonormal eigenvectors $u_1, \dots, u_s$, where $u_1$ has the entries $\sqrt{\pi_i}$. No eigenvalue of $P$ is larger than 1 in size, because averages are never larger than the largest value. And 1 is simple, as we have seen.</p>
+    <p>For the upper bound, use Cauchy–Schwarz with the weights $\pi_j$:</p>
+    $$\Big(\sum_j|p^{(n)}_{ij} - \pi_j|\Big)^2 \le \sum_j\frac{(p^{(n)}_{ij} - \pi_j)^2}{\pi_j} = \sum_j\frac{(p^{(n)}_{ij})^2}{\pi_j} - 1 = \frac{p^{(2n)}_{ii}}{\pi_i} - 1.$$
+    <p>The last step is detailed balance, $\frac{p^{(n)}_{ij}}{\pi_j} = \frac{p^{(n)}_{ji}}{\pi_i}$. Now $p^{(2n)}_{ii} = (A^{2n})_{ii} = \sum_k\lambda_k^{2n}u_k(i)^2$. The term with $k = 1$ is $\pi_i$. The others are together at most $\lambda_*^{2n}\sum_ku_k(i)^2 = \lambda_*^{2n}$. So the right side is at most $\lambda_*^{2n}/\pi_i$. Take the root and divide by 2.</p>
+    <p>For the lower bound, let $Pf = \lambda f$ with $|\lambda| = \lambda_*$, and let $|f(i)|$ be the largest value of $|f|$. Since $\sum_j\pi_jf(j) = 0$, $\lambda_*^n|f(i)| = \big|\sum_j(p^{(n)}_{ij} - \pi_j)f(j)\big| \le |f(i)|\sum_j|p^{(n)}_{ij} - \pi_j|$.<span class="end"></span></p>
+  </details>
+</div>
+<p>So the distance shrinks by the factor $\lambda_*$ per step in the long run. Everything depends on the <b>spectral gap</b> $1 - \lambda_*$, and the walker needs about $\frac{1}{1 - \lambda_*}$ steps to forget. On a ring with $m$ places, let the walker stay where it is with probability $\frac12$, and otherwise go left or right. The eigenvalues are $\frac12 + \frac12\cos\frac{2\pi k}m$, so the gap is about $\frac{\pi^2}{m^2}$. It takes about $m^2$ steps to forget, and not $m$. A walker without a plan is slow. You will see this square again.</p>
+<p>What makes a chain slow? Usually it is a narrow door.</p>
+<div class="statement">
+  <p><b>Theorem (the bottleneck).</b> Let $A$ be a set of states with $\pi(A) \le \frac12$, and let $\Phi = \frac{1}{\pi(A)}\sum_{i \in A,\,j \notin A}\pi_ip_{ij}$ be the probability to leave $A$ in one step, if the walker is distributed like $\pi$ inside of $A$. Start there. Then after $n$ steps the total variation distance to $\pi$ is still at least $\frac12 - n\Phi$.</p>
+</div>
+<p><b>Proof.</b> The start is $\mu_i = \frac{\pi_i}{\pi(A)}$ on $A$ and 0 elsewhere, so $\mu \le \frac{\pi}{\pi(A)}$. This stays true at all times, because $\pi P = \pi$. So at every step, the probability to go from inside to outside is at most $\sum_{i \in A,\,j \notin A}\frac{\pi_i}{\pi(A)}p_{ij} = \Phi$. After $n$ steps the walker is outside with probability at most $n\Phi$. According to $\pi$ it should be at least $\frac12$.<span class="end"></span></p>
+<p>That is the trouble with sampling from a distribution with two peaks. Inside of each peak the walker moves happily about, everything looks as if it had settled, and it has never seen the other one.</p>
+
+<figure class="fig" data-figure="forget">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Graph"><button type="button" data-value="ring">Ring</button><button type="button" data-value="path">Corridor</button><button type="button" data-value="rooms">Two rooms</button><button type="button" data-value="star">Hub</button></div><label class="slider"><span>Steps $n$</span> <input type="range" min="0" max="60" value="12"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A graph with sixteen places and the distribution of a walker on it after some steps from two different starts, and the distance to the stationary distribution over time."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Sixteen places, connected in four ways. In every step the walker stays where it is with probability one half. The blue and the amber bars are the probabilities after $n$ steps from two different starts, and the line is $\pi$. Click a place to move the nearer start there. Below is the distance to $\pi$ on a logarithmic scale. After a while it is a straight line, and its slope is the logarithm of $\lambda_*$. The hub forgets in a few steps. In the two rooms the walker first settles within one room, and much later overall.</figcaption>
+</figure>
+
+<p>Sometimes the forgetting comes suddenly. Take 52 cards and shuffle them as people do: cut the deck at about the middle, and let the two halves fall into each other. Bayer and Diaconis computed how far the order is from a random one.<a class="cite" href="#ref-6">[6]</a></p>
+<div class="table">
+  <table>
+    <caption>Total variation distance from a perfectly shuffled deck of 52 cards.</caption>
+    <thead><tr><th scope="col">Shuffles</th><th scope="col">4</th><th scope="col">5</th><th scope="col">6</th><th scope="col">7</th><th scope="col">8</th><th scope="col">9</th><th scope="col">10</th></tr></thead>
+    <tbody><tr><th scope="row">Distance</th><td>1.000</td><td>0.924</td><td>0.614</td><td>0.334</td><td>0.167</td><td>0.085</td><td>0.043</td></tr></tbody>
+  </table>
+</div>
+<p>After four shuffles the deck still tells everything about its past, and from the seventh one on each shuffle halves what is left. So seven are enough, and three or four, as in most games, are not (Problem 17).</p>
+
+<figure class="fig" data-figure="riffle">
+  <div class="fig-controls"><button type="button" class="button">Shuffle</button><button type="button" class="button">New deck</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Fifty-two cards in a row after each shuffle, coloured by their original place, and the distance from a random order."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> A new deck, and then one row for each shuffle. The colours show where a card was at the beginning. After one shuffle there are at most two rising sequences, after two at most four, and after three at most eight. A random order of 52 cards has 26.5 on average. So before the fifth shuffle, nearly all orders can’t have come up yet. The lines show where each card goes.</figcaption>
+</figure>
+<h2 id="arrivals">Arrivals</h2>
+<p>So far a clock has told the walker when to move. But calls, clicks, failures and photons come when they like.</p>
+
+<h3 data-covers="Poisson processes, independent increments and arrival times">At any moment</h3>
+<div class="statement">
+  <p><b>Definition (Poisson process).</b> Points in time form a <b>Poisson process</b> with rate $\lambda$ if the numbers of points in intervals without common parts are independent, and the number in an interval of length $t$ is Poisson with mean $\lambda t$. $N_t$ is the number of points up to time $t$.</p>
+</div>
+<div class="statement">
+  <p><b>Theorem (three ways to say it).</b> These three statements mean the same.</p>
+  <ol>
+    <li>The points are a Poisson process with rate $\lambda$.</li>
+    <li>The gaps between the points, and the time to the first one, are independent and exponential with rate $\lambda$.</li>
+    <li>The numbers in intervals without common parts are independent, and depend only on the length. In a short time $h$ exactly one point comes with probability $\lambda h$, and more than one with probability 0, both up to an error that is small compared with $h$.</li>
+  </ol>
+  <details>
+    <summary>Proof</summary>
+    <p><em>From 3 to 1.</em> Cut an interval of length $t$ into $n$ equal pieces. The probability that some piece has more than one point is at most $n$ times something small compared with $\frac tn$, so it tends to 0. Otherwise the number of points is the number of pieces with a point. This is binomial with $n$ trials and a probability of $\frac{\lambda t}n$, up to something small compared with $\frac1n$. By the law of small numbers it tends to the Poisson distribution with mean $\lambda t$. <em>From 1 to 3</em> is $\lambda he^{-\lambda h} = \lambda h + \cdots$.</p>
+    <p><em>From 1 to 2.</em> Let $S_1 < S_2 < \cdots$ be the points. The probability that $S_1, \dots, S_n$ lie in tiny intervals of the lengths $h_1, \dots, h_n$ after the times $s_1 < \dots < s_n$ is, up to smaller terms, that of one point in each of them and none in between: $e^{-\lambda s_n}\lambda^nh_1 \cdots h_n$. So $(S_1, \dots, S_n)$ has the density $\lambda^ne^{-\lambda s_n}$. In terms of the gaps $t_k = s_k - s_{k-1}$, this is $\prod_k\lambda e^{-\lambda t_k}$.</p>
+    <p><em>From 2 to 1.</em> At time $s$, one gap is still open. Since the exponential distribution has no memory, the rest of this gap is exponential again, whatever has happened before. So after $s$ everything begins anew. The numbers after $s$ are independent of what came before, and are distributed as at the beginning. And that $N_t$ is Poisson with mean $\lambda t$ was shown in the chapter on <a href="../probability/">Probability</a>.<span class="end"></span></p>
+  </details>
+</div>
+<p>The third statement explains why this process is everywhere. Many sources, each of which rarely does something and doesn’t care about the others, are together a Poisson process. If the points attract each other, like the posts about some news, it isn’t one. And if they keep a distance, like buses with a timetable, it isn’t one either.</p>
+<div class="statement">
+  <p><b>Theorem (where the points fall).</b> If you know that exactly $n$ points have come up to time $t$, then they are distributed like $n$ independent uniform points in $[0, t]$, put in order.</p>
+</div>
+<p><b>Proof.</b> The first $n$ points are at $s_1 < \dots < s_n \le t$, and then nothing comes until $t$. This has the density $\lambda^ne^{-\lambda s_n} \cdot e^{-\lambda(t - s_n)} = \lambda^ne^{-\lambda t}$. Divide by $P(N_t = n) = e^{-\lambda t}\frac{(\lambda t)^n}{n!}$. The result is $\frac{n!}{t^n}$, the same for all places. That is the density of $n$ uniform points in order.<span class="end"></span></p>
+<p>So there is nothing in a Poisson process but its rate. Once you know how many points there are, their places are pure chance. This is why such points look clumped. Real chance has gaps and crowds. People who are asked to draw random points put them much too evenly.</p>
+
+<figure class="fig" data-figure="arrive">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Kind of points"><button type="button" data-value="poisson">Independent</button><button type="button" data-value="even">Regular</button><button type="button" data-value="burst">Bursts</button></div><label class="slider"><span>Rate $\lambda$</span> <input type="range" min="2" max="40" value="16"> <output></output></label><button type="button" class="button">Other points</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Points on several lines of time, the histogram of the number of points per interval, and the histogram of the gaps, compared with the Poisson and the exponential distribution."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Three kinds of points with the same rate. Below on the left are the numbers in intervals of length one, compared with the Poisson distribution (dots), and on the right the gaps, compared with the exponential distribution (curve). Only independent points fit both. For a Poisson process the variance of the counts is equal to their mean, and this is the quickest check.</figcaption>
+</figure>
+
+<h3 data-covers="Thinning and superposition of Poisson processes">Split and merge</h3>
+<div class="statement">
+  <p><b>Theorem (merging and splitting).</b></p>
+  <ol>
+    <li>Two independent Poisson processes with the rates $\lambda$ and $\mu$ are together a Poisson process with rate $\lambda + \mu$. Each of its points comes from the first one with probability $\frac{\lambda}{\lambda + \mu}$, independently of everything else.</li>
+    <li>Give each point of a Poisson process with rate $\lambda$ a colour, independently, red with probability $p$ and blue otherwise. The red points and the blue points are two <em>independent</em> Poisson processes, with the rates $p\lambda$ and $(1 - p)\lambda$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> Begin with 2. In an interval of length $t$ let there be $a$ red points and $b$ blue ones. The probability is</p>
+$$e^{-\lambda t}\frac{(\lambda t)^{a+b}}{(a + b)!}\binom{a + b}ap^a(1 - p)^b = e^{-p\lambda t}\frac{(p\lambda t)^a}{a!} \cdot e^{-(1-p)\lambda t}\frac{((1 - p)\lambda t)^b}{b!}.$$
+<p>So the two numbers are independent and Poisson. Different intervals are independent, because the points and the colours are. For 1, start with a process with rate $\lambda + \mu$ and colour its points with $p = \frac\lambda{\lambda + \mu}$. By 2 the two colours are independent processes with the rates $\lambda$ and $\mu$, so this is the situation in 1.<span class="end"></span></p>
+<p>The surprise is in the word <em>independent</em>. A server gets 300 requests a minute, and 4% of them are long. In this minute there have been unusually many short ones. What does this say about the number of long ones? Nothing at all. With a fixed total number it would be different.</p>
+<p>Splitting is also a tool. How do you simulate points whose rate $\lambda(t)$ changes during the day? Make points with a constant rate $\lambda_{\max}$ that is never exceeded, and keep a point at time $t$ with probability $\lambda(t)/\lambda_{\max}$.<a class="cite" href="#ref-7">[7]</a></p>
+
+<figure class="fig" data-figure="sift">
+  <div class="fig-controls"><button type="button" class="button">Other points</button><button type="button" class="button">Flat</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Random points under a constant rate, those below a movable curve kept and those above it dropped, and the kept points on a line of time."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Each point of a Poisson process with a constant rate gets a random height. Those below the curve are kept (blue), the others are dropped (amber). Drag the curve. The points that are kept are a Poisson process with the rate of the curve. Those that are dropped are another one, and the two are independent of each other.</figcaption>
+</figure>
+
+<h3 data-covers="Continuous-time Markov chains and generators">A clock in every state</h3>
+<p>Now the walker gets such clocks. For each pair of states let $q_{ij} \ge 0$ be the <b>rate</b> of the jumps from $i$ to $j$. At $i$, one exponential clock for each $j$ is running, and the first one that rings decides. By the theorem on the race, the walker stays at $i$ for an exponential time with the rate $q_i = \sum_{j \neq i}q_{ij}$, and then goes to $j$ with probability $\frac{q_{ij}}{q_i}$. Write the rates into a matrix $Q$, with $-q_i$ on the diagonal, so that all rows add up to 0. This is the <b>generator</b>. (It has nothing to do with the $Q$ of the last section.)</p>
+<div class="statement">
+  <p><b>Theorem (the generator).</b> For finitely many states, let $p_{ij}(t)$ be the probability to be at $j$ at time $t$ after a start at $i$. Then $P(s + t) = P(s)P(t)$ and</p>
+  $$P'(t) = Q\,P(t) = P(t)\,Q, \qquad P(t) = e^{tQ} = \sum_{n=0}^\infty\frac{t^nQ^n}{n!}.$$
+  <p>A distribution $\pi$ is stationary exactly if $\pi Q = 0$.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>The clocks have no memory. So given the state at time $s$, the past doesn’t matter, and the first claim follows as for steps. For the second one, look at the first jump. Either it comes after $t$, or it comes at some time $u$ and leads to some $k$:</p>
+    $$p_{ij}(t) = \delta_{ij}e^{-q_it} + \int_0^te^{-q_iu}\sum_{k \neq i}q_{ik}\,p_{kj}(t - u)\,du.$$
+    <p>Multiply by $e^{q_it}$ and put $v = t - u$. Then the right side is $\delta_{ij} + \int_0^te^{q_iv}\sum_{k \neq i}q_{ik}\,p_{kj}(v)\,dv$. So one may differentiate, and gets $q_ip_{ij}(t) + p'_{ij}(t) = \sum_{k \neq i}q_{ik}\,p_{kj}(t)$. This is $P' = QP$. The only solution with $P(0) = I$ is $e^{tQ}$, and $Q$ commutes with it. For the last claim, $\pi e^{tQ} = \pi$ for all $t$ gives $\pi Q = 0$ if you differentiate at $t = 0$, and $\pi Q = 0$ makes all terms of the series vanish but the first.<span class="end"></span></p>
+  </details>
+</div>
+<p>So the generator is the derivative of the walk at time 0, and $\pi Q = 0$ says that as much flows into every state as out of it. The most useful example is a queue. Customers come as a Poisson process with rate $\lambda$. One server works on them one after the other, and each takes an exponential time with rate $\mu$.</p>
+<div class="statement">
+  <p><b>Theorem (the queue).</b> Let $\rho = \frac\lambda\mu < 1$. In the long run there are $n$ customers in the system with probability $(1 - \rho)\rho^n$. On average there are $\frac{\rho}{1 - \rho}$, and each of them stays for a time of $\frac{1}{\mu - \lambda}$.</p>
+</div>
+<p><b>Proof.</b> Between $n$ and $n + 1$ as much must flow up as down, $\lambda\pi_n = \mu\pi_{n+1}$. So $\pi_n$ is proportional to $\rho^n$. This has the mean $\frac\rho{1 - \rho}$. For the time, let every customer pay 1 for each unit of time in the system. The cashier takes in $L$ per unit of time, where $L$ is the average number of customers. On the other hand $\lambda$ customers come per unit of time, and each pays $W$ on average, the time that they stay. So $L = \lambda W$, and $W = \frac{\rho}{\lambda(1 - \rho)} = \frac{1}{\mu - \lambda}$.<span class="end"></span></p>
+<p>The argument with the cashier works for every system that is in balance, whatever happens inside. It is called <b>Little’s law</b>.<a class="cite" href="#ref-8">[8]</a> And look at the formula $\frac\rho{1-\rho}$. A server that is busy for 80% of the time has 4 customers on average, at 90% there are 9, at 95% there are 19, and at 99% there are 99. The last ten percent of a machine are paid for with waiting. This holds for a cash desk, a cluster and a language model behind an interface.</p>
+<p>Chains with clocks also carry the diffusion models for text and other discrete things. There, noise means that every token is replaced at random, with a certain rate.<a class="cite" href="#ref-9">[9]</a></p>
+
+<figure class="fig" data-figure="queue">
+  <div class="fig-controls"><label class="slider"><span>Load $\rho$</span> <input type="range" min="10" max="99" value="80"> <output></output></label><div class="seg" role="radiogroup" aria-label="Servers"><button type="button" data-value="one">One fast</button><button type="button" data-value="two">Two slow</button></div><button type="button" class="button">Another day</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The number of customers in a queue over time, the share of the time for every number compared with theory, and the average number as a function of the load."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> A queue over a thousand units of service time. Below on the left is the share of the time with $n$ customers in the system, with the theory as dots. On the right is the average number for every load. Move the load from 80% to 95%. The average grows five times, and the line becomes wild, because small accidents now take very long to heal.</figcaption>
+</figure>
+
+<h2 id="time-series">Time series</h2>
+<p>Now the state is a number, and you can’t look into the machine. All you have is one sequence of measurements.</p>
+
+<h3 data-covers="Stationarity and autocorrelation of time series">The same at all times</h3>
+<p>What can one single sequence tell you? Only something about what stays the same over time.</p>
+<div class="statement">
+  <p><b>Definition (stationary series).</b> A sequence $X_t$ is <b>stationary</b> if its mean $\mu$ doesn’t depend on $t$, and if $\Cov(X_t, X_{t+h}) = \gamma(h)$ depends only on the distance $h$. $\rho(h) = \frac{\gamma(h)}{\gamma(0)}$ is the <b>autocorrelation</b>.</p>
+</div>
+<p>(This is also called weakly stationary. In the strict sense, all joint distributions must stay the same.) A random walk isn’t stationary, since its variance grows. Its steps are. So if a series drifts about, look at its differences first. Otherwise you will find connections that don’t exist. Take two random walks that have nothing to do with each other, with 100 values each, and regress one on the other. The usual t-test finds a significant connection in 76% of all cases, and with 1,000 values in 93% (Problem 20).<a class="cite" href="#ref-10">[10]</a></p>
+<p>How precise is an average of values that depend on each other?</p>
+<div class="statement">
+  <p><b>Theorem (the effective number).</b> For a stationary series with $\sum_h|\gamma(h)| < \infty$,</p>
+  $$n\Var(\bar X_n) \to \sum_{h=-\infty}^\infty\gamma(h) = \gamma(0) \cdot \tau \quad\text{with}\quad \tau = 1 + 2\sum_{h=1}^\infty\rho(h).$$
+  <p>So $n$ values are worth as much as $\frac n\tau$ independent ones.</p>
+</div>
+<p><b>Proof.</b> $\Var(\bar X_n) = \frac1{n^2}\sum_{s,t}\gamma(s - t)$. The distance $h$ occurs $n - |h|$ times. So $n\Var(\bar X_n) = \sum_{|h| < n}\big(1 - \frac{|h|}n\big)\gamma(h)$. By dominated convergence it tends to the full sum.<span class="end"></span></p>
+<p>$\tau$ is called the <b>autocorrelation time</b>. If a loss curve is logged at every step, and neighbouring values have the correlation 0.98, falling geometrically, then $\tau = 99$. Ten thousand values are worth a hundred, and an error bar that ignores this is ten times too short. The same number judges every simulation with a Markov chain.</p>
+
+<figure class="fig" data-figure="echo">
+  <div class="fig-controls"><label class="slider"><span>Memory $\varphi$</span> <input type="range" min="-90" max="100" value="80"> <output></output></label><button type="button" class="button">Another series</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A series in which every value remembers the last one, its autocorrelations, and its average with a naive and with a correct error bar."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> Three hundred values. Each is $\varphi$ times the last one plus something new. Below on the left are the measured autocorrelations, with the true ones as dots. On the right is the average with the usual error bar (amber) and with the one that knows about the memory (blue). With negative $\varphi$ the values take turns, and the average is better than for independent ones. At $\varphi = 1$ it is a random walk, and there is no average to find.</figcaption>
+</figure>
+
+<h3 data-covers="Autoregressive and moving-average processes">Echoes</h3>
+<p>The simplest series with a memory is a walker on a leash. It is pulled back a little and pushed by a new shock $\varepsilon_t$. Let the shocks be uncorrelated, with mean 0 and variance $\sigma^2$.</p>
+<div class="statement">
+  <p><b>Theorem (one echo).</b> Let $|\varphi| < 1$. Then $X_t = \varphi X_{t-1} + \varepsilon_t$ has exactly one stationary solution, $X_t = \sum_{k=0}^\infty\varphi^k\varepsilon_{t-k}$. Its variance is $\frac{\sigma^2}{1 - \varphi^2}$ and its autocorrelation $\rho(h) = \varphi^{|h|}$. From any start, the series tends to it. The autocorrelation time is $\tau = \frac{1 + \varphi}{1 - \varphi}$.</p>
+</div>
+<p><b>Proof.</b> The sum converges in $L^2$, since the variances add up to $\sigma^2\sum\varphi^{2k}$, and it satisfies the equation. If $X$ and $X'$ are two solutions, their difference is multiplied by $\varphi$ in each step. So it tends to 0, and if both are stationary it was 0 all along. Multiply the equation by $X_{t-h}$ with $h \ge 1$ and take averages. $\varepsilon_t$ is new, so $\gamma(h) = \varphi\gamma(h - 1)$. And $1 + 2\sum_{h \ge 1}\varphi^h = \frac{1 + \varphi}{1 - \varphi}$.<span class="end"></span></p>
+<p>This is the <b>autoregressive</b> process of order 1, AR(1). With more memory it can also swing.</p>
+<div class="statement">
+  <p><b>Theorem (several echoes).</b> Let all complex solutions of $z^p = \varphi_1z^{p-1} + \cdots + \varphi_p$ have a size below 1. Then $X_t = \varphi_1X_{t-1} + \cdots + \varphi_pX_{t-p} + \varepsilon_t$ has exactly one stationary solution of the form $\sum_k\psi_k\varepsilon_{t-k}$, and from any start the series tends to it. The autocorrelations satisfy the same equation, $\rho(h) = \varphi_1\rho(h - 1) + \cdots + \varphi_p\rho(h - p)$ for $h \ge 1$.</p>
+</div>
+<p><b>Proof.</b> Put the last $p$ values into a vector, $V_t = (X_t, X_{t-1}, \dots, X_{t-p+1})$. Then $V_t = AV_{t-1} + (\varepsilon_t, 0, \dots, 0)$. The matrix $A$ has the $\varphi_k$ in its first row and ones below the diagonal, and its eigenvalues are the solutions of the equation. If all of them are smaller than 1 in size, $A^k$ tends to 0 geometrically. So everything in the last proof works with $A^k$ in place of $\varphi^k$. For the autocorrelations, multiply by $X_{t-h}$ and take averages again.<span class="end"></span></p>
+<p>If two of the solutions are complex, $re^{\pm i\omega}$, the echo is a wave with the angle $\omega$ per step that dies out like $r^h$. You have met such a series. Stochastic gradient descent with momentum in a valley with curvature $\lambda$ is $w_{t+1} = (1 + \beta - \eta\lambda)\,w_t - \beta w_{t-1} + \text{noise}$. It is an AR(2) process, and if the valley isn’t too flat, it swings with $r = \sqrt\beta$.</p>
+<p>The other simple kind is the <b>moving average</b>, $X_t = \varepsilon_t + \theta_1\varepsilon_{t-1} + \cdots + \theta_q\varepsilon_{t-q}$. It is always stationary, and it forgets completely after $q$ steps, because then no shock is shared any more. So the autocorrelations tell the two apart. Those of an AR process fade, those of an MA process break off.</p>
+
+<figure class="fig" data-figure="ringing">
+  <div class="fig-controls"><button type="button" class="button">Other shocks</button><button type="button" class="button">One shock</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A triangle of the two coefficients of a series with two echoes and a movable point in it, the series that belongs to it, and its autocorrelations."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> The series $X_t = \varphi_1X_{t-1} + \varphi_2X_{t-2} + \varepsilon_t$. Drag the point $(\varphi_1, \varphi_2)$. Inside the triangle the series is stationary. Below the curve the solutions are complex, and the series swings. Near the bottom edge it rings for a long time, and outside it explodes. With a single shock you see the bare echo.</figcaption>
+</figure>
+<h2 id="martingales">Martingales</h2>
+<p>The second question of this chapter: where is the fair game? A quantity that stays the same on average is worth as much here as a conserved energy in mechanics. It turns a story about paths into a line of arithmetic.</p>
+
+<h3 data-covers="Martingales, filtrations and stopping times">A fair game</h3>
+<div class="statement">
+  <p><b>Definition (martingale).</b> Let $\mathcal F_n$ stand for everything that is known at time $n$. It grows with $n$, and such a growing sequence is called a <b>filtration</b>. $M_n$ is a <b>martingale</b> if $\E|M_n| < \infty$, if $M_n$ is known at time $n$, and if</p>
+  $$\E[M_{n+1} \mid \mathcal F_n] = M_n.$$
+</div>
+<p>So the best forecast for tomorrow is today’s value. By the tower property, $\E[M_n] = \E[M_0]$ for all $n$. Here are the ones that you will meet most often. Let $S_n$ be a walker who goes up by 1 with probability $p$ and down with probability $q$.</p>
+<ul>
+  <li>If $p = q$, then $S_n$ is a martingale, and so is $S_n^2 - n$. For $\E[(S_n \pm 1)^2] = S_n^2 + 1$.</li>
+  <li>If $p \neq q$, then $\big(\frac qp\big)^{S_n}$ is one, because $p \cdot \frac qp + q \cdot \frac pq = 1$.</li>
+  <li>For data from the density $p_0$ and any other density $p_1$, the likelihood ratio $\prod_{k \le n}\frac{p_1(X_k)}{p_0(X_k)}$ is one. This was the gambler in <a href="../experiments-and-causality/">Experiments and causality</a>.</li>
+  <li>For any $X$ with a finite mean, the sequence of the best guesses, $M_n = \E[X \mid \mathcal F_n]$, is one. This is the tower property again.</li>
+</ul>
+<p>The last one is worth a thought. Somebody forecasts the probability that a team wins, or that a model’s answer will turn out to be right, and corrects it whenever there is something new. If the forecasts are honest, they are a martingale. So nobody can know today in which direction the forecast will move tomorrow. If you can guess it, there is something in the known facts that the forecaster hasn’t used. And there is even a budget for all the movement. A forecast that starts at $p$ and ends at 0 or 1 has $\E\big[\sum(\Delta M)^2\big] = p(1 - p)$, however many times it changes (Problem 16).</p>
+
+<figure class="fig" data-figure="honest">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Forecaster"><button type="button" data-value="honest">Honest</button><button type="button" data-value="nervous">Nervous</button><button type="button" data-value="slow">Stubborn</button></div><button type="button" class="button">Another match</button><button type="button" class="button">Five hundred</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The forecast of a win during a match, and for many matches how the next change of the forecast depends on the last one, and the sum of the squared changes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> A match with forty chances, and the forecast that the amber team wins. The honest forecaster computes the true probability after every chance. The nervous one overreacts, and the stubborn one gives way too slowly. Below, each change of the forecast against the one before it, over many matches. For the honest one the cloud has no slope. The others have one, and with it you could earn money.</figcaption>
+</figure>
+
+<div class="statement">
+  <p><b>Theorem (no system beats a fair game).</b> Let $M_n$ be a martingale. Before each round choose a stake $H_n$, using only what is known at time $n - 1$, and bounded. Then your winnings $\sum_{k=1}^nH_k(M_k - M_{k-1})$ are a martingale too.</p>
+</div>
+<p><b>Proof.</b> $H_{n+1}$ is known at time $n$. So $\E[H_{n+1}(M_{n+1} - M_n) \mid \mathcal F_n] = H_{n+1}\,\E[M_{n+1} - M_n \mid \mathcal F_n] = 0$.<span class="end"></span></p>
+<p>You may double after a loss, wait for a good moment, or bet only on Fridays. On average it is all worth nothing. A special case is to stop. A <b>stopping time</b> is a random time $\nu$ for which you know at each time $n$ whether $\nu \le n$. “Sell when the price reaches 100” is one. “Sell at the highest price” isn’t, because you only know afterwards. Take the stake 1 until $\nu$ and 0 from then on, and you see that the stopped sequence $M_{\min(n, \nu)}$ is a martingale as well.</p>
+
+<h3 data-covers="The optional stopping theorem and its assumptions">When may you stop?</h3>
+<p>So $\E[M_{\min(n, \nu)}] = \E[M_0]$ for every fixed $n$. Is $\E[M_\nu] = \E[M_0]$ then? Careful. Play a fair game until you are ahead by 1 for the first time. In one dimension the walker gets everywhere, so this will happen with probability 1. Then $M_\nu = 1$, and $M_0 = 0$. The fair game has been beaten! The trick is that you need unlimited time and unlimited credit. If you have neither, it doesn’t work.</p>
+<div class="statement">
+  <p><b>Theorem (optional stopping, Doob).</b> Let $M_n$ be a martingale and $\nu$ a stopping time. Then $\E[M_\nu] = \E[M_0]$ if one of these conditions holds:</p>
+  <ol>
+    <li>$\nu$ is never larger than some fixed number;</li>
+    <li>$\nu$ is finite with probability 1, and $|M_{\min(n, \nu)}| \le K$ for all $n$, with some fixed $K$;</li>
+    <li>$\E[\nu] < \infty$, and the steps are bounded, $|M_{n+1} - M_n| \le K$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> For 1, choose $n$ so large that $\min(n, \nu) = \nu$. For the others, $M_{\min(n, \nu)} \to M_\nu$ with probability 1. We may exchange limit and average if all of them are below a single variable with a finite mean. In 2 this is $K$. In 3 it is $|M_0| + K\nu$, because there are at most $\nu$ steps of size at most $K$.<span class="end"></span></p>
+
+<figure class="fig" data-figure="credit">
+  <div class="fig-controls"><label class="slider"><span>Credit</span> <input type="range" min="0" max="8" value="3"> <output></output></label><label class="slider"><span>Closing time</span> <input type="range" min="2" max="10" value="7"> <output></output></label><button type="button" class="button">Other evenings</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Many evenings of a fair game that stops at a profit of one, at the limit of the credit, or at closing time, and the distribution of the results."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> Everybody plays a fair game and goes home as soon as they are ahead by 1. But the credit is limited, and so is the time. Most go home happy. A few lose everything, and together they lose exactly what the others have won. Below, every result is a weight on a beam, and its area is its probability. With more credit and more time, the losers become fewer and their losses larger, but the beam is always in balance at 0.</figcaption>
+</figure>
+
+<p>Now the gambler’s ruin needs only three lines. In the fair game with $i$ coins, stop at 0 or $N$. $S_n$ stays between them, so $i = \E[S_\nu] = N \cdot h_i$. And $S_n^2 - n$ gives $i^2 = \E[S_\nu^2] - \E[\nu] = N^2h_i - \E[\nu]$, so $\E[\nu] = iN - i^2$. If the game isn’t fair, $\big(\frac qp\big)^{S_n}$ does the same work.</p>
+<p>Here is a more surprising use. A monkey types capital letters at random. How long does it take on average until it has typed ABRACADABRA?</p>
+<div class="statement">
+  <p><b>Theorem (waiting for a pattern).</b> Let letters come independently and uniformly from an alphabet of $m$ letters. The average time until a given word of $L$ letters appears for the first time is $\sum_km^k$, where the sum goes over all $k \le L$ for which the first $k$ letters of the word are the same as its last $k$ letters.<a class="cite" href="#ref-11">[11]</a></p>
+</div>
+<p><b>Proof.</b> Before each letter a new gambler arrives with 1 coin and bets it on the first letter of the word, at fair odds of $m$ to 1. Whoever wins puts everything on the second letter, and so on. Whoever loses goes home. All bets are fair, so the total winnings of the gamblers are a martingale, with bounded steps. Stop when the word is complete, at time $\nu$, which has a finite mean. By then $\nu$ gamblers have paid 1 each. Who has money now? Whoever came $k$ letters before the end has won exactly if the last $k$ letters of the word are also its first $k$, and then owns $m^k$. So $\E[\nu] = \sum m^k$.<span class="end"></span></p>
+<p>ABRACADABRA begins and ends with ABRA and with A. So the monkey needs $26^{11} + 26^4 + 26$ letters on average. And you see at once why it takes 6 flips to get HH but only 4 to get HT.</p>
+<p>Martingales have one more gift. They settle.</p>
+<div class="statement">
+  <p><b>Theorem (martingales converge).</b> Let $M_n$ be a martingale with $\E[M_n^2] \le K$ for all $n$. Then $M_n$ converges to some random variable, with probability 1 and in $L^2$.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>For $m < n$, $\E[M_mM_n] = \E\big[M_m\,\E[M_n \mid \mathcal F_m]\big] = \E[M_m^2]$. So $\E[(M_n - M_m)^2] = \E[M_n^2] - \E[M_m^2]$. The numbers $\E[M_n^2]$ grow and are bounded, so they converge, and these distances tend to 0. This is the convergence in $L^2$.</p>
+    <p>For the convergence with probability 1, we need an inequality: $P\big(\max_{m \le k \le n}|M_k - M_m| \ge \varepsilon\big) \le \frac1{\varepsilon^2}\E[(M_n - M_m)^2]$. To see it, let $\nu$ be the first $k$ with $|M_k - M_m| \ge \varepsilon$. On the event that $\nu = k$, $M_n - M_m$ is $M_k - M_m$ plus something with mean 0 given $\mathcal F_k$, so its mean square there is at least $\varepsilon^2P(\nu = k)$. Add up over $k$.</p>
+    <p>Let $n$ grow. The probability that the sequence ever moves by more than $\varepsilon$ after time $m$ is at most $\frac1{\varepsilon^2}\big(\lim_n\E[M_n^2] - \E[M_m^2]\big)$, and this tends to 0 with $m$. So with probability 1 it moves less and less, for every $\varepsilon$. It is a Cauchy sequence.<span class="end"></span></p>
+  </details>
+</div>
+<p>Note what this doesn’t say. The limit may be random. Take an urn with one red ball and one blue ball. Draw a ball, and put it back together with another one of the same colour. The share of the red balls is a martingale, so it settles. But every urn settles somewhere else, and every share between 0 and 1 is equally likely. Early accidents decide for ever. Now change the rule a little. A model learns the frequencies of some words from 100 examples, writes 100 examples of its own, and the next model learns from these. Each frequency is a martingale again, so nothing is lost <em>on average</em>. But this one can only settle where nothing is left to chance, at 0 or at 1. In the end a single word survives (Problem 12).</p>
+
+<figure class="fig" data-figure="urn">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Rule"><button type="button" data-value="urn">Urn</button><button type="button" data-value="copy">Learn from itself</button></div><button type="button" class="button">Again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The share of red over time in thirty urns, or in thirty chains of models that learn from each other, and the distribution of the shares at the end."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> Thirty runs of the same fair game. On the right is the distribution at the end, from many more runs. In both cases the average stays where it was, at one half. In the urns every run settles, each one somewhere else. In the second game, each generation learns from 100 examples of the last one. All runs end at 0 or 1, and the variety is gone.</figcaption>
+</figure>
+
+<h2 id="brownian-motion">Brownian motion</h2>
+<p>Let the walker’s steps become smaller and smaller, and more and more frequent. What remains in the end is the most important random function there is. It describes pollen in water, noise in circuits, prices, and the way in which a diffusion model destroys an image.</p>
+
+<h3 data-covers="Brownian motion and quadratic variation">Infinitely many tiny steps</h3>
+<p>Let the walker go up or down by $\delta$ every $h$ seconds. After a time $t$ there have been $\frac th$ steps, so the variance is $\frac th\delta^2$. If this is to have a limit, $\delta$ must be $\sqrt h$. In a hundredth of the time the walker covers a tenth of the way, and not a hundredth. By the central limit theorem the position at time $t$ becomes $N(0, t)$.</p>
+<div class="statement">
+  <p><b>Definition (Brownian motion).</b> $W_t$ for $t \ge 0$ is a <b>Brownian motion</b> or <b>Wiener process</b> if $W_0 = 0$, if the changes over intervals without common parts are independent, if $W_t - W_s$ is $N(0, t - s)$ for $s < t$, and if the paths are continuous.</p>
+</div>
+<div class="statement">
+  <p><b>Theorem (Wiener, 1923).</b> There is such a process.</p>
+  <details>
+    <summary>Proof (Lévy)</summary>
+    <p>It is enough to construct it on $[0, 1]$. Begin with $W_0 = 0$ and a standard normal $W_1$, and connect them by a straight line. Then refine. If $W$ is known at the multiples of $2^{-n}$, put each new point in the middle at the average of its two neighbours, plus $2^{-(n+2)/2}$ times a new standard normal number, and connect all points by straight lines.</p>
+    <p>The changes have the right distribution. If $W_t - W_s$ is $N(0, d)$ with $d = 2^{-n}$, the two halves are $\frac{W_t - W_s}2 \pm Z$, where $Z$ has the variance $\frac d4$. Each of them has the variance $\frac d4 + \frac d4 = \frac d2$, and their covariance is $\frac d4 - \frac d4 = 0$. So they are independent, as they are normal together.</p>
+    <p>The lines converge uniformly. In step $n$ the function changes by at most $2^{-(n+2)/2}$ times the largest of $2^n$ standard normal numbers in size. The probability that this is above $2\sqrt n$ is at most $2^n \cdot 2e^{-2n}$, and these numbers have a finite sum. So by Borel–Cantelli, with probability 1 it happens only finitely often. From then on the changes are at most $\sqrt n\,2^{-n/2}$, and they have a finite sum too. So the functions converge uniformly, and the limit is continuous. The changes between all other times are limits of those between multiples of $2^{-n}$, so they have the right distribution as well.<span class="end"></span></p>
+  </details>
+</div>
+<p>A theorem of Donsker says that every random walk whose steps have mean 0 and a finite variance looks like this from far away. This is one of the three facts that are only quoted here.<a class="cite" href="#ref-12">[12]</a> And the proof shows how to draw such a path: always refine, and never stop. For Brownian motion looks the same at every magnification. If $W_t$ is one, then so is $\frac1cW_{c^2t}$. So no piece of it is ever smooth.</p>
+<div class="statement">
+  <p><b>Theorem (quadratic variation).</b> Cut $[0, t]$ into pieces, and let the length of the longest one tend to 0. Then the sum of the squared changes, $\sum_i(W_{t_{i+1}} - W_{t_i})^2$, tends to $t$ in $L^2$.</p>
+</div>
+<p><b>Proof.</b> Let $d_i$ be the lengths of the pieces. The sum has the mean $\sum d_i = t$. The square of a normal variable with variance $d$ has the variance $2d^2$. So the variance of the sum is $2\sum d_i^2 \le 2t\max_id_i$, and it tends to 0.<span class="end"></span></p>
+<p>For a smooth function this sum tends to 0, because the squares of small changes are much smaller than the changes. Here they aren’t. A change over a time $dt$ is of the size $\sqrt{dt}$, and its square is of the size $dt$. You can remember it as $(dW)^2 = dt$. The left side is random, and the right side isn’t. All the noise averages out. This single line is what makes the calculus of random functions different from the usual one.</p>
+
+<figure class="fig" data-figure="tiny">
+  <div class="fig-controls"><label class="slider"><span>Pieces</span> <input type="range" min="0" max="13" value="4"> <output></output></label><div class="seg" role="radiogroup" aria-label="Function"><button type="button" data-value="brown">Brownian</button><button type="button" data-value="smooth">Smooth</button></div><button type="button" class="button">Another path</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A Brownian path drawn with more and more pieces, and the sum of the changes and of the squared changes for every number of pieces."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> The same path, measured with more and more pieces. Every refinement finds new wiggles between the old points. Below are the sum of the changes in size (amber) and the sum of their squares (blue), for all numbers of pieces. For Brownian motion the length grows without a limit, and the sum of the squares settles at the time that has passed. For a smooth function the length settles, and the squares vanish.</figcaption>
+</figure>
+
+<h3 data-covers="Itô’s lemma for stochastic differential equations">A new chain rule</h3>
+<p>We would like to write equations of the form $dX = a\,dt + b\,dW$: in a short time, $X$ moves by $a\,dt$ in a direction that is known, and by a random push of the size $b\sqrt{dt}$. What does this mean, if $W$ has no derivative anywhere? Add up the pushes.</p>
+<div class="statement">
+  <p><b>Definition (Itô integral).</b> Let $H_t$ be known at time $t$, with $\E\int_0^TH_t^2\,dt < \infty$. Then $\int_0^TH\,dW$ is the limit in $L^2$ of the sums $\sum_iH_{t_i}(W_{t_{i+1}} - W_{t_i})$, where $H$ is constant on the pieces, or is replaced by functions of this kind that come closer and closer to it.<a class="cite" href="#ref-13">[13]</a></p>
+</div>
+<div class="statement">
+  <p><b>Theorem (Itô’s isometry).</b> $\E\big[\int_0^TH\,dW\big] = 0$ and $\E\big[\big(\int_0^TH\,dW\big)^2\big] = \E\big[\int_0^TH_t^2\,dt\big]$.</p>
+</div>
+<p><b>Proof.</b> For functions that are constant on pieces, each term is a stake times a fair step. $H_{t_i}$ is known before the step. So every term has the mean 0, and the product of two different terms too, since the later step is still fair when everything else is known. The squares give $\E[H_{t_i}^2](t_{i+1} - t_i)$. So the map from $H$ to the integral keeps distances. If a sequence of such functions converges to $H$, the integrals therefore converge as well, and the limit has the same properties. (That there is always such a sequence is the second fact that is only quoted.)<a class="cite" href="#ref-14">[14]</a><span class="end"></span></p>
+<p>So an Itô integral is what you win if you bet $H_t$ on every tiny step of a fair game. The stake has to be chosen <em>before</em> the step. That matters more than you may think. Try $\int_0^tW\,dW$. The usual calculus says $\frac{W_t^2}2$. Now $W_{t_i}(W_{t_{i+1}} - W_{t_i}) = \frac12(W_{t_{i+1}}^2 - W_{t_i}^2) - \frac12(W_{t_{i+1}} - W_{t_i})^2$. Add up. The first part gives $\frac12W_t^2$ and the second one $-\frac t2$. So $\int_0^tW\,dW = \frac{W_t^2 - t}2$. The new term is the quadratic variation. It has to be there, because a fair game must have the mean 0.</p>
+
+<figure class="fig" data-figure="endpoints">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Where the stake is taken from"><button type="button" data-value="left">Left end</button><button type="button" data-value="middle">Middle</button><button type="button" data-value="right">Right end</button></div><label class="slider"><span>Pieces</span> <input type="range" min="1" max="10" value="5"> <output></output></label><button type="button" class="button">Another path</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A Brownian path with rectangles whose heights are taken from the left end, the middle or the right end of each piece, and the distribution of the sum minus half the square."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> The sums for $\int_0^1W\,dW$. The stake is the value of $W$ at the left end, in the middle, or at the right end of each piece. For smooth functions this makes no difference in the limit. Here it does. Below is the sum minus $\frac12W_1^2$ over many paths. It settles at $-\frac12$, 0 or $\frac12$. Only the left end is a bet that one can place without looking into the future.</figcaption>
+</figure>
+
+<div class="statement">
+  <p><b>Theorem (Itô’s lemma).</b> Let $dX_t = a_t\,dt + b_t\,dW_t$, and let $f(t, x)$ have continuous derivatives, one in $t$ and two in $x$. Then</p>
+  $$df(t, X_t) = \Big(\pd ft + a_t\pd fx + \frac{b_t^2}2\,\pd{^2f}{x^2}\Big)dt + b_t\pd fx\,dW_t.$$
+  <details>
+    <summary>Proof</summary>
+    <p>Let $f$ have bounded derivatives, one more than required, and let $a$ and $b$ be constant on pieces and bounded. The general case follows by approximation. It is enough to look at a stretch where $a$ and $b$ are constant. Cut it into $n$ pieces of length $h$ and expand $f$ over each of them, with $\Delta X = ah + b\Delta W$:</p>
+    $$\Delta f = \pd ft h + \pd fx(ah + b\Delta W) + \frac12\pd{^2f}{x^2}(ah + b\Delta W)^2 + \text{rest}.$$
+    <p>Each of the terms of the rest is at most a constant times $h^2$, $h|\Delta W|$ or $|\Delta X|^3$. Their averages are of the size $h^{3/2}$, and there are $\frac Th$ of them, so the rest tends to 0. In the square, $a^2h^2$ and $2abh\Delta W$ vanish for the same reason. What remains is $\frac{b^2}2\sum f_{xx}(\Delta W)^2$. Replace $(\Delta W)^2$ by $h$. The difference is $\sum f_{xx}\big((\Delta W)^2 - h\big)$. Its terms have the mean 0, given the past, so they are uncorrelated, and each has a mean square of at most a constant times $h^2$. So the mean square of the sum is of the size $h$ and tends to 0. The other sums tend to the integrals.<span class="end"></span></p>
+  </details>
+</div>
+<p>It is the usual chain rule and one more term, $\frac{b^2}2f''$, from $(dW)^2 = dt$. If $f$ is curved, noise alone makes its average move. That is Jensen’s inequality, once in every instant. Take a price that changes by a random percentage, $dS = \mu S\,dt + \sigma S\,dW$. With $f = \log S$ you get $d\log S = \big(\mu - \frac{\sigma^2}2\big)dt + \sigma\,dW$. So $S_t = S_0\,e^{(\mu - \sigma^2/2)t + \sigma W_t}$. The average grows like $e^{\mu t}$, but the typical path only like $e^{(\mu - \sigma^2/2)t}$. You have seen this in the chapter on <a href="../probability/">Probability</a>, where the average player got rich and nearly all players lost.</p>
+<p>What does a whole cloud of walkers do? Its density follows an equation without any chance in it.</p>
+<div class="statement">
+  <p><b>Theorem (Fokker and Planck).</b> Let $dX = a(t, X)\,dt + b(t)\,dW$, and let $X_t$ have a smooth density $p(t, x)$ that falls quickly at infinity. Then</p>
+  $$\pd pt = -\pd{(a\,p)}x + \frac{b^2}2\,\pd{^2p}{x^2}.$$
+</div>
+<p><b>Proof.</b> Take any smooth $f$ that is 0 outside of a bounded interval. By Itô’s lemma, and since the integral with $dW$ has the mean 0, $\frac{d}{dt}\E[f(X_t)] = \E\big[a f' + \frac{b^2}2f''\big]$. Write both sides as integrals with $p$, and move the derivatives from $f$ to $p$ by integrating by parts: $\int f\,\pd pt\,dx = \int f\,\big(-\pd{(ap)}x + \frac{b^2}2\pd{^2p}{x^2}\big)dx$. This holds for every $f$, so the two factors are equal.<span class="end"></span></p>
+<p>The first term carries the cloud along, and the second one spreads it. Without drift it is the heat equation.</p>
+
+<h3 data-covers="The Ornstein–Uhlenbeck process">Pulled back home</h3>
+<p>Brownian motion runs away. Give it a home, with a pull that grows with the distance.</p>
+<div class="statement">
+  <p><b>Theorem (Ornstein and Uhlenbeck).</b> The equation $dX = -\theta X\,dt + \sigma\,dW$ with $\theta > 0$ has the solution $X_t = X_0e^{-\theta t} + \sigma\int_0^te^{-\theta(t - s)}\,dW_s$. For a fixed start $x$, $X_t$ is normal with the mean $xe^{-\theta t}$ and the variance $\frac{\sigma^2}{2\theta}(1 - e^{-2\theta t})$. It forgets the start and tends to $N\big(0, \frac{\sigma^2}{2\theta}\big)$. If it starts with this distribution, it is stationary with the autocorrelation $e^{-\theta|h|}$. Looked at only at the times $0, \Delta, 2\Delta, \dots$, it is an AR(1) process with $\varphi = e^{-\theta\Delta}$.</p>
+</div>
+<p><b>Proof.</b> By Itô’s lemma, $d(e^{\theta t}X_t) = \theta e^{\theta t}X_t\,dt + e^{\theta t}(-\theta X_t\,dt + \sigma\,dW_t) = \sigma e^{\theta t}\,dW_t$. Integrate and divide by $e^{\theta t}$. The integral of a function that isn’t random is a limit of sums of independent normal variables, so it is normal. By the isometry its variance is $\sigma^2\int_0^te^{-2\theta(t - s)}\,ds$. From $t$ to $t + \Delta$ the same formula says $X_{t + \Delta} = e^{-\theta\Delta}X_t$ plus something new and independent. This gives the last claim, and the autocorrelation.<span class="end"></span></p>
+<p>This process is behind the diffusion models. Take an image, and let every pixel follow it with $\sigma^2 = 2\theta$. After a time $t$ the image has shrunk by $e^{-\theta t}$, noise with the variance $1 - e^{-2\theta t}$ has been added, and in the end only noise is left. In one step you can jump to every time, because the distribution of $X_t$ is known exactly. That is the first half of the idea. The second half is that the film can be played backwards.</p>
+<div class="statement">
+  <p><b>Theorem (running back, Anderson 1982).</b> Let $dX = a(t, X)\,dt + b(t)\,dW$ for $0 \le t \le T$, with the densities $p(t, x) > 0$. Start $Y$ at $s = 0$ with the density $p(T, \cdot)$, write $t = T - s$, and let</p>
+  $$dY = \Big(-a(t, Y) + b(t)^2\,\pd{}x\log p(t, Y)\Big)ds + b(t)\,dW.$$
+  <p>Then $Y$ has the density $p(T - s, \cdot)$ at every time $s$.<a class="cite" href="#ref-15">[15]</a></p>
+</div>
+<p><b>Proof.</b> We check that $r(s, x) = p(T - s, x)$ satisfies the equation of Fokker and Planck for $Y$. Its drift times $r$ is $-ap + b^2\pd px$, since $p\,\pd{}x\log p = \pd px$. So the right side is $\pd{(ap)}x - b^2\pd{^2p}{x^2} + \frac{b^2}2\pd{^2p}{x^2} = \pd{(ap)}x - \frac{b^2}2\pd{^2p}{x^2}$. That is $-\pd pt$, which is $\pd rs$. (That the equation determines the density, for well-behaved $a$ and $b$, is the third fact that is only quoted.)<span class="end"></span></p>
+<p>To go back, you need only one thing that you don’t have, the slope of $\log p(t, x)$. This is the <b>score</b> of the noisy data, and a network can learn it, since it is what the best denoiser says. You know this from the formula of Tweedie. This is how images are made from noise.<a class="cite" href="#ref-16">[16]</a></p>
+
+<figure class="fig" data-figure="noising">
+  <div class="fig-controls"><button type="button" class="button">Forwards</button><button type="button" class="button">Backwards</button><label class="slider"><span>Time</span> <input type="range" min="0" max="100" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Many particles with a distribution of three peaks that dissolve into a bell under a pull and noise, and then run back to the three peaks along the slope of the logarithm of the density."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> Four hundred particles start in three heaps. Forwards, each of them is pulled to the middle and shaken, until nothing but a bell is left. Then press “Backwards”. The particles are shaken just as much, but now they also feel the slope of $\log p$. The heaps come back, although no particle remembers where it was. Compare the colours, which show the heap from which each one started.</figcaption>
+</figure>
+
+<h3 data-covers="Euler–Maruyama simulation of stochastic processes">On the computer</h3>
+<p>Few of these equations can be solved by a formula. But all can be simulated. Take small steps:</p>
+$$\hat X_{k+1} = \hat X_k + a(\hat X_k)\,h + b(\hat X_k)\sqrt h\,\xi_k, \qquad \xi_k \text{ independent and } N(0, 1).$$
+<p>This is the method of Euler and Maruyama. Note the $\sqrt h$. Forgetting it is the most common mistake.</p>
+<div class="statement">
+  <p><b>Theorem (how good it is).</b> Let $|a(x) - a(y)|$ and $|b(x) - b(y)|$ be at most $K|x - y|$. Let $X$ be the solution of $dX = a(X)\,dt + b(X)\,dW$, and $\hat X$ the simulation with the same $W$ and the same start. Then $\E\big[(X_T - \hat X_T)^2\big] \le Ch$, with a $C$ that doesn’t depend on $h$. So the typical error is of the size $\sqrt h$.<a class="cite" href="#ref-17">[17]</a></p>
+  <details>
+    <summary>Proof</summary>
+    <p>Between the grid points let $\hat X$ run on with constant $a$ and $b$, so that $\hat X_t = X_0 + \int_0^ta(\hat X_{[s]})\,ds + \int_0^tb(\hat X_{[s]})\,dW_s$, where $[s]$ is the last grid point before $s$. Let $e(t) = \E[(X_t - \hat X_t)^2]$. By $(u + v)^2 \le 2u^2 + 2v^2$, Cauchy–Schwarz for the first integral and the isometry for the second one,</p>
+    $$e(t) \le 2T\int_0^t\E\big[(a(X_s) - a(\hat X_{[s]}))^2\big]ds + 2\int_0^t\E\big[(b(X_s) - b(\hat X_{[s]}))^2\big]ds.$$
+    <p>This is at most $2(T + 1)K^2\int_0^t\E[(X_s - \hat X_{[s]})^2]\,ds$. Now $\E[(X_s - \hat X_{[s]})^2] \le 2e(s) + 2\,\E[(\hat X_s - \hat X_{[s]})^2]$. The last average is at most a constant times $h$, since in a time below $h$ the simulation moves by $a \cdot h$ and by a normal step of variance $b^2h$. (That $\E[\hat X_{[s]}^2]$ stays bounded follows in the same way.) So $e(t) \le C_1h + C_2\int_0^te(s)\,ds$. By Gronwall’s inequality $e(t) \le C_1h\,e^{C_2t}$.<span class="end"></span></p>
+  </details>
+</div>
+<p>If $b$ is constant and $a$ is smooth, the error is even of the size $h$. For then each step is wrong by something of the size $h\sqrt h$ that has the mean 0, up to $h^2$. Of $\frac Th$ such errors only about $\sqrt{T/h}$ count, and $\sqrt{T/h} \cdot h\sqrt h$ is of the size $h$. And if you only want averages, and not single paths, the error is of the size $h$ in general, because the average of a step is only wrong by $h^2$. But a small error in every step can still change where the walker lives in the long run. The most important example is <b>Langevin dynamics</b>, $dX = -U'(X)\,dt + \sqrt2\,dW$: roll downhill, and let yourself be shaken. By the equation of Fokker and Planck, its stationary density is $p = \frac1Ze^{-U}$, because then $U'p + \pd px = 0$. So whoever can compute slopes can sample from $p$. But with steps of size $h$ you get another distribution. For $U = \frac{x^2}2$ the simulation is an AR(1) process, and its variance is $\frac{1}{1 - h/2}$ instead of 1. With $h = 0.1$ it is 5% too large, and with $h > 2$ it explodes (Problem 22).</p>
+
+<figure class="fig" data-figure="euler">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Equation"><button type="button" data-value="price">A price</button><button type="button" data-value="home">Pulled home</button><button type="button" data-value="wells">Two valleys</button></div><label class="slider"><span>Step $h$</span> <input type="range" min="0" max="8" value="4"> <output></output></label><button type="button" class="button">Another path</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A path of a stochastic differential equation and its simulation with large steps, and the typical error at the end for every step size on logarithmic scales."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 20.</b> The thin line is the true path, computed with very small steps. The amber one uses the same noise with steps of size $h$. Below is the typical error at the end against $h$, on logarithmic scales. For the price it falls like $\sqrt h$, with the slope one half. In the other two cases the noise doesn’t depend on the place, and the slope is one.</figcaption>
+</figure>
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="markov-chains">
+    <summary>What does the Markov property say? Is it a strong assumption?</summary>
+    <p>Given the present state, the past doesn’t matter for the future. It isn’t strong, because you may put as much of the past into the state as you need. The price is the number of states.</p>
+  </details>
+  <details data-about="markov-chains">
+    <summary>What do you get if you multiply $P$ by a row vector from the left, and by a column vector from the right?</summary>
+    <p>$\mu P$ is the distribution one step later. $Pf$ is the average of $f$ one step later, for each start.</p>
+  </details>
+  <details data-about="markov-chains">
+    <summary>When is a state recurrent? Which random walks come home?</summary>
+    <p>If the walker returns with probability 1, or equivalently if $\sum_np^{(n)}_{ii} = \infty$. The simple walk on a grid does so in one and two dimensions, but not in three.</p>
+  </details>
+  <details data-about="markov-chains">
+    <summary>What is a stationary distribution, and what are its two meanings?</summary>
+    <p>$\pi P = \pi$. $\pi_i$ is the share of the time that the walker spends at $i$, and $\frac{1}{\pi_i}$ is the average time between two visits.</p>
+  </details>
+  <details data-about="markov-chains">
+    <summary>Under which conditions does $P^n$ tend to $\pi$ in every row? What is the idea of the proof?</summary>
+    <p>Finitely many states, all connected, and no period. Let two walkers run until they meet. From then on they are the same.</p>
+  </details>
+  <details data-about="markov-chains">
+    <summary>What is detailed balance? What is $\pi$ for a random walk on a graph?</summary>
+    <p>$\pi_ip_{ij} = \pi_jp_{ji}$, so the film looks the same backwards. On a graph, $\pi_i$ is proportional to the number of edges, or to their total weight.</p>
+  </details>
+  <details data-about="hitting-and-mixing">
+    <summary>How do you find the probability to reach $A$ before $B$?</summary>
+    <p>Take one step. The unknown probabilities satisfy $h_i = \sum_jp_{ij}h_j$, with $h = 1$ on $A$ and $h = 0$ on $B$.</p>
+  </details>
+  <details data-about="hitting-and-mixing">
+    <summary>A fair game, $i$ coins, the goal $N$. What are the chance and the average duration?</summary>
+    <p>$\frac iN$ and $i(N - i)$.</p>
+  </details>
+  <details data-about="hitting-and-mixing">
+    <summary>What does the fundamental matrix $(I - Q)^{-1}$ tell you?</summary>
+    <p>The average number of visits to every state before the end. Its row sums are the average times until the end.</p>
+  </details>
+  <details data-about="hitting-and-mixing">
+    <summary>What is PageRank, and why is it computed so quickly?</summary>
+    <p>The share of the time that a random surfer spends on a page, who jumps somewhere else with probability $1 - \alpha$. The error shrinks by the factor $\alpha$ in each step, however large the web is.</p>
+  </details>
+  <details data-about="hitting-and-mixing">
+    <summary>What decides how fast a reversible chain forgets its start? What makes it slow?</summary>
+    <p>The spectral gap, the distance of the second largest eigenvalue in size from 1. The time is about one over the gap. A narrow door between two parts makes it small.</p>
+  </details>
+  <details data-about="arrivals">
+    <summary>Describe a Poisson process in three ways.</summary>
+    <p>Independent Poisson numbers in separate intervals. Independent exponential gaps. In every short time $h$ a point with probability $\lambda h$, whatever has happened before.</p>
+  </details>
+  <details data-about="arrivals">
+    <summary>What happens if you colour the points of a Poisson process at random?</summary>
+    <p>The colours are independent Poisson processes, with the rates $p\lambda$ and $(1 - p)\lambda$.</p>
+  </details>
+  <details data-about="arrivals">
+    <summary>What is a generator, and how do you get the probabilities from it?</summary>
+    <p>The matrix $Q$ of the rates, with rows that add up to 0. $P(t) = e^{tQ}$, and $\pi$ is stationary if $\pi Q = 0$.</p>
+  </details>
+  <details data-about="arrivals">
+    <summary>How long is a queue on average, if the server is busy for the share $\rho$ of the time? What does Little’s law say?</summary>
+    <p>$\frac{\rho}{1 - \rho}$. The average number in a system is the arrival rate times the average time spent in it, $L = \lambda W$.</p>
+  </details>
+  <details data-about="time-series">
+    <summary>How many independent values are $n$ values of a stationary series worth?</summary>
+    <p>$\frac n\tau$ with $\tau = 1 + 2\sum_{h \ge 1}\rho(h)$. For an AR(1) process $\tau = \frac{1 + \varphi}{1 - \varphi}$.</p>
+  </details>
+  <details data-about="time-series">
+    <summary>How do you tell an AR process from an MA process?</summary>
+    <p>The autocorrelations of an AR process fade like powers. Those of an MA process of order $q$ are 0 after $q$ steps.</p>
+  </details>
+  <details data-about="time-series">
+    <summary>Why should you look at differences if a series drifts about?</summary>
+    <p>A random walk isn’t stationary. Two of them that have nothing to do with each other look related in most cases, and more data makes it worse.</p>
+  </details>
+  <details data-about="martingales">
+    <summary>What is a martingale? Give three examples.</summary>
+    <p>A sequence whose best forecast is its present value. A fair random walk, a likelihood ratio, and the best guess of some $X$ with more and more information.</p>
+  </details>
+  <details data-about="martingales">
+    <summary>When is $\E[M_\nu] = \E[M_0]$? Where does it fail?</summary>
+    <p>If $\nu$ is bounded, or $M$ is bounded up to $\nu$, or $\nu$ has a finite mean and the steps are bounded. It fails if you play a fair game until you are ahead by 1, with unlimited time and credit.</p>
+  </details>
+  <details data-about="martingales">
+    <summary>What happens to a martingale with bounded squares in the long run?</summary>
+    <p>It converges, but the limit may be random. The share of red in an urn settles at a different value in every run.</p>
+  </details>
+  <details data-about="brownian-motion">
+    <summary>Why is a step of Brownian motion of the size $\sqrt{dt}$? What is its quadratic variation?</summary>
+    <p>Variances add up, so the variance after a time $t$ is $t$. The sum of the squared changes over $[0, t]$ tends to $t$, without any randomness: $(dW)^2 = dt$.</p>
+  </details>
+  <details data-about="brownian-motion">
+    <summary>What does Itô’s lemma add to the chain rule?</summary>
+    <p>The term $\frac{b^2}2f''\,dt$. If $f$ is curved, the noise alone moves its average.</p>
+  </details>
+  <details data-about="brownian-motion">
+    <summary>What does the equation of Fokker and Planck describe?</summary>
+    <p>How the density of a cloud of random walkers changes. The drift carries it along, and the noise spreads it.</p>
+  </details>
+  <details data-about="brownian-motion">
+    <summary>What is an Ornstein–Uhlenbeck process, and what does it have to do with diffusion models?</summary>
+    <p>Noise with a pull towards home. It turns every distribution into a bell, and one can jump to every time directly. That is how a diffusion model destroys an image.</p>
+  </details>
+  <details data-about="brownian-motion">
+    <summary>What do you need to run such a process backwards?</summary>
+    <p>The score, the slope of $\log p(t, x)$. It is added to the reversed drift, multiplied by $b^2$.</p>
+  </details>
+  <details data-about="brownian-motion">
+    <summary>Write down one step of the method of Euler and Maruyama.</summary>
+    <p>$x + a(x)\,h + b(x)\sqrt h\,\xi$ with a standard normal $\xi$. The typical error of a path is of the size $\sqrt h$, or $h$ if $b$ is constant.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Work with paper first, and with a computer where the problem asks for it. The ones marked “in practice” come from situations you can run into.</p>
+
+<h3>Easy</h3>
+<p>You can do these in your head, or nearly.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>In a Markov chain, $X_{n+1}$ is independent of $X_{n-1}$.</li>
+    <li>A finite chain always has a stationary distribution.</li>
+    <li>If $\pi$ is stationary, then $P^n$ tends to it from every start.</li>
+    <li>A drunk person in an endless flat city comes home some day.</li>
+    <li>If the average number of requests is below the capacity, there is no queue.</li>
+    <li>If $M_n$ is a martingale, then $\E[M_\nu] = \E[M_0]$ for every stopping time.</li>
+    <li>A continuous function has a derivative somewhere.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>False. It is independent of it <em>given</em> $X_n$.</li>
+      <li>True. The walker ends in some closed class, and each of those has one. If there are several, there are several stationary distributions.</li>
+      <li>False. The chain may have a period or several closed classes.</li>
+      <li>True, by Pólya. But the average time is infinite.</li>
+      <li>False. The queue comes from the accidents, and it has $\frac{\rho}{1 - \rho}$ customers on average.</li>
+      <li>False. One needs a condition, such as a bounded time.</li>
+      <li>False. With probability 1, Brownian motion has none anywhere. For if it had one at $s$, then near $s$ three neighbouring changes over a time $\frac1n$ would all be of the size $\frac1n$. Each of them is so small only with a probability of the size $\frac1{\sqrt n}$. For all $n$ places together this makes $n \cdot n^{-3/2}$, and it tends to 0.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. Up and down <span>in practice</span></h4>
+  <p>A server that is up goes down within the next minute with probability $a = 0.01$. A server that is down comes back within the next minute with probability $b = 0.2$.</p>
+  <ol>
+    <li>For which share of the time is it up?</li>
+    <li>It is down now. Show that the probability that it is down after $n$ minutes is $\frac{a}{a + b} + \frac{b}{a + b}(1 - a - b)^n$.</li>
+    <li>How long is a failure on average, and how long is the time between two of them?</li>
+    <li>You have three independent servers of this kind, and you need one of them. How often are all three down?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> In balance $\pi_{\text{up}}\,a = \pi_{\text{down}}\,b$. So $\pi_{\text{up}} = \frac{b}{a + b} = \frac{0.2}{0.21} = 95.2\%$.</p>
+    <p><b>b.</b> Let $d_n$ be this probability. One step gives $d_{n+1} = d_n(1 - b) + (1 - d_n)\,a = a + (1 - a - b)\,d_n$. So the distance to $\frac{a}{a + b}$ is multiplied by $1 - a - b = 0.79$ in each step, and it begins with $1 - \frac{a}{a + b}$.</p>
+    <p><b>c.</b> $\frac1b = 5$ minutes and $\frac1a = 100$ minutes.</p>
+    <p><b>d.</b> $0.048^3 = 0.01\%$ of the time, or about an hour in a year. But only if they are independent. A failure of the network hits all three.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Read the matrix</h4>
+  $$P = \begin{pmatrix}0.5 & 0.5 & 0 & 0 & 0\\0.3 & 0.7 & 0 & 0 & 0\\0.2 & 0 & 0.3 & 0.5 & 0\\0 & 0 & 0 & 0 & 1\\0 & 0 & 0 & 1 & 0\end{pmatrix}$$
+  <ol>
+    <li>Find the classes. Which are closed, and which states are recurrent?</li>
+    <li>Which period does each class have?</li>
+    <li>The walker starts in state 3. What happens in the long run? To which rows of $P^n$ does the theorem on forgetting apply?</li>
+    <li>Find all stationary distributions.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\{1, 2\}$ and $\{4, 5\}$ are closed, and their states are recurrent. $\{3\}$ is not closed, and 3 is transient.</p>
+    <p><b>b.</b> 1, 1 and 2, in the order $\{1, 2\}$, $\{3\}$, $\{4, 5\}$. The walker can only be back at 4 after an even number of steps.</p>
+    <p><b>c.</b> With probability $\frac{0.2}{0.7} = \frac27$ it ends in the first class, otherwise in the last one, where it jumps to and fro for ever. The theorem applies to the first two rows, which tend to $\big(\frac38, \frac58, 0, 0, 0\big)$. The others don’t converge.</p>
+    <p><b>d.</b> All mixtures of $\big(\frac38, \frac58, 0, 0, 0\big)$ and $\big(0, 0, 0, \frac12, \frac12\big)$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. Round trips on a chessboard</h4>
+  <p>A piece starts in the corner of an empty board and makes random moves, each possible one with the same probability.</p>
+  <ol>
+    <li>How many moves does a king need on average to come back? A rook? A bishop?</li>
+    <li>Which of the pieces king, rook, bishop and knight has a period, and for which one is the chain not irreducible?</li>
+    <li>A knight has made a million moves. What is the probability that it is in its corner now?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Count the moves of all squares. King: 4 corners with 3, 24 squares at the edge with 5, 36 others with 8, together 420, so $\frac{420}3 = 140$. Rook: 14 from everywhere, so 64. Bishop: it stays on its colour. These 32 squares have 280 moves together, and the corner has 7, so 40.</p>
+    <p><b>b.</b> The knight changes the colour of its square with every move, so it has the period 2. The bishop can’t get to the other colour, so with all 64 squares the chain has two classes.</p>
+    <p><b>c.</b> A million is even, so the knight is on one of the 32 squares of its own colour. Looked at only at even times it forgets its start, and the probability is $2 \cdot \frac{2}{336} = \frac1{84}$. At odd times it is 0.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. Ask twice <span>in practice</span></h4>
+  <p>The answer of a server takes an exponential time with a mean of 100 milliseconds.</p>
+  <ol>
+    <li>You send every request to two servers and take the first answer. How long do you wait on average?</li>
+    <li>That doubles the load. So you send the second request only if there is no answer after 100 milliseconds. How often does this happen, and how long do you wait on average?</li>
+    <li>What do you really gain, if the times are not exponential but have a long tail?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The first of two exponential times with rate $\frac{1}{100}$ has the rate $\frac{2}{100}$. So 50 milliseconds.</p>
+    <p><b>b.</b> With probability $e^{-1} = 37\%$. Until then you wait $100(1 - e^{-1}) = 63$ milliseconds on average, and afterwards, since the first server has no memory, 50 more. Together $63 + 0.37 \cdot 50 = 82$. For 37% more load you save 18%.</p>
+    <p><b>c.</b> Much more. An exponential time is no worse after 100 milliseconds than at the beginning. With a long tail, a request that has already taken long will probably take much longer, and a second one starts anew. So one sends a second request after, say, the 95% quantile. It costs 5% more load, and cuts off most of the tail.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. A minute at the server <span>in practice</span></h4>
+  <p>Requests come as a Poisson process with 300 per minute, and 4% of them are long, independently of everything.</p>
+  <ol>
+    <li>What is the probability that no long request comes in the next 10 seconds?</li>
+    <li>In the last minute there were 5 long ones. What is the probability that all of them came in the first half?</li>
+    <li>How many requests per second must the server be able to take, so that there are more in only one second out of a thousand?</li>
+    <li>The logs show an average of 5 requests per second with a variance of 20. What does this tell you?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The long ones are a Poisson process with 12 per minute, so 2 in 10 seconds. $e^{-2} = 13.5\%$.</p>
+    <p><b>b.</b> Given their number, their times are independent and uniform. $2^{-5} = 3\%$.</p>
+    <p><b>c.</b> The number per second is Poisson with mean 5. $P(N > 12) = 0.2\%$ and $P(N > 13) = 0.07\%$. So 13.</p>
+    <p><b>d.</b> For a Poisson process the variance would be 5. The requests come in bursts, for example because one click starts several of them, or because clients try again after an error. The answer to part c is then far too small.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. How many values are these? <span>in practice</span></h4>
+  <p>The loss is logged after each step. In the last 10,000 steps it goes up and down around 2.31, with a standard deviation of 0.05. Neighbouring values have the correlation 0.98, and this falls geometrically with the distance.</p>
+  <ol>
+    <li>What is the standard error of the average?</li>
+    <li>Somebody only keeps every hundredth value, “so that they are independent”. How much worse does the average get?</li>
+    <li>How could you estimate the standard error without a model, from the 10,000 values alone?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\tau = \frac{1.98}{0.02} = 99$. So there are about 101 effective values, and the standard error is $\frac{0.05}{\sqrt{101}} = 0.005$, not 0.0005.</p>
+    <p><b>b.</b> The hundred values that are left have the correlation $0.98^{100} = 0.13$. So $\tau = \frac{1.13}{0.87} = 1.3$, and they are worth 77. The standard error rises to 0.0057. Throwing data away never helps, but here it costs little, and it saves a lot of space.</p>
+    <p><b>c.</b> Cut the sequence into 20 blocks of 500 values. The blocks are much longer than $\tau$, so their averages are nearly independent. The standard deviation of these 20 averages, divided by $\sqrt{20}$, is the standard error.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. Is it a martingale?</h4>
+  <p>$S_n$ is a fair random walk with steps of ±1, and $S_0 = 0$. Which of these are martingales?</p>
+  <ol>
+    <li>$S_n^2$</li>
+    <li>$S_n^3 - 3nS_n$</li>
+    <li>the largest value so far, $\max_{k \le n}S_k$</li>
+    <li>$(-1)^n\cos(\pi S_n)$</li>
+    <li>the number of bits that a perfect compressor will still need on average for the rest of a text, after you have read $n$ letters</li>
+    <li>the probability, given the first $n$ cards of a shuffled deck, that the last card is red</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>No. Its average grows by 1 in each step.</li>
+      <li>Yes. $\E[(S \pm 1)^3] = S^3 + 3S$, and $\E[3(n + 1)(S \pm 1)] = 3(n + 1)S$. The difference is $S^3 - 3nS$.</li>
+      <li>No. It never falls, and sometimes it rises.</li>
+      <li>Yes, in a boring way. $\cos(\pi S_n) = (-1)^{S_n} = (-1)^n$, so it is always 1.</li>
+      <li>No. It falls as you read. But if you add the bits that the letters so far have cost, it is one, because this is the best guess of the total.</li>
+      <li>Yes. It is the best guess of a fixed random variable. It is also the share of red among the cards that are left. So you can’t win at “say stop, and bet that the next card is red”.</li>
+    </ol>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>A few lines each, and one real idea.</p>
+
+<div class="problem">
+  <h4>9. Every class at least once <span>in practice</span></h4>
+  <p>You draw examples at random from $m$ classes, each equally likely, until you have seen every class.</p>
+  <ol>
+    <li>Show that this takes $m\big(1 + \frac12 + \frac13 + \cdots + \frac1m\big)$ draws on average.</li>
+    <li>Now let the examples come as a Poisson process with rate 1. Show that at time $t$ all classes have been seen with probability $(1 - e^{-t/m})^m$. Why is this so much easier than with a fixed number of draws?</li>
+    <li>How long does it take for $m = 1{,}000$, until you have seen all classes with a probability of 95%?</li>
+    <li>The classes aren’t equally likely. What decides how many examples you need?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> If $k$ classes are still missing, the next draw brings a new one with probability $\frac km$. So it takes $\frac mk$ draws on average. Add up over $k$.</p>
+    <p><b>b.</b> By the theorem on splitting, the classes are $m$ independent Poisson processes with rate $\frac1m$. Each has shown up by time $t$ with probability $1 - e^{-t/m}$. With a fixed number of draws, the classes aren’t independent, because they compete for the draws.</p>
+    <p><b>c.</b> $(1 - e^{-t/m})^m \approx e^{-me^{-t/m}} = 0.95$ gives $t = m\big(\log m - \log(-\log0.95)\big) = 9{,}878$. The average is 7,485.</p>
+    <p><b>d.</b> The rarest ones. A class with the probability $p$ is missing with probability $e^{-pt}$. To see one with $p = 10^{-4}$ with 95% you need 30,000 examples, whatever the others do.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. One line or two? <span>in practice</span></h4>
+  <p>Requests come at rate $\lambda = 1.6$ per second. You can buy one fast machine with rate 2, or two slow ones with rate 1 each.</p>
+  <ol>
+    <li>How long does a request stay in the system with the fast machine?</li>
+    <li>With two slow machines, each request is sent to one of them at random. How long now?</li>
+    <li>Now both slow machines serve one common line. Find the stationary distribution, and show that the average number in the system is $\frac{2\rho}{1 - \rho^2}$ with $\rho = \frac\lambda2$.</li>
+    <li>Compare for $\lambda = 1.9$. What is the lesson?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\frac{1}{2 - 1.6} = 2.5$ seconds.</p>
+    <p><b>b.</b> Each machine gets a Poisson process with rate 0.8. $\frac{1}{1 - 0.8} = 5$ seconds, twice as long.</p>
+    <p><b>c.</b> The flow down is $\pi_1$ from 1, and $2\pi_n$ from $n \ge 2$. So $\pi_1 = \lambda\pi_0 = 2\rho\,\pi_0$ and $\pi_{n+1} = \rho\,\pi_n$, which gives $\pi_n = 2\rho^n\pi_0$ for $n \ge 1$. The sum is $\pi_0\big(1 + \frac{2\rho}{1 - \rho}\big) = \pi_0\frac{1 + \rho}{1 - \rho}$. The average is $2\pi_0\sum n\rho^n = 2 \cdot \frac{1 - \rho}{1 + \rho} \cdot \frac{\rho}{(1 - \rho)^2} = \frac{2\rho}{1 - \rho^2}$. By Little’s law, the time is this divided by $\lambda$, for $\lambda = 1.6$ it is 2.8 seconds.</p>
+    <p><b>d.</b> 10, 20 and 10.3 seconds. A common line is nearly as good as one fast machine, and separate lines are twice as bad, because one machine is idle while people wait at the other. So never assign work before you have to.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. Why it helps to average the weights <span>in practice</span></h4>
+  <p>Near a minimum with curvature $\lambda$, stochastic gradient descent is $w_{t+1} = w_t - \eta(\lambda w_t + \xi_t)$, with independent noise of variance $\sigma^2$.</p>
+  <ol>
+    <li>Which process is this? Find the stationary variance of $w$.</li>
+    <li>Now take the average of the last $N$ iterates, with $N$ much larger than $\frac{1}{\eta\lambda}$. Show that its variance is about $\frac{\sigma^2}{\lambda^2N}$. What has happened to the learning rate?</li>
+    <li>Compare this with the average of $N$ measurements of the minimum itself.</li>
+    <li>What does an exponential moving average of the weights do?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> AR(1) with $\varphi = 1 - \eta\lambda$ and shocks of variance $\eta^2\sigma^2$. The variance is $\frac{\eta^2\sigma^2}{1 - (1 - \eta\lambda)^2} = \frac{\eta\sigma^2}{\lambda(2 - \eta\lambda)}$.<a class="cite" href="#ref-18">[18]</a></p>
+    <p><b>b.</b> The variance is that of $w$ times $\frac\tau N$, with $\tau = \frac{1 + \varphi}{1 - \varphi} = \frac{2 - \eta\lambda}{\eta\lambda}$. The product is $\frac{\sigma^2}{\lambda^2N}$. The learning rate has cancelled. A large one makes $w$ jump about more, but also makes it forget faster, and for the average the two are the same.</p>
+    <p><b>c.</b> One gradient at $w$ tells you that the minimum is at $w - \frac{\text{gradient}}\lambda$, with an error of variance $\frac{\sigma^2}{\lambda^2}$. The average of $N$ such measurements has the variance $\frac{\sigma^2}{\lambda^2N}$. So averaged gradient descent is as good as the best that one could do with these gradients.<a class="cite" href="#ref-19">[19]</a></p>
+    <p><b>d.</b> The same, with $N$ replaced by about twice the number of steps that the average remembers. This is why the averaged weights of a model are often better than the last ones.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. A model that learns from itself <span>in practice</span></h4>
+  <p>Generation 0 uses a certain word with the frequency $q$. From generation $t$ one draws $n$ examples, and the next model learns the frequency of the word from them. So $np_{t+1}$ is binomial with $n$ and $p_t$.</p>
+  <ol>
+    <li>Show that $p_t$ is a martingale, and that $\E[p_t(1 - p_t)] = \big(1 - \frac1n\big)^tq(1 - q)$.</li>
+    <li>What happens in the long run? With which probability does the word survive?</li>
+    <li>Now each generation learns from a mixture, a share $m$ of fresh data with the true frequency $q$, and the rest from the last model. Show that in the long run $\E[(p - q)^2] = \frac{q(1 - q)}{n\big(1 - (1 - m)^2(1 - \frac1n)\big)}$.</li>
+    <li>How large should $m$ be?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Given $p_t$, $p_{t+1}$ has the mean $p_t$ and the variance $\frac{p_t(1 - p_t)}n$. So $\E[p_{t+1}(1 - p_{t+1}) \mid p_t] = p_t - p_t^2 - \frac{p_t(1 - p_t)}n = \big(1 - \frac1n\big)p_t(1 - p_t)$.</p>
+    <p><b>b.</b> By the convergence theorem $p_t$ settles, and by part a it settles where $p(1 - p) = 0$. So the word either takes over everything or dies out. Since the mean stays $q$, it survives with probability $q$. A word with a frequency of 5% is lost with 95%. The variety is halved every $0.7n$ generations. Real models lose the rare things first, and that is called <b>model collapse</b>.<a class="cite" href="#ref-20">[20]</a> In genetics the same process has been known for a hundred years as genetic drift.</p>
+    <p><b>c.</b> Now $p_{t+1}$ has the mean $r = (1 - m)p_t + mq$ and the variance $\frac{r(1 - r)}n$. Let $D = \E[(p - q)^2]$ in the long run. Then $\E[(r - q)^2] = (1 - m)^2D$ and $\E[r(1 - r)] = q(1 - q) - (1 - m)^2D$. So $D = (1 - m)^2D + \frac{q(1 - q) - (1 - m)^2D}n$. Solve for $D$.</p>
+    <p><b>d.</b> For small $m$ and large $n$ this is about $\frac{q(1 - q)}{2mn + 1}$. So what counts is the <em>number</em> $mn$ of fresh examples per generation. If it is large compared with 1, and for rare words compared with $\frac1q$, there is no collapse, however small the share is.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. The best checkpoint <span>in practice</span></h4>
+  <p>A model no longer improves, but its measured score drifts about like a random walk with steps of ±1 (in units of 0.2 points). You keep the best of $N$ checkpoints.</p>
+  <ol>
+    <li>Show by reflecting the path after its first visit to $a > 0$ that $P\big(\max_{k \le N}S_k \ge a\big) = P(S_N \ge a) + P(S_N > a)$.</li>
+    <li>Conclude that $\E[\max_{k \le N}S_k] \approx \sqrt{2N/\pi}$.</li>
+    <li>You have made 100 checkpoints. How much better than the first one does the best one look? How much better than the last one?</li>
+    <li>What should you do?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The paths with a maximum of at least $a$ are of three kinds. They end at $a$, above it, or below it. If you reflect a path at the level $a$ after its first visit there, the paths that end below $a$ become exactly those that end above it, and all paths are equally likely. So the probability is $P(S_N = a) + 2P(S_N > a)$.</p>
+    <p><b>b.</b> For large $N$ the maximum is distributed like $|S_N|$, by part a. And $S_N$ is nearly $N(0, N)$, so the mean is $\sqrt N \cdot \sqrt{2/\pi}$.</p>
+    <p><b>c.</b> $\sqrt{200/\pi} = 8$ steps, or 1.6 points. It is the same for the last one, because the path backwards is a random walk too. (The exact value is 7.5 steps.)</p>
+    <p><b>d.</b> Choose the checkpoint on one set, and measure it on another. If the 1.6 points are gone there, they never existed. This is the reason why early stopping on a test set makes results too good.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. Will the search die out? <span>in practice</span></h4>
+  <p>A search starts with one idea. Every idea is developed in three directions, and each of them survives a check with probability $p$, independently. The survivors are developed in the same way. This is a <b>branching process</b>.</p>
+  <ol>
+    <li>Let $g(s) = (1 - p + ps)^3$. Show that the probability $q$ to die out satisfies $q = g(q)$, and that it is the smallest solution in $[0, 1]$.</li>
+    <li>Show that the search dies out for certain if $p \le \frac13$.</li>
+    <li>Compute $q$ for $p = 0.4$.</li>
+    <li>How many ideas are there on average altogether, if $p < \frac13$? What happens as $p$ comes close to $\frac13$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Take one step. The search dies out if every survivor’s search dies out, so $q = \E[q^{\text{survivors}}] = g(q)$. Let $q_n$ be the probability to be dead after $n$ rounds. Then $q_0 = 0$ and $q_{n+1} = g(q_n)$. Since $g$ increases, $q_n$ increases, and it stays below every solution $s$: $q_n \le s$ gives $q_{n+1} \le g(s) = s$. So the limit is the smallest solution.</p>
+    <p><b>b.</b> $g$ is convex, with $g(1) = 1$ and the slope $3p$ at 1. If $3p \le 1$, the curve lies above the diagonal left of 1, so 1 is the only solution.</p>
+    <p><b>c.</b> $(0.6 + 0.4s)^3 = s$ has the solutions 1 and 0.56. So the search goes on for ever with probability 44%.</p>
+    <p><b>d.</b> Round $n$ has $(3p)^n$ ideas on average. The sum is $\frac{1}{1 - 3p}$. For $p = 0.3$ these are 10. At $\frac13$ it is infinite, although the search still dies out for certain. The same three cases describe epidemics, chain reactions, and posts that are shared.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. Momentum is an echo <span>in practice</span></h4>
+  <p>With momentum, near a minimum with curvature $\lambda$, $w_{t+1} = (1 + \beta - \eta\lambda)\,w_t - \beta w_{t-1} + \eta\xi_t$, with $0 \le \beta < 1$ and noise of variance $\sigma^2$.</p>
+  <ol>
+    <li>For which $\eta$ is this AR(2) process stationary?</li>
+    <li>When does it swing, and how fast does it then forget?</li>
+    <li>Multiply by $w_t$ and $w_{t-1}$, take averages, and show that the stationary variance is $\frac{\eta\sigma^2(1 + \beta)}{\lambda(1 - \beta)\big(2(1 + \beta) - \eta\lambda\big)}$.</li>
+    <li>Compare it with plain gradient descent for small $\eta$. What is the “effective learning rate”?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part a, the product of the two solutions of $z^2 = (1 + \beta - \eta\lambda)z - \beta$ is $\beta$. If they are real, both are inside of $(-1, 1)$ exactly if the parabola $z^2 - (1 + \beta - \eta\lambda)z + \beta$ is positive at 1 and at −1.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> At $z = 1$ the parabola is $\eta\lambda$, and at $z = -1$ it is $2(1 + \beta) - \eta\lambda$. So $0 < \eta\lambda < 2(1 + \beta)$. If the solutions are complex, their size is $\sqrt\beta < 1$, and this case lies inside the same range.</p>
+    <p><b>b.</b> If $(1 + \beta - \eta\lambda)^2 < 4\beta$, that is, for $\eta\lambda$ between $(1 - \sqrt\beta)^2$ and $(1 + \sqrt\beta)^2$. Then the echo dies out like $\beta^{t/2}$, whatever $\eta$ is.</p>
+    <p><b>c.</b> Write $f = 1 + \beta - \eta\lambda$, and let $\gamma_0$ and $\gamma_1$ be the autocovariances. The equation times $w_t$ gives $\gamma_1 = f\gamma_0 - \beta\gamma_1$, so $\gamma_1 = \frac{f}{1 + \beta}\gamma_0$. The square of the equation gives $\gamma_0 = f^2\gamma_0 + \beta^2\gamma_0 - 2\beta f\gamma_1 + \eta^2\sigma^2$. So $\gamma_0\Big(1 - \beta^2 - f^2\frac{1 - \beta}{1 + \beta}\Big) = \eta^2\sigma^2$. The bracket is $\frac{1 - \beta}{1 + \beta}\big((1 + \beta)^2 - f^2\big)$, and $(1 + \beta)^2 - f^2 = \eta\lambda\big(2(1 + \beta) - \eta\lambda\big)$.</p>
+    <p><b>d.</b> For small $\eta$ it is $\frac{\eta\sigma^2}{2\lambda(1 - \beta)}$, as for plain descent with the learning rate $\frac{\eta}{1 - \beta}$. With $\beta = 0.9$ there is ten times as much noise. So if you change $\beta$, change $\eta$ as well.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. The budget of a forecast <span>in practice</span></h4>
+  <p>A forecast starts at $M_0 = p$, is corrected again and again, and ends at $M_N = 1$ or 0, when the truth comes out.</p>
+  <ol>
+    <li>Suppose that it is honest, a martingale. Show that $\E\big[\sum_k(M_{k+1} - M_k)^2\big] = p(1 - p)$.</li>
+    <li>A model states after every step of a long calculation how sure it is that its final answer will be right. Over 1,000 problems it starts at 0.6 on average, always close to it. The sums of the squared changes have the average 0.45. What do you conclude?</li>
+    <li>What would an average of 0.1 mean?</li>
+    <li>Does passing this test show that the forecasts are good?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The changes of a martingale are uncorrelated. So the average of the sum of their squares is $\E[(M_N - M_0)^2]$. This is the variance of a variable that is 1 with probability $p$ and 0 otherwise.</p>
+    <p><b>b.</b> The budget is $0.6 \cdot 0.4 = 0.24$. The stated confidence moves nearly twice as much as it may. It overreacts to every little success and failure, and moves back later. So one could improve it by damping its changes.<a class="cite" href="#ref-21">[21]</a></p>
+    <p><b>c.</b> It is too stubborn. It comes closer to the truth in many small steps in the same direction. After a step up one could bet on another step up, so it hasn’t used all that it knew.</p>
+    <p><b>d.</b> No. A forecaster who says $p$ until the very end and then the truth passes it too. The budget says how much one may move, not how early.</p>
+  </details>
+</div>
+<h3>Tough</h3>
+<p>Take your time with these. Several are small versions of results from research papers.</p>
+
+<div class="problem">
+  <h4>17. Seven shuffles</h4>
+  <p>Here is a model of a riffle shuffle. Every card gets a 0 or a 1, by the flip of a coin. Then the shuffle <em>backwards</em> moves all cards with 0 to the top and those with 1 below them, without changing the order within each group. More generally, in an $a$-shuffle every card gets a digit from 0 to $a - 1$.</p>
+  <ol>
+    <li>Show that an $a$-shuffle followed by a $b$-shuffle is an $ab$-shuffle. So $k$ riffle shuffles are one $2^k$-shuffle.</li>
+    <li>A rising sequence is a longest run of cards with consecutive numbers that lie in the right order from top to bottom, perhaps with others in between. Show that after an $a$-shuffle a certain order with $r$ rising sequences has the probability $\binom{a + n - r}n/a^n$.</li>
+    <li>Why can every order with more than 16 rising sequences be excluded after four shuffles?</li>
+    <li>The number of orders with $r$ rising sequences is an Eulerian number. Compute the distance from a random order for 52 cards.<a class="cite" href="#ref-6">[6]</a></li>
+  </ol>
+  <details><summary>Hint</summary><p>For part b, an order comes from those ways to deal out digits for which the digits, read in the order of the card numbers, never fall, and rise at least by one between the end of a rising sequence and the beginning of the next. Count these ways.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Look at it backwards. First sort by the digit of the second shuffle, and then by that of the first one, always keeping the order otherwise. The result is sorted by the pairs of digits, with the last one first. All $ab$ pairs are equally likely and independent from card to card.</p>
+    <p><b>b.</b> Each way to deal out the digits has the probability $a^{-n}$ and leads to one order. In the shuffled deck, the cards with the digit 0 are a packet from the top of the old deck, those with 1 come next, and so on. So along the card numbers 1 to $n$ the digits $d_1 \le d_2 \le \cdots \le d_n$ never fall. Two cards $i$ and $i + 1$ may share a digit only if they are still in the right order. So $d$ must rise at the $r - 1$ places where a new rising sequence begins. Take away one from there on, for each of these places. Then sequences that never fall, with values from 0 to $a - r$, remain. There are $\binom{a - r + n}n$ of them.</p>
+    <p><b>c.</b> With $a = 16$ and $r > 16$ the digits can’t rise often enough. A random order has 26.5 rising sequences on average, with a standard deviation of 2.1.</p>
+    <p><b>d.</b></p>
+    <pre class="code"><code>from fractions import Fraction
+from math import comb, factorial
+
+A = [1]                                   # orders by their number of rising sequences
+for m in range(2, 53):
+    old = [0, *A, 0]
+    A = [(r + 1) * old[r + 1] + (m - r) * old[r] for r in range(m)]
+
+def distance(k):
+    a, n = 2**k, 52
+    fair = Fraction(1, factorial(n))
+    gaps = (A[r - 1] * abs(Fraction(comb(a + n - r, n), a**n) - fair)
+            for r in range(1, n + 1))
+    return round(float(sum(gaps) / 2), 3)
+
+[distance(k) for k in range(4, 10)]       # [1.0, 0.924, 0.614, 0.334, 0.167, 0.085]</code></pre>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. Walks and wires</h4>
+  <p>Build a graph from wires. The edge between $i$ and $j$ is a resistor with the resistance $\frac{1}{w_{ij}}$. A walker goes along the edges with probabilities $p_{ij} = \frac{w_{ij}}{w_i}$, $w_i = \sum_jw_{ij}$. Let $W = \sum_iw_i$.<a class="cite" href="#ref-22">[22]</a></p>
+  <ol>
+    <li>Put a battery on, so that $a$ has the voltage 1 and $b$ the voltage 0. Show that the voltage at $i$ is the probability that a walker from $i$ reaches $a$ before $b$.</li>
+    <li>Let $t_i = \E_i[T_b]$ be the average time to reach $b$. Show that $t_i$ is the voltage at $i$, if a current of the strength $w_i$ is fed in at every node $i$ and all of it is taken out at $b$.</li>
+    <li>Conclude that the average time from $a$ to $b$ and back is $W$ times the resistance $R_{ab}$ between $a$ and $b$.<a class="cite" href="#ref-23">[23]</a></li>
+    <li>How long does a walker need from one end of a corridor with $m$ edges to the other? And between two nodes of a graph in which all $n$ nodes are connected with each other?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> By Kirchhoff, as much current flows into $i$ as out of it: $\sum_jw_{ij}(v_i - v_j) = 0$. So $v_i = \sum_jp_{ij}v_j$. With the values at the ends, this is the equation for the probability, and it has only one solution.</p>
+    <p><b>b.</b> One step gives $t_i = 1 + \sum_jp_{ij}t_j$ for $i \neq b$. Multiply by $w_i$: $\sum_jw_{ij}(t_i - t_j) = w_i$. So with the voltages $t$, a net current of $w_i$ leaves $i$ through the wires, and it has to be fed in from outside. All of it, $W - w_b$, arrives at $b$. If $w_b$ is fed in at $b$ too, $W$ must be taken out there.</p>
+    <p><b>c.</b> Do the same for $a$, and reverse all currents: $w_i$ is taken out everywhere, and $W$ is fed in at $a$. Add the two. Everything cancels, except that $W$ is fed in at $a$ and taken out at $b$. The voltage between $a$ and $b$ is $\E_a[T_b] - 0 + \E_b[T_a] - 0$. It is the current times the resistance, $W \cdot R_{ab}$.</p>
+    <p><b>d.</b> With edges of weight 1 the corridor has $W = 2m$ and $R = m$. There and back takes $2m^2$, and by symmetry one way takes $m^2$. Here is the square again. In the complete graph the walker hits the other node with probability $\frac{1}{n-1}$ in each step, so it takes $n - 1$ steps. The formula says the same: $W = n(n - 1)$ and $R = \frac2n$. A new wire never makes a resistance larger. So shortcuts help, unless they make $W$ much larger.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. Many small influences <span>in practice</span></h4>
+  <ol>
+    <li>Let $M_n$ be a martingale with $|M_k - M_{k-1}| \le c_k$. Prove the inequality of Azuma and Hoeffding, $P(|M_n - M_0| \ge t) \le 2\exp\Big(-\frac{t^2}{2\sum c_k^2}\Big)$.<a class="cite" href="#ref-24">[24]</a></li>
+    <li>Let $f(x_1, \dots, x_n)$ change by at most $c$ if a single $x_k$ is replaced by another value, and let the $X_k$ be independent. Show that $f(X)$ is close to its mean: $P(|f(X) - \E f(X)| \ge t) \le 2\exp\big(-\frac{t^2}{2nc^2}\big)$.</li>
+    <li>A learning method has the property that replacing one of its $n$ training examples changes its test loss by at most $\frac5n$. With $n = 100{,}000$, how much can the test loss depend on which examples you happened to have?</li>
+    <li>Why is this more than the law of large numbers?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part a, show $\E[e^{\lambda D}] \le e^{\lambda^2c^2/2}$ for a $D$ with mean 0 and $|D| \le c$. The function $e^{\lambda x}$ lies below its chord over $[-c, c]$.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Since $e^{\lambda x} \le \frac{c + x}{2c}e^{\lambda c} + \frac{c - x}{2c}e^{-\lambda c}$, $\E[e^{\lambda D}] \le \frac{e^{\lambda c} + e^{-\lambda c}}2 \le e^{\lambda^2c^2/2}$. The last step compares the two power series, with $(2k)! \ge 2^kk!$. Use this for each step, given the past: $\E[e^{\lambda(M_n - M_0)}] \le e^{\lambda^2\sum c_k^2/2}$. By Markov, $P(M_n - M_0 \ge t) \le e^{-\lambda t + \lambda^2\sum c_k^2/2}$. The best $\lambda$ is $\frac{t}{\sum c_k^2}$. The other side is the same.</p>
+    <p><b>b.</b> Let $M_k = \E[f(X) \mid X_1, \dots, X_k]$, the best guess of the result after $k$ values. This is a martingale from $\E f(X)$ to $f(X)$. In step $k$ you learn $X_k$. For two possible values of $X_k$, the averages over the rest differ by at most $c$. So $|M_k - M_{k-1}| \le c$. (With more care one gets a 4 times better exponent. This is McDiarmid’s inequality.)</p>
+    <p><b>c.</b> $\sum c_k^2 = \frac{25}n$. The bound is 5% for $t = 5\sqrt{2\log40/n} = 0.043$. So the luck of the draw changes the test loss by less than 0.043, with 95%, without any assumption about the data or the method.</p>
+    <p><b>d.</b> $f$ needn’t be an average. It can be the result of a long and complicated calculation. It is enough that no single input matters much.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Two walks that look related <span>in practice</span></h4>
+  <ol>
+    <li>Simulate pairs of independent random walks with $n = 100$ and $n = 1{,}000$ steps. How often does the usual t-test find a significant slope at 5%?</li>
+    <li>Explain with the theorem of Donsker why the correlation of the two doesn’t tend to 0 for $n \to \infty$, and why the t-statistic grows like $\sqrt n$.</li>
+    <li>What happens if you use the differences?</li>
+    <li>During the last three years the number of papers on some topic and the price of some metal have both risen, with a correlation of 0.9. What do you say?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b></p>
+    <pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+
+def significant(n, runs=4000):
+    x, y = rng.normal(size=(2, runs, n)).cumsum(axis=2)
+    x -= x.mean(axis=1, keepdims=True)
+    y -= y.mean(axis=1, keepdims=True)
+    slope = np.sum(x * y, axis=1) / np.sum(x * x, axis=1)
+    rest = y - slope[:, None] * x
+    error = np.sqrt(np.sum(rest**2, axis=1) / (n - 2) / np.sum(x * x, axis=1))
+    return np.mean(np.abs(slope / error) > 1.96).round(2)
+
+significant(100), significant(1000)             # (0.76, 0.93)</code></pre>
+    <p><b>b.</b> Divided by $\sqrt n$, the two walks look like two Brownian motions $W$ and $V$ on $[0, 1]$. The correlation doesn’t change if one divides, and it is made of averages over time. So it tends to the correlation of $W$ and $V$ over the interval, and this is a random number that is different in every world. In size it is 0.42 on average. For a correlation $r$ the t-statistic is $\frac{r\sqrt{n - 2}}{\sqrt{1 - r^2}}$, and it grows with $\sqrt n$. More data makes the mistake more certain.<a class="cite" href="#ref-10">[10]</a></p>
+    <p><b>c.</b> The differences are independent numbers, so the test is right again, with 5%.</p>
+    <p><b>d.</b> Two things that both rise always have a large correlation. Look at the changes from month to month. If they aren’t correlated, there is nothing to explain.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Down the same river without noise <span>in practice</span></h4>
+  <p>Let $dX = a(t, X)\,dt + b(t)\,dW$ with the densities $p(t, x)$.</p>
+  <ol>
+    <li>Show that the ordinary differential equation $\frac{dx}{dt} = a(t, x) - \frac{b(t)^2}2\,\pd{}x\log p(t, x)$, started with random points from $p(0, \cdot)$, has the same densities at all times.<a class="cite" href="#ref-16">[16]</a></li>
+    <li>Take the process of Ornstein and Uhlenbeck with a start from $N(0, v_0)$, and let $v(t)$ be its variance. Solve the equation from part a.</li>
+    <li>In a diffusion model you can go back from noise to an image with this equation or with the random one. Name two advantages of each.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> If points move with the velocity $u(t, x)$, their density satisfies $\pd pt = -\pd{(up)}x$. This is the equation of Fokker and Planck without noise. With this $u$, $up = ap - \frac{b^2}2\pd px$. So the right side is $-\pd{(ap)}x + \frac{b^2}2\pd{^2p}{x^2}$, the same as for $X$.</p>
+    <p><b>b.</b> $\log p = -\frac{x^2}{2v}$ up to a constant, so $\frac{dx}{dt} = -\theta x + \frac{\sigma^2}{2v}x$. The variance satisfies $v' = -2\theta v + \sigma^2$, so the factor of $x$ is $\frac{v'}{2v}$. So $x(t) = x(0)\sqrt{v(t)/v_0}$. The cloud is stretched or squeezed as a whole, and no two points change places.</p>
+    <p><b>c.</b> Without noise, the way is a function of the start. So one can go from an image to its noise and back, compute exact likelihoods, mix two images by mixing their noise, and get along with few, large steps, because the paths are smooth. With noise, one is less sensitive to errors of the score. The process of forgetting that you know from Markov chains also forgets the mistakes of earlier steps, which often gives better images if there is time for many steps. And one gets different images from the same half-finished one.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Steps that are too large <span>in practice</span></h4>
+  <p>You want samples from $p = \frac1Ze^{-U}$ and use $x_{k+1} = x_k - h\,U'(x_k) + \sqrt{2h}\,\xi_k$.</p>
+  <ol>
+    <li>For $U = \frac{\lambda x^2}2$, show that the variance in the long run is $\frac{1}{\lambda(1 - h\lambda/2)}$. For which $h$ is there one at all?</li>
+    <li>In many dimensions let the curvatures lie between $\lambda_{\min}$ and $\lambda_{\max}$. How many steps does it take to forget the start in every direction, if the variance may be wrong by at most 5%?</li>
+    <li>How can one remove the error completely, without small steps?</li>
+    <li>What is the difference between this method and stochastic gradient descent with the learning rate $h$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> It is an AR(1) process with $\varphi = 1 - h\lambda$ and shocks of variance $2h$. The variance is $\frac{2h}{1 - (1 - h\lambda)^2} = \frac{2h}{h\lambda(2 - h\lambda)}$. It needs $|\varphi| < 1$, so $h < \frac2\lambda$, the same limit as for gradient descent.</p>
+    <p><b>b.</b> The worst direction is the steepest one. $\frac{h\lambda_{\max}}2 \le 0.05$ gives $h = \frac{0.1}{\lambda_{\max}}$. In the flattest direction the start is forgotten like $(1 - h\lambda_{\min})^k$, so it takes about $\frac{1}{h\lambda_{\min}} = 10\,\frac{\lambda_{\max}}{\lambda_{\min}}$ steps. It is the condition number again, as in <a href="../../foundations/optimisation/">Optimisation</a>.</p>
+    <p><b>c.</b> Take the step only as a proposal, and accept it with the probability of Metropolis. The proposals from $x$ to $y$ and back are normal densities that one can compute. Then $p$ is exactly stationary for every $h$. If $h$ is too large, one pays with rejected steps instead of a wrong distribution.<a class="cite" href="#ref-25">[25]</a></p>
+    <p><b>d.</b> The noise. Here its variance is $2h$, there it is $h^2$ times the variance of the gradients. So for small $h$, gradient descent has much less noise, and it ends in a narrow cloud around the minimum (Problem 11). To sample, one has to add noise of the size $\sqrt{2h}$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. Learning rates that shrink <span>in practice</span></h4>
+  <p>You look for the mean $\theta$ of a random variable with a finite variance. After each measurement $Y_t$, correct your guess: $w_{t+1} = w_t - \eta_t(w_t - Y_t)$, with $0 < \eta_t \le 1$.<a class="cite" href="#ref-26">[26]</a></p>
+  <ol>
+    <li>Which well-known estimate do you get for $\eta_t = \frac{1}{t + 1}$, $t = 0, 1, 2, \dots$?</li>
+    <li>Let $\sum\eta_t^2 < \infty$ and $\zeta_t = Y_t - \theta$. Show that $M_t = \sum_{s < t}\eta_s\zeta_s$ converges with probability 1.</li>
+    <li>Let also $\sum\eta_t = \infty$. Show that $w_t \to \theta$ with probability 1.</li>
+    <li>What goes wrong if one of the two conditions doesn’t hold?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part c, let $R_t = M_\infty - M_t$ and look at $f_t = w_t - \theta + R_t$.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $w_{t+1} = \frac{t\,w_t + Y_t}{t + 1}$ is the average of $Y_0, \dots, Y_t$. So the law of large numbers is a statement about gradient descent with the learning rate $\frac1t$.</p>
+    <p><b>b.</b> It is a martingale, since the $\zeta_t$ are independent with mean 0. $\E[M_t^2] = \sigma^2\sum_{s < t}\eta_s^2$ stays bounded. So it converges.</p>
+    <p><b>c.</b> Let $e_t = w_t - \theta$. Then $e_{t+1} = (1 - \eta_t)e_t + \eta_t\zeta_t$ and $R_{t+1} = R_t - \eta_t\zeta_t$. So $f_{t+1} = e_{t+1} + R_{t+1} = (1 - \eta_t)(f_t - R_t) + R_t = (1 - \eta_t)f_t + \eta_tR_t$. The noise is gone. $f$ is pulled towards $R_t$, and $R_t \to 0$. After some time $|R_t| \le \varepsilon$. From then on $|f_{t+1}| - \varepsilon \le (1 - \eta_t)(|f_t| - \varepsilon)$, and $\prod(1 - \eta_t) = 0$, because $\sum\eta_t = \infty$. So in the end $|f_t|$ is not above $\varepsilon$, up to something that tends to 0. So $f_t \to 0$ and $e_t = f_t - R_t \to 0$.</p>
+    <p><b>d.</b> If $\sum\eta_t$ is finite, $w$ can only move a finite distance, and may stop on its way. If $\sum\eta_t^2$ is infinite, as for a constant rate, the noise is never averaged away, and $w$ keeps jumping about, as in Problem 11. The two conditions say: far enough, and quiet enough.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. Which word comes first?</h4>
+  <p>You and a friend each choose a word of three letters H and T. A fair coin is flipped until one of the words appears, and whoever has chosen it wins.</p>
+  <ol>
+    <li>Your friend takes HHH, and you take THH. Show that you win with probability $\frac78$.</li>
+    <li>For two words $A$ and $B$ of the same length let $AB = \sum_k2^k$, where the sum goes over all $k$ for which the last $k$ letters of $A$ are the first $k$ letters of $B$. Show with the gamblers of the text that $B$ comes before $A$ with odds of $(AA - AB) : (BB - BA)$.</li>
+    <li>What is your best answer to HHT? And to THH?</li>
+    <li>Is there a best word?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> HHH can only come first if the first three flips are HHH. Otherwise there is a T somewhere before the first HHH, and the T, together with the next two letters, would have been THH.</p>
+    <p><b>b.</b> Let $N$ be the time at which one of the two words is complete. Before each flip a gambler arrives with 1 coin and bets on the letters of $A$ in turn. At time $N$ the fair game gives $\E[N] = p_A \cdot AA + p_B \cdot BA$, because if $B$ has come, those gamblers have money for whom the end of $B$ is a beginning of $A$. With gamblers who bet on $B$, $\E[N] = p_A \cdot AB + p_B \cdot BB$. Set the two equal: $p_A(AA - AB) = p_B(BB - BA)$. So $p_B : p_A = (AA - AB) : (BB - BA)$.</p>
+    <p><b>c.</b> Against HHT, take THH. With $A = \text{HHT}$ and $B = \text{THH}$, $AA = 8$, $AB = 2$, $BB = 8$ and $BA = 4 + 2 = 6$. The odds are $6 : 2$, so you win with probability $\frac34$. Against THH, take TTH. No end of THH is a beginning of TTH, so $AB = 0$. But TH ends TTH and begins THH, so $BA = 4$. The odds are $8 : 4$, and you win with probability $\frac23$.</p>
+    <p><b>d.</b> No. For every word there is another one that beats it. HHT loses to THH, THH to TTH, TTH to HTT and HTT to HHT. So whoever chooses second has the advantage. The rule is: put the opposite of the second letter in front, and leave out the last one.<a class="cite" href="#ref-27">[27]</a></p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<p>To read on, begin with Norris for Markov chains, which is short and complete,<a class="cite" href="#ref-28">[28]</a> and with Levin, Peres and Wilmer for everything about mixing, whose book is free online.<a class="cite" href="#ref-29">[29]</a> Williams teaches martingales with more joy than anybody else.<a class="cite" href="#ref-30">[30]</a> Øksendal is the usual way into stochastic differential equations,<a class="cite" href="#ref-14">[14]</a> and Brockwell and Davis into time series.<a class="cite" href="#ref-31">[31]</a> What electricity has to do with random walks is told in the small and wonderful book of Doyle and Snell.<a class="cite" href="#ref-22">[22]</a></p>
+<ol class="references">
+  <li id="ref-1">A. A. Markov. An Example of Statistical Investigation of the Text Eugene Onegin Concerning the Connection of Samples in Chains. 1913, translated in Science in Context 19(4), 2006.</li>
+  <li id="ref-2">G. Pólya. Über eine Aufgabe der Wahrscheinlichkeitsrechnung betreffend die Irrfahrt im Straßennetz. Mathematische Annalen 84, 1921.</li>
+  <li id="ref-3">N. Metropolis, A. W. Rosenbluth, M. N. Rosenbluth, A. H. Teller and E. Teller. Equation of State Calculations by Fast Computing Machines. The Journal of Chemical Physics 21(6), 1953. W. K. Hastings, Biometrika 57(1), 1970, added the general proposals.</li>
+  <li id="ref-4">L. Page, S. Brin, R. Motwani and T. Winograd. The PageRank Citation Ranking: Bringing Order to the Web. Stanford InfoLab, 1999.</li>
+  <li id="ref-5">J. Gasteiger, A. Bojchevski and S. Günnemann. Predict then Propagate: Graph Neural Networks Meet Personalized PageRank. ICLR 2019. <a href="https://arxiv.org/abs/1810.05997">arXiv:1810.05997</a></li>
+  <li id="ref-6">D. Bayer and P. Diaconis. Trailing the Dovetail Shuffle to Its Lair. The Annals of Applied Probability 2(2), 1992.</li>
+  <li id="ref-7">P. A. W. Lewis and G. S. Shedler. Simulation of Nonhomogeneous Poisson Processes by Thinning. Naval Research Logistics Quarterly 26(3), 1979.</li>
+  <li id="ref-8">J. D. C. Little. A Proof for the Queuing Formula: L = λW. Operations Research 9(3), 1961.</li>
+  <li id="ref-9">A. Campbell, J. Benton, V. De Bortoli, T. Rainforth, G. Deligiannidis and A. Doucet. A Continuous Time Framework for Discrete Denoising Models. NeurIPS 2022. <a href="https://arxiv.org/abs/2205.14987">arXiv:2205.14987</a></li>
+  <li id="ref-10">C. W. J. Granger and P. Newbold. Spurious Regressions in Econometrics. Journal of Econometrics 2(2), 1974. G. U. Yule had described the effect in 1926.</li>
+  <li id="ref-11">S.-Y. R. Li. A Martingale Approach to the Study of Occurrence of Sequence Patterns in Repeated Experiments. The Annals of Probability 8(6), 1980.</li>
+  <li id="ref-12">M. D. Donsker. An Invariance Principle for Certain Probability Limit Theorems. Memoirs of the American Mathematical Society 6, 1951.</li>
+  <li id="ref-13">K. Itô. Stochastic Integral. Proceedings of the Imperial Academy 20(8), 1944.</li>
+  <li id="ref-14">B. Øksendal. Stochastic Differential Equations: An Introduction with Applications. Sixth edition, Springer, 2003.</li>
+  <li id="ref-15">B. D. O. Anderson. Reverse-Time Diffusion Equation Models. Stochastic Processes and their Applications 12(3), 1982.</li>
+  <li id="ref-16">Y. Song, J. Sohl-Dickstein, D. P. Kingma, A. Kumar, S. Ermon and B. Poole. Score-Based Generative Modeling through Stochastic Differential Equations. ICLR 2021. <a href="https://arxiv.org/abs/2011.13456">arXiv:2011.13456</a></li>
+  <li id="ref-17">G. Maruyama. Continuous Markov Processes and Stochastic Equations. Rendiconti del Circolo Matematico di Palermo 4, 1955.</li>
+  <li id="ref-18">S. Mandt, M. D. Hoffman and D. M. Blei. Stochastic Gradient Descent as Approximate Bayesian Inference. Journal of Machine Learning Research 18, 2017. <a href="https://arxiv.org/abs/1704.04289">arXiv:1704.04289</a></li>
+  <li id="ref-19">B. T. Polyak and A. B. Juditsky. Acceleration of Stochastic Approximation by Averaging. SIAM Journal on Control and Optimization 30(4), 1992.</li>
+  <li id="ref-20">I. Shumailov, Z. Shumaylov, Y. Zhao, N. Papernot, R. Anderson and Y. Gal. AI Models Collapse When Trained on Recursively Generated Data. Nature 631, 2024. An earlier version is <a href="https://arxiv.org/abs/2305.17493">arXiv:2305.17493</a>.</li>
+  <li id="ref-21">N. Augenblick and M. Rabin. Belief Movement, Uncertainty Reduction, and Rational Updating. The Quarterly Journal of Economics 136(2), 2021.</li>
+  <li id="ref-22">P. G. Doyle and J. L. Snell. Random Walks and Electric Networks. Mathematical Association of America, 1984. <a href="https://arxiv.org/abs/math/0001057">arXiv:math/0001057</a></li>
+  <li id="ref-23">A. K. Chandra, P. Raghavan, W. L. Ruzzo, R. Smolensky and P. Tiwari. The Electrical Resistance of a Graph Captures Its Commute and Cover Times. Computational Complexity 6(4), 1996.</li>
+  <li id="ref-24">K. Azuma. Weighted Sums of Certain Dependent Random Variables. Tohoku Mathematical Journal 19(3), 1967. W. Hoeffding had the same argument in 1963.</li>
+  <li id="ref-25">G. O. Roberts and R. L. Tweedie. Exponential Convergence of Langevin Distributions and Their Discrete Approximations. Bernoulli 2(4), 1996.</li>
+  <li id="ref-26">H. Robbins and S. Monro. A Stochastic Approximation Method. The Annals of Mathematical Statistics 22(3), 1951.</li>
+  <li id="ref-27">W. Penney. Problem 95: Penney-Ante. Journal of Recreational Mathematics 2, 1969. The formula for the odds is due to J. H. Conway.</li>
+  <li id="ref-28">J. R. Norris. Markov Chains. Cambridge University Press, 1997.</li>
+  <li id="ref-29">D. A. Levin and Y. Peres, with contributions by E. L. Wilmer. <a href="https://pages.uoregon.edu/dlevin/MARKOV/">Markov Chains and Mixing Times</a>. Second edition, American Mathematical Society, 2017.</li>
+  <li id="ref-30">D. Williams. Probability with Martingales. Cambridge University Press, 1991.</li>
+  <li id="ref-31">P. J. Brockwell and R. A. Davis. Time Series: Theory and Methods. Second edition, Springer, 1991.</li>
+</ol>
