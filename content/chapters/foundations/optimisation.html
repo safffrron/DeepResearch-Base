@@ -1,0 +1,1291 @@
+<p class="lede"><strong>In short</strong> Every method in this chapter answers one question: from here, which step next? <b>Gradient descent</b> trusts a linear picture of the function, for a short distance. <b>Newton’s method</b> trusts a quadratic one. Adam gives every coordinate its own step, and Muon does the same for every direction of a weight matrix. <b>Convexity</b> is the property that makes looking around enough to find the best point in the world. And <b>duality</b> turns a problem into a second one, whose answer proves that the first is solved.</p>
+<p>Every theorem here is proved. That sounds like a lot, but almost all convergence proofs are one of two short calculations, and I will point them out when they come. Long proofs are folded away. The figures are meant to be dragged. At the end there are 24 problems, from warm-ups to small pieces of research papers.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../multivariable-calculus/">Multivariable and matrix calculus</a>: gradients, Hessians, Taylor’s theorem, and Lagrange multipliers. The slope of $f$ in the direction $h$ is $\nabla f\T h$, and a small step from $x$ changes $f$ by about $\nabla f\T h + \frac12h\T Hh$.</li>
+      <li>From <a href="../eigenvalues-and-svd/">Eigenvalues and the SVD</a>: a symmetric matrix has perpendicular eigenvectors. It is positive semidefinite if $x\T Hx \ge 0$ for all $x$, which means that no eigenvalue is negative. For the spectral norm, $\norm{Hx} \le \norm{H}\,\norm{x}$.</li>
+      <li>A continuous function on a closed and bounded set has a smallest value there.</li>
+      <li>For the last section: averages. $\E$ is an expected value, and expected values can be added. If $X$ and $Y$ are independent with mean zero, then $\E[X\T Y] = 0$.</li>
+      <li>$\norm{x}$ without an index is the usual length. $x^+$ is the point after a step from $x$.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="convexity">Convexity</h2>
+<p>Which problems can be solved at all? Without any assumptions, hardly any. This section is about the one assumption that changes everything.</p>
+
+<h3 data-covers="Stationary points, local minima and saddle points">What we are looking for</h3>
+<p>We want a <b>global minimum</b>, a point $x^*$ where $f$ is as small as anywhere. What we can recognise by looking around is less than that. A <b>local minimum</b> is lowest among the points close to it. A <b>stationary point</b> has $\nabla f = 0$. Every global minimum is a local one, and every local minimum is stationary, because otherwise a small step downhill would lead lower. But neither sentence can be turned round. There are local minima that aren’t global, and there are stationary points that are saddles or hilltops.</p>
+<p>How bad can it get? Suppose we know that $f$ can’t change too quickly, and nothing else.</p>
+<div class="statement">
+  <p><b>Theorem.</b> Consider all functions on the cube $[0, 1]^n$ that change by at most $L\,\norm{x - y}_\infty$ between any two points. No method that looks at fewer than $(L/2\varepsilon)^n$ points, its final answer included, can guarantee an error below $\varepsilon$.</p>
+</div>
+<p><b>Proof.</b> Let $p = L/2\varepsilon$, and for simplicity let it be a whole number. Cut the cube into $p^n$ small cubes with side $1/p = 2\varepsilon/L$. Let the method work on the function $f = 0$. If it looks at fewer than $p^n$ points, one of the small cubes has none of them inside. Dig a hole there, $-\max(0,\, \varepsilon - L\,\norm{x - c}_\infty)$, where $c$ is the centre of that cube. The hole has depth $\varepsilon$, and it is just steep enough to end at the walls. On this function the method sees nothing but zeros, exactly as before. So it gives the same answer, and it is wrong by $\varepsilon$.<span class="end"></span></p>
+<p>With ten variables, $L = 2$ and $\varepsilon = 0.01$, that is $10^{20}$ points. A network has billions of variables. So we have to know something about $f$ that makes a look at one point say something about all the others.</p>
+
+<h3 data-covers="Convex sets, convex hulls and separating hyperplanes">Convex sets</h3>
+<div class="statement">
+  <p><b>Definition (convex set).</b> A set $C$ is convex if, for any two of its points, it contains the whole segment between them: $\theta x + (1 - \theta)y$ is in $C$ for $0 \le \theta \le 1$.</p>
+</div>
+<p>The balls of every norm are convex. So are half-spaces $\{x : a\T x \le b\}$, the set of positive semidefinite matrices, and the <b>simplex</b>, the set of all probability vectors. Intersections of convex sets are convex. So every set $\{x : Ax \le b\}$ is convex, an intersection of half-spaces, called a <b>polyhedron</b>. The <b>convex hull</b> of some points is the set of all their weighted averages $\sum\theta_ix_i$, with weights $\theta_i \ge 0$ that add up to 1. It is what a rubber band around the points would enclose.</p>
+<p>Two facts about convex sets carry the rest of the chapter. The first one is about the nearest point.</p>
+<div class="statement">
+  <p><b>Theorem (projection).</b> Let $C$ be closed and convex. Every point $y$ has exactly one nearest point $P(y)$ in $C$. It is the only $x$ in $C$ with</p>
+  $$(y - x)\T(z - x) \le 0 \quad\text{for all } z \text{ in } C.$$
+  <p>And projecting never moves two points apart: $\norm{P(y) - P(y')} \le \norm{y - y'}$.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>There is a nearest point $x$, because $C$ is closed. Let $z$ be in $C$. For $0 < \theta \le 1$ the point $x + \theta(z - x)$ is in $C$ too, so it isn’t nearer to $y$:</p>
+    $$\norm{y - x}^2 \le \norm{y - x - \theta(z - x)}^2 = \norm{y - x}^2 - 2\theta(y - x)\T(z - x) + \theta^2\norm{z - x}^2.$$
+    <p>Subtract, divide by $\theta$, and let $\theta \to 0$. That is the inequality. If, on the other hand, some $x$ in $C$ satisfies it, then $\norm{y - z}^2 = \norm{y - x}^2 - 2(y - x)\T(z - x) + \norm{z - x}^2 \ge \norm{y - x}^2 + \norm{z - x}^2$, so $x$ is nearer to $y$ than every other $z$.</p>
+    <p>For the last claim let $x = P(y)$ and $x' = P(y')$. The inequality says $(y - x)\T(x' - x) \le 0$ and $(y' - x')\T(x - x') \le 0$. Add the two to get $\norm{x' - x}^2 \le (y' - y)\T(x' - x)$. By Cauchy–Schwarz the right side is at most $\norm{y' - y}\,\norm{x' - x}$.<span class="end"></span></p>
+  </details>
+</div>
+<p>The second fact says that whatever is not in a convex set can be cut off from it with one straight cut.</p>
+<div class="statement">
+  <p><b>Theorem (separating hyperplane).</b> Let $C$ be convex and let $y$ be a point outside. Then there is a vector $a \neq 0$ with $a\T z \le a\T y$ for all $z$ in $C$. If $C$ is closed, there is even a gap: $a\T z \le a\T y - \norm{a}^2$.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>Let $C$ be closed. Take $x = P(y)$ and $a = y - x$, which is not zero. The inequality of the last theorem says $a\T z \le a\T x = a\T y - \norm{a}^2$.</p>
+    <p>If $C$ is not closed, let $S_z$ be the set of all unit vectors $a$ with $a\T z \le a\T y$. We need an $a$ that is in $S_z$ for all $z$ in $C$. For finitely many points $z_1, \dots, z_m$ there is one, by the first part, because their convex hull is closed, lies in $C$ and doesn’t contain $y$. All the $S_z$ are closed subsets of the unit sphere, which is closed and bounded. For such sets, if any finite number of them have a point in common, then all of them do.<span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="separate">
+  <div class="fig-body"><canvas role="img" aria-label="Seven points with a rubber band around them, a point outside, the nearest point of the hull, and a line that separates the two."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Drag the point $y$, or any of the seven points that hold up the band. The amber arrow $a = y - x$ leads from the nearest point of the hull to $y$. The line through $x$ at a right angle to it has the whole hull on its other side.</figcaption>
+</figure>
+
+<h3 data-covers="Convex functions and the first-order convexity inequality">Convex functions</h3>
+<div class="statement">
+  <p><b>Definition (convex function).</b> A function $f$ is convex if $f(\theta x + (1 - \theta)y) \le \theta f(x) + (1 - \theta)f(y)$ for all $x$, $y$ and $0 \le \theta \le 1$.</p>
+</div>
+<p>Between any two points of the graph, the chord runs above the function. In other words, the points on and above the graph form a convex set. For differentiable functions there is a description that is far more useful.</p>
+<div class="statement">
+  <p><b>Theorem (tangent planes stay below).</b> A differentiable $f$ is convex exactly when, for all $x$ and $y$,</p>
+  $$f(y) \ge f(x) + \nabla f(x)\T(y - x).$$
+</div>
+<p><b>Proof.</b> Let $f$ be convex. For $0 < \theta \le 1$ we have $f(x + \theta(y - x)) \le f(x) + \theta\big(f(y) - f(x)\big)$. So $f(y) - f(x)$ is at least $\frac1\theta\big(f(x + \theta(y - x)) - f(x)\big)$, which tends to $\nabla f(x)\T(y - x)$. For the converse, let $z = \theta x + (1 - \theta)y$ and use the inequality twice, from $z$ to $x$ and from $z$ to $y$. Multiply by $\theta$ and $1 - \theta$ and add. The terms with $\nabla f(z)$ cancel, and what is left is the definition.<span class="end"></span></p>
+<p>Read the inequality again. A gradient is measured at a single point, and yet it says something about the whole space. Two things follow at once.</p>
+<ul>
+  <li>If $\nabla f(x) = 0$, then $f(y) \ge f(x)$ for all $y$. <b>For a convex function, every stationary point is a global minimum.</b></li>
+  <li>If $\nabla f(x) \neq 0$, then every point that is better than $x$ satisfies $\nabla f(x)\T(y - x) < 0$. One gradient rules out half of the space.</li>
+</ul>
+
+<figure class="fig" data-figure="fog">
+  <div class="fig-controls"><button type="button" class="button">Probe here</button><button type="button" class="button">Probe the centre</button><button type="button" class="button">Lift the fog</button><button type="button" class="button">Another valley</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A square in fog with probes, their gradients and the lines that cut it, and a graph of the area that is left."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> The lowest point of a convex function is hidden somewhere in this square. Click to measure the slope at a point. The arrow points uphill, and everything on its side can be ruled out. Try to trap the minimum with few probes. The second button always probes the centre of mass of what is left. In the plane that removes at least four ninths each time.</figcaption>
+</figure>
+
+<p>In $n$ dimensions, a cut through the centre of mass removes at least $1/e \approx 37\%$ of the volume.<a class="cite" href="#ref-1">[1]</a> So what is left shrinks by a constant factor with every gradient, and a number of steps proportional to $n\log(1/\varepsilon)$ is enough to trap the minimum. Compare this with $(1/\varepsilon)^n$ from before. That is what convexity buys.</p>
+<p>Many functions can be recognised as convex by the way they are made. Linear functions and norms are convex. So are sums of convex functions, positive multiples, the maximum of several of them, and $f(Ax + b)$ for a convex $f$. So the training problems of linear regression, logistic regression and support vector machines are all convex. The training problem of a neural network is not. Exchange two hidden neurons, and the network computes the same function. If the loss were convex, the average of the two weight settings would have to be at least as good. But in that average both neurons are the same.</p>
+<p>One consequence of the tangent planes will be needed several times. Put $x = \E[X]$ and $y = X$ into the inequality and take the average. The gradient term drops out, and we have <b>Jensen’s inequality</b>, $f(\E[X]) \le \E[f(X)]$. In words: the value at the average is at most the average of the values.</p>
+
+<h3 data-covers="The Hessian criterion for convexity">A test with the Hessian</h3>
+<div class="statement">
+  <p><b>Theorem.</b> A function with continuous second derivatives is convex exactly when its Hessian $H(x)$ is positive semidefinite for every $x$.</p>
+</div>
+<p><b>Proof.</b> By Taylor’s theorem along the segment from $x$ to $y$, $f(y) = f(x) + \nabla f(x)\T(y - x) + \frac12(y - x)\T H(\xi)(y - x)$ for some $\xi$ between them. If $H$ is positive semidefinite, the last term isn’t negative, and that is the tangent plane inequality. If $v\T H(x)v < 0$ for some $x$ and $v$, then $f(x + tv) < f(x) + t\,\nabla f(x)\T v$ for small $t > 0$, so $f$ is not convex.<span class="end"></span></p>
+<p>For the loss of a classifier, $\log\sum_ie^{z_i} - z_k$, the Hessian in the logits $z$ is $\diag(p) - pp\T$ with $p = \operatorname{softmax}(z)$. We know from <a href="../eigenvalues-and-svd/">Eigenvalues and the SVD</a> that this is positive semidefinite, since $v\T Hv$ is a variance. So the cross-entropy is convex in the logits, and also in the weights as long as the logits are linear in them.</p>
+
+<h3 data-covers="Strong convexity and uniqueness of the minimiser">Strong convexity</h3>
+<p>A convex function can be flat at the bottom, like $\max(0, |x| - 1)$, or go down for ever without arriving, like $e^x$. Ask for a little more, and neither can happen. A function is <b>strongly convex</b> with $\mu > 0$ if $f(x) - \frac\mu2\norm{x}^2$ is still convex. For differentiable functions this means</p>
+$$f(y) \ge f(x) + \nabla f(x)\T(y - x) + \tfrac\mu2\,\norm{y - x}^2,$$
+<p>and with second derivatives it means that no eigenvalue of the Hessian is ever below $\mu$. It isn’t only a plane that stays below the function now, but a bowl.</p>
+<div class="statement">
+  <p><b>Theorem.</b> A differentiable, strongly convex function on $\R^n$ has exactly one minimum $x^*$, and for every $x$</p>
+  $$\tfrac\mu2\,\norm{x - x^*}^2 \le f(x) - f(x^*) \le \tfrac{1}{2\mu}\,\norm{\nabla f(x)}^2.$$
+</div>
+<p><b>Proof.</b> The bowl below $f$ grows without bound, so outside some ball $f$ is larger than at the centre of the ball. Inside, a continuous function has a smallest value, so there is a minimum $x^*$. Its gradient is zero, and the inequality above from $x^*$ to $x$ is the left inequality. It also shows that there is only one minimum. For the right one, look at the bowl around $x$ as a function of $y$. Its lowest value, at $y = x - \frac1\mu\nabla f(x)$, is $f(x) - \frac{1}{2\mu}\norm{\nabla f(x)}^2$. So $f$ is nowhere below that, not even at $x^*$.<span class="end"></span></p>
+<p>The right inequality is worth remembering, because it turns a small gradient into a guarantee. To get strong convexity where there is none, add it: with a penalty $\frac\lambda2\norm{w}^2$, every convex loss is strongly convex with $\mu = \lambda$. That is one of the things that weight decay does for a linear model. It makes the solution unique.</p>
+
+<h2 id="gradient-descent">Gradient descent</h2>
+<p>Go downhill, $x^+ = x - \eta\,\nabla f(x)$, and repeat. The method is from 1847.<span class="side">Augustin-Louis Cauchy proposed it in a note of three pages, as a way of solving systems of equations.<a class="cite" href="#ref-2">[2]</a></span> Everything interesting is in the question of how large $\eta$ may be, and what the answer costs.</p>
+
+<h3 data-covers="Lipschitz gradients and the descent lemma">How far can you trust a slope?</h3>
+<p>A gradient is a promise about small steps. How small is small depends on how quickly the gradient itself changes. We say that $f$ is <b>smooth</b> with constant $L$ if</p>
+$$\norm{\nabla f(x) - \nabla f(y)} \le L\,\norm{x - y} \quad\text{for all } x, y.$$
+<p>For a function with second derivatives, this means that all eigenvalues of the Hessian lie between $-L$ and $L$.</p>
+<div class="statement">
+  <p><b>Theorem (descent lemma).</b> If $f$ is smooth with constant $L$, then $f(y) \le f(x) + \nabla f(x)\T(y - x) + \frac L2\norm{y - x}^2$. So a gradient step gives</p>
+  $$f(x^+) \le f(x) - \eta\big(1 - \tfrac{\eta L}2\big)\,\norm{\nabla f(x)}^2.$$
+</div>
+<p><b>Proof.</b> Let $h = y - x$, and walk from $x$ to $y$ along the segment. By the fundamental theorem of calculus,</p>
+$$f(y) - f(x) - \nabla f(x)\T h = \int_0^1\big(\nabla f(x + th) - \nabla f(x)\big)\T h\,dt \le \int_0^1Lt\,\norm{h}^2\,dt = \tfrac L2\,\norm{h}^2.$$
+<p>For the second claim put in $y = x - \eta\nabla f(x)$.<span class="end"></span></p>
+<p>So $f$ is caught between two bowls that touch it at $x$. The upper one is always there if $f$ is smooth, and the lower one if it is strongly convex. A step with $\eta = 1/L$ goes to the bottom of the upper bowl. That is the best step you can take if $L$ is all you know, and it lowers $f$ by at least $\frac{1}{2L}\norm{\nabla f(x)}^2$. Every step with $\eta < 2/L$ still goes down. Beyond that there is no promise.</p>
+<p>This is already enough for a first theorem, and it doesn’t need convexity.</p>
+<div class="statement">
+  <p><b>Theorem.</b> Let $f$ be smooth and never below $f_{\min}$. After $T$ steps with $\eta = 1/L$, one of the points visited has $\norm{\nabla f(x_t)}^2 \le \frac{2L}{T}\big(f(x_0) - f_{\min}\big)$.</p>
+</div>
+<p><b>Proof.</b> Every step lowers $f$ by at least $\frac{1}{2L}\norm{\nabla f(x_t)}^2$. Together the $T$ steps can’t lower it by more than $f(x_0) - f_{\min}$. So the smallest of these $T$ numbers is at most a $T$-th of that.<span class="end"></span></p>
+<p>For a deep network this is about all that theory can promise in general: you will get to a place where the ground is nearly level.</p>
+
+<h3 data-covers="Gradient descent step sizes on a quadratic">On a quadratic you can see everything</h3>
+<p>Let $f(x) = \frac12x\T Hx - b\T x$, where the eigenvalues of $H$ fill the range from $\mu > 0$ to $L$. Near a minimum every smooth function looks like this. The gradient is $H(x - x^*)$, so one step multiplies the error by a matrix:</p>
+$$x^+ - x^* = (I - \eta H)(x - x^*).$$
+<p>In the basis of the eigenvectors every direction lives by itself, and its error is multiplied by $1 - \eta\lambda$ in each step.</p>
+<div class="statement">
+  <p><b>Theorem.</b> On this quadratic, gradient descent converges from every start exactly when $0 < \eta < 2/L$. The best step is $\eta = 2/(L + \mu)$. With it, each step multiplies the error by at most</p>
+  $$\frac{\kappa - 1}{\kappa + 1}, \qquad\text{where } \kappa = \frac L\mu \text{ is the condition number.}$$
+</div>
+<p><b>Proof.</b> We need $|1 - \eta\lambda| < 1$ for all eigenvalues, and the largest one decides. The worst factor is $\max(|1 - \eta\mu|,\, |1 - \eta L|)$, because between its ends the function $|1 - \eta\lambda|$ is never larger than at one of them. When $\eta$ grows, the first of the two falls and the second rises from $\eta = 1/L$ on. The best compromise is where they are equal, $1 - \eta\mu = \eta L - 1$.<span class="end"></span></p>
+
+<figure class="fig" data-figure="valley">
+  <div class="fig-controls"><label class="slider"><span>Step $\eta$</span> <input type="range" min="1" max="110" value="88"> <output></output></label><label class="slider"><span>Condition $\kappa$</span> <input type="range" min="0" max="100" value="55"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The contour lines of a long valley with the path of gradient descent, the factor for each eigenvalue, and the loss over the steps."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Gradient descent in a valley. Drag the start, and change the step. The first graph shows the factor $1 - \eta\lambda$ for the steep and for the flat direction. Below zero the path jumps from side to side, and at −1 it no longer settles. Try to find the fastest step, and then make the valley longer.</figcaption>
+</figure>
+
+<p>The steep direction allows only small steps, and the flat one would need large ones. With a large $\kappa$ you can’t please both, and the flat direction crawls.</p>
+
+<h3 data-covers="Exact and backtracking line search">Choosing the step</h3>
+<p>If $L$ is unknown, you can ask the function itself. An <b>exact line search</b> takes the $\eta$ for which $f(x - \eta g)$ is smallest, where $g = \nabla f(x)$. On a quadratic this is $\eta = \norm{g}^2/g\T Hg$. It sounds ideal, but it has a strange habit. At the lowest point along a line, the slope along the line is zero. So the next gradient is perpendicular to the last one, and the method zigzags down the valley in right angles. Problem 10 shows that this can be as slow as a fixed step.</p>
+<p><b>Backtracking</b> is cheaper and just as good. Start with some $\eta$, say 1, and halve it until</p>
+$$f(x - \eta g) \le f(x) - \tfrac\eta2\,\norm{g}^2.$$
+<div class="statement">
+  <p><b>Theorem.</b> If $f$ is smooth with constant $L$, backtracking stops with $\eta \ge \min(1, \frac{1}{2L})$.</p>
+</div>
+<p><b>Proof.</b> By the descent lemma the test is passed by every $\eta \le 1/L$, because then $1 - \frac{\eta L}2 \ge \frac12$. So we never halve a step that is already below $1/L$.<span class="end"></span></p>
+<p>So it is at most twice too careful, without knowing $L$, and where the function is flat it takes longer steps. For neural networks line searches are rare. Every test costs another forward run, and the loss on one batch is too noisy to compare.</p>
+
+<h3 data-covers="Gradient descent convergence rates and conditioning">How fast?</h3>
+<p>Here is the first of the two calculations. Let $f$ be convex and smooth, $\eta \le 1/L$, and $g = \nabla f(x)$. The descent lemma says $f(x^+) \le f(x) - \frac\eta2\norm{g}^2$. The tangent plane at $x$ says $f(x) \le f(z) + g\T(x - z)$ for any point $z$. Together,</p>
+$$f(x^+) \le f(z) + g\T(x - z) - \tfrac\eta2\,\norm{g}^2 = f(z) + \tfrac{1}{2\eta}\big(\norm{x - z}^2 - \norm{x^+ - z}^2\big).$$
+<p>The last step is just multiplying out $\norm{x - \eta g - z}^2$. I will call this the <b>one-step inequality</b>. It compares the new point with any $z$ you like. If the new point is worse than $z$, then at least it has moved closer to $z$.</p>
+<div class="statement">
+  <p><b>Theorem.</b> Let $f$ be convex and smooth, with a minimum at $x^*$, and let $\eta = 1/L$. Then</p>
+  $$f(x_T) - f(x^*) \le \frac{L\,\norm{x_0 - x^*}^2}{2T}.$$
+  <p>If $f$ is also strongly convex, then $f(x_T) - f(x^*) \le \big(1 - \frac1\kappa\big)^T\big(f(x_0) - f(x^*)\big)$.</p>
+</div>
+<p><b>Proof.</b> Use the one-step inequality with $z = x^*$ and add up all $T$ steps. On the right, everything cancels but the first and the last distance, so the sum of all $f(x_t) - f(x^*)$ is at most $\frac L2\norm{x_0 - x^*}^2$. The values never rise, so the last one is at most the average. In the strongly convex case, one step lowers $f$ by at least $\frac{1}{2L}\norm{\nabla f(x)}^2$, and that is at least $\frac\mu L\big(f(x) - f(x^*)\big)$ by the theorem on strong convexity.<span class="end"></span></p>
+<p>The first rate is slow: ten times the accuracy takes ten times as many steps. The second is called <b>linear convergence</b>. On a logarithmic scale the error is a falling line, and each further digit costs the same number of steps, about $2.3\,\kappa$.</p>
+<div class="table">
+  <table>
+    <caption>Steps that are enough to make the error a thousand times smaller, on a quadratic with the condition number $\kappa$. The last column is explained below.</caption>
+    <thead><tr><th scope="col">$\kappa$</th><th scope="col">$\eta = 1/L$</th><th scope="col">Best $\eta$</th><th scope="col">Momentum</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">10</th><td>66</td><td>35</td><td>11</td></tr>
+      <tr><th scope="row">100</th><td>688</td><td>346</td><td>35</td></tr>
+      <tr><th scope="row">$10^4$</th><td>69,075</td><td>34,539</td><td>346</td></tr>
+      <tr><th scope="row">$10^6$</th><td>6,907,752</td><td>3,453,878</td><td>3,454</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>So the condition number is what you pay for. It is often a self-made problem. If one input feature is measured in thousands and another in fractions, the Hessian $X\T X$ has eigenvalues that differ by a factor of a million. Rescale the inputs to the same size, and most of it is gone. In general, a change of variables $x = Cz$ turns the Hessian into $C\T HC$. Choosing a good $C$ is called <b>preconditioning</b>. Newton’s method, Adam and Muon can all be read as answers to the question which $C$ to take.</p>
+
+<h3 data-covers="Heavy-ball momentum and oscillations">A ball with inertia</h3>
+<p>Gradient descent has no memory. If it has gone the same way for a hundred steps, it still doesn’t dare to go faster. Give it inertia:</p>
+$$x_{t+1} = x_t - \eta\,\nabla f(x_t) + \beta\,(x_t - x_{t-1}).$$
+<p>This is Polyak’s <b>heavy ball</b>.<a class="cite" href="#ref-3">[3]</a> In deep learning it is written with a velocity, $v \leftarrow \beta v + \nabla f(x)$ and $x \leftarrow x - \eta v$, which is the same thing. Where the gradient keeps its direction, the velocity builds up to $1/(1 - \beta)$ times the gradient, ten times for $\beta = 0.9$. Where it changes its sign in every step, as across a narrow valley, the pushes cancel.</p>
+<p>In Problem 17 of <a href="../eigenvalues-and-svd/#problems">Eigenvalues and the SVD</a> we worked out the best $\eta$ and $\beta$ for a quadratic. The factor per step is $\frac{\sqrt\kappa - 1}{\sqrt\kappa + 1}$, so $\kappa$ is replaced by its square root. For $\kappa = 10{,}000$ that means 346 steps in place of 34,539.</p>
+<p>There are two prices. The first can be seen in the figure. With enough momentum the eigenvalues of the iteration become complex, and the ball swings through the minimum many times before it rests. The second is less known. The promise only holds for quadratics. There is a strongly convex function, with $\mu = 1$ and $L = 25$, on which the heavy ball with the best settings for these two numbers never arrives. Its derivative is $25x$ for $x < 1$, then $x + 24$ up to $x = 2$, then $25x - 24$. From $x_0 = x_{-1} = 3.3$ the method ends up jumping between 2.12, 0.65 and −1.80 for ever,<a class="cite" href="#ref-4">[4]</a> while plain gradient descent walks straight to the minimum at 0.</p>
+
+<figure class="fig" data-figure="ball">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Valley"><button type="button" data-value="long">A long valley</button><button type="button" data-value="bent">A bent valley</button></div><label class="slider"><span>Momentum $\beta$</span> <input type="range" min="0" max="99" value="86"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three paths through a valley, by gradient descent, by the heavy ball and by Nesterov’s method, and their losses over the steps."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The same start and the same step size for three methods: plain gradient descent, the heavy ball, and Nesterov’s method. Drag the start, and change the momentum. Too little is slow, and too much overshoots. Nesterov’s version brakes earlier, because it looks ahead before it measures the slope.</figcaption>
+</figure>
+
+<h3 data-covers="Nesterov accelerated gradient descent">Look ahead</h3>
+<p>Nesterov’s change is small.<a class="cite" href="#ref-5">[5]</a> First let the ball roll to $y_t$, and measure the gradient there:</p>
+$$y_{t+1} = x_t + \beta_t\,(x_t - x_{t-1}), \qquad x_{t+1} = y_{t+1} - \tfrac1L\,\nabla f(y_{t+1}).$$
+<p>With the right $\beta_t$ this is faster than gradient descent on every smooth convex function, with a proof.</p>
+<div class="statement">
+  <p><b>Theorem (Nesterov).</b> Let $s_1 = 1$, $s_{t+1} = \frac12\big(1 + \sqrt{1 + 4s_t^2}\big)$ and $\beta_t = (s_t - 1)/s_{t+1}$, and start with $y_1 = x_0$. If $f$ is convex and smooth, then</p>
+  $$f(x_T) - f(x^*) \le \frac{2L\,\norm{x_0 - x^*}^2}{(T + 1)^2}.$$
+  <details>
+    <summary>Proof</summary>
+    <p>Let $\delta_t = f(x_t) - f(x^*)$ and $g = \nabla f(y_t)$. The step from $y_t$ to $x_t$ is a gradient step, so the one-step inequality holds for it. Use it twice, with $z = x_{t-1}$ and with $z = x^*$:</p>
+    $$\delta_t - \delta_{t-1} \le g\T(y_t - x_{t-1}) - \tfrac{1}{2L}\norm{g}^2, \qquad \delta_t \le g\T(y_t - x^*) - \tfrac{1}{2L}\norm{g}^2.$$
+    <p>Multiply the first by $s_t - 1$, add the second, and multiply everything by $s_t$. With $u_t = s_ty_t - (s_t - 1)x_{t-1} - x^*$ this is</p>
+    $$s_t^2\,\delta_t - s_t(s_t - 1)\,\delta_{t-1} \le s_t\,g\T u_t - \tfrac{s_t^2}{2L}\norm{g}^2 = \tfrac L2\Big(\norm{u_t}^2 - \big\lVert u_t - \tfrac{s_t}{L}g\big\rVert^2\Big).$$
+    <p>Now the two choices pay off. The $s_t$ were chosen such that $s_t(s_t - 1) = s_{t-1}^2$ (and it is 0 for $t = 1$). And $\beta_t$ was chosen such that the last vector is $u_{t+1}$: indeed $u_t - \frac{s_t}{L}g = s_tx_t - (s_t - 1)x_{t-1} - x^*$, and $u_{t+1} = s_{t+1}y_{t+1} - (s_{t+1} - 1)x_t - x^*$ is the same vector. So</p>
+    $$s_t^2\,\delta_t + \tfrac L2\norm{u_{t+1}}^2 \le s_{t-1}^2\,\delta_{t-1} + \tfrac L2\norm{u_t}^2.$$
+    <p>This quantity never grows. At the beginning it is $\frac L2\norm{x_0 - x^*}^2$, so $s_T^2\,\delta_T \le \frac L2\norm{x_0 - x^*}^2$. Finally $s_{t+1} \ge s_t + \frac12$, so $s_T \ge (T + 1)/2$.<span class="end"></span></p>
+  </details>
+</div>
+<p>For strongly convex functions, start again from time to time. After $T$ steps the error is at most $\frac{2L}{(T + 1)^2} \cdot \frac2\mu\big(f(x_0) - f(x^*)\big)$, which is half of what it was once $T + 1 \ge \sqrt{8\kappa}$. So halving the error takes about $\sqrt{8\kappa}$ steps, again with the square root of $\kappa$, and this time for all of them, not only for quadratics.</p>
+<p>The proof is short, but it doesn’t explain much. Problem 18 shows the same method as a ball whose friction slowly fades. And Problem 17 shows why nobody has found anything faster: with gradients alone, there is nothing faster.</p>
+
+<h2 id="second-order-methods">Second-order methods</h2>
+<p>A slope tells you where down is, but not how far to go. The curvature does. This section is about methods that use it, or something like it.</p>
+
+<h3 data-covers="Newton’s method for unconstrained minimisation">Newton’s method</h3>
+<p>Replace $f$ by its quadratic model around $x$ and go to the lowest point of the model. That is the step $x^+ = x - H(x)^{-1}\nabla f(x)$. It has a property that gradient descent lacks: it doesn’t care about coordinates. In new variables $x = Cz$ the gradient is $C\T g$ and the Hessian $C\T HC$, so the step in $z$ is $-(C\T HC)^{-1}C\T g = C^{-1}(-H^{-1}g)$, the same step in the new variables. A badly scaled problem is no harder for it than a well scaled one. There is no condition number in the following theorem.</p>
+<div class="statement">
+  <p><b>Theorem.</b> Let $\nabla f(x^*) = 0$, let all eigenvalues of $H(x^*)$ be at least $\mu > 0$, and let the Hessian change slowly: $\norm{H(x) - H(y)} \le M\,\norm{x - y}$. If $\norm{x - x^*} \le \frac{\mu}{2M}$, one Newton step gives</p>
+  $$\norm{x^+ - x^*} \le \frac M\mu\,\norm{x - x^*}^2 \le \tfrac12\,\norm{x - x^*}.$$
+</div>
+<p><b>Proof.</b> Let $e = x - x^*$. Since $\nabla f(x^*) = 0$, we have $\nabla f(x) = \int_0^1H(x^* + te)\,e\,dt$. So</p>
+$$x^+ - x^* = e - H(x)^{-1}\nabla f(x) = H(x)^{-1}\int_0^1\big(H(x) - H(x^* + te)\big)e\,dt.$$
+<p>The integral has length at most $\int_0^1M(1 - t)\norm{e}^2dt = \frac M2\norm{e}^2$. The eigenvalues of $H(x)$ differ from those of $H(x^*)$ by at most $M\norm{e} \le \frac\mu2$, so they are at least $\frac\mu2$, and the inverse has norm at most $\frac2\mu$.<span class="end"></span></p>
+<p>The error is squared in each step, so the number of correct digits doubles. This is called quadratic convergence. When Newton’s method works, it is over after a handful of steps.</p>
+<p>It doesn’t always work. For the harmless convex function $\sqrt{1 + x^2}$, the Newton step is $x^+ = -x^3$. From 0.9 it goes to 0.0002 in four steps. From 1.1 it goes to −1.3, 2.4, −13 and 2253. And where the Hessian has negative eigenvalues, the lowest point of the model doesn’t exist, and the step may lead to a saddle or uphill. There are three remedies. Shorten the step by backtracking. Add a multiple of the identity, $H + \lambda I$. Or limit how far the model is trusted, which turns out to be the same thing. And then there is the cost: for $n$ parameters, $n^2$ numbers to store and about $n^3$ operations for a step.</p>
+
+<h3 data-covers="Quasi-Newton updates with BFGS and L-BFGS">Learning the curvature on the way</h3>
+<p>You can learn about the Hessian without computing it. After a step $s = x^+ - x$ the gradient has changed by $y = \nabla f(x^+) - \nabla f(x)$. If $f$ is quadratic, $y = Hs$. So every step reveals what $H$ does in one direction. <b>Quasi-Newton methods</b> keep a matrix $B$ in place of $H^{-1}$ and correct it after every step, just enough to satisfy the <b>secant equation</b> $B^+y = s$. The most successful correction was found by Broyden, Fletcher, Goldfarb and Shanno, all four independently, in 1970:</p>
+$$B^+ = \Big(I - \frac{sy\T}{y\T s}\Big)\,B\,\Big(I - \frac{ys\T}{y\T s}\Big) + \frac{ss\T}{y\T s}.$$
+<div class="statement">
+  <p><b>Theorem.</b> If $B$ is symmetric and positive definite and $y\T s > 0$, then so is $B^+$, and $B^+y = s$.</p>
+</div>
+<p><b>Proof.</b> The bracket on the right sends $y$ to $y - y\,\frac{s\T y}{y\T s} = 0$, so only the last term is left, and $\frac{ss\T}{y\T s}y = s$. For a vector $z \neq 0$ let $w = z - \frac{s\T z}{y\T s}\,y$. Then $z\T B^+z = w\T Bw + (s\T z)^2/y\T s \ge 0$. It is zero only if $s\T z = 0$ and $w = 0$, but then $z = w = 0$.<span class="end"></span></p>
+<p>For a strongly convex function $y\T s > 0$ is always true, and otherwise a suitable line search ensures it. So BFGS always walks downhill, it needs only gradients, and a step costs about $n^2$ operations. Close to a minimum it converges faster than any fixed linear rate.</p>
+<p>For a million parameters, $n^2$ is still too much. But $B$ is made of the pairs $(s, y)$, so keep the last ten or twenty of them in place of the matrix. The product of $B$ with a gradient can be computed from the pairs alone, in two loops. This is <b>L-BFGS</b>, and for smooth problems without noise it is hard to beat:</p>
+<pre class="code"><code>import numpy as np
+
+def lbfgs(f, grad, x, memory=10, steps=1000):
+    pairs, g = [], grad(x)
+    for t in range(steps):
+        if np.linalg.norm(g) &lt; 1e-8:
+            break
+        d, used = g.copy(), []               # d becomes B @ g
+        for s, y in reversed(pairs):
+            used.append(s @ d / (y @ s))
+            d -= used[-1] * y
+        if pairs:
+            s, y = pairs[-1]
+            d *= (y @ s) / (y @ y)           # a first guess of the scale
+        for (s, y), a in zip(pairs, reversed(used)):
+            d += (a - y @ d / (y @ s)) * s
+        eta = 1.0
+        while f(x - eta * d) > f(x) - 1e-4 * eta * (g @ d):
+            eta /= 2                         # backtracking
+        x_new = x - eta * d
+        g_new = grad(x_new)
+        if (g_new - g) @ (x_new - x) > 0:
+            pairs = (pairs + [(x_new - x, g_new - g)])[-memory:]
+        x, g = x_new, g_new
+    return x, t
+
+def f(x):                                    # Rosenbrock's curved valley
+    return np.sum(100 * (x[1:] - x[:-1] ** 2) ** 2 + (1 - x[:-1]) ** 2)
+
+def grad(x):
+    g, r = np.zeros_like(x), x[1:] - x[:-1] ** 2
+    g[1:] += 200 * r
+    g[:-1] += -400 * x[:-1] * r - 2 * (1 - x[:-1])
+    return g
+
+x, steps = lbfgs(f, grad, np.zeros(20))
+np.allclose(x, 1), steps     # (True, 126)</code></pre>
+<p>Plain gradient descent, with the largest step that is stable at the end, needs about 35,000 steps for the same accuracy.</p>
+
+<h3 data-covers="Trust-region methods for optimisation">How far do you trust the model?</h3>
+<p>A quadratic model is only good close by. So say how close. A <b>trust-region</b> method looks for the best step within a radius $\Delta$:</p>
+$$\min_h\; m(h) = g\T h + \tfrac12\,h\T Hh \quad\text{with } \norm{h} \le \Delta.$$
+<p>Then it compares what the model promised with what $f$ really did. If the promise was kept, the radius grows, and if not, it shrinks. The small problem can be solved exactly, even when $H$ has negative eigenvalues and the model is not convex.</p>
+<div class="statement">
+  <p><b>Theorem.</b> Suppose that $\norm{h} \le \Delta$, and that for some $\lambda \ge 0$ the matrix $H + \lambda I$ is positive semidefinite, $(H + \lambda I)h = -g$, and either $\lambda = 0$ or $\norm{h} = \Delta$. Then $h$ is a best step.</p>
+</div>
+<p><b>Proof.</b> The function $q(h') = g\T h' + \frac12h'^{\mathsf T}(H + \lambda I)h'$ is convex, and its gradient is zero at $h$. So $q(h') \ge q(h)$ for all $h'$. Since $m(h') = q(h') - \frac\lambda2\norm{h'}^2$, this says $m(h') \ge m(h) + \frac\lambda2\big(\norm{h}^2 - \norm{h'}^2\big)$. For $\norm{h'} \le \Delta$ the last term isn’t negative.<span class="end"></span></p>
+<p>So the step is a Newton step with $H + \lambda I$ in place of $H$, and $\lambda$ is the multiplier of the constraint. If $H$ is positive definite and the radius is large, then $\lambda = 0$, and you get Newton’s step. For a tiny radius $\lambda$ is large, and the step is close to $-g/\lambda$, a short gradient step. In between it swings from one to the other.</p>
+
+<figure class="fig" data-figure="trust">
+  <div class="fig-controls"><label class="slider"><span>Radius $\Delta$</span> <input type="range" min="2" max="100" value="42"> <output></output></label><button type="button" class="button">Take the step</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A contour map with a point, a disc around it, and the best step within the disc according to the quadratic model."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> The landscape of the previous chapter. The amber curve collects the best steps for all radii, and the diamond is where Newton’s step would lead. For small radii the curve follows the slope. Put the point in the water, close to the pass. Newton’s method climbs up to the pass from there, but the trust region finds the way down.</figcaption>
+</figure>
+
+<p>Reinforcement learning uses the same idea with another way of measuring distance. TRPO limits how far the new policy may be from the old one in the Kullback–Leibler divergence, because the data was collected with the old one and says little about others.<a class="cite" href="#ref-6">[6]</a></p>
+
+<h3 data-covers="Gauss–Newton for nonlinear least squares">Curvature from the first derivatives</h3>
+<p>Very often $f$ is a sum of squares, $f(w) = \frac12\norm{r(w)}^2$, with residuals $r$ and their Jacobian $J$. Then</p>
+$$\nabla f = J\T r, \qquad H = J\T J + \sum_ir_i\,\nabla^2r_i.$$
+<p>The first part of the Hessian needs no second derivatives, and it is always positive semidefinite. The second part is small when the residuals are small or nearly linear. <b>Gauss–Newton</b> drops it and solves $J\T Jh = -J\T r$. This is a linear least squares problem, $\min_h\norm{r + Jh}^2$: replace the model by its linearisation and fit that. With $J\T J + \lambda I$ it is called Levenberg–Marquardt, and by the last theorem it is a trust-region method.</p>
+<p>The idea carries over to networks. If the loss is $\ell(z)$ for the outputs $z(w)$, keep $J\T H_\ell J$, where $H_\ell$ is the Hessian of $\ell$ in the outputs. It is positive semidefinite for every convex $\ell$. For the cross-entropy it is the Fisher information of the model, which makes this step the <b>natural gradient</b>. K-FAC, from the first chapter, is a cheap approximation of exactly this matrix.</p>
+
+<h2 id="kinks-and-constraints">Kinks and constraints</h2>
+<p>So far $f$ was smooth, and we could go anywhere. Now the function may have corners, and some places may be forbidden. Both can be handled by nearly the same methods, and with a surprise at the end: one of them will turn out to be softmax.</p>
+
+<h3 data-covers="Subgradients and subdifferentials of nonsmooth functions">Subgradients</h3>
+<p>The function $|x|$ has no slope at 0. But many lines through the corner stay below the graph, all those with a slope between −1 and 1. For convex functions that is all we ever used a gradient for. So take it as a definition.</p>
+<div class="statement">
+  <p><b>Definition (subgradient).</b> A vector $g$ is a subgradient of the convex function $f$ at $x$ if $f(z) \ge f(x) + g\T(z - x)$ for all $z$. The set of all of them is the subdifferential $\partial f(x)$.</p>
+</div>
+<p>Where $f$ is differentiable, the gradient is the only one. At a corner there are many. For $\max(f_1, f_2)$ at a point where both are equal, all weighted averages of $\nabla f_1$ and $\nabla f_2$ are subgradients. And one thing is even simpler than for gradients: <b>$x$ is a minimum exactly when 0 is a subgradient at $x$</b>. Put $g = 0$ into the definition.</p>
+<div class="statement">
+  <p><b>Theorem.</b> A convex function on $\R^n$ has a subgradient at every point.</p>
+</div>
+<p><b>Proof.</b> The points $(z, t)$ with $t > f(z)$ form a convex set, and $(x, f(x))$ is not in it. So by the separating hyperplane there is a pair $(a, b) \neq 0$ with $a\T z + bt \ge a\T x + bf(x)$ whenever $t > f(z)$. Since $t$ can be as large as we like, $b \ge 0$. If $b$ were 0, then $a\T(z - x) \ge 0$ for all $z$, so $a$ would be 0 as well. So $b > 0$. Divide by $b$ and let $t \to f(z)$: the vector $-a/b$ is a subgradient.<span class="end"></span></p>
+<p>Now walk along negative subgradients, $x^+ = x - \eta g$. The function can go up in such a step. But something else goes down. Here is the second of the two calculations. For any point $z$,</p>
+$$\norm{x^+ - z}^2 = \norm{x - z}^2 - 2\eta\,g\T(x - z) + \eta^2\norm{g}^2 \le \norm{x - z}^2 - 2\eta\big(f(x) - f(z)\big) + \eta^2\norm{g}^2.$$
+<p>I will call it the <b>distance inequality</b>. As long as $x$ is worse than $z$, a small enough step brings you closer to $z$, even if the function goes up.</p>
+<div class="statement">
+  <p><b>Theorem (subgradient method).</b> Let $\norm{x_0 - x^*} \le R$ and let all subgradients have $\norm{g} \le G$. After $T$ steps with $\eta = \frac{R}{G\sqrt T}$, the average $\bar x$ of the points $x_0, \dots, x_{T-1}$ satisfies</p>
+  $$f(\bar x) - f(x^*) \le \frac{RG}{\sqrt T}.$$
+</div>
+<p><b>Proof.</b> Take $z = x^*$ and add up the $T$ inequalities. The distances cancel, except for the first and the last. What remains is $2\eta\sum_t\big(f(x_t) - f(x^*)\big) \le R^2 + T\eta^2G^2$. Divide by $2\eta T$. With the given $\eta$ the right side is $RG/\sqrt T$, and by Jensen’s inequality $f(\bar x)$ is at most the average of the $f(x_t)$.<span class="end"></span></p>
+<p>This is slow. A hundred times the steps give ten times the accuracy. But it asks for almost nothing, and the proof is so robust that it will survive projections, noise, and another geometry.</p>
+
+<h3 data-covers="Projected gradient descent">Staying inside</h3>
+<p>If only the points of a closed convex set $C$ are allowed, take the step and then return to the nearest allowed point: $x^+ = P(x - \eta g)$. Nothing changes in the theory. A projection never moves two points apart, and it leaves $x^*$ where it is. So $\norm{P(x - \eta g) - x^*} \le \norm{x - \eta g - x^*}$, and the distance inequality holds as before. The theorem above is true word for word.</p>
+<p>The method is practical whenever the projection is. For a ball it means rescaling, for a box clipping, and for the simplex a few lines of code that we will derive below. The standard attack on image classifiers is of this kind. It climbs the loss with steps $\operatorname{sign}(g)$, and after each step it clips the image back into the box of changes that nobody can see.<a class="cite" href="#ref-7">[7]</a></p>
+
+<h3 data-covers="Proximal operators and proximal gradient descent">Proximal steps</h3>
+<p>Suppose that $F = f + h$, where $f$ is smooth and $h$ has corners but is simple, such as $\lambda\norm{w}_1$. Subgradient steps would waste the smoothness of $f$. A gradient step minimises the upper bowl of $f$ around $x$. So minimise that bowl plus $h$, exactly as it is. This gives</p>
+$$x^+ = \operatorname{prox}_{\eta h}\big(x - \eta\nabla f(x)\big), \qquad \operatorname{prox}_{\eta h}(v) = \arg\min_u\; h(u) + \tfrac{1}{2\eta}\norm{u - v}^2.$$
+<p>The <b>proximal operator</b> looks for a point with a small $h$ that is still close to $v$. If $h$ is 0 on a convex set and ∞ outside, it is the projection. For $h = \lambda|u|$ in one variable it is the <b>soft threshold</b>: move $v$ towards zero by $\eta\lambda$, and stop at zero.</p>
+$$S_{\eta\lambda}(v) = \operatorname{sign}(v)\,\max(|v| - \eta\lambda,\, 0).$$
+<p>Indeed, at $u \neq 0$ the derivative must vanish, $\lambda\operatorname{sign}(u) + \frac1\eta(u - v) = 0$, and $u = 0$ is the solution when $v/\eta$ is a subgradient of $\lambda|u|$ there, that is when $|v| \le \eta\lambda$.</p>
+<div class="statement">
+  <p><b>Theorem.</b> Let $f$ be convex and smooth, $h$ convex, and $\eta \le 1/L$. With $G = \frac1\eta(x - x^+)$ in place of the gradient, the one-step inequality holds for $F$: for every $z$, $F(x^+) \le F(z) + G\T(x - z) - \frac\eta2\norm{G}^2$. So $F(x_T) - F(x^*) \le \frac{L\,\norm{x_0 - x^*}^2}{2T}$ for $\eta = 1/L$, as if $h$ were not there.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>Add three inequalities. By the descent lemma, $f(x^+) \le f(x) - \eta\,\nabla f(x)\T G + \frac\eta2\norm{G}^2$. By the tangent plane, $f(x) \le f(z) + \nabla f(x)\T(x - z)$. And since $x^+$ minimises $h$ plus a parabola, the negative gradient of the parabola, which is $G - \nabla f(x)$, is a subgradient of $h$ at $x^+$. So $h(x^+) \le h(z) + (G - \nabla f(x))\T(x^+ - z)$.</p>
+    <p>In the sum, the terms with $\nabla f(x)$ are $\nabla f(x)\T(x - \eta G - x^+) = 0$. What is left on the right is $F(z) + G\T(x^+ - z) + \frac\eta2\norm{G}^2$, and $x^+ = x - \eta G$ gives the claim. The proof of the rate used nothing but this inequality.<span class="end"></span></p>
+  </details>
+</div>
+<p>Nesterov’s theorem used nothing else either. So the accelerated method works in the same way, with $1/T^2$. It is known as FISTA.<a class="cite" href="#ref-8">[8]</a></p>
+
+<h3 data-covers="Coordinate descent and soft thresholding">One coordinate at a time</h3>
+<p>The <b>lasso</b> fits a linear model with a penalty on the size of the weights, $\frac12\norm{Xw - y}^2 + \lambda\norm{w}_1$. Hold all weights but one, and the best value of that one can be written down. With $r$ for the residual without feature $j$, the problem is $\frac12\norm{r - x_jw_j}^2 + \lambda|w_j|$, and its solution is a soft threshold. Go through all features again and again:</p>
+<pre class="code"><code>def lasso(X, y, lam, sweeps=200):
+    w, r = np.zeros(X.shape[1]), y.copy()    # r = y - X @ w
+    size = np.sum(X * X, axis=0)
+    for _ in range(sweeps):
+        for j in range(len(w)):
+            c = X[:, j] @ r + size[j] * w[j]
+            new = np.sign(c) * max(abs(c) - lam, 0) / size[j]
+            r += X[:, j] * (w[j] - new)
+            w[j] = new
+    return w
+
+rng = np.random.default_rng(0)
+X, true = rng.normal(size=(100, 50)), np.zeros(50)
+true[:5] = [3, -2, 1.5, 1, -1]
+y = X @ true + 0.5 * rng.normal(size=100)
+w = lasso(X, y, lam=25)
+np.flatnonzero(w)                               # [0, 1, 2, 3, 4], the right five
+np.abs(X.T @ (y - X @ w)).max().round(6)        # 25.0</code></pre>
+<p>Most weights are exactly zero. The subgradient of the penalty explains why. The minimum condition says that $x_j\T(y - Xw) = \lambda\operatorname{sign}(w_j)$ for each weight that isn’t zero, and only $|x_j\T(y - Xw)| \le \lambda$ for the others. A feature has to earn its place: until its correlation with the residual reaches $\lambda$, its weight stays at zero. A quadratic penalty has no corner there. It makes weights small, but never zero.</p>
+
+<figure class="fig" data-figure="corner">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Penalty"><button type="button" data-value="one">1-norm</button><button type="button" data-value="two">2-norm</button><button type="button" data-value="max">∞-norm</button></div><label class="slider"><span>Size of the ball</span> <input type="range" min="20" max="140" value="80"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Ellipses of a quadratic loss that touch a diamond, a disc or a square, and the region from which the solution has a zero weight."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> The best weights inside a ball. Drag the unconstrained optimum. The ellipses are the level sets of the loss, and the solution is where they first touch the ball. In the dotted region one of the two weights comes out as exactly zero. For the diamond it covers most of the plane. For the disc it is only a pair of thin lines.</figcaption>
+</figure>
+
+<p>Moving along the axes is not always safe. For $|x + y| + 3|x - y|$ no single coordinate can improve the point $(1, 1)$, although the minimum is at 0. It works when the corners belong to single coordinates, as in the lasso.<a class="cite" href="#ref-9">[9]</a></p>
+
+<h3 data-covers="Mirror descent and Bregman divergence">Another geometry</h3>
+<p>A gradient step solves a small problem: go where the slope points, but stay close, $x^+ = \arg\min_u\eta\,g\T u + \frac12\norm{u - x}^2$. Why should close mean the usual distance? For probabilities it is a poor choice. From 0.5 to 0.51 is a small change, and from 0.0001 to 0.0101 is a huge one. Take a strictly convex function $\psi$ and measure by how much it lies above its tangent plane:</p>
+$$D(u, x) = \psi(u) - \psi(x) - \nabla\psi(x)\T(u - x).$$
+<p>This is the <b>Bregman divergence</b> of $\psi$. For $\psi = \frac12\norm{x}^2$ it is $\frac12\norm{u - x}^2$. For the negative entropy $\psi(p) = \sum_ip_i\log p_i$ on the simplex it is $\sum_iu_i\log\frac{u_i}{x_i}$, the <b>Kullback–Leibler divergence</b>. <b>Mirror descent</b> is $x^+ = \arg\min_{u \in C}\,\eta\,g\T u + D(u, x)$. With the entropy, Lagrange’s condition is $\eta g_i + \log\frac{u_i}{x_i} + 1 = \nu$, so</p>
+$$x_i^+ = \frac{x_i\,e^{-\eta g_i}}{\sum_jx_j\,e^{-\eta g_j}}.$$
+<p>Multiply each probability by a factor, and normalise. After many steps from the uniform distribution, the result is the softmax of $-\eta$ times the sum of all gradients. Subtracting, as gradient descent does, has become multiplying.</p>
+<div class="statement">
+  <p><b>Theorem (mirror descent).</b> Suppose that $D(u, x) \ge \frac12\norm{u - x}_a^2$ in some norm, and that $|g_t\T v| \le G\,\norm{v}_a$ for all gradients and all $v$. Then for every $z$ in $C$,</p>
+  $$\frac1T\sum_{t=0}^{T-1}g_t\T(x_t - z) \le \frac{D(z, x_0)}{\eta T} + \frac{\eta G^2}{2}.$$
+  <details>
+    <summary>Proof</summary>
+    <p>At the minimum $x^+$ of the small problem, no direction inside $C$ leads down: $\big(\eta g + \nabla\psi(x^+) - \nabla\psi(x)\big)\T(z - x^+) \ge 0$. Multiply out the definitions to see that $\big(\nabla\psi(x^+) - \nabla\psi(x)\big)\T(z - x^+) = D(z, x) - D(z, x^+) - D(x^+, x)$. So</p>
+    $$\eta\,g\T(x^+ - z) \le D(z, x) - D(z, x^+) - D(x^+, x).$$
+    <p>Add $\eta\,g\T(x - x^+) \le \eta G\,\norm{x - x^+}_a$ on both sides, and use $D(x^+, x) \ge \frac12\norm{x^+ - x}_a^2$. Since $\eta Gd - \frac12d^2 \le \frac12\eta^2G^2$ for every $d$,</p>
+    $$\eta\,g\T(x - z) \le D(z, x) - D(z, x^+) + \tfrac12\eta^2G^2.$$
+    <p>This is the distance inequality once more, with $D$ in place of half the squared distance. Add up the $T$ steps and divide by $\eta T$.<span class="end"></span></p>
+  </details>
+</div>
+<p>For convex $f$ the left side is at least $f(\bar x) - f(z)$. What is gained shows on the simplex with $n$ corners. If no entry of a gradient is larger than 1, the entropy version has $G = 1$ in the <span class="nb">1-norm</span>.<span class="side">The entropy satisfies the condition in the <span class="nb">1-norm</span>, because its Hessian gives $\sum v_i^2/x_i \ge (\sum|v_i|)^2$ by Cauchy–Schwarz.</span> And $D(z, x_0) \le \log n$ from the uniform distribution. With the best $\eta$ the error is at most $\sqrt{2\log n/T}$. The projected gradient method can only promise something like $\sqrt{n/T}$, because the usual length of such a gradient can be $\sqrt n$. For a vocabulary of 100,000 words that is a factor of about 66.</p>
+
+<figure class="fig" data-figure="mirror">
+  <div class="fig-controls"><label class="slider"><span>Step $\eta$</span> <input type="range" min="2" max="60" value="16"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A triangle of probabilities with two paths from a start to the best corner, and the three probabilities over the steps."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Every point of the triangle is a distribution over three choices. Drag the start, and drag the arrow, which shows where the costs fall. The projected gradient (grey) walks in a straight line, bumps into an edge and slides along it. Mirror descent (amber) bends towards the best corner and never touches an edge.</figcaption>
+</figure>
+
+<p>This rule has been discovered many times. It is called multiplicative weights in the theory of games, it reweights the examples in AdaBoost, and in the last problems it will turn up as the formula behind the alignment of language models.</p>
+
+<h2 id="duality">Duality</h2>
+<p>How do you know that you have arrived? Without constraints, a small gradient tells you. With constraints it doesn’t, because at the best allowed point the gradient is usually not zero. Duality gives an answer that is just as good: a second problem, whose every candidate is a proof about the first.</p>
+
+<h3 data-covers="Convex conjugates and the Fenchel–Young inequality">A function described by its slopes</h3>
+<p>A curve can be described by its points, or by its tangents. For a convex function, take a slope $s$ and slide a plane with this slope up from below until it touches the graph. The plane is $s\T x - c$ for some height $c$. This height, as a function of $s$, is the <b>convex conjugate</b></p>
+$$f^*(s) = \max_x\,\big(s\T x - f(x)\big).$$
+<p>(If there is no largest value, take the least upper bound, which may be ∞.) It is always convex, as a maximum of functions that are linear in $s$.</p>
+<div class="statement">
+  <p><b>Theorem (Fenchel–Young).</b> For all $x$ and $s$, $f(x) + f^*(s) \ge s\T x$. Equality holds exactly when $s$ is a subgradient of $f$ at $x$. If $f$ is convex on $\R^n$, then the conjugate of $f^*$ is $f$ again.</p>
+</div>
+<p><b>Proof.</b> The inequality is the definition. Equality means that $x$ maximises $s\T z - f(z)$ over all $z$. This says $f(z) \ge f(x) + s\T(z - x)$, so $s$ is a subgradient. For the last claim, the inequality gives $s\T x - f^*(s) \le f(x)$ for all $s$, so the conjugate of $f^*$ is at most $f(x)$. A convex function has a subgradient $s$ at $x$, and for this one there is equality.<span class="end"></span></p>
+<div class="table words">
+  <table>
+    <caption>Some pairs. Each function is the conjugate of the other.</caption>
+    <thead><tr><th scope="col">$f(x)$</th><th scope="col">$f^*(s)$</th></tr></thead>
+    <tbody>
+      <tr><td>$\frac12x\T Hx$, with $H$ positive definite</td><td>$\frac12s\T H^{-1}s$</td></tr>
+      <tr><td>$|x|$</td><td>0 for $|s| \le 1$, otherwise ∞</td></tr>
+      <tr><td>$e^x$</td><td>$s\log s - s$ for $s \ge 0$, otherwise ∞</td></tr>
+      <tr><td>$\log\sum_ie^{x_i}$</td><td>$\sum_is_i\log s_i$ on the simplex, otherwise ∞</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>A corner of $f$ becomes a straight piece of $f^*$, and the other way round. A steep bowl becomes a shallow one. The last pair is an old friend. Maximising $s\T x$ plus the entropy of $s$ over all probability vectors gave softmax in the previous chapter, and now we see its value, $\log\sum_ie^{x_i}$. In general, where both gradients exist, $x \mapsto \nabla f(x)$ and $s \mapsto \nabla f^*(s)$ undo each other. This is the mirror in mirror descent: go to the slopes with $\nabla\psi$, take an ordinary gradient step there, and come back with $\nabla\psi^*$.</p>
+
+<figure class="fig" data-figure="legendre">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Function"><button type="button" data-value="bowl">A bowl</button><button type="button" data-value="corner">A corner</button><button type="button" data-value="exp">Exponential</button><button type="button" data-value="wave">Not convex</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A function with a tangent line on the left, and the conjugate function traced by the slope of that line on the right."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> Drag the point on the left, or change the slope on the right. The line touches the function from below, and minus its height at 0 is the value of the conjugate. At the corner the line can tilt without moving away, and there the conjugate is straight. For the function that is not convex, some points are never touched. The conjugate knows nothing about them.</figcaption>
+</figure>
+
+<h3 data-covers="Lagrangians and the dual function">A price on every constraint</h3>
+<p>Now to problems with constraints: minimise $f(x)$ under the conditions $g_1(x) \le 0, \dots, g_m(x) \le 0$. Call the smallest value $p^*$. Replace the walls by prices. Whoever violates constraint $i$ pays $\lambda_i \ge 0$ for each unit, and whoever stays below it is paid the same. The total cost is the <b>Lagrangian</b></p>
+$$\mathcal L(x, \lambda) = f(x) + \sum_i\lambda_i\,g_i(x), \qquad \lambda_i \ge 0.$$
+<p>With the prices fixed, there are no constraints left, and you can minimise over all $x$. The result is the <b>dual function</b> $q(\lambda) = \min_x\mathcal L(x, \lambda)$. (Again, if there is no smallest value, take the greatest lower bound, possibly −∞.) As a minimum of functions that are linear in $\lambda$, it is concave, whether $f$ is convex or not. For a constraint $h(x) = 0$, the price $\nu$ may have either sign.</p>
+<p>A small example: minimise $x^2$ under the condition $x \ge 1$, that is $1 - x \le 0$. Then $\mathcal L = x^2 + \lambda(1 - x)$ is smallest at $x = \lambda/2$, and $q(\lambda) = \lambda - \lambda^2/4$. This is largest for $\lambda = 2$, where it is 1. And 1 is also the answer to the original problem.</p>
+
+<h3 data-covers="Weak and strong duality and Slater’s condition">How good is the bound?</h3>
+<div class="statement">
+  <p><b>Theorem (weak duality).</b> $q(\lambda) \le f(x)$ for every $\lambda \ge 0$ and every $x$ that satisfies the constraints.</p>
+</div>
+<p><b>Proof.</b> $q(\lambda) \le \mathcal L(x, \lambda) = f(x) + \sum_i\lambda_ig_i(x) \le f(x)$, since no term of the sum is positive.<span class="end"></span></p>
+<p>So every $\lambda$ proves a lower bound for $p^*$, and the best one is $d^* = \max_{\lambda \ge 0}q(\lambda)$. This is the <b>dual problem</b>. If you have some $x$ and some $\lambda$, the gap $f(x) - q(\lambda)$ tells you how far $x$ can be from the best value, without knowing the best value. That is the certificate we were looking for. How small can the gap get?</p>
+<div class="statement">
+  <p><b>Theorem (strong duality).</b> Let $f$ and all $g_i$ be convex, and suppose that there is a point $\hat x$ with $g_i(\hat x) < 0$ for all $i$. (This is <b>Slater’s condition</b>.) If $p^*$ is finite, there are prices $\lambda \ge 0$ with $q(\lambda) = p^*$. So $d^* = p^*$.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>Let $A$ be the set of all pairs $(u, t)$ for which some $x$ has $g_i(x) \le u_i$ for all $i$ and $f(x) < t$. It is convex because $f$ and the $g_i$ are. The pair $(0, p^*)$ is not in $A$, because no allowed $x$ has $f(x) < p^*$. So there is a separating hyperplane, a pair $(\lambda, \mu) \neq 0$ with</p>
+    $$\lambda\T u + \mu t \ge \mu p^* \quad\text{for all } (u, t) \text{ in } A.$$
+    <p>If $(u, t)$ is in $A$, then larger $u$ and $t$ are too. So no $\lambda_i$ can be negative, and neither can $\mu$. Suppose that $\mu = 0$. Then $\lambda \neq 0$, and $\lambda\T g(x) \ge 0$ for all $x$. But at the point $\hat x$ all $g_i$ are negative, so $\lambda\T g(\hat x) < 0$. That is a contradiction, so $\mu > 0$. Divide by $\mu$ and call the new vector $\lambda$ again. For every $x$ put in $u = g(x)$ and let $t \to f(x)$. The result is $\lambda\T g(x) + f(x) \ge p^*$. So $q(\lambda) \ge p^*$, and by weak duality they are equal.<span class="end"></span></p>
+  </details>
+</div>
+<p>Constraints that are linear don’t need the strict inequality, and linear equations can be added as well.<a class="cite" href="#ref-10">[10]</a> The proof has a picture that says it all.</p>
+
+<figure class="fig" data-figure="prices">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Problem"><button type="button" data-value="convex">Convex</button><button type="button" data-value="dent">Not convex</button></div><label class="slider"><span>Price $\lambda$</span> <input type="range" min="0" max="100" value="58"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The set of all pairs of constraint value and objective value, a line that touches it from below, and the dual function beside it."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Every $x$ is a point of the grey region: across is $g(x)$, up is $f(x)$. Left of the axis the constraint is satisfied, and the best allowed value is $p^*$. A price $\lambda$ is a line of slope $-\lambda$ that touches the region from below, and it meets the axis at $q(\lambda)$. Change the price to push this point as high as it goes. If the region has a dent, no line gets into it, and a gap remains.</figcaption>
+</figure>
+
+<h3 data-covers="Dual variables as sensitivity to constraints">What a price means</h3>
+<p>Let the constraints move. Let $p(u)$ be the best value under the conditions $g_i(x) \le u_i$, so that $p(0) = p^*$.</p>
+<div class="statement">
+  <p><b>Theorem.</b> If $\lambda \ge 0$ and $q(\lambda) = p^*$, then $p(u) \ge p(0) - \lambda\T u$ for every $u$. So if $p$ is differentiable at 0, then $\lambda_i = -\partial p/\partial u_i$.</p>
+</div>
+<p><b>Proof.</b> Let $x$ satisfy $g_i(x) \le u_i$ for all $i$. Then $p(0) = q(\lambda) \le f(x) + \lambda\T g(x) \le f(x) + \lambda\T u$. This holds for the best such $x$ too. The function $p(u) + \lambda\T u$ is smallest at $u = 0$, so its derivative is zero there.<span class="end"></span></p>
+<p>So $\lambda_i$ is what you would gain if constraint $i$ were loosened by one unit. In economics it is called a shadow price. If a budget of GPU hours has the price 0.02, one more hour lowers your best loss by about 0.02. If the price is zero, more hours would not help.</p>
+
+<h3 data-covers="KKT conditions and complementary slackness">The conditions at the optimum</h3>
+<div class="statement">
+  <p><b>Theorem (Karush, Kuhn and Tucker).</b> Let $f$ and the $g_i$ be convex and differentiable. A pair $x$, $\lambda$ satisfies $f(x) = q(\lambda)$ with an allowed $x$ and $\lambda \ge 0$, so that both are optimal, exactly when</p>
+  <ol>
+    <li>$g_i(x) \le 0$ for all $i$, so $x$ is allowed;</li>
+    <li>$\lambda_i \ge 0$ for all $i$, so the prices are valid;</li>
+    <li>$\lambda_i\,g_i(x) = 0$ for all $i$, <b>complementary slackness</b>;</li>
+    <li>$\nabla f(x) + \sum_i\lambda_i\nabla g_i(x) = 0$, so the forces balance.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> Let $f(x) = q(\lambda)$. In $q(\lambda) \le \mathcal L(x, \lambda) = f(x) + \sum_i\lambda_ig_i(x) \le f(x)$ both inequalities must then be equalities. The second one gives condition 3, because no term of the sum is positive. The first one says that $x$ minimises $\mathcal L(\cdot, \lambda)$, so its gradient is zero, and that is condition 4. For the converse, $\mathcal L(\cdot, \lambda)$ is convex, so by condition 4 $x$ minimises it. Then $q(\lambda) = \mathcal L(x, \lambda) = f(x)$ by condition 3.<span class="end"></span></p>
+<p>Complementary slackness says that you never pay for a wall you don’t touch. For each $i$, either the constraint is tight or its price is zero. This is often all you need to solve a problem by hand. Take the projection onto the simplex, which we still owe: minimise $\frac12\norm{x - v}^2$ with $x_i \ge 0$ and $\sum_ix_i = 1$. With prices $\lambda_i$ for the inequalities and $\nu$ for the equation, condition 4 is $x_i = v_i - \nu + \lambda_i$. Where $x_i > 0$ the price is zero, so $x_i = v_i - \nu$. Otherwise $x_i = 0$. Together $x_i = \max(v_i - \nu, 0)$. Pour water over the entries of $v$ until what sticks out adds up to 1:</p>
+<pre class="code"><code>def project_to_simplex(v):
+    top = np.sort(v)[::-1]
+    level = (np.cumsum(top) - 1) / np.arange(1, len(v) + 1)
+    nu = level[top > level][-1]          # the last entry that is above its level
+    return np.maximum(v - nu, 0)
+
+project_to_simplex(np.array([0.9, 0.5, 0.1, -0.4]))     # [0.7, 0.3, 0, 0]</code></pre>
+
+<h3 data-covers="Minimax duality in two-player zero-sum games">Games</h3>
+<p>The dual problem can be read as a game. One player chooses $x$ to make $\mathcal L(x, \lambda)$ small, and the other chooses $\lambda$ to make it large. The original problem is $\min_x\max_\lambda\mathcal L$, where the prices are set after $x$ is known. In the dual problem the prices are set first. Going second is never a disadvantage, and that is weak duality. Strong duality says that it is no advantage either.</p>
+<p>The most famous case has no Lagrangian at all. Two players choose at the same time, one a row $i$ and the other a column $j$ of a table $A$, and the second pays $a_{ij}$ to the first. In rock, paper, scissors whoever shows their choice first has lost. But what if you may choose at random, and only have to announce the probabilities? With probabilities $p$ and $q$ the average payment is $p\T Aq$.</p>
+<div class="statement">
+  <p><b>Theorem (von Neumann, 1928).</b> For every table $A$,<a class="cite" href="#ref-11">[11]</a></p>
+  $$\max_p\,\min_q\;p\T Aq = \min_q\,\max_p\;p\T Aq.$$
+  <details>
+    <summary>Proof</summary>
+    <p>Call the left side $a$ and the right side $b$. For any $p_0$ and $q_0$ we have $\min_qp_0\T Aq \le p_0\T Aq_0 \le \max_pp\T Aq_0$, so $a \le b$.</p>
+    <p>For the other direction let the two play against each other for $T$ rounds. We may scale $A$ so that no entry is larger than 1 in size. The column player learns by mirror descent with the entropy: in round $t$, choose $q_t$, then see the costs $g_t = A\T p_t$ and multiply the weights. The row player always knows $q_t$ and gives the best answer $p_t$. So $p_t\T Aq_t = \max_pp\T Aq_t \ge b$ in every round. Now use the theorem on mirror descent, with $n$ columns, the best $\eta$, and any fixed $z$:</p>
+    $$b \le \frac1T\sum_tp_t\T Aq_t \le \frac1T\sum_tp_t\T Az + \sqrt{\frac{2\log n}{T}} = \bar p\T Az + \sqrt{\frac{2\log n}{T}},$$
+    <p>where $\bar p$ is the average of the $p_t$. Take the $z$ that is worst for $\bar p$. Then $\bar p\T Az = \min_q\bar p\T Aq \le a$. So $b \le a + \sqrt{2\log n/T}$ for every $T$, and therefore $b \le a$.<span class="end"></span></p>
+  </details>
+</div>
+<p>The proof is an algorithm. Let two learners play against each other, and their average strategies approach the solution of the game.<a class="cite" href="#ref-12">[12]</a> It also says that against anyone, however clever, a player who multiplies weights does nearly as well as if they had known all the opponent’s moves and had answered them with the best single choice.</p>
+
+<figure class="fig" data-figure="duel">
+  <div class="fig-controls"><button type="button" class="button">Rock</button><button type="button" class="button">Paper</button><button type="button" class="button">Scissors</button><button type="button" class="button">Start again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The computer’s probabilities for rock, paper and scissors, the last rounds, and the running score."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Play against mirror descent. The computer doesn’t cheat: it fixes its three probabilities before you choose. After each round it multiplies the probability of each move by $e^{\eta a}$, where $a$ is what the move would have earned. Play one move more often than the others and it will notice. Can you still be ahead after fifty rounds?</figcaption>
+</figure>
+
+<p>In machine learning, games appear wherever one part of a system works against another: a generator against a discriminator, a model against an attacker who perturbs its inputs, a policy against itself.</p>
+
+<h2 id="linear-and-quadratic-programs">Linear and quadratic programs</h2>
+<p>Some problems with constraints are so regular that they can be solved to full precision by software that has been refined for decades. It pays to recognise them.</p>
+
+<h3 data-covers="Linear programming and feasible polyhedra">Linear programs</h3>
+<p>A <b>linear program</b> minimises a linear function over a polyhedron, $\min c\T x$ with $Ax \le b$. Planning, scheduling, flows in networks and the cheapest way of moving one distribution to another are of this kind. A linear function has no valleys, so the minimum must be on the edge of the polyhedron. We can say more. A <b>vertex</b> is a point of the polyhedron where $n$ constraints with independent rows are tight.</p>
+<div class="statement">
+  <p><b>Theorem.</b> If a linear program has a solution and its polyhedron contains no straight line, then one of its vertices is a solution.</p>
+</div>
+<p><b>Proof.</b> Among all solutions take an $x$ with as many independent tight constraints as possible. Suppose there are fewer than $n$. Then there is a direction $d \neq 0$ that is perpendicular to the rows of all tight constraints. A small step along $d$ or $-d$ keeps them tight and doesn’t violate the others, so both steps are allowed. Since $x$ is a solution, $c\T d$ must be 0. Now go on along $d$, or along $-d$. The value never changes, and because there is no whole line in the polyhedron, in one of the two directions another constraint becomes tight. Its row is not perpendicular to $d$, so it is independent of the others. That is one more than possible.<span class="end"></span></p>
+<p>So only finitely many points have to be compared. There can be many, though. The cube in $n$ dimensions has $2n$ constraints and $2^n$ vertices. The <b>simplex method</b> walks from vertex to vertex along the edges, always downhill. On specially built polyhedra it can visit all of them,<a class="cite" href="#ref-13">[13]</a> and in practice hardly any.</p>
+<p>The dual is a linear program again. For $\min c\T x$ with $Ax \ge b$ the Lagrangian $c\T x + y\T(b - Ax)$ is linear in $x$. So its minimum is −∞, unless $A\T y = c$. That leaves $\max b\T y$ with $A\T y = c$ and $y \ge 0$. If one of the two has a solution, so does the other, with the same value.<a class="cite" href="#ref-10">[10]</a></p>
+
+<h3 data-covers="Quadratic programming with equality constraints">Quadratic programs</h3>
+<p>With a quadratic function, $\min\frac12x\T Hx - b\T x$ under $Cx = d$, the conditions at the optimum are linear equations, $Hx + C\T\nu = b$ and $Cx = d$. So the whole problem is one linear system:</p>
+$$\bm{H & C\T \\ C & 0}\bm{x \\ \nu} = \bm{b \\ d}.$$
+<div class="statement">
+  <p><b>Theorem.</b> If the rows of $C$ are independent and $x\T Hx > 0$ for every $x \neq 0$ with $Cx = 0$, this matrix is invertible.</p>
+</div>
+<p><b>Proof.</b> Suppose it sends $(x, \nu)$ to zero. Then $Cx = 0$ and $Hx = -C\T\nu$, so $x\T Hx = -(Cx)\T\nu = 0$. This forces $x = 0$, then $C\T\nu = 0$, and then $\nu = 0$ because the rows of $C$ are independent.<span class="end"></span></p>
+<p>Note that $H$ itself doesn’t have to be positive definite, only along the directions that the constraints leave open. The shortest solution of $Cx = d$, the projection onto a subspace and the portfolio with the least risk are all such systems. Problem 16 uses one to remove weights from a network. With inequalities in addition, as in a support vector machine, you have to find out which of them are tight. That is what the next method does.</p>
+
+<h3 data-covers="Log barriers and interior-point methods">Walls that push back</h3>
+<p>Replace each hard wall $g_i(x) \le 0$ by a force that grows as you come closer. The <b>log barrier</b> does it, with a number $\tau$ that says how sharp the wall is:</p>
+$$\min_x\; f(x) - \frac1\tau\sum_{i=1}^m\log\big(-g_i(x)\big).$$
+<p>This problem has no constraints, and it is smooth inside. Newton’s method solves it in a few steps. Then raise $\tau$, start from the last solution, and solve again. The solutions $x(\tau)$ form the <b>central path</b>, which leads through the interior to the optimum. The remarkable thing is that we know exactly how far there is still to go.</p>
+<div class="statement">
+  <p><b>Theorem.</b> Let $f$ and the $g_i$ be convex and differentiable. Then $f(x(\tau)) - p^* \le m/\tau$, where $m$ is the number of constraints.</p>
+</div>
+<p><b>Proof.</b> At $x = x(\tau)$ the gradient is zero, $\nabla f(x) + \sum_i\lambda_i\nabla g_i(x) = 0$ with $\lambda_i = -\frac{1}{\tau g_i(x)} > 0$. These $\lambda_i$ are valid prices, and $x$ minimises $\mathcal L(\cdot, \lambda)$. So by weak duality</p>
+$$p^* \ge q(\lambda) = f(x) + \sum_i\lambda_ig_i(x) = f(x) - \frac m\tau.$$
+<p>The method delivers a proof of its own accuracy along with each answer.<span class="end"></span></p>
+
+<figure class="fig" data-figure="barrier">
+  <div class="fig-controls"><label class="slider"><span>Sharpness $\tau$</span> <input type="range" min="0" max="100" value="30"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A polygon with the central path from its middle to a corner, and the shape of the barrier in dots."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> A linear program with six constraints. Drag the arrow to choose the direction of the costs, and raise $\tau$. The point follows the central path from the middle of the polygon to the best corner, while the walls (dots) grow steeper and thinner. The shaded strip is all that the theorem still allows.</figcaption>
+</figure>
+
+<p>Methods of this kind are called <b>interior-point methods</b>. They need a few dozen Newton steps, almost independently of the size of the problem, and they are the standard for linear, quadratic and many other convex programs.</p>
+
+<h3 data-covers="Augmented Lagrangians and ADMM">Splitting a problem</h3>
+<p>In the proof of Lagrange’s theorem, in the previous chapter, we replaced a constraint $h(x) = 0$ by a spring, $\frac\rho2\norm{h(x)}^2$, and had to make it infinitely stiff. Combine the spring with a price and that is no longer necessary:</p>
+$$x \leftarrow \arg\min_x\; f(x) + \nu\T h(x) + \tfrac\rho2\,\norm{h(x)}^2, \qquad \nu \leftarrow \nu + \rho\,h(x).$$
+<p>This is the <b>augmented Lagrangian</b> method. The second step raises the price as long as the constraint is violated. When it is satisfied, the price stays, and then it is the right multiplier.</p>
+<p>The idea is most useful for splitting. Suppose that $f(x) + g(x)$ is hard, but each part alone is easy. Give each part its own copy, $\min f(x) + g(z)$ with $x = z$, and take turns. This is <b>ADMM</b>, the alternating direction method of multipliers. With the scaled price $u = \nu/\rho$ it consists of three lines:</p>
+$$x \leftarrow \operatorname{prox}_{f/\rho}(z - u), \qquad z \leftarrow \operatorname{prox}_{g/\rho}(x + u), \qquad u \leftarrow u + x - z.$$
+<div class="statement">
+  <p><b>Theorem.</b> If these three steps change nothing any more, and $f$ and $g$ are convex, then $x = z$ minimises $f + g$.</p>
+</div>
+<p><b>Proof.</b> The last step changes nothing, so $x = z$. The first step says that $\rho(z - u - x) = -\rho u$ is a subgradient of $f$ at $x$, and the second that $\rho(x + u - z) = \rho u$ is a subgradient of $g$ at $z$. Their sum is 0, and it is a subgradient of $f + g$.<span class="end"></span></p>
+<p>And it always gets there, for all convex $f$ and $g$ on $\R^n$ whose sum has a minimum, and for every $\rho > 0$.<a class="cite" href="#ref-14">[14]</a> Here three hospitals fit one regression together. No patient record ever leaves its hospital. Only weights travel.</p>
+<pre class="code"><code>rng = np.random.default_rng(1)
+true = rng.normal(size=5)
+data = []
+for n in (40, 60, 25):
+    X = rng.normal(size=(n, 5))
+    data.append((X, X @ true + 0.3 * rng.normal(size=n)))
+
+rho, z, u = 30.0, np.zeros(5), np.zeros((3, 5))
+for t in range(100):
+    x = np.array([np.linalg.solve(X.T @ X + rho * np.eye(5), X.T @ y + rho * (z - v))
+                  for (X, y), v in zip(data, u)])     # each hospital by itself
+    z = (x + u).mean(axis=0)                          # the average is all they share
+    u += x - z
+
+X, y = np.vstack([X for X, _ in data]), np.concatenate([y for _, y in data])
+np.allclose(z, np.linalg.lstsq(X, y, rcond=None)[0])     # True, the same weights</code></pre>
+
+<h2 id="stochastic-and-adaptive-methods">Stochastic and adaptive methods</h2>
+<p>The loss of a model is an average over its data, $f(w) = \frac1N\sum_{i=1}^N\ell_i(w)$. With a billion examples, a single exact gradient costs a billion backward runs. So nobody computes it. This section is about what can be done with a rough guess, and about the methods that train today’s networks.</p>
+
+<h3 data-covers="Stochastic gradient descent and unbiased gradients">A noisy gradient</h3>
+<p>Pick one example $i$ at random and take $\tilde g = \nabla\ell_i(w)$. It may point in a strange direction, but its average over all choices of $i$ is exactly $\nabla f(w)$. Such a guess is called <b>unbiased</b>. <b>Stochastic gradient descent</b>, SGD, simply uses it in place of the gradient:<a class="cite" href="#ref-15">[15]</a> $w^+ = w - \eta\,\tilde g$.</p>
+<div class="statement">
+  <p><b>Theorem.</b> Let $f$ be convex, let $\tilde g$ be unbiased with $\E\norm{\tilde g}^2 \le G^2$, and let $\norm{w_0 - w^*} \le R$. After $T$ steps with $\eta = \frac{R}{G\sqrt T}$, the average $\bar w$ of the points visited satisfies $\E f(\bar w) - f(w^*) \le \frac{RG}{\sqrt T}$.</p>
+</div>
+<p><b>Proof.</b> It is the proof of the subgradient method, with one more word. Multiply out $\norm{w - \eta\tilde g - w^*}^2$ and take the average over the random choice. Given $w$, the average of $\tilde g\T(w - w^*)$ is $\nabla f(w)\T(w - w^*)$, which is at least $f(w) - f(w^*)$. So the distance inequality holds on average, and the rest is the same sum.<span class="end"></span></p>
+<p>Look at what is missing from the result: the number $N$ of examples. For a given accuracy, SGD does the same work for a million examples as for a trillion. That is why it won.</p>
+<p>When $f$ is well behaved, we can see more clearly what the noise does.</p>
+<div class="statement">
+  <p><b>Theorem (the noise floor).</b> Let $f$ be smooth and strongly convex, $\eta \le 1/L$, and let the noise have $\E\norm{\tilde g - \nabla f(w)}^2 \le \sigma^2$. Then</p>
+  $$\E\,\norm{w_t - w^*}^2 \le (1 - \eta\mu)^t\,\norm{w_0 - w^*}^2 + \frac{\eta\,\sigma^2}{\mu}.$$
+</div>
+<p><b>Proof.</b> Let $e = w - w^*$ and $g = \nabla f(w)$. On average, $\norm{w^+ - w^*}^2$ is $\norm{e}^2 - 2\eta\,g\T e + \eta^2\norm{g}^2 + \eta^2\sigma^2$ or less, because the noise has mean zero. Strong convexity gives $g\T e \ge f(w) - f(w^*) + \frac\mu2\norm{e}^2$, and the descent lemma gives $\norm{g}^2 \le 2L\big(f(w) - f(w^*)\big)$. So the average is at most</p>
+$$(1 - \eta\mu)\,\norm{e}^2 - 2\eta(1 - \eta L)\big(f(w) - f(w^*)\big) + \eta^2\sigma^2 \le (1 - \eta\mu)\,\norm{e}^2 + \eta^2\sigma^2.$$
+<p>Repeat this $t$ times. The noise terms add up to at most $\eta^2\sigma^2\big(1 + (1 - \eta\mu) + (1 - \eta\mu)^2 + \cdots\big) = \eta\sigma^2/\mu$.<span class="end"></span></p>
+<p>There are two terms and two phases. At first the distance shrinks as in plain gradient descent. Then it stops at a floor, and the weights dance around the minimum in a cloud whose size depends on $\eta$. Large steps arrive quickly but stay far out. Small steps get close but take for ever. So begin with large steps and make them smaller later. Every learning rate schedule does this.</p>
+
+<h3 data-covers="Minibatch size and gradient noise variance">How large a batch?</h3>
+<p>Average the gradients of $B$ examples that were drawn independently. Their errors are independent with mean zero, so all the mixed terms in the square of the sum vanish, and $\E\norm{\tilde g - \nabla f}^2$ falls from $\sigma^2$ to $\sigma^2/B$. The floor is now $\frac{\eta\sigma^2}{\mu B}$. It depends on $\eta$ and $B$ only through their quotient. Double the batch, double the learning rate, and the noise stays the same while you need half as many steps. This is the <b>linear scaling rule</b>, which made it possible to train an image classifier on 256 GPUs in an hour.<a class="cite" href="#ref-16">[16]</a></p>
+<p>It can’t go on for ever. The learning rate is also limited by the curvature, $\eta < 2/L$. Once you are there, a larger batch only makes the gradient more precise than it needs to be. Problem 9 computes where that begins.</p>
+
+<figure class="fig" data-figure="noise">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Schedule"><button type="button" data-value="flat">Constant</button><button type="button" data-value="cosine">Cosine</button></div><label class="slider"><span>Step $\eta$</span> <input type="range" min="1" max="100" value="60"> <output></output></label><label class="slider"><span>Batch $B$</span> <input type="range" min="0" max="8" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The path of stochastic gradient descent in a valley, ending in a cloud around the minimum, and the loss over the steps."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> Stochastic gradient descent for 400 steps. The second half of the path is drawn as dots, and the dashed ring is the size of the cloud that theory predicts. Halve the step or double the batch, and you get almost the same cloud. Then let the step fall along a cosine, and the cloud contracts at the end.</figcaption>
+</figure>
+
+<h3 data-covers="AdaGrad and per-coordinate learning rates">Every coordinate its own step</h3>
+<p>In a language model, the embedding of a common word gets a gradient in every batch, and that of a rare word once in a thousand. One learning rate can’t suit both. <b>AdaGrad</b> gives every coordinate its own, divided by the size of all the gradients it has seen:<a class="cite" href="#ref-17">[17]</a></p>
+$$A_{t,i} = \Big(\sum_{s \le t}g_{s,i}^2\Big)^{1/2}, \qquad w_{t+1,i} = w_{t,i} - \frac{\eta}{A_{t,i}}\,g_{t,i}.$$
+<p>A coordinate that has rarely moved takes large steps when its turn comes.</p>
+<div class="statement">
+  <p><b>Theorem (Duchi, Hazan and Singer).</b> Let the weights stay in a box with sides of length $D$, by clipping them after each step, and let $\eta = D/\sqrt2$. Then for every $z$ in the box</p>
+  $$\sum_{t=1}^Tg_t\T(w_t - z) \le \sqrt2\,D\,\sum_i\Big(\sum_{t=1}^Tg_{t,i}^2\Big)^{1/2}.$$
+  <details>
+    <summary>Proof</summary>
+    <p>Everything happens in each coordinate by itself, so drop the index $i$. Clipping is a projection, so the distance inequality with the step $\eta/A_t$ gives, after multiplying by $A_t/2\eta$,</p>
+    $$g_t(w_t - z) \le \frac{A_t}{2\eta}\Big((w_t - z)^2 - (w_{t+1} - z)^2\Big) + \frac\eta2\,\frac{g_t^2}{A_t}.$$
+    <p>Add up over $t$. In the first part, collect the factors of each $(w_t - z)^2 \le D^2$. They are $A_t - A_{t-1} \ge 0$, with $A_0 = 0$, and add up to $A_T$. So the first part is at most $\frac{D^2}{2\eta}A_T$. For the second part, $g_t^2 = A_t^2 - A_{t-1}^2 = (A_t - A_{t-1})(A_t + A_{t-1}) \le 2A_t(A_t - A_{t-1})$. So $\sum_tg_t^2/A_t \le 2A_T$. Together this is $\big(\frac{D^2}{2\eta} + \eta\big)A_T$, which is $\sqrt2\,D\,A_T$ for the given $\eta$.<span class="end"></span></p>
+  </details>
+</div>
+<p>For a convex loss, divide by $T$ and you have a bound on the error of the average $\bar w$. What is new is the sum on the right. A coordinate that is active in one step out of a thousand contributes $\sqrt{T/1000}$ and not $\sqrt T$. And nobody had to tell the method which coordinates those are.</p>
+
+<h3 data-covers="RMSProp and exponential moving averages">Learning to forget</h3>
+<p>The sum in AdaGrad only grows, so the steps only shrink. In a long training run, with a loss surface that keeps changing, they die too early. <b>RMSProp</b> replaces the sum by an <b>exponential moving average</b>:<a class="cite" href="#ref-18">[18]</a></p>
+$$v \leftarrow \beta v + (1 - \beta)\,g^2, \qquad w \leftarrow w - \frac{\eta}{\sqrt v + \varepsilon}\,g.$$
+<p>Written out, $v = (1 - \beta)\big(g_t^2 + \beta g_{t-1}^2 + \beta^2g_{t-2}^2 + \cdots\big)$. An old gradient counts less and less. The average looks back over about $1/(1 - \beta)$ steps: 10 for $\beta = 0.9$, and 1,000 for $\beta = 0.999$. The tiny $\varepsilon$ only keeps us from dividing by zero.</p>
+
+<h3 data-covers="Adam and moment bias correction">Adam</h3>
+<p><b>Adam</b> puts the pieces together, momentum for the direction and RMSProp for the size:<a class="cite" href="#ref-19">[19]</a></p>
+$$m \leftarrow \beta_1m + (1 - \beta_1)\,g, \qquad v \leftarrow \beta_2v + (1 - \beta_2)\,g^2, \qquad w \leftarrow w - \eta\,\frac{\hat m}{\sqrt{\hat v} + \varepsilon}.$$
+<p>The hats are a correction. Both averages start at zero, so at first they are too small.</p>
+<div class="statement">
+  <p><b>Theorem.</b> If $\E[g_s^2]$ is the same in all steps, then after $t$ steps $\E[v] = (1 - \beta_2^t)\,\E[g^2]$. So $\hat v = v/(1 - \beta_2^t)$ is unbiased. The same is true for $\hat m = m/(1 - \beta_1^t)$ and $\E[g]$.</p>
+</div>
+<p><b>Proof.</b> Starting from 0, $v = (1 - \beta_2)\sum_{s=1}^t\beta_2^{t-s}g_s^2$. Take the average and add up the geometric series, $(1 - \beta_2)\sum_{s=1}^t\beta_2^{t-s} = 1 - \beta_2^t$.<span class="end"></span></p>
+<p>The correction matters. With the usual $\beta_1 = 0.9$ and $\beta_2 = 0.999$, the first step without it would be $0.1g/\sqrt{0.001g^2}$, more than three times too large. With it, the first step is $\eta\operatorname{sign}(g)$, apart from the tiny $\varepsilon$. Every weight moves by $\eta$, whether its gradient is 1000 or 0.00001.</p>
+<p>This tells us what kind of method Adam is. Without memory, $\beta_1 = \beta_2 = 0$, every step is $\eta\operatorname{sign}(g)$. In Problem 12 of <a href="../multivariable-calculus/#problems">Multivariable and matrix calculus</a> we saw that this is steepest descent, if the size of a step is measured by its largest entry. The averages make it calmer. The size of the gradients doesn’t matter, only their signs and how reliable they are. If you multiply the loss by a thousand, nothing changes. And $\eta$ has a simple meaning: it is about the most that a weight can change in one step. That is why the same few values work for so many networks.</p>
+<pre class="code"><code>def adam(grad, w, steps, eta=1e-3, b1=0.9, b2=0.999, eps=1e-8, decay=0.0):
+    m, v = np.zeros_like(w), np.zeros_like(w)
+    for t in range(1, steps + 1):
+        g = grad(w)
+        m = b1 * m + (1 - b1) * g
+        v = b2 * v + (1 - b2) * g * g
+        w = w - eta * decay * w                      # makes it AdamW, see below
+        m_hat, v_hat = m / (1 - b1 ** t), v / (1 - b2 ** t)
+        w = w - eta * m_hat / (np.sqrt(v_hat) + eps)
+    return w
+
+import torch
+p = torch.zeros(20, dtype=torch.float64, requires_grad=True)
+theirs = torch.optim.AdamW([p], lr=1e-3, weight_decay=0.01)
+for _ in range(500):
+    p.grad = torch.from_numpy(grad(p.detach().numpy()))      # Rosenbrock's valley
+    theirs.step()
+np.allclose(adam(grad, np.zeros(20), 500, decay=0.01), p.detach().numpy())     # True</code></pre>
+<p>There is a price for treating coordinates one by one. The method depends on what the coordinates are. Turn the axes, and gradient descent does the same as before, but Adam doesn’t.</p>
+
+<figure class="fig" data-figure="axes">
+  <div class="fig-controls"><label class="slider"><span>Turn the valley</span> <input type="range" min="0" max="45" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The paths of gradient descent, RMSProp and Adam in a narrow valley that can be turned, and their losses over the steps."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> A valley with $\kappa = 100$. Along the axes, a step for each coordinate removes the bad scaling completely, and RMSProp and Adam hardly notice how narrow the valley is. Now turn the valley. For gradient descent nothing changes. For Adam the advantage melts away, because the two coordinates have become equal and the trouble is between them. Drag the start.</figcaption>
+</figure>
+
+<p>Adam isn’t perfect in theory either. There are simple convex problems on which it ends up at the worst point (Problem 22). In practice, with long averages, this hardly ever happens.</p>
+
+<h3 data-covers="AdamW and decoupled weight decay">Weight decay in the right place</h3>
+<p>For plain gradient descent, a penalty $\frac\lambda2\norm{w}^2$ and shrinking the weights by $1 - \eta\lambda$ in each step are the same thing, because $w - \eta(g + \lambda w) = (1 - \eta\lambda)w - \eta g$. For Adam they are not. If the penalty is part of the loss, its gradient $\lambda w$ is also divided by $\sqrt{\hat v}$. So weights with large gradients are hardly regularised, and weights with small ones far too much. <b>AdamW</b> takes the decay out of the gradient and applies it directly:<a class="cite" href="#ref-20">[20]</a></p>
+$$w \leftarrow (1 - \eta\lambda)\,w - \eta\,\frac{\hat m}{\sqrt{\hat v} + \varepsilon}.$$
+<p>One line of code has moved, and every weight decays at the same rate again. Most large language models were trained with this.</p>
+
+<h3 data-covers="Shampoo, Muon and preconditioned optimisers">Beyond single coordinates</h3>
+<p>To handle the turned valley, you need more than one number per coordinate. AdaGrad has a version with a full matrix, $M = \sum_tg_tg_t\T$ and the step $M^{-1/2}g$. But for a single weight matrix of size $4096 \times 4096$, the vector $g$ has 17 million entries and $M$ has $2.8 \cdot 10^{14}$.</p>
+<p>A weight matrix has structure, though, and so has its gradient $G$. <b>Shampoo</b> keeps two small matrices, one for the rows and one for the columns:<a class="cite" href="#ref-21">[21]</a></p>
+$$L \leftarrow L + GG\T, \qquad R \leftarrow R + G\T G, \qquad W \leftarrow W - \eta\,L^{-1/4}\,G\,R^{-1/4}.$$
+<p>By the rules for Kronecker products, this is a step with the full matrix $L \otimes R$ to the power $-\frac14$, computed without ever forming it. What does it do? As with Adam, look at a single step without memory.</p>
+<div class="statement">
+  <p><b>Theorem.</b> For an invertible $G = U\Sigma V\T$, with $L = GG\T$ and $R = G\T G$, the step is $L^{-1/4}GR^{-1/4} = UV\T$.</p>
+</div>
+<p><b>Proof.</b> $L = U\Sigma^2U\T$, so $L^{-1/4} = U\Sigma^{-1/2}U\T$, and in the same way $R^{-1/4} = V\Sigma^{-1/2}V\T$. The product is $U\Sigma^{-1/2}\,\Sigma\,\Sigma^{-1/2}V\T = UV\T$.<span class="end"></span></p>
+<p>All singular values become 1. That is precisely the step of <b>Muon</b>, which adds momentum and computes $UV\T$ with a few matrix products, as in Problem 22 of <a href="../eigenvalues-and-svd/#problems">Eigenvalues and the SVD</a>.<a class="cite" href="#ref-22">[22]</a> So the optimisers fit into one table. Each of them walks down the steepest slope. They differ in how they measure the size of a step.<a class="cite" href="#ref-23">[23]</a></p>
+<div class="table words">
+  <table>
+    <caption>Four optimisers, without their memory, as steepest descent.</caption>
+    <thead><tr><th scope="col">Size of a step</th><th scope="col">Steepest step</th><th scope="col">With memory it is called</th></tr></thead>
+    <tbody>
+      <tr><td>its length, $\norm{\cdot}_2$</td><td>$g/\norm{g}$</td><td>gradient descent with momentum (normalised)</td></tr>
+      <tr><td>its largest entry, $\norm{\cdot}_\infty$</td><td>$\operatorname{sign}(g)$</td><td>Adam</td></tr>
+      <tr><td>its largest stretch, the spectral norm</td><td>$UV\T$</td><td>Shampoo, Muon</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h3 data-covers="Learning rate warmup and cosine decay">Warm up, then cool down</h3>
+<p>The noise floor explains why the learning rate has to fall. The most common way is half a <b>cosine</b>, from $\eta_{\max}$ to 0 over the whole run of $T$ steps:</p>
+$$\eta_t = \tfrac12\,\eta_{\max}\Big(1 + \cos\frac{\pi t}T\Big).$$
+<p>It stays high for a long time, falls quickly in the middle, and lands softly. Nothing is sacred about the cosine. A straight line down to zero is common too.</p>
+<p>At the other end there is <b>warmup</b>: let $\eta$ grow from 0 to $\eta_{\max}$ over the first few hundred or thousand steps. There are two reasons. The loss is often most sharply curved at the very beginning, and a full step would be beyond $2/L$. Small steps lead to flatter places, where large ones are safe.<a class="cite" href="#ref-24">[24]</a> And the averages in Adam have seen only a handful of gradients, so the divisor $\sqrt{\hat v}$ is still unreliable.<a class="cite" href="#ref-25">[25]</a></p>
+
+<h3 data-covers="Gradient clipping by global norm">When a gradient explodes</h3>
+<p>Some losses have cliffs. One unlucky batch or one long sequence gives a gradient a thousand times larger than usual, and a single step throws the weights far away. <b>Clipping</b> limits the damage. Put the gradients of all weights together into one long vector $g$, and if it is longer than $c$, shorten it:</p>
+$$g \leftarrow g \cdot \min\Big(1,\; \frac{c}{\norm{g}}\Big).$$
+<p>This keeps the direction, which clipping every entry by itself would not. A tiny example shows how much depends on it. Take $f(x) = \cosh x$, start at $x = 6$ and use $\eta = 0.5$, which is a perfectly good step near the minimum. The first gradient is 202, so the first step leads to −95, where the gradient has 41 digits. Clipped to length 1, the same method walks to 0 in half steps and arrives. In general, when the curvature grows with the slope, as it does here, clipping is not only safer but provably faster than any fixed step.<a class="cite" href="#ref-26">[26]</a></p>
+<p>Clipping also tells you something. Log the norm before it is clipped. A sudden spike is often the first sign of a bad batch, a broken label or a learning rate that is too high.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="convexity">
+    <summary>State the tangent plane inequality for convex functions. What does it say about stationary points?</summary>
+    <p>$f(y) \ge f(x) + \nabla f(x)\T(y - x)$ for all $x$ and $y$. If $\nabla f(x) = 0$, then $f(y) \ge f(x)$ everywhere, so every stationary point is a global minimum.</p>
+  </details>
+  <details data-about="convexity">
+    <summary>What does the separating hyperplane theorem say, and how do you find the plane for a closed set?</summary>
+    <p>A point outside a convex set can be cut off from it by a plane. Take the nearest point $x$ of the set. The plane through $x$ perpendicular to $y - x$ does it.</p>
+  </details>
+  <details data-about="convexity">
+    <summary>What does strong convexity with constant $\mu$ give you?</summary>
+    <p>A bowl below the function, so exactly one minimum. And $f(x) - f(x^*) \le \norm{\nabla f(x)}^2/2\mu$, so a small gradient means that you are close.</p>
+  </details>
+  <details data-about="gradient-descent">
+    <summary>What is the descent lemma, and which step size does it suggest?</summary>
+    <p>$f(y) \le f(x) + \nabla f(x)\T(y - x) + \frac L2\norm{y - x}^2$. The bottom of this bowl is at the step $\eta = 1/L$, which lowers $f$ by at least $\norm{\nabla f(x)}^2/2L$.</p>
+  </details>
+  <details data-about="gradient-descent">
+    <summary>How fast is gradient descent on a quadratic, and what limits it?</summary>
+    <p>Along each eigenvector the error is multiplied by $1 - \eta\lambda$. The steep direction demands $\eta < 2/L$, and then the flat one is slow. At best the factor is $\frac{\kappa - 1}{\kappa + 1}$ with $\kappa = L/\mu$.</p>
+  </details>
+  <details data-about="gradient-descent">
+    <summary>What does momentum change about the rate?</summary>
+    <p>It replaces $\kappa$ by $\sqrt\kappa$. For all smooth convex functions, Nesterov’s version has an error of order $1/T^2$ in place of $1/T$, and with gradients alone nothing is faster.</p>
+  </details>
+  <details data-about="second-order-methods">
+    <summary>What is good about Newton’s method, and what are its three problems?</summary>
+    <p>It ignores bad scaling, and near a minimum the number of correct digits doubles with each step. But it can diverge from far away, it is attracted by saddles, and a step costs about $n^3$ operations.</p>
+  </details>
+  <details data-about="second-order-methods">
+    <summary>What is the secant equation, and what does L-BFGS store?</summary>
+    <p>$By = s$: the approximate inverse Hessian must map the last change of the gradient to the last step. L-BFGS stores the last ten or so pairs $(s, y)$, and no matrix.</p>
+  </details>
+  <details data-about="second-order-methods">
+    <summary>How does the best step of a trust region depend on the radius?</summary>
+    <p>It is $-(H + \lambda I)^{-1}g$. If $H$ is positive definite and the radius is large, $\lambda = 0$ gives Newton’s step. For a small one, $\lambda$ is large and the step is a short gradient step.</p>
+  </details>
+  <details data-about="kinks-and-constraints">
+    <summary>What is a subgradient, and when is a point a minimum?</summary>
+    <p>A vector $g$ with $f(z) \ge f(x) + g\T(z - x)$ for all $z$. The point is a minimum exactly when 0 is a subgradient there.</p>
+  </details>
+  <details data-about="kinks-and-constraints">
+    <summary>What is a proximal step? Give two examples of proximal operators.</summary>
+    <p>A gradient step for the smooth part, then $\arg\min_uh(u) + \frac{1}{2\eta}\norm{u - v}^2$ for the rest. For the <span class="nb">1-norm</span> this is the soft threshold, and for a convex set it is the projection.</p>
+  </details>
+  <details data-about="kinks-and-constraints">
+    <summary>What does a step of mirror descent with the entropy look like?</summary>
+    <p>Multiply each probability by $e^{-\eta g_i}$ and normalise. The error grows only with $\sqrt{\log n}$ in the number of choices.</p>
+  </details>
+  <details data-about="duality">
+    <summary>What is the dual function, and why is it always a lower bound?</summary>
+    <p>$q(\lambda) = \min_xf(x) + \sum_i\lambda_ig_i(x)$. For an allowed $x$ and $\lambda \ge 0$ the sum is not positive, so $q(\lambda) \le f(x)$.</p>
+  </details>
+  <details data-about="duality">
+    <summary>When is there no gap between a problem and its dual?</summary>
+    <p>For convex problems with a point that satisfies all constraints strictly. That is Slater’s condition.</p>
+  </details>
+  <details data-about="duality">
+    <summary>List the four KKT conditions. What does complementary slackness mean?</summary>
+    <p>The point is allowed, the prices aren’t negative, $\lambda_ig_i(x) = 0$, and the gradient of the Lagrangian is zero. The third says that a constraint that isn’t tight has the price zero.</p>
+  </details>
+  <details data-about="linear-and-quadratic-programs">
+    <summary>Where does a linear program have a solution?</summary>
+    <p>At a vertex, if it has a solution at all and its polyhedron contains no straight line.</p>
+  </details>
+  <details data-about="linear-and-quadratic-programs">
+    <summary>How far from the optimum is the point $x(\tau)$ on the central path?</summary>
+    <p>At most $m/\tau$, for $m$ constraints. The barrier gives the prices $\lambda_i = -1/(\tau g_i(x))$, and weak duality does the rest.</p>
+  </details>
+  <details data-about="stochastic-and-adaptive-methods">
+    <summary>Why does SGD with a constant step not converge, and what sets how close it gets?</summary>
+    <p>The noise doesn’t vanish at the minimum. The weights end in a cloud whose squared size is about $\eta\sigma^2/\mu B$.</p>
+  </details>
+  <details data-about="stochastic-and-adaptive-methods">
+    <summary>Write down Adam. What is the size of its first step?</summary>
+    <p>$m$ and $v$ are moving averages of $g$ and $g^2$, divided by $1 - \beta_1^t$ and $1 - \beta_2^t$. The step is $-\eta\,\hat m/(\sqrt{\hat v} + \varepsilon)$. The first one is $\eta$ in every coordinate.</p>
+  </details>
+  <details data-about="stochastic-and-adaptive-methods">
+    <summary>What is the difference between AdamW and Adam with a quadratic penalty?</summary>
+    <p>With a penalty, the decay is divided by $\sqrt{\hat v}$ like every other gradient, so it is weak where gradients are large. AdamW shrinks all weights by the same factor.</p>
+  </details>
+  <details data-about="stochastic-and-adaptive-methods">
+    <summary>Which norms belong to normalised gradient descent, Adam and Muon?</summary>
+    <p>The length, the largest entry and the spectral norm. Each method is steepest descent when steps are measured by its norm.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Work with paper first, and with a computer where the problem asks for it. The ones marked “in practice” come from situations you can run into.</p>
+
+<h3>Easy</h3>
+<p>You can do these in your head, or nearly.</p>
+
+<div class="problem">
+  <h4>1. Convex or not?</h4>
+  <ol>
+    <li>$\max(0, 1 - x)$, the hinge loss.</li>
+    <li>$x^3$.</li>
+    <li>$\log(1 + e^x)$.</li>
+    <li>The largest eigenvalue of a symmetric matrix, as a function of the matrix.</li>
+    <li>The set of all $2 \times 2$ matrices of rank at most 1.</li>
+    <li>The set of all points at a distance of at least 1 from the origin.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>Convex, as the maximum of two linear functions.</li>
+      <li>Not convex. The second derivative $6x$ is negative for $x < 0$.</li>
+      <li>Convex. The second derivative is $p(1 - p)$ with $p = 1/(1 + e^{-x})$.</li>
+      <li>Convex. It is the maximum of $x\T Sx$ over all unit vectors $x$, and each of these is linear in $S$.</li>
+      <li>Not convex. The average of $\diag(1, 0)$ and $\diag(0, 1)$ has rank 2. This is why people use the nuclear norm instead.</li>
+      <li>Not convex. The middle of $(1, 0)$ and $(-1, 0)$ is missing.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. True or false?</h4>
+  <ol>
+    <li>The sum of two convex functions is convex.</li>
+    <li>The product of two convex functions is convex.</li>
+    <li>Every convex function has a minimum.</li>
+    <li>A smaller learning rate always means more steps.</li>
+    <li>In a convex problem, a constraint that isn’t tight at the optimum can be deleted without changing the optimal value.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>True. Add the two inequalities.</li>
+      <li>False. $x$ and $x^2$ are convex, and $x^3$ is not.</li>
+      <li>False. $e^x$ goes down for ever.</li>
+      <li>False. Just below $2/L$ the steep direction jumps from side to side and settles very slowly. The best step is smaller.</li>
+      <li>True. If some $x'$ were better without it, then a small step from $x^*$ towards $x'$ would be better too. And a step that is small enough violates nothing, not even the deleted constraint.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Read the curve <span>in practice</span></h4>
+  <p>On a logarithmic scale, the distance to the minimum falls in a straight line, from 1 to 0.001 in 690 steps, with $\eta = 1/L$.</p>
+  <ol>
+    <li>What is the condition number?</li>
+    <li>How many steps would the best momentum need?</li>
+    <li>After rescaling the features the same takes 14 steps. What is the condition number now?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The slowest direction shrinks by $1 - 1/\kappa$ per step. From $(1 - 1/\kappa)^{690} = 0.001$ we get $\kappa \approx 690/\ln 1000 \approx 100$.</p>
+    <p><b>b.</b> The factor is $\frac{\sqrt\kappa - 1}{\sqrt\kappa + 1} = \frac{9}{11}$, so it takes $\ln 1000/\ln\frac{11}{9} \approx 34.4$ steps, that is 35.</p>
+    <p><b>c.</b> $1 - 1/\kappa = 0.001^{1/14} \approx 0.61$, so $\kappa \approx 2.6$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. Age and income <span>in practice</span></h4>
+  <p>A linear regression has two features, the age in years (around 40) and the income in dollars (around 50,000). Estimate the condition number of the problem, and the number of gradient steps for three digits of accuracy. Then both features are standardised to mean 0 and variance 1, and their correlation is 0.6. What are the numbers now?</p>
+  <details><summary>Hint</summary><p>The Hessian is $X\T X$, up to a factor. Ignore the entries off the diagonal the first time.</p></details>
+  <details><summary>Solution</summary>
+    <p>The eigenvalues are roughly the average squares, $40^2 = 1600$ and $50{,}000^2 = 2.5 \cdot 10^9$. So $\kappa \approx 1.6$ million, and with $\eta = 1/L$ it takes $\kappa\ln 1000 \approx 11$ million steps. In truth it is even worse, because the entries off the diagonal can only make $\kappa$ larger.</p>
+    <p>After standardising, the Hessian is a multiple of $\left(\begin{smallmatrix}1 & 0.6 \\ 0.6 & 1\end{smallmatrix}\right)$, with the eigenvalues 1.6 and 0.4. So $\kappa = 4$, and $\ln 1000/(-\ln\frac34) \approx 24$ steps are enough.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. At the edge</h4>
+  <p>Run gradient descent on $f(x) = \frac12\lambda x^2$ with $\eta\lambda = 0.5$, 1, 1.9, 2 and 2.1. What does $x$ do in each case? What do you see in the loss curve, and what don’t you see?</p>
+  <details><summary>Solution</summary>
+    <p>Each step multiplies $x$ by $1 - \eta\lambda$. With 0.5 it is halved each time. With 1 it arrives in a single step. With 1.9 the factor is −0.9: $x$ jumps from side to side and needs 22 steps for each digit. With 2 it jumps between $x_0$ and $-x_0$ for ever. With 2.1 it grows, tenfold every 24 steps.</p>
+    <p>The loss is multiplied by $(1 - \eta\lambda)^2$, so for 1.9 the curve falls as smoothly as for 0.1. You don’t see the jumping at all. If a run improves suddenly after the learning rate is lowered, this can be the reason.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. The first step of Adam <span>in practice</span></h4>
+  <p>Two weights have the gradients 1000 and 0.00001 in the first step. Let $\eta = 0.001$, $\beta_1 = 0.9$, $\beta_2 = 0.999$ and $\varepsilon = 10^{-8}$.</p>
+  <ol>
+    <li>How far does each of them move? How far without the bias correction?</li>
+    <li>What if the second gradient is $10^{-9}$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Both move by 0.001. Without the correction, $0.1g/\sqrt{0.001g^2} = 3.16$, so both would move by 0.00316.</p>
+    <p><b>b.</b> Now $\varepsilon$ is larger than the gradient: $10^{-9}/(10^{-9} + 10^{-8}) = 0.09$. The weight moves eleven times less than the others. In low precision, or when a loss is scaled down, gradients of this size do occur, and then $\varepsilon$ quietly becomes an important parameter.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. How long is the memory? <span>in practice</span></h4>
+  <ol>
+    <li>After how many steps has the weight of an old gradient fallen to a half, for $\beta = 0.9$, 0.99, 0.999 and 0.9999?</li>
+    <li>For a long time all gradients of a weight were 1. Now one gradient is 100. How large is this step of Adam, compared with the steps before? What happens in the steps after it?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\ln 2/(-\ln\beta)$, which is 6.6, 69, 693 and 6,931.</p>
+    <p><b>b.</b> $m = 0.9 + 0.1 \cdot 100 = 10.9$ and $v = 0.999 + 0.001 \cdot 100^2 \approx 11$. So the step is $10.9/\sqrt{11} \approx 3.3$ times the usual one, and not 100 times. However large the outlier is, the factor stays near $0.1/\sqrt{0.001} \approx 3.2$.</p>
+    <p>But $v$ remembers it. The gradients after it are divided by about 3.3, and it takes a few thousand steps until the weight moves at its old speed again. That is one more reason to clip outliers before Adam sees them.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. Soft, hard, and neither</h4>
+  <p>Minimise $\frac12(w - v)^2 + \text{penalty}$ for $v = 3$, 0.8 and −1.5, with the penalty</p>
+  <ol><li>$|w|$,</li><li>$\frac12w^2$,</li><li>1 if $w \neq 0$, and 0 otherwise.</li></ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The soft threshold moves $v$ by 1 towards zero: 2, 0 and −0.5.</p>
+    <p><b>b.</b> $w = v/2$: 1.5, 0.4 and −0.75. Everything shrinks, and nothing becomes zero.</p>
+    <p><b>c.</b> Keeping $w = v$ costs 1, and setting $w = 0$ costs $\frac12v^2$. So keep it if $|v| > \sqrt2$: 3, 0 and −1.5. This is the hard threshold. It doesn’t distort the large weights, but the penalty isn’t convex.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>A few lines each, and one real idea.</p>
+
+<div class="problem">
+  <h4>9. When is a batch large enough? <span>in practice</span></h4>
+  <p>By the descent lemma, a step of SGD with batch size $B$ changes the loss on average by at most $-\eta\norm{g}^2 + \frac{\eta^2L}{2}\big(\norm{g}^2 + \frac{\sigma^2}{B}\big)$, where $g$ is the exact gradient.</p>
+  <ol>
+    <li>Which $\eta$ is best, and how much progress does it make?</li>
+    <li>Show that with $B^* = \sigma^2/\norm{g}^2$ you get half of the progress that an infinite batch would make. How does the progress per example behave below and above $B^*$?</li>
+    <li>How does $B^*$ change during training?</li>
+    <li>You have the gradients $g_a$ and $g_b$ of two independent batches of size $B$. How do you estimate $B^*$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The parabola in $\eta$ is lowest at $\eta = \frac1L \cdot \frac{1}{1 + B^*/B}$, and there the progress is $\frac{\norm{g}^2}{2L} \cdot \frac{1}{1 + B^*/B}$.</p>
+    <p><b>b.</b> For $B = B^*$ the second factor is $\frac12$. The progress per example is $\frac{\norm{g}^2}{2L} \cdot \frac{1}{B + B^*}$. Far below $B^*$ it hardly depends on $B$, so doubling the batch halves the number of steps for free. Far above $B^*$ it falls like $1/B$, and doubling the batch is a waste.</p>
+    <p><b>c.</b> As training goes on, $\norm{g}$ falls and the noise stays. So $B^*$ grows, often by a large factor. Small batches are efficient at the beginning and large ones at the end.</p>
+    <p><b>d.</b> Because their noise is independent, $g_a\T g_b$ is $\norm{g}^2$ on average, and $\frac12\norm{g_a - g_b}^2$ is $\sigma^2/B$. So $B^* \approx B \cdot \frac12\norm{g_a - g_b}^2/g_a\T g_b$, averaged over many steps. Measured like this, it predicts the largest useful batch well, from tens of thousands of images to millions of moves in a game.<a class="cite" href="#ref-27">[27]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. Right angles all the way down</h4>
+  <p>Let $f(x, y) = \frac12(x^2 + \kappa y^2)$, and start at $(\kappa, 1)$. Show that gradient descent with exact line search visits the points</p>
+  $$\Big(\frac{\kappa - 1}{\kappa + 1}\Big)^t\big(\kappa,\; (-1)^t\big).$$
+  <p>Compare this with a fixed step.</p>
+  <details><summary>Solution</summary>
+    <p>At a point $c\,(\kappa, s)$ with $s = \pm1$ the gradient is $c\kappa\,(1, s)$. The best step is $\eta = \norm{g}^2/g\T Hg = 2/(1 + \kappa)$. The new point is $c\,\big(\kappa - \eta\kappa,\; s - \eta\kappa s\big) = c\,\frac{\kappa - 1}{\kappa + 1}\,(\kappa, -s)$.</p>
+    <p>The step is the same each time. It is the best fixed step, $2/(L + \mu)$, and it gives exactly the same rate. Being greedy in every single step has gained nothing. Momentum sacrifices some progress now, and gains the square root.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. Newton goes wrong</h4>
+  <ol>
+    <li>Show that for $f(x) = \sqrt{1 + x^2}$ the Newton step is $x^+ = -x^3$. From which starts does it converge?</li>
+    <li>Add backtracking: halve the step until $f$ goes down. What happens from $x = 2$?</li>
+    <li>Where does Newton’s method go from $(1, 0.1)$ on $x^2 - y^2$? And gradient descent?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $f' = x/\sqrt{1 + x^2}$ and $f'' = (1 + x^2)^{-3/2}$, so the step is $-x(1 + x^2)$ and $x^+ = -x^3$. It converges for $|x| < 1$, extremely quickly. At $\pm1$ it jumps back and forth, and beyond it explodes.</p>
+    <p><b>b.</b> The full step leads from 2 to −8, half of it to −3, and a quarter to −0.5. Since $f(2) = 2.24$ and the three values are 8.06, 3.16 and 1.12, the third is accepted. From −0.5 on, full steps converge.</p>
+    <p><b>c.</b> The function is quadratic, so Newton’s method jumps to its only stationary point at once. That is $(0, 0)$, a saddle. Gradient descent multiplies $x$ by $1 - 2\eta$ and $y$ by $1 + 2\eta$. It leaves the saddle along $y$ and goes down.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. The support vector machine</h4>
+  <p>Points $x_i$ belong to two classes, $y_i = 1$ or $-1$. We look for the plane $w\T x + b = 0$ that separates them with the widest margin: minimise $\frac12\norm{w}^2$ with $y_i(w\T x_i + b) \ge 1$ for all $i$.</p>
+  <ol>
+    <li>Why does this maximise the margin?</li>
+    <li>Find the dual problem.</li>
+    <li>Which points decide where the plane is?</li>
+    <li>Why can the dual be solved even if $x_i$ is replaced by infinitely many features?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The distance of $x_i$ from the plane is $|w\T x_i + b|/\norm{w} \ge 1/\norm{w}$. A small $\norm{w}$ means a wide margin.</p>
+    <p><b>b.</b> With prices $\alpha_i \ge 0$ the Lagrangian is $\frac12\norm{w}^2 + \sum_i\alpha_i\big(1 - y_i(w\T x_i + b)\big)$. It is linear in $b$, so its minimum is −∞ unless $\sum_i\alpha_iy_i = 0$. In $w$ it is smallest at $w = \sum_i\alpha_iy_ix_i$. Put this in:</p>
+    $$\max_{\alpha \ge 0}\;\sum_i\alpha_i - \tfrac12\sum_{i,j}\alpha_i\alpha_j\,y_iy_j\,x_i\T x_j \quad\text{with } \sum_i\alpha_iy_i = 0.$$
+    <p><b>c.</b> By complementary slackness $\alpha_i$ can only be positive if $y_i(w\T x_i + b) = 1$, that is for points exactly on the margin. All others have $\alpha_i = 0$ and don’t appear in $w$. You could delete them, and the plane would stay. The points that remain are the support vectors.</p>
+    <p><b>d.</b> The data enters only through the products $x_i\T x_j$. Any positive semidefinite kernel $k(x_i, x_j)$ can take their place, and nobody ever has to write down the features.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Which weights does the decay reach? <span>in practice</span></h4>
+  <p>Two weights are both 1. The true gradient of the loss is zero for both, but there is noise, of size 0.01 for the first and 10 for the second. Take $\eta = 0.001$ and $\lambda = 0.1$. By how much do the weights shrink per step on average,</p>
+  <ol><li>if the penalty $\frac\lambda2\norm{w}^2$ is added to the loss and Adam is used?</li><li>with AdamW?</li></ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The average gradient is now $\lambda w = 0.1$, and $\sqrt{\hat v}$ is about $\sqrt{0.1^2 + s^2}$, where $s$ is the size of the noise. For the first weight the step is $0.001 \cdot 0.1/0.1005 \approx 0.001$. For the second it is $0.001 \cdot 0.1/10 = 0.00001$. One weight decays a hundred times faster than the other, for a reason that has nothing to do with regularisation.</p>
+    <p><b>b.</b> Both shrink by $\eta\lambda = 0.0001$ per step, as intended.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. Average the weights <span>in practice</span></h4>
+  <p>Near a minimum, SGD in one dimension is $w_{t+1} = (1 - \eta\lambda)w_t - \eta\xi_t$, with independent noise $\xi_t$ of mean 0 and variance $\sigma^2$.</p>
+  <ol>
+    <li>What is the variance of $w_t$ in the long run?</li>
+    <li>Show that the average of $T$ successive weights has a variance of about $\sigma^2/\lambda^2T$ for large $T$, whatever $\eta$ is.</li>
+    <li>What does this mean for training?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part b, solve the recursion for $\eta\lambda w_t$ and add up.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> In the long run the variance $V$ doesn’t change, so $V = (1 - \eta\lambda)^2V + \eta^2\sigma^2$. This gives $V = \frac{\eta\sigma^2}{\lambda(2 - \eta\lambda)}$, about $\eta\sigma^2/2\lambda$ for small steps.</p>
+    <p><b>b.</b> From $\eta\lambda w_t = w_t - w_{t+1} - \eta\xi_t$ we get $\lambda\sum_tw_t = \frac1\eta(w_0 - w_T) - \sum_t\xi_t$. Divide by $\lambda T$. The first term vanishes for large $T$, and the second has the variance $\sigma^2T/(\lambda T)^2$.</p>
+    <p><b>c.</b> You can keep a large learning rate, which moves quickly, and still end up close to the minimum, if you average the weights of the last part of the run.<a class="cite" href="#ref-28">[28]</a> The average costs no gradients. Many models are evaluated with such an average, often an exponential one, and for diffusion models it is standard.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. Prepare for the worst step <span>in practice</span></h4>
+  <p>Sharpness-aware minimisation looks for weights whose whole neighbourhood is good: $\min_w\max_{\norm{\delta} \le \rho}f(w + \delta)$.</p>
+  <ol>
+    <li>Replace $f$ by its linearisation and solve the inner problem. What does a step of the method look like, and what does it cost?</li>
+    <li>What does the inner problem give at a minimum, where the gradient is zero?</li>
+    <li>How does the step change if $\delta$ is measured by its largest entry?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The largest $g\T\delta$ is at $\delta = \rho\,g/\norm{g}$. So compute the gradient $g$, climb to $w + \rho\,g/\norm{g}$, compute the gradient there, go back to $w$ and use that second gradient for the step. This takes two backward runs per step.<a class="cite" href="#ref-29">[29]</a></p>
+    <p><b>b.</b> To second order $f(w + \delta) \approx f(w) + \frac12\delta\T H\delta$, and the largest value is $f(w) + \frac{\rho^2}{2}\lambda_{\max}(H)$. So among equally low minima the method prefers those with a small largest eigenvalue, the flat ones.</p>
+    <p><b>c.</b> Then the worst $\delta$ is $\rho\operatorname{sign}(g)$, the step of an adversarial attack, but on the weights.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. Remove a weight without breaking the network <span>in practice</span></h4>
+  <p>A trained network is at a minimum with the Hessian $H$. You want to set the weight $w_q$ to zero, and you may adjust all the others.</p>
+  <ol>
+    <li>Find the change $\delta$ that raises the loss least, and by how much it rises. Use the second-order approximation.</li>
+    <li>Let $H = \left(\begin{smallmatrix}1 & 0.9 \\ 0.9 & 1\end{smallmatrix}\right)$ and $w = (1, 1)$. Compare with simply deleting the second weight.</li>
+    <li>Which weight should go first?</li>
+  </ol>
+  <details><summary>Hint</summary><p>This is a quadratic program with one linear constraint, $\delta_q = -w_q$.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Minimise $\frac12\delta\T H\delta$ with $e_q\T\delta = -w_q$. The condition at the optimum is $H\delta = -\nu e_q$, so $\delta = -\nu H^{-1}e_q$. The constraint gives $\nu = w_q/[H^{-1}]_{qq}$. So</p>
+    $$\delta = -\frac{w_q}{[H^{-1}]_{qq}}\,H^{-1}e_q, \qquad \tfrac12\delta\T H\delta = \frac{w_q^2}{2\,[H^{-1}]_{qq}}.$$
+    <p><b>b.</b> Deleting costs $\frac12 \cdot 1 = 0.5$. With $H^{-1} = \frac{1}{0.19}\left(\begin{smallmatrix}1 & -0.9 \\ -0.9 & 1\end{smallmatrix}\right)$ the best change is $\delta = (0.9, -1)$ and costs 0.095, five times less. The first weight takes over the work of the second.</p>
+    <p><b>c.</b> The one with the smallest $w_q^2/[H^{-1}]_{qq}$, which need not be the smallest weight. The rule is from 1993. With approximations of $H^{-1}$ layer by layer, it has been used to remove half of the weights of language models with more than a hundred billion.<a class="cite" href="#ref-30">[30]</a><a class="cite" href="#ref-31">[31]</a></p>
+  </details>
+</div>
+
+<h3>Tough</h3>
+<p>Take your time with these. Several are small versions of results from research papers.</p>
+
+<div class="problem">
+  <h4>17. Nobody is faster</h4>
+  <p>Here is a function that hides its secret. For $n = 2T + 1$ let</p>
+  $$f(x) = \frac L8\Big(x_1^2 + \sum_{i=1}^{n-1}(x_i - x_{i+1})^2 + x_n^2\Big) - \frac L4x_1.$$
+  <ol>
+    <li>Show that $f$ is convex and smooth with constant $L$, that its minimum is at $x_i^* = 1 - \frac{i}{n+1}$, and that $f(x^*) = -\frac L8\big(1 - \frac{1}{n+1}\big)$.</li>
+    <li>A method starts at 0, and each new point is the start plus a combination of the gradients seen so far. Show that after $T$ steps only the first $T$ entries can be different from zero.</li>
+    <li>Show that such a method has $f(x_T) - f(x^*) \ge \dfrac{3L\,\norm{x_0 - x^*}^2}{32(T + 1)^2}$.</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part c, what is the smallest value of $f$ among all points with zeros after place $T$? You have already computed it.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The bracket is a sum of squares, so $f$ is convex. Since $(a - b)^2 \le 2a^2 + 2b^2$, the bracket is at most $4\norm{x}^2$, so no eigenvalue of the Hessian is above $\frac L8 \cdot 2 \cdot 4 = L$. Setting the gradient to zero gives $2x_1 - x_2 = 1$ and $2x_i = x_{i-1} + x_{i+1}$ for the others, with $x_{n+1} = 0$. So the entries lie on a straight line from $x_0 = 1$ to $x_{n+1} = 0$. For a quadratic, the value at the minimum is half of the linear part, $-\frac L8x_1^*$.</p>
+    <p><b>b.</b> Entry $i$ of the gradient involves only $x_{i-1}$, $x_i$ and $x_{i+1}$. If $x$ is zero after place $k$, its gradient is zero after place $k + 1$. The first gradient, at 0, is a multiple of $e_1$. So each step wakes up one more entry at most.</p>
+    <p><b>c.</b> For points with zeros after place $T$, the function is the same as above with $T$ in place of $n$. So $f(x_T) \ge -\frac L8\big(1 - \frac{1}{T+1}\big)$, and with $n + 1 = 2(T + 1)$</p>
+    $$f(x_T) - f(x^*) \ge \frac L8\Big(\frac{1}{T + 1} - \frac{1}{2(T + 1)}\Big) = \frac{L}{16(T + 1)}.$$
+    <p>And $\norm{x^*}^2 = \sum_{j=1}^n\big(\frac{j}{n+1}\big)^2 = \frac{n(2n + 1)}{6(n + 1)} \le \frac{n+1}{3} = \frac{2(T + 1)}{3}$. So $\frac{1}{T+1} \ge \frac{3\norm{x^*}^2}{2(T+1)^2}$, and that is the claim.</p>
+    <p>Up to a constant this is the rate of Nesterov’s method. Information travels along the chain by one link per gradient, and no cleverness changes that.<a class="cite" href="#ref-32">[32]</a> It also shows where a faster method must come from: from something other than gradients.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. A ball whose friction fades</h4>
+  <p>For small steps, Nesterov’s method follows a differential equation:</p>
+  $$\ddot x + \frac3t\,\dot x + \nabla f(x) = 0, \qquad \dot x(0) = 0.$$
+  <ol>
+    <li>Make this plausible, starting from the fact that $\beta_t \approx 1 - \frac3t$ for large $t$.</li>
+    <li>Show that for convex $f$ the quantity $E(t) = t^2\big(f(x) - f(x^*)\big) + 2\,\big\lVert x + \frac t2\dot x - x^*\big\rVert^2$ never grows.</li>
+    <li>Conclude that $f(x(t)) - f(x^*) \le 2\norm{x_0 - x^*}^2/t^2$.</li>
+    <li>Why does the ball swing back and forth at the end?</li>
+  </ol>
+  <details><summary>Hint</summary><p>In part b, use the equation to simplify $\frac32\dot x + \frac t2\ddot x$.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The method gives $x_{t+1} - x_t \approx (1 - \frac3t)(x_t - x_{t-1}) - \frac1L\nabla f$. So $x_{t+1} - 2x_t + x_{t-1} \approx -\frac3t(x_t - x_{t-1}) - \frac1L\nabla f$. With time steps of length $h = 1/\sqrt L$, the left side is $h^2\ddot x$ and the right side is $-\frac{3h}{\text{time}} \cdot h\dot x - h^2\nabla f$. Divide by $h^2$.</p>
+    <p><b>b.</b> The derivative of the vector in the norm is $\dot x + \frac12\dot x + \frac t2\ddot x = \frac32\dot x + \frac t2\ddot x$, which is $-\frac t2\nabla f$ by the equation. So</p>
+    $$\dot E = 2t\big(f - f(x^*)\big) + t^2\,\nabla f\T\dot x - 2t\,\nabla f\T\big(x + \tfrac t2\dot x - x^*\big) = 2t\,\big(f - f(x^*) - \nabla f\T(x - x^*)\big).$$
+    <p>This is at most 0, because the tangent plane at $x$ lies below $f(x^*)$.</p>
+    <p><b>c.</b> $t^2\big(f(x) - f(x^*)\big) \le E(t) \le E(0) = 2\norm{x_0 - x^*}^2$.</p>
+    <p><b>d.</b> The friction $3/t$ fades. In a bowl with curvature $\lambda$ the ball is damped strongly only as long as $3/t$ is larger than about $2\sqrt\lambda$. After that it swings, and its swings die out slowly. That is why it helps to restart: it brings the friction back.<a class="cite" href="#ref-33">[33]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. When the model can fit everything <span>in practice</span></h4>
+  <ol>
+    <li>Suppose that some $w^*$ minimises every single $\ell_i$ at the same time. What happens to the noise floor?</li>
+    <li>Let $Xw = y$ be a linear system with a solution $w^*$, and let the columns of $X$ be independent. In each step pick a row $i$ with a probability proportional to $\norm{x_i}^2$, and step to the nearest point where this one equation holds. Show that
+      $$\E\,\norm{w_t - w^*}^2 \le \Big(1 - \frac{\sigma_{\min}(X)^2}{\norm{X}_F^2}\Big)^t\,\norm{w_0 - w^*}^2.$$</li>
+    <li>What does a step cost, compared with a full gradient? What does this say about large networks?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> At $w^*$ every $\nabla\ell_i$ is zero, so there is no noise. Close to it the noise is small, in proportion to the distance. The floor is gone, and a constant learning rate converges.</p>
+    <p><b>b.</b> The step is $w^+ = w + \frac{y_i - x_i\T w}{\norm{x_i}^2}x_i$, which is SGD with the step $1/\norm{x_i}^2$. With $e = w - w^*$ we have $y_i - x_i\T w = -x_i\T e$. The step removes from $e$ its part along $x_i$, so by Pythagoras $\norm{w^+ - w^*}^2 = \norm{e}^2 - (x_i\T e)^2/\norm{x_i}^2$. Take the average with the probabilities $\norm{x_i}^2/\norm{X}_F^2$:</p>
+    $$\E\,\norm{w^+ - w^*}^2 = \norm{e}^2 - \sum_i\frac{(x_i\T e)^2}{\norm{X}_F^2} = \norm{e}^2 - \frac{\norm{Xe}^2}{\norm{X}_F^2} \le \Big(1 - \frac{\sigma_{\min}(X)^2}{\norm{X}_F^2}\Big)\norm{e}^2.$$
+    <p><b>c.</b> A step looks at a single row, and a full gradient at all of them. The number of steps doesn’t depend on the number of rows. If they are all of similar kind, SGD can be finished before the first full gradient is ready.<a class="cite" href="#ref-34">[34]</a> Networks with more weights than examples can often fit all their training data. Then they are close to this case, and SGD with a constant rate behaves almost like full gradient descent.<a class="cite" href="#ref-35">[35]</a> Language models are not. No model can predict every next word, so their noise stays, and so does the need for a schedule.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Stop when you can prove it <span>in practice</span></h4>
+  <p>How long should you run a solver for the lasso, $\min_wF(w) = \frac12\norm{Xw - y}^2 + \lambda\norm{w}_1$?</p>
+  <ol>
+    <li>Give the residual a name, $r = y - Xw$, treat this as a constraint, and show that the dual problem is $\max\frac12\norm{y}^2 - \frac12\norm{y - \theta}^2$ over all $\theta$ with $|x_j\T\theta| \le \lambda$ for every feature $j$.</li>
+    <li>You have some $w$. Build a valid $\theta$ from its residual, and use it to bound the error of $w$.</li>
+    <li>Let $\text{gap}$ be this bound. Show that feature $j$ has weight zero in the solution if $|x_j\T\theta| + \norm{x_j}\sqrt{2\,\text{gap}} < \lambda$.</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part c: the dual function is strongly concave with constant 1. How far can $\theta$ be from the best one?</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The Lagrangian is $\frac12\norm{r}^2 + \lambda\norm{w}_1 + \theta\T(y - Xw - r)$. In $r$ it is smallest at $r = \theta$, which gives $-\frac12\norm{\theta}^2$. In $w$ the minimum of $\lambda\norm{w}_1 - (X\T\theta)\T w$ is 0 if every $|x_j\T\theta| \le \lambda$, and −∞ otherwise. What is left is $\theta\T y - \frac12\norm{\theta}^2 = \frac12\norm{y}^2 - \frac12\norm{y - \theta}^2$.</p>
+    <p><b>b.</b> At the optimum $\theta = r$. So take the residual and shrink it until it is allowed, $\theta = r \cdot \min\big(1,\, \lambda/\max_j|x_j\T r|\big)$. By weak duality, $F(w) - F(w^*) \le F(w) - q(\theta)$.</p>
+    <p><b>c.</b> For the best $\theta^*$, strong concavity gives $\frac12\norm{\theta - \theta^*}^2 \le q(\theta^*) - q(\theta) \le \text{gap}$. So $|x_j\T\theta^*| \le |x_j\T\theta| + \norm{x_j}\sqrt{2\,\text{gap}} < \lambda$. The condition for the minimum allows $w_j^* \neq 0$ only if $|x_j\T\theta^*| = \lambda$. Such features can be thrown away for good, in the middle of the computation.<a class="cite" href="#ref-36">[36]</a></p>
+    <pre class="code"><code>def gap(X, y, w, lam):
+    r = y - X @ w
+    theta = r * min(1, lam / np.abs(X.T @ r).max())
+    primal = 0.5 * r @ r + lam * np.abs(w).sum()
+    dual = 0.5 * y @ y - 0.5 * (y - theta) @ (y - theta)
+    return primal - dual, theta
+
+rng = np.random.default_rng(0)
+X, true = rng.normal(size=(100, 50)), np.zeros(50)
+true[:5] = [3, -2, 1.5, 1, -1]
+y = X @ true + 0.5 * rng.normal(size=100)
+for sweeps in (1, 5, 10, 20):
+    g, theta = gap(X, y, lasso(X, y, 25, sweeps), 25)
+    reach = np.linalg.norm(X, axis=0) * np.sqrt(2 * max(g, 0))
+    safe = np.abs(X.T @ theta) + reach &lt; 25
+    print(sweeps, f"{g:.0e}", safe.sum())   # sweeps, proved error, features ruled out
+# 1 5e+01 0
+# 5 3e-02 44
+# 10 1e-06 45
+# 20 1e-13 45</code></pre>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. One step of mirror descent aligns a language model <span>in practice</span></h4>
+  <p>A language model gives the probability $p_0(y)$ to an answer $y$, and a reward $r(y)$ says how much people like it. We look for a new model that maximises $\E_{y \sim p}[r(y)] - \beta\,D(p, p_0)$, where $D$ is the Kullback–Leibler divergence.</p>
+  <ol>
+    <li>Find the best $p$. Which step of mirror descent is this?</li>
+    <li>What happens for very large and for very small $\beta$?</li>
+    <li>People don’t give rewards. They say which of two answers they prefer, and we assume that $y_1$ beats $y_2$ with probability $\sigma(r(y_1) - r(y_2))$, where $\sigma(s) = 1/(1 + e^{-s})$. Show that the model $p$ can be trained on such preferences directly, without ever knowing $r$ or the normalising constant.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Lagrange’s condition with $\sum_yp(y) = 1$ is $r(y) - \beta\log\frac{p(y)}{p_0(y)} - \beta = \nu$. So</p>
+    $$p(y) = \frac{p_0(y)\,e^{r(y)/\beta}}{\sum_{y'}p_0(y')\,e^{r(y')/\beta}}.$$
+    <p>It is a single step of mirror descent with the entropy, from $p_0$, with the gradient $-r$ and $\eta = 1/\beta$. The old model is multiplied by a factor and normalised.</p>
+    <p><b>b.</b> For large $\beta$ nothing moves. For $\beta \to 0$ all probability goes to the one answer with the highest reward. If the reward is itself a model with flaws, that is where they are found and exploited.</p>
+    <p><b>c.</b> Solve for the reward: $r(y) = \beta\log\frac{p(y)}{p_0(y)} + \text{const}$. The constant contains the sum over all possible answers, which nobody can compute, but it is the same for $y_1$ and $y_2$ and cancels in the difference. So maximise the likelihood of the preferences by minimising</p>
+    $$-\log\sigma\Big(\beta\log\frac{p(y_1)}{p_0(y_1)} - \beta\log\frac{p(y_2)}{p_0(y_2)}\Big)$$
+    <p>over the weights of $p$, for pairs in which $y_1$ was preferred. This needs only the probabilities that the two models give to the two answers. It is called direct preference optimisation.<a class="cite" href="#ref-37">[37]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Where Adam goes wrong</h4>
+  <p>One weight $w$ is kept between −1 and 1. In one step out of $k$ its gradient is $C > 0$, and in all others it is −1. Let $C = 2k$.</p>
+  <ol>
+    <li>Where is the minimum of the average loss?</li>
+    <li>Use Adam without momentum, $\beta_1 = 0$. Show that the rare gradient never moves $w$ by more than $\eta/\sqrt{1 - \beta_2}$, however large $C$ is.</li>
+    <li>For which $\beta_2$ do you expect trouble? Try $k = 1000$ with $\beta_2 = 0.99$ and 0.999.</li>
+    <li>What would you do about it?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The average gradient is $\frac1k(2k - (k - 1)) = 1 + \frac1k > 0$. So the best place is $w = -1$.</p>
+    <p><b>b.</b> In that step $v \ge (1 - \beta_2)C^2$, and $\hat v \ge v$. So $\eta C/\sqrt{\hat v} \le \eta/\sqrt{1 - \beta_2}$. (For $\beta_2 = 0.99$ that is $10\eta$.)</p>
+    <p><b>c.</b> The other steps go the wrong way. As long as $v$ remembers the large gradient, they are tiny. Once it has forgotten, each of them is $\eta$. With $\beta_2 = 0.99$ the memory is about 100 steps long and forgets, before the thousand steps are over:</p>
+    <pre class="code"><code>def run(b2, k=1000, C=2000.0, eta=1e-3, steps=300_000):
+    w, v = 0.0, 0.0
+    for t in range(1, steps + 1):
+        g = C if t % k == 0 else -1.0
+        v = b2 * v + (1 - b2) * g * g
+        w = min(1.0, max(-1.0, w - eta * g / (v / (1 - b2 ** t)) ** 0.5))
+    return round(w, 1)
+
+run(0.99), run(0.999)     # (1.0, -1.0)</code></pre>
+    <p>With the shorter memory Adam ends at the worst point there is.</p>
+    <p><b>d.</b> The memory must be longer than the time between the important events. So choose a larger $\beta_2$, or larger batches, so that rare examples are in every one. Or never let the divisor shrink, by using the largest $\hat v$ so far. That is AMSGrad.<a class="cite" href="#ref-38">[38]</a> In real data, the rare important batch is a rare class, a rare language, or a long document.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. The worst five per cent <span>in practice</span></h4>
+  <p>A good average can hide terrible failures. Instead of the mean of the losses $\ell_1, \dots, \ell_N$, minimise the mean of the worst share $\alpha$ of them, for example $\alpha = 0.05$.</p>
+  <ol>
+    <li>Write this mean as a linear program over weights $p_i$ of the examples.</li>
+    <li>Find the dual, and show that the mean of the worst share is
+      $$\min_\tau\;\Big(\tau + \frac{1}{\alpha N}\sum_i\max(\ell_i - \tau,\, 0)\Big).$$</li>
+    <li>What is the best $\tau$? How do you train with this, and is the problem still convex if every $\ell_i$ is convex in the weights?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\max\sum_ip_i\ell_i$ with $\sum_ip_i = 1$ and $0 \le p_i \le \frac{1}{\alpha N}$. The best choice gives the largest possible weight to the largest losses.</p>
+    <p><b>b.</b> Use a price $\tau$ for the equation and prices $\mu_i \ge 0$ for the upper bounds. The Lagrangian is $\sum_ip_i(\ell_i - \tau - \mu_i) + \tau + \frac{1}{\alpha N}\sum_i\mu_i$. Its maximum over $p \ge 0$ is finite only if $\mu_i \ge \ell_i - \tau$ for all $i$. The cheapest such $\mu_i$ is $\max(\ell_i - \tau, 0)$. For linear programs there is no gap, so the two values are equal.</p>
+    <p><b>c.</b> The derivative in $\tau$ is $1 - \frac1\alpha \cdot (\text{share of losses above } \tau)$. It is zero when exactly the share $\alpha$ lies above, so $\tau$ is the quantile. Minimise over the model and $\tau$ together: only examples with a loss above $\tau$ send a gradient to the model, and $\tau$ itself moves by a small step up or down after every batch. The expression is a sum of maxima of functions that are convex in the weights and $\tau$, so it is convex.<a class="cite" href="#ref-39">[39]</a> With $\alpha = 1$ you get the mean back, and with $\alpha \to 0$ the largest loss.</p>
+    <pre class="code"><code>losses = np.random.default_rng(0).exponential(size=1000)
+worst = np.sort(losses)[-50:].mean()
+bound = lambda tau: tau + np.maximum(losses - tau, 0).mean() / 0.05
+np.isclose(min(bound(tau) for tau in losses), worst)     # True</code></pre>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. Moving a pile of sand <span>in practice</span></h4>
+  <p>A pile of sand has the amount $a_i$ at place $i$. It has to become another pile, with $b_j$ at place $j$. Moving one unit from $i$ to $j$ costs $C_{ij}$. Both piles have the total 1.</p>
+  <ol>
+    <li>Write the cheapest plan as a linear program and find its dual. Interpret the dual.</li>
+    <li>The program has $n^2$ unknowns, too many for large $n$. Subtract $\varepsilon$ times the entropy of the plan from the costs, that is, add $\varepsilon\sum_{ij}P_{ij}(\log P_{ij} - 1)$. Show that the best plan is $P_{ij} = u_iK_{ij}v_j$ with $K_{ij} = e^{-C_{ij}/\varepsilon}$.</li>
+    <li>Turn this into an algorithm and test it.</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part c: if $v$ is known, which $u$ makes the rows add up correctly?</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\min\sum_{ij}C_{ij}P_{ij}$ with $\sum_jP_{ij} = a_i$, $\sum_iP_{ij} = b_j$ and $P \ge 0$. With prices $f_i$ and $g_j$ for the equations, the dual is $\max\sum_ia_if_i + \sum_jb_jg_j$ with $f_i + g_j \le C_{ij}$. A haulier offers to do the work, charging $f_i$ for each unit picked up at $i$ and $g_j$ for each unit delivered to $j$. As long as this is never more than your own cost, you accept. Strong duality says that a clever haulier can charge you exactly what it would have cost you.</p>
+    <p><b>b.</b> The derivative of the Lagrangian in $P_{ij}$ is $C_{ij} + \varepsilon\log P_{ij} - f_i - g_j = 0$. So $P_{ij} = e^{f_i/\varepsilon}\,e^{-C_{ij}/\varepsilon}\,e^{g_j/\varepsilon}$.</p>
+    <p><b>c.</b> The rows are right if $u_i\sum_jK_{ij}v_j = a_i$, and the columns if $v_j\sum_iK_{ij}u_i = b_j$. Correct them in turns:</p>
+    <pre class="code"><code>def sinkhorn(C, a, b, eps, steps=3000):
+    K, v = np.exp(-C / eps), np.ones(len(b))
+    for _ in range(steps):
+        u = a / (K @ v)
+        v = b / (K.T @ u)
+    return u[:, None] * K * v
+
+rng = np.random.default_rng(0)
+x, y = np.sort(rng.normal(size=30)), np.sort(1 + 0.5 * rng.normal(size=30))
+C, a = (x[:, None] - y) ** 2, np.full(30, 1 / 30)
+exact = np.mean((x - y) ** 2)     # on a line, the cheapest plan keeps the order
+cost = lambda eps: np.sum(C * sinkhorn(C, a, a, eps)) / exact
+[round(cost(eps), 3) for eps in (0.5, 0.1, 0.02)]     # [1.108, 1.023, 1.005]</code></pre>
+    <p>This is <b>Sinkhorn’s algorithm</b>.<a class="cite" href="#ref-40">[40]</a> Each half step solves the dual exactly in one block of variables, so it is coordinate descent. It is also a projection in the Kullback–Leibler divergence, so it is a cousin of mirror descent. It consists of matrix products, runs well on a GPU, and can be differentiated. That is why it is used wherever two sets of things have to be matched. An entire chapter has met in these few lines: a linear program, its dual, an entropy, and one coordinate at a time.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<p>The book to read is Boyd and Vandenberghe, which is free online.<a class="cite" href="#ref-10">[10]</a> Nesterov’s book has the theory of gradient methods from the source,<a class="cite" href="#ref-32">[32]</a> and Bubeck’s notes are the shortest path through the proofs.<a class="cite" href="#ref-41">[41]</a> For second-order methods there is Nocedal and Wright,<a class="cite" href="#ref-42">[42]</a> and for machine learning the review by Bottou, Curtis and Nocedal.<a class="cite" href="#ref-43">[43]</a></p>
+<ol class="references">
+  <li id="ref-1">B. Grünbaum. Partitions of Mass-Distributions and of Convex Bodies by Hyperplanes. Pacific Journal of Mathematics 10(4), 1960.</li>
+  <li id="ref-2">A.-L. Cauchy. Méthode générale pour la résolution des systèmes d’équations simultanées. Comptes Rendus de l’Académie des Sciences 25, 1847. C. Lemaréchal tells its story in Cauchy and the Gradient Method. Documenta Mathematica, Extra Volume ISMP, 2012.</li>
+  <li id="ref-3">B. T. Polyak. Some Methods of Speeding Up the Convergence of Iteration Methods. USSR Computational Mathematics and Mathematical Physics 4(5), 1964.</li>
+  <li id="ref-4">L. Lessard, B. Recht and A. Packard. Analysis and Design of Optimization Algorithms via Integral Quadratic Constraints. SIAM Journal on Optimization 26(1), 2016. <a href="https://arxiv.org/abs/1408.3595">arXiv:1408.3595</a></li>
+  <li id="ref-5">Y. Nesterov. A Method for Solving the Convex Programming Problem with Convergence Rate O(1/k²). Soviet Mathematics Doklady 27, 1983.</li>
+  <li id="ref-6">J. Schulman, S. Levine, P. Moritz, M. I. Jordan and P. Abbeel. Trust Region Policy Optimization. ICML 2015. <a href="https://arxiv.org/abs/1502.05477">arXiv:1502.05477</a></li>
+  <li id="ref-7">A. Madry, A. Makelov, L. Schmidt, D. Tsipras and A. Vladu. Towards Deep Learning Models Resistant to Adversarial Attacks. ICLR 2018. <a href="https://arxiv.org/abs/1706.06083">arXiv:1706.06083</a></li>
+  <li id="ref-8">A. Beck and M. Teboulle. A Fast Iterative Shrinkage-Thresholding Algorithm for Linear Inverse Problems. SIAM Journal on Imaging Sciences 2(1), 2009.</li>
+  <li id="ref-9">P. Tseng. Convergence of a Block Coordinate Descent Method for Nondifferentiable Minimization. Journal of Optimization Theory and Applications 109(3), 2001.</li>
+  <li id="ref-10">S. Boyd and L. Vandenberghe. <a href="https://web.stanford.edu/~boyd/cvxbook/">Convex Optimization</a>. Cambridge University Press, 2004.</li>
+  <li id="ref-11">J. von Neumann. Zur Theorie der Gesellschaftsspiele. Mathematische Annalen 100, 1928.</li>
+  <li id="ref-12">Y. Freund and R. E. Schapire. Adaptive Game Playing Using Multiplicative Weights. Games and Economic Behavior 29, 1999.</li>
+  <li id="ref-13">V. Klee and G. J. Minty. How Good Is the Simplex Algorithm? Inequalities III, Academic Press, 1972.</li>
+  <li id="ref-14">S. Boyd, N. Parikh, E. Chu, B. Peleato and J. Eckstein. Distributed Optimization and Statistical Learning via the Alternating Direction Method of Multipliers. Foundations and Trends in Machine Learning 3(1), 2011.</li>
+  <li id="ref-15">H. Robbins and S. Monro. A Stochastic Approximation Method. Annals of Mathematical Statistics 22(3), 1951.</li>
+  <li id="ref-16">P. Goyal, P. Dollár, R. Girshick, et al. Accurate, Large Minibatch SGD: Training ImageNet in 1 Hour. 2017. <a href="https://arxiv.org/abs/1706.02677">arXiv:1706.02677</a></li>
+  <li id="ref-17">J. Duchi, E. Hazan and Y. Singer. Adaptive Subgradient Methods for Online Learning and Stochastic Optimization. Journal of Machine Learning Research 12, 2011.</li>
+  <li id="ref-18">T. Tieleman and G. Hinton. Lecture 6.5: RMSProp. Neural Networks for Machine Learning, Coursera, 2012.</li>
+  <li id="ref-19">D. P. Kingma and J. Ba. Adam: A Method for Stochastic Optimization. ICLR 2015. <a href="https://arxiv.org/abs/1412.6980">arXiv:1412.6980</a></li>
+  <li id="ref-20">I. Loshchilov and F. Hutter. Decoupled Weight Decay Regularization. ICLR 2019. <a href="https://arxiv.org/abs/1711.05101">arXiv:1711.05101</a></li>
+  <li id="ref-21">V. Gupta, T. Koren and Y. Singer. Shampoo: Preconditioned Stochastic Tensor Optimization. ICML 2018. <a href="https://arxiv.org/abs/1802.09568">arXiv:1802.09568</a></li>
+  <li id="ref-22">K. Jordan, Y. Jin, V. Boza, et al. <a href="https://kellerjordan.github.io/posts/muon/">Muon: An Optimizer for Hidden Layers in Neural Networks</a>. 2024.</li>
+  <li id="ref-23">J. Bernstein and L. Newhouse. Old Optimizer, New Norm: An Anthology. 2024. <a href="https://arxiv.org/abs/2409.20325">arXiv:2409.20325</a></li>
+  <li id="ref-24">J. Gilmer, B. Ghorbani, A. Garg, et al. A Loss Curvature Perspective on Training Instability in Deep Learning. 2021. <a href="https://arxiv.org/abs/2110.04369">arXiv:2110.04369</a></li>
+  <li id="ref-25">L. Liu, H. Jiang, P. He, et al. On the Variance of the Adaptive Learning Rate and Beyond. ICLR 2020. <a href="https://arxiv.org/abs/1908.03265">arXiv:1908.03265</a></li>
+  <li id="ref-26">J. Zhang, T. He, S. Sra and A. Jadbabaie. Why Gradient Clipping Accelerates Training: A Theoretical Justification for Adaptivity. ICLR 2020. <a href="https://arxiv.org/abs/1905.11881">arXiv:1905.11881</a></li>
+  <li id="ref-27">S. McCandlish, J. Kaplan, D. Amodei and the OpenAI Dota Team. An Empirical Model of Large-Batch Training. 2018. <a href="https://arxiv.org/abs/1812.06162">arXiv:1812.06162</a></li>
+  <li id="ref-28">B. T. Polyak and A. B. Juditsky. Acceleration of Stochastic Approximation by Averaging. SIAM Journal on Control and Optimization 30(4), 1992. For networks: P. Izmailov, D. Podoprikhin, T. Garipov, D. Vetrov and A. G. Wilson. Averaging Weights Leads to Wider Optima and Better Generalization. UAI 2018. <a href="https://arxiv.org/abs/1803.05407">arXiv:1803.05407</a></li>
+  <li id="ref-29">P. Foret, A. Kleiner, H. Mobahi and B. Neyshabur. Sharpness-Aware Minimization for Efficiently Improving Generalization. ICLR 2021. <a href="https://arxiv.org/abs/2010.01412">arXiv:2010.01412</a></li>
+  <li id="ref-30">B. Hassibi and D. G. Stork. Second Order Derivatives for Network Pruning: Optimal Brain Surgeon. Advances in Neural Information Processing Systems 5, 1993.</li>
+  <li id="ref-31">E. Frantar and D. Alistarh. SparseGPT: Massive Language Models Can Be Accurately Pruned in One-Shot. ICML 2023. <a href="https://arxiv.org/abs/2301.00774">arXiv:2301.00774</a></li>
+  <li id="ref-32">Y. Nesterov. Lectures on Convex Optimization. Second edition, Springer, 2018.</li>
+  <li id="ref-33">W. Su, S. Boyd and E. J. Candès. A Differential Equation for Modeling Nesterov’s Accelerated Gradient Method: Theory and Insights. Journal of Machine Learning Research 17, 2016. <a href="https://arxiv.org/abs/1503.01243">arXiv:1503.01243</a></li>
+  <li id="ref-34">T. Strohmer and R. Vershynin. A Randomized Kaczmarz Algorithm with Exponential Convergence. Journal of Fourier Analysis and Applications 15, 2009. <a href="https://arxiv.org/abs/math/0702226">arXiv:math/0702226</a></li>
+  <li id="ref-35">S. Ma, R. Bassily and M. Belkin. The Power of Interpolation: Understanding the Effectiveness of SGD in Modern Over-parametrized Learning. ICML 2018. <a href="https://arxiv.org/abs/1712.06559">arXiv:1712.06559</a></li>
+  <li id="ref-36">O. Fercoq, A. Gramfort and J. Salmon. Mind the Duality Gap: Safer Rules for the Lasso. ICML 2015. <a href="https://arxiv.org/abs/1505.03410">arXiv:1505.03410</a></li>
+  <li id="ref-37">R. Rafailov, A. Sharma, E. Mitchell, S. Ermon, C. D. Manning and C. Finn. Direct Preference Optimization: Your Language Model Is Secretly a Reward Model. NeurIPS 2023. <a href="https://arxiv.org/abs/2305.18290">arXiv:2305.18290</a></li>
+  <li id="ref-38">S. J. Reddi, S. Kale and S. Kumar. On the Convergence of Adam and Beyond. ICLR 2018. <a href="https://arxiv.org/abs/1904.09237">arXiv:1904.09237</a></li>
+  <li id="ref-39">R. T. Rockafellar and S. Uryasev. Optimization of Conditional Value-at-Risk. Journal of Risk 2(3), 2000.</li>
+  <li id="ref-40">M. Cuturi. Sinkhorn Distances: Lightspeed Computation of Optimal Transportation Distances. NeurIPS 2013. <a href="https://arxiv.org/abs/1306.0895">arXiv:1306.0895</a></li>
+  <li id="ref-41">S. Bubeck. Convex Optimization: Algorithms and Complexity. Foundations and Trends in Machine Learning 8(3–4), 2015. <a href="https://arxiv.org/abs/1405.4980">arXiv:1405.4980</a></li>
+  <li id="ref-42">J. Nocedal and S. J. Wright. Numerical Optimization. Second edition, Springer, 2006.</li>
+  <li id="ref-43">L. Bottou, F. E. Curtis and J. Nocedal. Optimization Methods for Large-Scale Machine Learning. SIAM Review 60(2), 2018. <a href="https://arxiv.org/abs/1606.04838">arXiv:1606.04838</a></li>
+</ol>
