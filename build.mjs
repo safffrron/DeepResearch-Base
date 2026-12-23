@@ -130,7 +130,7 @@ ${topics.map((t) => `      <li><a href="${root}${t.path}">${esc(t.name)}</a></li
     <ul>
 ${site.links.map(([name, href]) => `      <li><a href="${href}">${esc(name)}</a></li>`).join('\n')}
     </ul>
-    <p class="foot-state">${written ? `${written} of ${chapters.length} chapters written.` : `${chapters.length} chapters planned, none written yet.`} Last updated ${updated}.</p>
+    <p class="foot-state"><span>${written ? `${written} of ${chapters.length} chapters written.` : `${chapters.length} chapters planned, none written yet.`}</span> <span>Last updated ${updated}.</span></p>
   </div>
 </footer>`;
 

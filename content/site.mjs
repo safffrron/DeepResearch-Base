@@ -26,7 +26,7 @@ export const site = {
   description: 'Deep learning research, from the base up. Long, interactive explainers by Kislay Aditya Oj on the mathematics, the models, the systems and the decisions.',
   author: 'Kislay Aditya Oj',
   authorUrl: 'https://safffrron.github.io/',
-  about: 'Written by Kislay Aditya Oj, who is doing an MS by Research in computer science at IIT Bombay.',
+  about: 'by Kislay Aditya Oj',
   repo: 'https://github.com/safffrron/DeepResearch-Base',
   links: [
     ['Home page', 'https://safffrron.github.io/'],
