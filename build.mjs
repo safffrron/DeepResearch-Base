@@ -13,7 +13,35 @@ import { shorten, slug } from './src/js/carry.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, 'docs');
 const serving = process.argv.includes('--serve');
+const katex = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+/** Turns the names in `needs` into the chapters themselves, and stops at a wrong name or a circle. */
+function linkNeeds(chapters) {
+  const at = new Map(chapters.map((c) => [c.path.slice(0, -1), c]));
+  for (const c of chapters) c.needs = (c.needs ?? []).map((n) => { if (!at.has(n)) throw new Error(`content/site.mjs: ${c.path.slice(0, -1)} needs ${n}, which is not a chapter`); return at.get(n); });
+  const checked = new Set();
+  const follow = (c, way) => {
+    if (way.includes(c)) throw new Error(`content/site.mjs: these chapters need each other in a circle: ${[...way.slice(way.indexOf(c)), c].map((x) => x.name).join(', ')}`);
+    if (!checked.has(c)) { for (const n of c.needs) follow(n, [...way, c]); checked.add(c); }
+  };
+  for (const c of chapters) follow(c, []);
+}
+
+/** Finds the puzzles in a written chapter, and the questions it ends with, by the section each one is about. */
+function readChapter(c) {
+  c.text = c.text.replace(/<div class="puzzle" data-part="puzzle\/([^"]+)"/g, (tag, id) => `${tag} id="puzzle-${id}"`);
+  c.questions = {};
+  const note = (what, list) => { if (list.length) console.log(`${c.path} ${what}: ${list.map((x) => x.anchor).join(', ')}`); };
+  note(c.puzzles ? 'has no text yet for' : 'has no heading with the id of these sections, so search leads to the list at its end', c.parts.filter((x) => !c.text.includes(`id="${x.anchor}"`)));
+  if (c.puzzles) return;
+  for (const [, about, question, answer] of c.text.matchAll(/<details data-about="([^"]+)">\s*<summary>(.*?)<\/summary>(.*?)<\/details>/gs)) {
+    const part = c.parts.find((x) => x.anchor === about);
+    if (!part) throw new Error(`${c.path}: a question is about "${about}", which is not one of its sections: ${c.parts.map((x) => x.anchor).join(', ')}`);
+    (c.questions[part.id] ??= []).push([question.trim(), answer.trim()]);
+  }
+  note('has no question about', c.parts.filter((x) => !c.questions[x.id]));
+}
 
 async function build() {
   // A fresh import each time, so that `npm run dev` picks up edits.
@@ -35,16 +63,20 @@ async function build() {
         ? { name, items: items.map((item) => { const [title, id] = [item].flat(); return { name: title, id: `puzzle/${typeof id === 'number' ? id : slug(id ?? title)}`, link: typeof id === 'number' ? `https://brainstellar.com/puzzles/${id}` : '' }; }) }
         : { name, id: `${t.slug}/${c.slug}/${slug(old ?? name)}`, items: items.map((item) => ({ name: item })) });
       c.parts = c.puzzles ? c.sections.flatMap((x) => x.items) : c.sections;
+      for (const x of c.parts) x.anchor = c.puzzles ? x.id.replace('/', '-') : x.id.split('/').at(-1); // its place on the chapter's page
+      c.text = c.written ? await readFile(c.file, 'utf8') : '';
     }
   }
   const chapters = topics.flatMap((t) => t.chapters);
+  linkNeeds(chapters);
+  for (const c of chapters.filter((x) => x.written)) readChapter(c);
   const written = chapters.filter((c) => c.written).length;
   const parts = chapters.flatMap((c) => c.parts.map((x) => x.id));
   for (const [what, list] of [['name', parts], ['short code', parts.map(shorten)]]) {
     const twice = parts.filter((_, i) => list.indexOf(list[i]) !== i);
     if (twice.length) throw new Error(`These parts share a ${what} with another one, so rename them in content/outline.mjs: ${twice.join(', ')}`);
   }
-  const today = new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const updated = new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 
   // --------------------------------------------------------------------- shared parts
 
@@ -53,10 +85,10 @@ async function build() {
   /** A topic's own color, for everything inside the element this is put on. */
   const hue = (t) => `--by-day: ${t.hue[0]}; --by-night: ${t.hue[1]}`;
 
-  /** The bar at the top: where you are on the left, progress, the author and the theme on the right. */
+  /** The bar at the top: where you are on the left, search, progress, the author and the theme on the right. */
   const bar = (root, trail = [], here = '') => `<nav class="bar" aria-label="Site">
   <p class="trail"><a class="home" href="${root || './'}">${esc(site.title)}</a>${trail.map(([name, href]) => ` <span aria-hidden="true">/</span> <a href="${href}">${esc(name)}</a>`).join('')}</p>
-  <p class="aside"><a href="${root}progress/"${here === 'progress' ? ' aria-current="page"' : ''}>Progress</a> <a class="author" href="${site.authorUrl}">${esc(site.author)}</a> ${themeButton}</p>
+  <p class="aside"><button class="search" type="button" title="Search (press /)" aria-keyshortcuts="/">Search</button> <a class="to-progress" href="${root}progress/"${here === 'progress' ? ' aria-current="page"' : ''}>Progress</a> <a class="author" href="${site.authorUrl}">${esc(site.author)}</a> ${themeButton}</p>
 </nav>`;
 
   const print = (scene, attributes, alt) => `<canvas class="print" data-scene="${scene}" ${attributes} ${alt ? `role="img" aria-label="${esc(alt)}"` : 'aria-hidden="true"'}></canvas>`;
@@ -75,7 +107,7 @@ ${topics.map((t) => `      <li><a href="${root}${t.path}">${esc(t.name)}</a></li
     <ul>
 ${site.links.map(([name, href]) => `      <li><a href="${href}">${esc(name)}</a></li>`).join('\n')}
     </ul>
-    <p class="foot-state">${written ? `${written} of ${chapters.length} chapters written.` : `${chapters.length} chapters planned, none written yet.`} Last updated ${today}.</p>
+    <p class="foot-state">${written ? `${written} of ${chapters.length} chapters written.` : `${chapters.length} chapters planned, none written yet.`} Last updated ${updated}.</p>
   </div>
 </footer>`;
 
@@ -109,8 +141,8 @@ ${listed ? `<link rel="canonical" href="${site.url}${path}">` : '<meta name="rob
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@400..600&display=swap">${math ? `
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>` : ''}
+<link rel="stylesheet" href="${katex}.css" crossorigin="anonymous">
+<script defer src="${katex}.js" crossorigin="anonymous"></script>` : ''}
 <link rel="stylesheet" href="${root}assets/css/site.css">
 <script type="module" src="${root}assets/js/site.js"></script>
 </head>
@@ -131,7 +163,7 @@ ${body}
     root: '',
     kind: 'index',
     body: `<header class="hero" data-light>
-  ${print('base', 'data-focus="0.86" data-tall="1" data-fade="0.13" data-clouds="0.72 0.5" data-clear=".hero-text" data-corner', 'A small research station beside a lake, below a range of high mountains.')}
+  ${print('base', 'data-focus="0.86" data-tall="1" data-fade="0.13" data-clouds="0.72 0.5" data-clear=".hero-text" data-corner data-clock', 'A small research station beside a lake, below a range of high mountains.')}
   ${bar('')}
   <div class="hero-text">
     <h1>${esc(site.headline)}</h1>
@@ -139,7 +171,7 @@ ${body}
   </div>
 </header>
 <main id="content" class="topics">
-${topics.map((t) => `  <section class="topic-row hue" style="${hue(t)}" data-topic="${t.slug}" data-light>
+${topics.filter((t) => t.puzzles).map((t) => `  <section class="today hue" style="${hue(t)}" aria-label="Puzzle of the day"></section>\n`).join('')}${topics.map((t) => `  <section class="topic-row hue" style="${hue(t)}" data-topic="${t.slug}" data-light>
     <a class="plate" href="${t.path}" tabindex="-1" aria-hidden="true">${print(t.scene, `data-focus="${t.focus}" data-tall="1.32" data-fade="0.2" data-soft="0.13" data-dot="1"`)}</a>
     <div>
       <h2><a href="${t.path}">${esc(t.name)}</a></h2>
@@ -196,39 +228,45 @@ ${footer('../')}`,
   };
 
   /** The page around a chapter: its topic's landscape as a vignette, then the title, then the words. */
-  const chapterShell = ({ root, trail, scene, focus, rises, name, line, body, turn = '' }) => `${bar(root, trail)}
+  const chapterShell = ({ root, trail, scene, focus, rises, name, line, needs = '', body, turn = '' }) => `${bar(root, trail)}
 <main id="content" class="article">
   <div class="vignette" style="--rises: ${rises}" data-light>${print(scene, `data-focus="${focus}" data-tall="0" data-fade="0.2" data-soft="0.12" data-dot="1"`)}</div>
   <header class="masthead">
     <h1>${esc(name)}</h1>
-    <p class="subtitle">${esc(line)}</p>
+    <p class="subtitle">${esc(line)}</p>${needs && `\n    <p class="needs">${needs}</p>`}
   </header>
 ${withContents(body)}${turn}
 </main>
 ${footer(root)}`;
 
-  /** What a chapter covers, as a list to tick off. A written chapter ends with it, an unwritten one is it. */
+  /**
+   * What a chapter covers, as a list to tick off. A written chapter ends with it, an unwritten one is it.
+   * Every part has one place on the page that a search result can lead to: in the text if it is there, or else here.
+   */
   const known = (c, body = '') => {
     let n = 0;
+    const here = (x) => (x.anchor && !body.includes(`id="${x.anchor}"`) ? ` id="${x.anchor}"` : '');
     const tick = (x, label = '') => `<input type="checkbox" class="tick" id="known-${++n}" data-part="${x.id}"${label ? ` aria-label="${esc(label)}"` : ''}>`;
-    const place = (x) => (body.includes(`data-part="${x.id}"`) ? `#${x.id.replace('/', '-')}` : x.link);
+    const place = (x) => (here(x) ? x.link : `#${x.anchor}`);
     const puzzle = (x) => (place(x) ? `${tick(x, `Solved: ${x.name}`)} <a href="${place(x)}">${esc(x.name)}</a>` : `${tick(x)} <label for="known-${n}">${esc(x.name)}</label>`);
     return `<ul class="outline">
 ${c.sections.map((x) => (c.puzzles
-    ? `  <li class="set"><b>${esc(x.name)}</b>\n    <ul>\n${x.items.map((i) => `      <li>${puzzle(i)}</li>`).join('\n')}\n    </ul>\n  </li>`
-    : `  <li>${tick(x)}<div><label for="known-${n}">${esc(x.name)}.</label> ${x.items.map((i) => esc(i.name)).join('; ')}</div></li>`)).join('\n')}
+    ? `  <li class="set"><b>${esc(x.name)}</b>\n    <ul>\n${x.items.map((i) => `      <li${here(i)}>${puzzle(i)}</li>`).join('\n')}\n    </ul>\n  </li>`
+    : `  <li${here(x)}>${tick(x)}<div><label for="known-${n}">${esc(x.name)}.</label> ${x.items.map((i) => esc(i.name)).join('; ')}</div></li>`)).join('\n')}
 </ul>
 <p class="tally" aria-live="polite"></p>`;
   };
 
-  const chapterPage = async (c, i) => {
+  /** The line under a title that says what to know first. */
+  const needs = (c) => (c.needs.length ? `Builds on: ${c.needs.map((n) => `<a href="../../${n.path}" data-needs="${n.path.slice(0, -1)}">${esc(n.name)}</a>`).join(', ')}` : 'Builds on nothing else, so you can start here.');
+
+  const chapterPage = (c, i) => {
     const t = c.topic, before = chapters[i - 1], after = chapters[i + 1];
     let body;
     if (c.written) {
-      const text = (await readFile(c.file, 'utf8')).replace(/<div class="puzzle" data-part="puzzle\/([^"]+)"/g, (tag, id) => `${tag} id="puzzle-${id}"`);
-      body = `${text}<section class="known" data-chapter="${t.slug}/${c.slug}">
+      body = `${c.text}<section class="known" data-chapter="${t.slug}/${c.slug}">
 <h2>${c.puzzles ? 'Which of these can you solve?' : 'What do you know by heart?'}</h2>
-${known(c, text)}
+${known(c, c.text)}
 </section>
 `;
     } else body = `<section class="known" data-chapter="${t.slug}/${c.slug}">
@@ -245,7 +283,7 @@ ${known(c)}
       topic: t,
       math: c.written,
       body: chapterShell({
-        root: '../../', trail: [[t.name, '../']], scene: t.scene, focus: t.focus, rises: t.rises, name: c.name, line: c.line, body,
+        root: '../../', trail: [[t.name, '../']], scene: t.scene, focus: t.focus, rises: t.rises, name: c.name, line: c.line, needs: needs(c), body,
         turn: `<nav class="turn" aria-label="Chapters">
   ${before ? `<p><span>Previous</span><a href="../../${before.path}">${esc(before.name)}</a></p>` : '<p></p>'}
   ${after ? `<p><span>Next</span><a href="../../${after.path}">${esc(after.name)}</a></p>` : ''}
@@ -285,12 +323,13 @@ ${known({ sections: [['Words', 'Side notes, references and links'], ['Equations'
   ${bar('../', [], 'progress')}
   <div class="hero-text">
     <h1>Progress</h1>
-    <p class="standing" aria-live="polite">Every chapter is a star. Tick off its parts as you learn them, and it lights up.</p>
+    <p class="standing" aria-live="polite">Every chapter is a star. Tick off its parts as you learn them, and it lights up. Leave it for long and it fades, until you revisit it.</p>
   </div>
   <div class="constellations"></div>
 </header>
 <main id="content" class="ledger">
   <section class="bring" hidden></section>
+  <section class="again" data-katex="${katex}" hidden></section>
   <section class="days" hidden></section>
   <section class="by-topic">
     <h2>Topic by topic</h2>
@@ -337,11 +376,22 @@ ${footer('')}`,
   // loaded mid-build still finds everything it needs.
   if (!serving) await rm(out, { recursive: true, force: true });
   await mkdir(out, { recursive: true });
-  const outlineScript = `// Made by build.mjs from content/. Topics, their chapters, and the parts of each: [id, name].
+  const js = JSON.stringify;
+  const outlineScript = `// Made by build.mjs from content/. Topics, their chapters, what each builds on, and its parts: [id, name],
+// and for a puzzle whether its text is on this site.
 export const site = ${JSON.stringify({ title: site.title, url: site.url })};
 export const topics = [
-${topics.map((t) => `  { slug: ${JSON.stringify(t.slug)}, name: ${JSON.stringify(t.name)}, hue: ${JSON.stringify(t.hue)}, chapters: [\n${t.chapters.map((c) => `    { slug: ${JSON.stringify(c.slug)}, name: ${JSON.stringify(c.name)}, puzzles: ${c.puzzles}, parts: ${JSON.stringify(c.parts.map((x) => [x.id, x.name]))} },`).join('\n')}\n  ] },`).join('\n')}
+${topics.map((t) => `  { slug: ${JSON.stringify(t.slug)}, name: ${JSON.stringify(t.name)}, hue: ${JSON.stringify(t.hue)}, chapters: [\n${t.chapters.map((c) => `    { slug: ${js(c.slug)}, name: ${js(c.name)}, puzzles: ${c.puzzles}, needs: ${js(c.needs.map((n) => n.path.slice(0, -1)))}, parts: ${js(c.parts.map((x) => (c.puzzles ? [x.id, x.name, c.text.includes(`id="${x.anchor}"`)] : [x.id, x.name])))} },`).join('\n')}\n  ] },`).join('\n')}
 ];
+`;
+  const contentsScript = `// Made by build.mjs from content/. What is inside every part, for the search box and for revisiting:
+// the topics of a section, and the questions about it with their answers. Only fetched when needed.
+export const inside = {
+${chapters.filter((c) => !c.puzzles).flatMap((c) => c.parts.map((x) => `  ${js(x.id)}: ${js(x.items.map((i) => i.name))},`)).join('\n')}
+};
+export const questions = {
+${chapters.flatMap((c) => Object.entries(c.questions ?? {}).map(([id, list]) => `  ${js(id)}: ${js(list)},`)).join('\n')}
+};
 `;
   const save = async (path, html) => { const f = join(out, path); await mkdir(dirname(f), { recursive: true }); await writeFile(f, html); };
   await Promise.all([
@@ -352,8 +402,9 @@ ${topics.map((t) => `  { slug: ${JSON.stringify(t.slug)}, name: ${JSON.stringify
     save('template/index.html', await template()),
     save('progress/index.html', progress()),
     save('assets/js/outline.js', outlineScript),
+    save('assets/js/contents.js', contentsScript),
     ...topics.map((t, i) => save(`${t.path}index.html`, topicPage(t, i))),
-    ...chapters.map(async (c, i) => save(`${c.path}index.html`, await chapterPage(c, i))),
+    ...chapters.map((c, i) => save(`${c.path}index.html`, chapterPage(c, i))),
   ]);
   console.log(`Built ${topics.length} topics and ${chapters.length} chapters (${written} written) into docs/`);
   return site;

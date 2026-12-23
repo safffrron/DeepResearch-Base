@@ -19,10 +19,12 @@
 //   data-corner          and from there all the way up to the top left corner
 //   data-dusk="0 0.4"    the page turns to night between these heights, measured from the top
 //   data-dawn="0.2"      always night, except for this much of the picture at the bottom
+//   data-clock           keeps the reader's time: dawn in the morning, a moon at night. To see another
+//                        hour, add it to the address, as in ?hour=18.4
 //
 // Everything is drawn by one shared WebGL context and copied to the canvases on the page.
 
-import { KINDS, inksFor } from './inks.js';
+import { inksAt, inksFor, KINDS } from './inks.js';
 
 const VERTEX = `#version 300 es
 in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
@@ -34,14 +36,16 @@ uniform vec2 size;          // canvas, device pixels
 uniform float cell;         // one dot, device pixels
 uniform vec4 place;         // the picture: left, bottom, width, height
 uniform vec4 sky;           // the clouds: left, bottom, width, height (0 height: none)
-uniform float fade, soft, night, develop, time;
+uniform float fade, soft, night, develop, time, bar;  // bar: where the words at the very top end
 uniform vec4 clear;          // an empty sky behind the words: left, bottom, right, top
 uniform vec2 dusk;          // from the top; x > 1 means no dusk
 uniform vec3 lamp;          // pointer x, y, strength
 uniform vec3 dayPaper, nightPaper, nightInk, saffron, amber;
 uniform vec3 inks[33], moon[11], skies[3], disc;   // three inks and a moonlit one for each material
 uniform vec4 tone[11];      // brightness in shade and in sun, paper covered by the light and mid inks
-uniform vec3 sun;           // a low sun: x, y, radius, as parts of the picture
+uniform vec4 sun;           // the sun or the moon: x, y, radius, as parts of the picture, and how strong it is
+uniform vec4 hour;          // how much of the high and of the low sky is printed, light on the water, light from the windows
+uniform float phase;        // of the moon: 0 new, 0.5 full. Below 0 it is the sun
 out vec4 color;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -95,16 +99,19 @@ void main() {
     float deep = max(smoothstep(0.62, 0.0, x) * 0.92, rim * 0.5) * (1.0 - 0.6 * glow);
     float mid = deep + (1.0 - deep) * smoothstep(1.05, 0.30, x) * tone[k].w * (1.0 - 0.4 * glow), light = mid + (1.0 - mid) * tone[k].z;
     day = dot1 < deep * reach ? inks[k * 3 + 2] : dot1 < mid * reach ? inks[k * 3 + 1] : dot1 < light * reach ? inks[k * 3] : dayPaper;
-    // The sun on the water.
-    if (sun.z > 0.0 && k == 4 && low < 0.0 && dot2 < 0.75 * reach * smoothstep(1.0, 0.0, abs(far) / (sun.z * 0.9 - low * 0.55)) * smoothstep(0.35, 0.75, soften(vec2(at.x * 90.0, at.y * 260.0)))) day = disc;
+    // A low sun on the slopes around it, and on the water.
+    if (sun.w > 0.0 && phase < 0.0 && dot2 < 0.7 * reach * x * sun.w * exp(-max(0.0, length(vec2(far, low)) - sun.z) * 13.0)) day = skies[1];
+    if (sun.w > 0.0 && k == 4 && low < 0.0 && dot2 < 0.75 * reach * sun.w * hour.z * smoothstep(1.0, 0.0, abs(far) / (sun.z * 0.9 - low * 0.55)) * smoothstep(0.35, 0.75, soften(vec2(at.x * 90.0, at.y * 260.0)))) day = disc;
   } else if (inside > 0.5 || sky.w > 0.0) {
-    float body = max(puff, 0.0), air = sky.w > 0.0 ? (1.0 - body) * open * smoothstep(1.0, 0.62, q.y) : 0.0;
+    float body = max(puff, 0.0), air = sky.w > 0.0 ? (1.0 - body) * open * smoothstep(1.0, 0.62, q.y) * smoothstep(bar, bar - 0.05, q.y) : 0.0;
     float wisp = soften(vec2(q.x * size.x / size.y * 5.0, q.y * 9.0)), up = smoothstep(0.36, 0.80, at.y);
-    float high = air * up * (0.10 + 0.34 * wisp), warm = air * (1.0 - up) * (0.16 + 0.26 * wisp), under = (1.0 - side) * body * open * 0.85;
-    if (sun.z > 0.0) warm += air * 0.55 * exp(-max(0.0, length(vec2(far, low)) - sun.z) * 9.0);
+    float high = air * up * (0.10 + 0.34 * wisp) * hour.x, warm = air * (1.0 - up) * (0.16 + 0.26 * wisp) * hour.y, under = (1.0 - side) * body * open * 0.85;
+    float from = length(vec2(far, low)) - sun.z, lune = far * (phase < 0.5 ? 1.0 : -1.0) - cos(6.2832 * phase) * sqrt(max(0.0, sun.z * sun.z - low * low));
+    if (sun.w > 0.0) warm += air * 0.55 * sun.w * exp(-max(0.0, from) * 9.0);
     day = dot1 < under * reach ? skies[2] : dot1 < (under + high) * reach ? skies[0] : dot1 < (under + high + warm) * reach ? skies[1] : dayPaper;
-    if (sun.z > 0.0 && body < 0.5 && length(vec2(far, low)) < sun.z && dot1 < 0.94 * reach) day = disc;
+    if (sun.w > 0.0 && body < 0.5 && from < 0.0) { if (phase < 0.0 || lune > 0.0) day = dot1 < 0.94 * reach * sun.w ? disc : day; else if (dot1 > high * 1.4) day = dayPaper; }
   }
+  day = mix(day, saffron, step(dot2, clamp(halo * 2.6 * hour.w, 0.0, 0.7) * reach));
   day = mix(day, amber, step(0.42, lit * margin * develop));
 
   // By night, dots are moonlight on a faint tint of each material, and the lamps are on.
@@ -181,6 +188,10 @@ class Press {
   }
 }
 
+/** The reader's own time, as hours since midnight. */
+const asked = Number(new URLSearchParams(location.search).get('hour') || NaN);
+const hourNow = () => { const d = new Date(); return Number.isNaN(asked) ? d.getHours() + d.getMinutes() / 60 : asked % 24; };
+
 const LARGEST = 0.176; // the middle of the largest cloud in clouds.webp, 0 left to 1 right
 let press = null;
 const prints = [];
@@ -228,9 +239,11 @@ export class Print {
     this.words = d.clear ? canvas.parentElement.querySelector(d.clear) : null;
     this.corner = 'corner' in d;
     this.clear = [-9, -9, -9, -9];
+    this.bar = 1.1;
     this.clouds = d.clouds ? nums(d.clouds) : null;
     this.dusk = d.dusk ? nums(d.dusk) : [2, 3];
     this.dawn = Number(d.dawn ?? 0);
+    this.clock = 'clock' in d;
     this.night = this.nightGoal = document.documentElement.dataset.theme === 'dark' ? 1 : 0;
     this.pointer = { x: 0, y: 0, tx: 0, ty: 0, on: 0, goal: 0 };
     this.drift = 0; this.develop = still.matches ? 1 : 0; this.born = 0; this.visible = false; this.last = 0; this.drawn = 0;
@@ -260,12 +273,14 @@ export class Print {
 
   /** Finds the edges of the words, as fractions of the canvas, so that nothing in the sky is printed behind them. */
   measure() {
+    const box = this.canvas.getBoundingClientRect(), bar = this.canvas.parentElement.querySelector(':scope > .bar')?.getBoundingClientRect();
+    this.bar = bar && box.height ? 1 - (bar.bottom + 4 - box.top) / box.height : 1.1;
     if (!this.words) return;
-    const box = this.canvas.getBoundingClientRect(), range = document.createRange(), lines = [];
+    const range = document.createRange(), lines = [];
     // Line by line, because a paragraph is often wider than the words in it.
     for (const w = document.createTreeWalker(this.words, NodeFilter.SHOW_TEXT); w.nextNode();) if (w.currentNode.data.trim()) { range.selectNodeContents(w.currentNode); lines.push(...range.getClientRects()); }
     if (!lines.length || !box.width) return;
-const most = (side) => Math.max(...lines.map((r) => r[side])), least = (side) => Math.min(...lines.map((r) => r[side]));
+    const most = (side) => Math.max(...lines.map((r) => r[side])), least = (side) => Math.min(...lines.map((r) => r[side]));
     const x = (v) => (v - box.left) / box.width, y = (v) => 1 - (v - box.top) / box.height;
     this.clear = [this.corner ? -9 : x(least('left') - 20), y(most('bottom') + 20), x(most('right') + 20), this.corner ? 9 : y(least('top') - 20)];
   }
@@ -300,16 +315,20 @@ const most = (side) => Math.max(...lines.map((r) => r[side])), least = (side) =>
     gl.viewport(0, 0, W, H);
     // On a tall screen the words take more of the width, so the picture is smaller and starts lower.
     const upright = W < H * 0.9, w = Math.max(W, H * this.tall * (upright ? 0.64 : 1) * scene.ratio), h = w / scene.ratio, sway = (p.x - 0.5) * p.on * -10 * dpr;
-    gl.uniform4f(at.place, Math.min(0, Math.max(W - w, W * 0.5 - w * this.focus)) + (w > W + 24 * dpr ? sway : 0), -h * this.sink, w, h);
     const ch = h * 0.36, cw = ch * cloud.ratio;
     if (this.clouds) gl.uniform4f(at.sky, W * this.clouds[0] - cw * LARGEST - this.drift * dpr + sway * 0.3, h * this.clouds[1] * (upright ? 0.86 : 1), cw, ch);
     else gl.uniform4f(at.sky, 0, 0, 0, 0);
     gl.uniform2f(at.size, W, H); gl.uniform1f(at.cell, Math.max(2, Math.round(this.dot * dpr)));
-    gl.uniform1f(at.fade, this.fade); gl.uniform1f(at.soft, this.soft); gl.uniform4f(at.clear, ...this.clear); gl.uniform1f(at.night, this.night); gl.uniform1f(at.develop, 1 - (1 - this.develop) ** 2); gl.uniform1f(at.time, time);
+    gl.uniform1f(at.fade, this.fade); gl.uniform1f(at.soft, this.soft); gl.uniform4f(at.clear, ...this.clear); gl.uniform1f(at.bar, this.bar); gl.uniform1f(at.night, this.night); gl.uniform1f(at.develop, 1 - (1 - this.develop) ** 2); gl.uniform1f(at.time, time);
     gl.uniform2f(at.dusk, ...(this.dawn ? [1 - 0.015 * h / H, 1 - this.dawn * h / H] : this.dusk)); gl.uniform3f(at.lamp, p.x * W, p.y * H, p.on);
     for (const [n, v] of Object.entries(palette())) gl.uniform3fv(at[n], v);
-    const { inks, moon, sky, sun, disc } = this.colors;
-    gl.uniform3fv(at.inks, inks); gl.uniform3fv(at.moon, moon); gl.uniform4fv(at.tone, this.tone); gl.uniform3fv(at.skies, sky); gl.uniform3fv(at.sun, sun); gl.uniform3fv(at.disc, disc);
+    const from = Math.min(0, Math.max(W - w, W * 0.5 - w * this.focus)), px = from + (w > W + 24 * dpr ? sway : 0), py = -h * this.sink;
+    const { inks, moon, sky, disc, hour, phase, sun } = this.clock ? inksAt(this.name, this.hour ?? hourNow(), -from / w) : this.colors;
+    // Nothing in the sky goes behind the words, not even the sun.
+    const r = sun[2] * h, [left, bottom, right, top] = this.clear;
+    const sx = px + sun[0] * w, sy = py + sun[1] * h, behind = sx + r > left * W && sx - r < right * W && sy + r > bottom * H && sy - r < top * H;
+    gl.uniform3fv(at.inks, inks); gl.uniform3fv(at.moon, moon); gl.uniform4fv(at.tone, this.tone); gl.uniform3fv(at.skies, sky); gl.uniform3fv(at.disc, disc);
+    gl.uniform4f(at.place, px, py, w, h); gl.uniform4f(at.sun, sun[0], sun[1], sun[2], behind ? 0 : sun[3]); gl.uniform4fv(at.hour, hour); gl.uniform1f(at.phase, phase);
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.kinds.texture);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, cloud.texture);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, scene.texture);

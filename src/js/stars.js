@@ -1,5 +1,6 @@
 // Each topic is a constellation in the shape of its place, with one star for every chapter. A star
-// lights up when its chapter is finished, and a line when the stars at both ends are lit.
+// lights up when its chapter is finished, and a line when the stars at both ends are lit. A star that
+// is not revisited slowly loses its light.
 
 import { longDay, standing } from './progress.js';
 
@@ -45,10 +46,12 @@ const make = (name, attributes = {}, ...children) => {
 };
 const SPARK = 'M0-1Q.14-.14 1 0 .14.14 0 1-.14.14-1 0-.14-.14 0-1Z';
 
-/** A small lit star, to put beside a word. */
-export const spark = () => make('svg', { class: 'spark', viewBox: '-1 -1 2 2', 'aria-hidden': 'true' }, make('path', { d: SPARK }));
+const dim = (light) => `--light: ${light.toFixed(3)}`;
 
-export const inWords = ({ known, of, finished }, puzzles) => (finished ? `Finished on ${longDay(finished)}` : known ? `${known} of ${of} ${puzzles ? 'solved' : 'known by heart'}` : `${of} ${puzzles ? (of === 1 ? 'puzzle' : 'puzzles') : of === 1 ? 'part' : 'parts'}, none ticked yet`);
+/** A small lit star, to put beside a word. */
+export const spark = (light = 1) => make('svg', { class: 'spark', viewBox: '-1 -1 2 2', style: dim(light), 'aria-hidden': 'true' }, make('path', { d: SPARK }));
+
+export const inWords = ({ known, of, finished, fading }, puzzles) => (finished ? `Finished on ${longDay(finished)}${fading ? ', now fading' : ''}` : known ? `${known} of ${of} ${puzzles ? 'solved' : 'known by heart'}` : `${of} ${puzzles ? (of === 1 ? 'puzzle' : 'puzzles') : of === 1 ? 'part' : 'parts'}, none ticked yet`);
 
 /** Draws a topic's constellation. `root` is the way to the front page, `fresh` a chapter that was just finished. */
 export function constellation(topic, root, fresh = '') {
@@ -56,10 +59,10 @@ export function constellation(topic, root, fresh = '') {
   const sky = make('svg', { viewBox: '-8 -4 116 106', role: 'group', 'aria-label': `${topic.name}, one star for each chapter` });
   for (const [a, b] of lines) {
     const [x1, y1] = points[a], [x2, y2] = points[b];
-    sky.append(make('line', { x1, y1, x2, y2, class: lit(a) && lit(b) ? 'lit' : '', pathLength: 1 }));
+    sky.append(make('line', { x1, y1, x2, y2, class: lit(a) && lit(b) ? 'lit' : '', style: dim(Math.min(now[a].light, now[b].light)), pathLength: 1 }));
   }
   topic.chapters.forEach((c, i) => {
-    const s = now[i], star = make('a', { href: `${root}${topic.slug}/${c.slug}/`, class: `star${s.finished ? ' lit' : s.known ? ' begun' : ''}${fresh === c.slug ? ' fresh' : ''}`, transform: `translate(${points[i].join(' ')})`, 'aria-label': `${c.name}. ${inWords(s, c.puzzles)}` },
+    const s = now[i], star = make('a', { href: `${root}${topic.slug}/${c.slug}/`, class: `star${s.finished ? ' lit' : s.known ? ' begun' : ''}${fresh === c.slug ? ' fresh' : ''}`, transform: `translate(${points[i].join(' ')})`, style: dim(s.light), 'aria-label': `${c.name}. ${inWords(s, c.puzzles)}` },
       make('circle', { class: 'reach', r: 10 }), make('circle', { class: 'halo', r: 9 }), make('circle', { class: 'dot', r: s.known ? 2.4 : 1.7 }), make('path', { class: 'spark', d: SPARK, transform: 'scale(6.5)' }));
     star.dataset.name = c.name; star.dataset.note = inWords(s, c.puzzles);
     sky.append(star);

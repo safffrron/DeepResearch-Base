@@ -21,7 +21,7 @@ const usual = {
   four: ['#9fe0dc', '#2aa9b0', '#12617d', '#7fdce0'],
 };
 
-// `sun` is a low sun: how far along and how high up the picture it is, and its size.
+// `sun` is a low sun: how far along and how high up the picture it is, its size, and how strong it is.
 const places = {
   base: {},
   // late afternoon, warm stone
@@ -49,7 +49,7 @@ const places = {
   },
   // sunset
   decisions: {
-    sky: ['#a6c1f6', '#ff9e78'], cloud: '#f088a4', sun: [0.505, 0.262, 0.062], disc: '#ff6a48',
+    sky: ['#a6c1f6', '#ff9e78'], cloud: '#f088a4', sun: [0.505, 0.262, 0.062, 1], disc: '#ff6a48',
     water: ['#a6dbe2', '#419fc6', '#21539d', '#7aabff'],
     four: ['#ffe9d8', '#ebb89c', '#9b585f', '#f2c6b1'],
   },
@@ -99,9 +99,73 @@ export function inksFor(place) {
       moon: new Float32Array(KINDS.flatMap((k) => rgb(p[k][3]))),
       cover: KINDS.map((k) => c[k]),
       sky: new Float32Array([...p.sky, p.cloud].flatMap(rgb)),
-      sun: p.sun ?? [0, 0, 0],
+      sun: p.sun ?? [0, 0, 0, 0],
       disc: rgb(p.disc ?? '#ff8a5c'),
+      hour: [1, 1, 1, 0],
+      phase: -1,
     });
   }
   return ready.get(place);
+}
+
+// ------------------------------------------------------------------- the time of day
+//
+// The front page keeps the reader's time. Each of these is what it looks like at an hour, and in between
+// it is somewhere in between:
+//
+//   sky, cloud   the inks of the sky, as above
+//   air          how much of the high and of the low sky is printed, next to the usual
+//   lean         what the light, mid and deep inks of the land lean towards, and how far
+//   lamps        how far the light of the windows reaches
+
+const night = { sky: ['#6675d8', '#b3a2ec'], cloud: '#8a82d6', air: [1.55, 1.1], lean: [['#b4c2ff', 0.55], ['#5560c6', 0.46], ['#1d2166', 0.52]], lamps: 1 };
+const hours = [
+  { at: 0, ...night },
+  { at: 4.6, ...night },
+  { at: 5.6, sky: ['#8f9cec', '#f092a8'], cloud: '#c184cf', air: [1.15, 1.5], lean: [['#dcb0e2', 0.45], ['#8a68c8', 0.28], ['#2c2c80', 0.38]], lamps: 0.6 },    // first light
+  { at: 6.6, sky: ['#a6bdf5', '#ffa28c'], cloud: '#f295ab', air: [0.8, 1.9], lean: [['#ffc3a4', 0.38], ['#d784a8', 0.14], ['#45409a', 0.2]], lamps: 0.1 },    // sunrise
+  { at: 9, sky: ['#8ccdf0', '#ffdca6'], cloud: '#f2b0bf', air: [1, 0.9], lean: [['#fff0bd', 0.22], ['#f0c060', 0.04], ['#3f4a9c', 0.05]], lamps: 0 },
+  { at: 12.5, sky: ['#62b3f4', '#a5dcf6'], cloud: '#9dbdec', air: [1.4, 1], lean: [['#fffbe6', 0.18], ['#ffffff', 0], ['#2f5aa8', 0.04]], lamps: 0 },           // noon
+  { at: 15.5, sky: usual.sky, cloud: usual.cloud, air: [1, 1], lean: [['#ffc46b', 0], ['#e8863c', 0], ['#5b3a8c', 0]], lamps: 0 },
+  { at: 17.2, sky: ['#93b8f1', '#ffac6c'], cloud: '#f3939c', air: [0.95, 1.6], lean: [['#ffc46b', 0.3], ['#e8863c', 0.12], ['#5b3a8c', 0.14]], lamps: 0 },
+  { at: 18.3, sky: ['#97a1ee', '#ff7d58'], cloud: '#ee6d90', air: [1, 2.2], lean: [['#ff9c70', 0.42], ['#d85a80', 0.22], ['#3d2a80', 0.3]], lamps: 0.2 },     // sunset
+  { at: 19.2, sky: ['#7d86e4', '#ee7ca6'], cloud: '#a672cf', air: [1.3, 1.6], lean: [['#dca4e0', 0.45], ['#8a5cc4', 0.3], ['#292a7c', 0.42]], lamps: 0.7 },
+  { at: 20.4, ...night },
+  { at: 24, ...night },
+];
+
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const between = (a, b, v) => Math.min(1, Math.max(0, (v - a) / (b - a)));
+
+/** How old the moon is: 0 new, 0.5 full, 1 new again. */
+export const moonAge = (date = new Date()) => ((date.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 864e5 / 29.530588853) % 1;
+
+/**
+ * The sun and the moon over the station. The sun comes up in the gap on the left and goes down in the valley between
+ * the mountains. A narrow window doesn't show all of the picture, only what is right of `edge`, so there it takes the
+ * next gap that is in view.
+ */
+const GAPS = [[0.095, 0.325], [0.408, 0.325], [0.6, 0.475]]; // how far along, and how high the ridge is there
+function overhead(hour, edge) {
+  const evening = hour > 12, height = evening ? (18.35 - hour) * 0.105 : (hour - 6.3) * 0.105, strong = evening ? between(16.4, 17, hour) * between(19.4, 18.6, hour) : between(5.5, 6.2, hour) * between(8.3, 7.7, hour);
+  if (strong > 0) { const [x, ridge] = GAPS.slice(evening ? 1 : 0).find(([x]) => x > edge + 0.045) ?? GAPS.at(-1); return { sun: [x, ridge + height, 0.052, strong], disc: evening ? '#ff5b38' : '#ff8d58', water: between(-0.05, 0.04, height), phase: -1 }; }
+  const through = ((hour + 24 - 19.8) % 24) / 9.6; // the night, from 0 to 1
+  if (through < 1) return { sun: [0.6 + 0.2 * through, 0.70 + 0.12 * Math.sin(Math.PI * through), 0.044, between(0, 0.06, through) * between(1, 0.94, through)], disc: '#ffd873', water: 0.45, phase: moonAge() };
+  return { sun: [0, 0, 0, 0], disc: '#ff5b38', water: 0, phase: -1 };
+}
+
+let latest = null;
+/** The same as inksFor, at an hour of the day, in a window that shows the picture from `edge` on. */
+export function inksAt(place, hour, edge = 0) {
+  const key = [place, Math.round(hour * 60), edge.toFixed(2)].join();
+  if (latest?.key === key) return latest;
+  const i = hours.findIndex((h) => h.at > hour), a = hours[i - 1], b = hours[i], t = between(a.at, b.at, hour), still = inksFor(place), { sun, disc, water, phase } = overhead(hour, edge);
+  const lean = a.lean.map(([color, far], k) => [mix(rgb(color), rgb(b.lean[k][0]), t), far + (b.lean[k][1] - far) * t]), inks = new Float32Array(still.inks);
+  for (let k = 0; k < inks.length; k += 3) inks.set(mix([...inks.subarray(k, k + 3)], ...lean[(k / 3) % 3]), k);
+  latest = {
+    ...still, key, inks, sun, disc: rgb(disc), phase,
+    sky: new Float32Array([...a.sky, a.cloud].flatMap((c, k) => mix(rgb(c), rgb([...b.sky, b.cloud][k]), t))),
+    hour: [...mix(a.air, b.air, t), water, a.lamps + (b.lamps - a.lamps) * t],
+  };
+  return latest;
 }

@@ -7,13 +7,13 @@ import { $, $$ } from './kit.js';
 // with \term{name}{...} light up together with <span class="term" data-term="name"> in the text.
 const macros = { '\\term': '\\htmlClass{term-#1}{#2}' };
 
-function renderMath() {
-  for (const el of $$('.m, .eq')) {
+export function renderMath(root = document) {
+  for (const el of $$('.m, .eq', root)) {
     const tex = (el.dataset.tex ||= el.textContent.trim());
     try { window.katex.render(tex, el, { displayMode: el.matches('.eq'), throwOnError: false, trust: true, strict: false, macros: { ...macros } }); } catch { el.textContent = tex; }
   }
-  for (const word of $$('.term')) {
-    const parts = $$(`.term-${CSS.escape(word.dataset.term)}`), light = (on) => { for (const p of [word, ...parts]) p.classList.toggle('lit', on); };
+  for (const word of $$('.term', root)) {
+    const parts = $$(`.term-${CSS.escape(word.dataset.term)}`, root), light = (on) => { for (const p of [word, ...parts]) p.classList.toggle('lit', on); };
     word.tabIndex = 0;
     for (const el of [word, ...parts]) { el.addEventListener('pointerenter', () => light(true)); el.addEventListener('pointerleave', () => light(false)); }
     word.addEventListener('focus', () => light(true)); word.addEventListener('blur', () => light(false));
