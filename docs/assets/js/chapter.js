@@ -23,6 +23,24 @@ function pieces(tex) {
   return out.map((s) => s.trim()).filter(Boolean);
 }
 
+/**
+ * Where a formula in the text may break. KaTeX allows it after every sign like + or =. Here it may only break outside of
+ * brackets, and a short formula not at all, unless a piece would be too long for a phone.
+ */
+function tie(formula) {
+  const parts = $$(':scope > .base', formula), long = (list) => list.reduce((n, p) => n + p.textContent.length, 0), cut = (p) => p.before(document.createElement('wbr'));
+  if (parts.length < 2) return;
+  formula.classList.add('tied'); if (long(parts) <= 13) return;
+  let depth = 0, piece = [];
+  parts.forEach((p, i) => {
+    piece.push(p); for (const sign of p.textContent) depth += '([{'.includes(sign) ? 1 : ')]}'.includes(sign) ? -1 : 0;
+    if (depth > 0 && i < parts.length - 1) return;
+    if (long(piece) > 34) piece.slice(1).forEach(cut);
+    if (parts[i + 1]) cut(parts[i + 1]);
+    piece = [];
+  });
+}
+
 export function renderMath(root = document) {
   const set = (tex, el, displayMode) => { try { window.katex.render(tex, el, { displayMode, throwOnError: false, trust: true, strict: false, macros: { ...macros } }); } catch { el.textContent = tex; } };
   for (const el of $$('.m, .eq', root)) {
@@ -30,7 +48,7 @@ export function renderMath(root = document) {
     if (parts.length < 2) { set(tex, el, el.matches('.eq')); continue; }
     el.classList.add('several'); el.replaceChildren(...parts.map((part) => { const box = document.createElement('div'); set(part, box, true); return box; }));
   }
-  for (const part of $$('.nb .base + .base', root)) part.before(document.createElement('wbr')); // where a formula that is tied to its full stop may still break
+  for (const formula of $$('.m .katex-html', root)) tie(formula);
   for (const word of $$('.term', root)) {
     const parts = $$(`.term-${CSS.escape(word.dataset.term)}`, root), light = (on) => { for (const p of [word, ...parts]) p.classList.toggle('lit', on); };
     word.tabIndex = 0;

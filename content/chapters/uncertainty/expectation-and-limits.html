@@ -1,0 +1,1320 @@
+<p class="lede"><strong>In short</strong> This chapter is about averages, and two pictures carry it. <b>To average is to project.</b> The best guess for a number, given what you know, is its shadow on everything you know, and the error stands at a right angle to it. <b>To add is to blur.</b> A sum of independent numbers smears one distribution out by the other, and if you do this often enough, every shape turns into the same bell. At the end we look at what lies underneath, the theory of measure. There the first picture comes back and proves the deepest theorem of the chapter.</p>
+<p>Every theorem here is proved. Three facts are only quoted, and the text says so. The longer proofs are folded away. There are twenty figures to try, and at the end 24 problems, from the right way to draw a learning rate to what a wide network knows before it has learned anything.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../probability/">Probability</a>: densities, quantile functions, linearity and the variance. A vector of independent standard normal numbers can be rotated as you like, and its distribution stays the same. Its entries have the density $\varphi(z) = \frac{1}{\sqrt{2\pi}}e^{-z^2/2}$.</li>
+      <li>From <a href="../../foundations/multivariable-calculus/">Multivariable and matrix calculus</a>: the change of variables in an integral.</li>
+      <li>From <a href="../../foundations/eigenvalues-and-svd/">Eigenvalues and the SVD</a>: a symmetric matrix has an orthonormal basis of eigenvectors. And every square matrix is $A = PQ$ with an orthogonal $Q$ and $P = (AA\T)^{1/2}$.</li>
+      <li>From <a href="../../foundations/real-analysis/">Real analysis</a>: limits, the supremum, and lim sup, the largest number that a sequence comes close to again and again. The fractions can be numbered 1, 2, 3 and so on. The real numbers can’t.</li>
+      <li>$e^{ix} = \cos x + i\sin x$ is the point of the unit circle at the angle $x$.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="transforming-random-variables">Transforming random variables</h2>
+<p>A random number goes into a function, and another one comes out. How is it distributed?</p>
+
+<h3 data-covers="Transformations of random variables using Jacobians">Stretch a density</h3>
+<p>Let $Y = g(X)$. Probability is neither made nor lost on the way. It only moves. A small interval of length $dx$ at $x$ becomes an interval of length $|g'(x)|\,dx$ at $y = g(x)$, and it carries the probability $f_X(x)\,dx$ with it. So the density is divided by the stretch.</p>
+<div class="statement">
+  <p><b>Theorem (one variable).</b> Let $g$ have a continuous derivative that is zero at no more than finitely many points. If $X$ has the density $f_X$, then $Y = g(X)$ has the density</p>
+  $$f_Y(y) = \sum_{x\,:\,g(x) = y}\frac{f_X(x)}{|g'(x)|}.$$
+</div>
+<p><b>Proof.</b> The points with $g' = 0$ cut the line into finitely many pieces. On each of them $g'$ has a fixed sign, so $g$ can be inverted there. The probability that $X$ is in this piece and $a \le Y \le b$ is the integral of $f_X$ over an interval. The substitution $x = g^{-1}(y)$ turns it into the integral of $f_X(x)/|g'(x)|$ over all $y$ between $a$ and $b$ that this piece reaches. Add up the pieces.<span class="end"></span></p>
+<p>Where $g$ is flat, the density piles up. Put a normal number through the sigmoid $\frac{1}{1 + e^{-x}}$. If its spread is small, the result has one hill in the middle. If it is large, there are two hills, near 0 and near 1, because the sigmoid is flat at both ends. That is what a saturated neuron looks like.</p>
+
+<figure class="fig" data-figure="stretch">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Function"><button type="button" data-value="sigmoid">Sigmoid</button><button type="button" data-value="square">Square</button><button type="button" data-value="exp">Exponential</button></div><label class="slider"><span>Spread of $X$</span> <input type="range" min="3" max="30" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The graph of a function, with the density of X below it and the density of g of X on its left, and an interval that is led from one to the other."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> The density of $X$ lies at the bottom, the density of $Y = g(X)$ stands on the left. Drag the two ends of the interval. What it holds goes up to the curve and across, and arrives with the same area. Spread $X$ out under the sigmoid, and one hill becomes two.</figcaption>
+</figure>
+
+<div class="statement">
+  <p><b>Theorem (several variables).</b> Let $X$ have the density $f_X$ on an open set of $\R^n$. Let $T$ be one-to-one there, with continuous derivatives and a Jacobian whose determinant is never zero. Then $Y = T(X)$ has the density</p>
+  $$f_Y(y) = \frac{f_X(x)}{|\det J_T(x)|} \quad\text{at } y = T(x).$$
+</div>
+<p><b>Proof.</b> $P(Y \in B) = P(X \in T^{-1}(B))$ is the integral of $f_X$ over $T^{-1}(B)$. Substitute $x = T^{-1}(y)$. The Jacobian of the inverse map is the inverse matrix, so its determinant is $1/\det J_T(x)$.<span class="end"></span></p>
+<p>Normalising flows are built on this formula, as you saw in <a href="../../foundations/multivariable-calculus/">Multivariable and matrix calculus</a>. Here is an older use. A computer gives you uniform numbers. How do you make normal ones, without a table of $\Phi$?</p>
+<div class="statement">
+  <p><b>Theorem (Box and Muller, 1958).</b> Let $U$ and $V$ be independent and uniform on $(0, 1)$, and let $R = \sqrt{-2\log U}$. Then $X = R\cos2\pi V$ and $Y = R\sin2\pi V$ are independent standard normal variables.<a class="cite" href="#ref-1">[1]</a></p>
+</div>
+<p><b>Proof.</b> $P(R > r) = P(U < e^{-r^2/2}) = e^{-r^2/2}$, so $R$ has the density $r\,e^{-r^2/2}$. The angle $2\pi V$ has the density $\frac1{2\pi}$ and is independent of $R$. The map from $(r, \theta)$ to $(r\cos\theta, r\sin\theta)$ has the determinant $r$. So the density of $(X, Y)$ is $\frac{1}{2\pi}e^{-r^2/2} = \varphi(x)\,\varphi(y)$.<span class="end"></span></p>
+<p>One uniform number becomes the distance from the centre, the other one the direction.</p>
+
+<h3 data-covers="Convolution for sums of independent random variables">To add is to blur</h3>
+<p>Let $X$ and $Y$ be independent. If you knew that $Y = y$, the sum $X + Y$ would have the density of $X$, moved by $y$. You don’t know $Y$, so take the average of all these moved copies.</p>
+<div class="statement">
+  <p><b>Theorem (convolution).</b> If $X$ has the density $f_X$ and $Y$ is independent of $X$, then $X + Y$ has the density $\E[f_X(s - Y)]$. If $Y$ has a density too, this is</p>
+  $$f_{X+Y}(s) = \int f_X(s - y)\,f_Y(y)\,dy.$$
+  <p>For two discrete variables, $P(X + Y = s) = \sum_yP(X = s - y)\,P(Y = y)$.</p>
+</div>
+<p><b>Proof.</b> $P(X + y \le s) = \int_{-\infty}^sf_X(u - y)\,du$. By the law of total probability, average this over $Y$, and exchange the order: $P(X + Y \le s) = \int_{-\infty}^s\E[f_X(u - Y)]\,du$. What stands under the integral is the density. In the discrete case, split into cases by the value of $Y$.<span class="end"></span></p>
+<p>This operation is called <b>convolution</b>, and it is what a lens does when it is out of focus. Every point of the scene becomes a small spot, and the spots add up. So to add independent noise is to blur. The result is at least as smooth as the smoother of the two. Two uniform numbers add up to a triangle, three to a curve made of parabolas, and after a dozen you can hardly tell the result from a bell.</p>
+
+<figure class="fig" data-figure="copies">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="What is added"><button type="button" data-value="coin">A coin and a bell</button><button type="button" data-value="boxes">Two boxes</button><button type="button" data-value="wait">A wait and a box</button><button type="button" data-value="bells">Two bells</button></div><label class="slider"><span>Blur</span> <input type="range" min="10" max="150" value="60"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Above, the distribution of Y in slices. Below, a copy of the density of X for every slice, and their average."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> Above, the distribution of $Y$ in slices. Every slice sends down a copy of the density of $X$, moved to its place. The thick curve is the average of all copies, the density of $X + Y$. Drag the marker to pick out one of them. If the blur is wide enough, the two sides of the coin can’t be told apart any more.</figcaption>
+</figure>
+
+<p>For whole numbers this is a line of code, and the result is exact:</p>
+<pre class="code"><code>import numpy as np
+
+die = np.ones(6) / 6
+ten = die
+for _ in range(9):
+    ten = np.convolve(ten, die)     # the sum of ten dice, from 10 to 60
+round(ten[35:].sum(), 4)            # 0.039, the chance of 45 or more</code></pre>
+<div class="statement">
+  <p><b>Theorem (sums of normal variables).</b> If $X$ is $N(\mu, \sigma^2)$, $Y$ is $N(\nu, \tau^2)$, and the two are independent, then $X + Y$ is $N(\mu + \nu, \sigma^2 + \tau^2)$.</p>
+</div>
+<p><b>Proof.</b> Write $X = \mu + \sigma Z$ and $Y = \nu + \tau W$ with independent standard normal $Z$ and $W$, and let $c = \sqrt{\sigma^2 + \tau^2}$. Then $(\sigma Z + \tau W)/c$ is the first coordinate of the vector $(Z, W)$ after a rotation. So it is standard normal.<span class="end"></span></p>
+<p>Normal errors add up like the sides of a right triangle. An error of 3 and one of 4 make an error of 5. Diffusion models use this in training. They add noise in a thousand small steps, but the sum of all these steps is a single normal number whose variance you know. So you can jump to any step at once.</p>
+
+<h3 data-covers="Order statistics and distributions of extrema">The smallest, the largest, and the rest</h3>
+<p>Take $n$ independent numbers from the same distribution and sort them. The $k$-th smallest is called the $k$-th <b>order statistic</b> $X_{(k)}$. So $X_{(1)}$ is the smallest and $X_{(n)}$ the largest.</p>
+<div class="statement">
+  <p><b>Theorem (order statistics).</b> Let $F$ be the CDF of the $n$ numbers. Then $P(X_{(n)} \le x) = F(x)^n$, $P(X_{(1)} > x) = (1 - F(x))^n$, and in general</p>
+  $$P(X_{(k)} \le x) = \sum_{j=k}^n\binom njF(x)^j\big(1 - F(x)\big)^{n-j}.$$
+  <p>If $F$ is continuous, then $F(X_{(k)})$ is beta with $k$ and $n + 1 - k$. Its mean is $\frac{k}{n+1}$.</p>
+</div>
+<p><b>Proof.</b> The largest is at most $x$ if all of them are, and the smallest is above $x$ if all of them are. $X_{(k)} \le x$ means that at least $k$ of the numbers are at most $x$, and how many of them are is binomial. If $F$ is continuous, the numbers $F(X_i)$ are uniform, and $F$ keeps their order. The $k$-th smallest of $n$ uniform numbers is beta, by Problem 22 of the last chapter.<span class="end"></span></p>
+<p>So $n$ random points cut the interval from 0 to 1 into $n + 1$ gaps that all have the same length on average. And the best of $n$ random trials beats, on average, the share $\frac{n}{n+1}$ of everything there is, whatever it is that you measure.</p>
+<p>How large is the largest number itself? For many numbers, only the tail of the distribution counts.</p>
+<div class="statement">
+  <p><b>Theorem (extremes).</b> Let $M_n$ be the largest of $n$ independent copies of $X$, and let $n \to \infty$.</p>
+  <ol>
+    <li>If $X$ is exponential with rate 1, then $P(M_n - \log n \le x) \to e^{-e^{-x}}$.</li>
+    <li>If $X$ is standard normal and $P(X > b_n) = \frac1n$, then $P\big(b_n(M_n - b_n) \le x\big) \to e^{-e^{-x}}$.</li>
+    <li>If $P(X > x) = x^{-\alpha}$ for $x \ge 1$, then $P(M_n \le n^{1/\alpha}x) \to e^{-x^{-\alpha}}$ for $x > 0$.</li>
+    <li>If $X$ is uniform on $[0, 1]$, then $P\big(n(1 - M_n) > x\big) \to e^{-x}$ for $x \ge 0$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> $P(M_n \le u) = \big(1 - P(X > u)\big)^n$, and this tends to $e^{-c}$ if $n\,P(X > u_n) \to c$. In 1, 3 and 4 the tail at the right place is exactly $\frac{e^{-x}}n$, $\frac{x^{-\alpha}}n$ and $\frac xn$. For 2, let $b = b_n$ and $u = b + \frac xb$. By the bounds for the tail of the bell, $P(X > u)$ is $\varphi(u)/u$ up to a factor that tends to 1. So $P(X > u)/P(X > b)$ has the same limit as $\varphi(u)/\varphi(b) = e^{-x - x^2/2b^2}$, which is $e^{-x}$, and $P(X > b) = \frac1n$.<span class="end"></span></p>
+<p>The first limit is the <b>Gumbel distribution</b>. You know it already: it is the noise $-\log E$ of the Gumbel-max trick. The third is named after Fréchet, and the fourth belongs to the family of Weibull. There is no other kind. If the largest of many independent numbers, moved and scaled, settles down to anything but a constant, then it is one of these three types. That is a theorem of Fisher, Tippett and Gnedenko, and the first of the three facts that are only quoted here.<a class="cite" href="#ref-2">[2]</a><a class="cite" href="#ref-3">[3]</a></p>
+<p>Keep the difference between 2 and 3 in mind. With a bell, the largest number creeps. For a thousand, a million and a billion normal numbers it is about 3.2, 4.9 and 6.1. With a tail like a power it leaps. For $\alpha = 1.5$, a thousand times more numbers make the largest one a hundred times larger. Then a single number can outweigh all the others together, and everything that relies on averages is in trouble.</p>
+
+<figure class="fig" data-figure="largest">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Distribution"><button type="button" data-value="normal">Bell</button><button type="button" data-value="exponential">Exponential</button><button type="button" data-value="power">Power tail</button><button type="button" data-value="uniform">Uniform</button></div><label class="slider"><span>How many</span> <input type="range" min="0" max="60" value="20"> <output></output></label><button type="button" class="button">Draw again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A distribution with a sample from it, the distribution of the largest of n numbers, and below the same in units in which it settles down, beside its limit."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Above, the distribution of one number, a sample of $n$, and in amber the distribution of the largest. Below, the largest one is moved and scaled as in the theorem, and the dashed line is the limit. The bell needs a very long time to get there. The exponential distribution arrives almost at once.</figcaption>
+</figure>
+
+<h2 id="gaussians">Gaussians</h2>
+<p>In many dimensions most distributions are hopeless. You can’t draw them, and you can’t integrate them. The bell is the exception. Turn it, cut it, look at its shadow, and it is a bell again.</p>
+
+<h3 data-covers="Multivariate normals and covariance ellipsoids">The bell in many dimensions</h3>
+<div class="statement">
+  <p><b>Definition (multivariate normal distribution).</b> Let $Z$ be a vector of independent standard normal variables, $A$ a matrix and $\mu$ a vector. Then $X = \mu + AZ$ is called multivariate normal, or Gaussian.</p>
+</div>
+<div class="statement">
+  <p><b>Theorem.</b> Let $X = \mu + AZ$, and let $\Sigma = AA\T$.</p>
+  <ol>
+    <li>The mean of $X$ is $\mu$ and its covariance matrix is $\Sigma$. These two determine the distribution, and it is written $N(\mu, \Sigma)$.</li>
+    <li>$BX + c$ is $N(B\mu + c, B\Sigma B\T)$ for every matrix $B$ and every vector $c$.</li>
+    <li>If $\Sigma$ is invertible, then $X$ has the density $\dfrac{1}{\sqrt{(2\pi)^n\det\Sigma}}\,e^{-\frac12(x - \mu)\T\Sigma^{-1}(x - \mu)}$.</li>
+    <li>If all covariances between two blocks of $X$ are 0, then the two blocks are independent.</li>
+  </ol>
+  <details>
+    <summary>Proof</summary>
+    <p>The mean of $AZ$ is 0. The covariance of its entries $i$ and $j$ is $\sum_kA_{ik}A_{jk}$, an entry of $AA\T$. We have to show that nothing else about $A$ matters. We may assume that $A$ is square, for otherwise we fill it up with zeros. New columns bring in entries of $Z$ that have no effect, and new rows give entries of $X$ that are always 0. Now write $A = \Sigma^{1/2}Q$ with an orthogonal $Q$. The vector $QZ$ is distributed like $Z$. So $X$ is distributed like $\mu + \Sigma^{1/2}Z$, and this depends only on $\mu$ and $\Sigma$.</p>
+    <p>For 2, $BX + c = (B\mu + c) + (BA)Z$ and $(BA)(BA)\T = B\Sigma B\T$. For 3, use the theorem on densities for $T(z) = \mu + \Sigma^{1/2}z$. Its determinant is $\sqrt{\det\Sigma}$. The density of $Z$ is $(2\pi)^{-n/2}e^{-\norm z^2/2}$, and $\norm z^2 = (x - \mu)\T\Sigma^{-1}(x - \mu)$. For 4, if the blocks of $\Sigma$ beside the diagonal are zero, then so are those of $\Sigma^{1/2}$. So one block of $X$ uses only its own block of $Z$, and the other block uses the rest.<span class="end"></span></p>
+  </details>
+</div>
+<p>In general, a correlation of 0 means little. For variables that are jointly normal it means everything. The word “jointly” matters. Let $S$ be 1 or −1 with probability $\frac12$, independent of the normal number $Z$. Then $Z$ and $SZ$ are both standard normal, and they are uncorrelated. But they always have the same size, so they aren’t independent, and as a pair they aren’t normal.</p>
+<p>Where are the points of such a cloud? The density is the same wherever $(x - \mu)\T\Sigma^{-1}(x - \mu)$ is the same, and that gives ellipses, or ellipsoids in more dimensions.</p>
+<div class="statement">
+  <p><b>Theorem (covariance ellipsoid).</b> Let $\Sigma$ be invertible, and let $\mathcal E_r$ be the set of all $\mu + \Sigma^{1/2}u$ with $\norm u \le r$.</p>
+  <ol>
+    <li>Its axes point along the eigenvectors of $\Sigma$, and half of an axis has the length $r\sqrt{\lambda_i}$.</li>
+    <li>Its shadow on a line in the direction of a unit vector $a$ reaches $r$ standard deviations of $a\T X$ to each side of the centre.</li>
+    <li>$X$ lies in $\mathcal E_r$ with the probability that a chi-square variable with $n$ degrees of freedom is at most $r^2$. In the plane this is $1 - e^{-r^2/2}$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> $\Sigma^{1/2}$ has the eigenvectors of $\Sigma$ and the eigenvalues $\sqrt{\lambda_i}$. That is 1. For 2, the largest value of $a\T\Sigma^{1/2}u$ is $r\,\norm{\Sigma^{1/2}a} = r\sqrt{a\T\Sigma a}$, by Cauchy–Schwarz, and $a\T\Sigma a$ is the variance of $a\T X$. For 3, $X = \mu + \Sigma^{1/2}Z$ is in the ellipsoid if $\norm Z^2 \le r^2$. In the plane $\norm Z^2$ is exponential with rate $\frac12$, as in the proof of Box and Muller.<span class="end"></span></p>
+<p>The second part is the one to remember. The ellipse shows the standard deviation in every direction at once, as a shadow. The widest shadow belongs to the eigenvector with the largest eigenvalue, and that is the first principal component. The third part is a warning. In one dimension 68% of all points are within one standard deviation. In the plane the ellipse with $r = 1$ holds only 39% of them, and in ten dimensions 0.02%.</p>
+<p>To draw from $N(\mu, \Sigma)$ you can take any $A$ with $AA\T = \Sigma$. The cheapest one is the Cholesky factor:</p>
+<pre class="code"><code>rng = np.random.default_rng(0)
+S = np.array([[4.0, 1.5], [1.5, 1.0]])
+x = np.linalg.cholesky(S) @ rng.normal(size=(2, 1_000_000))
+np.cov(x).round(1)                  # [[4.0, 1.5], [1.5, 1.0]]</code></pre>
+
+<figure class="fig" data-figure="shadow">
+  <div class="fig-body"><canvas role="img" aria-label="A cloud of points with two ellipses, and its shadow on a line that can be turned, with a histogram of the points and their standard deviation."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> Six hundred points of a normal distribution, with the ellipses for $r = 1$ and $r = 2$. Drag the ends of the two axes to change the cloud, and the third point to turn the line. The shadow of the inner ellipse is one standard deviation to each side, in every direction. Look for the widest one.</figcaption>
+</figure>
+
+<h3 data-covers="Conditioning and marginalising a multivariate Gaussian">Learn a part, update the rest</h3>
+<p>A normal vector consists of two blocks, $X$ and $Y$. You are told the value of $Y$. What do you know about $X$ now?</p>
+<div class="statement">
+  <p><b>Theorem (conditioning a normal vector).</b> Let $X$ and $Y$ be jointly normal with the means $\mu$ and $\nu$, the covariance matrices $\Sigma_X$ and $\Sigma_Y$, and the covariances $\Sigma_{XY} = \Sigma_{YX}\T$ between them. Let $\Sigma_Y$ be invertible, and let $K = \Sigma_{XY}\Sigma_Y^{-1}$. Then $X$ alone is $N(\mu, \Sigma_X)$. And given $Y = y$,</p>
+  $$X \text{ is } N\big(\mu + K(y - \nu),\; \Sigma_X - K\Sigma_{YX}\big).$$
+</div>
+<p><b>Proof.</b> $X$ alone is a linear map of the whole vector. For the second claim, let $R = X - \mu - K(Y - \nu)$. This is what is left of $X$ after a linear guess from $Y$. $R$ and $Y$ are jointly normal, and $\Cov(R, Y) = \Sigma_{XY} - K\Sigma_Y = 0$. So they are independent. Now read $X = \mu + K(Y - \nu) + R$. If you know $Y$, then the middle term is known, and about $R$ you have learned nothing. Its covariance matrix is $\Cov(R, X) = \Sigma_X - K\Sigma_{YX}$, because $R$ is uncorrelated with $Y$.<span class="end"></span></p>
+<p>The new mean follows the observation along a straight line. The new covariance is smaller, and it doesn’t depend on the value that you see. So you know in advance how much a measurement will be worth.</p>
+<p>Take the simplest case. You believe that a quantity is $m$, give or take $\tau$, and you measure it with an independent error $\sigma$. Then $K = \frac{\tau^2}{\tau^2 + \sigma^2}$, so your new belief lies between the old one and the measurement, closer to the one that is more precise. The variances combine as</p>
+$$\frac{1}{\text{new variance}} = \frac1{\tau^2} + \frac1{\sigma^2}.$$
+<p>The inverse of a variance is called <b>precision</b>, and precisions add up. That is one step of a Kalman filter.</p>
+<p>In several dimensions the <b>precision matrix</b> is $\Lambda = \Sigma^{-1}$, and it is the mirror image of $\Sigma$. If you want to forget some of the variables, delete their rows and columns from $\Sigma$. If you want to know them, delete their rows and columns from $\Lambda$. Because as a function of $x$ alone, the exponent of the density is $-\frac12x\T\Lambda_Xx$ plus something linear, where $\Lambda_X$ is the block of $\Lambda$ that belongs to $X$. So given the rest, $X$ has the covariance matrix $\Lambda_X^{-1}$. In particular, if $\Lambda_{ij} = 0$, then $X_i$ and $X_j$ are independent once you know all the others. A zero in $\Sigma$ says that two variables have nothing to do with each other. A zero in $\Lambda$ says that they have nothing to do with each other directly.</p>
+<p>A function is a vector with very many entries. Let all its values be jointly normal, so that the values at $s$ and $t$ have the covariance $e^{-(s - t)^2/2\ell^2}$. Then neighbours are nearly equal, and places that are far apart don’t know of each other. Measure the function at four places, and use the theorem. The same two formulas now give a whole curve with its error bars. This is called a <b>Gaussian process</b>.</p>
+
+<figure class="fig" data-figure="curves">
+  <div class="fig-controls"><label class="slider"><span>Length $\ell$</span> <input type="range" min="4" max="40" value="14"> <output></output></label><button type="button" class="button">Other curves</button><button type="button" class="button">Before measuring</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Random smooth curves that all pass through four movable points, their mean, and a band for the uncertainty that is widest far away from the points."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> Every thin curve is one draw from a normal distribution with very many dimensions, given its values at four places. Drag the four points. The thick curve is the mean, and the band is two standard deviations wide on each side. Move the points up and down, and the band doesn’t change at all.</figcaption>
+</figure>
+<h2 id="moments">Moments</h2>
+<p>A distribution is a shape. How do you describe a shape with numbers? With averages: the average of $X$, of $X^2$, of $e^{tX}$. Take enough of them, and nothing is lost.</p>
+
+<h3 data-covers="Moments and moment-generating functions">Averages of powers</h3>
+<p>The $k$-th <b>moment</b> of $X$ is $\E[X^k]$. The first one is the mean, and the second one gives the variance. The next two are usually taken in standard units. $\E\big[(\frac{X - \mu}\sigma)^3\big]$ is the <b>skewness</b>, which tells you whether one tail is longer than the other. $\E\big[(\frac{X - \mu}\sigma)^4\big]$ is the <b>kurtosis</b>. It is 3 for every normal distribution, and larger if the tails are heavier. One function holds all moments at once.</p>
+<div class="statement">
+  <p><b>Definition (moment-generating function).</b> $M_X(t) = \E[e^{tX}]$, for all $t$ for which this is finite.</p>
+</div>
+<div class="statement">
+  <p><b>Theorem.</b> Let $M_X(t)$ be finite for $|t| < h$, with some $h > 0$.</p>
+  <ol>
+    <li>All moments are finite, and $M_X(t) = \sum_{k \ge 0}\E[X^k]\,\frac{t^k}{k!}$. So $\E[X^k]$ is the $k$-th derivative of $M_X$ at 0.</li>
+    <li>If $X$ and $Y$ are independent, then $M_{X+Y} = M_XM_Y$. And $M_{aX+b}(t) = e^{bt}M_X(at)$.</li>
+    <li>Let $K = \log M_X$. Then $K'(t)$ and $K''(t)$ are the mean and the variance that $X$ has if all probabilities are reweighted with the factor $e^{tx}/M_X(t)$. So $K$ is convex, $K'(0) = \mu$ and $K''(0) = \sigma^2$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> For 1, $\sum_k|tX|^k/k! = e^{|tX|} \le e^{tX} + e^{-tX}$, and this has a finite average. So the double sum over $k$ and over the outcomes converges absolutely, and it may be taken in any order. A power series may be differentiated term by term. For 2, $e^{t(X + Y)} = e^{tX}e^{tY}$, and the average of a product of independent variables is the product of the averages. For 3, $K' = \frac{\E[Xe^{tX}]}{M_X}$ and $K'' = \frac{\E[X^2e^{tX}]}{M_X} - (K')^2$.<span class="end"></span></p>
+<p>For a standard normal variable $M_Z(t) = e^{t^2/2} = \sum_m\frac{t^{2m}}{2^mm!}$. Compare the two series, and you have all moments of the bell without a single integral. The odd ones are 0, and $\E[Z^{2m}] = \frac{(2m)!}{2^mm!} = 1 \cdot 3 \cdot 5 \cdots (2m - 1)$. So $\E[Z^4] = 3$ and $\E[Z^6] = 15$.</p>
+<p>The third part is softmax in disguise. Let $X$ be one of the numbers $z_1, \dots, z_m$, each with probability $\frac1m$. After reweighting, $z_i$ has the probability $e^{tz_i}/\sum_je^{tz_j}$. So $\log\sum_je^{tz_j}$ is a function $K$, up to a constant. Its slope is the average under softmax, and its curvature is the variance. If you raise $t$, that is, if you lower the temperature, the average moves towards the largest $z_i$, and the variance is the speed at which it moves.</p>
+<p>$K$ also shows at a glance why sums become bells. For independent variables the logarithms add up. Take $n$ copies of $X$ with mean 0 and variance 1, and divide their sum by $\sqrt n$. The result has</p>
+$$n\,K\Big(\frac t{\sqrt n}\Big) = \frac{t^2}2 + \frac{\kappa_3t^3}{6\sqrt n} + \frac{\kappa_4t^4}{24\,n} + \cdots,$$
+<p>where $\kappa_3$ and $\kappa_4$ are the next derivatives of $K$ at 0. Everything dies out except $\frac{t^2}2$, and that belongs to the bell.</p>
+<p>Do the moments determine the distribution? One would think so. They don’t.</p>
+<div class="statement">
+  <p><b>Theorem (Heyde, 1963).</b> Let $f$ be the density of $e^Z$, and let $-1 \le a \le 1$. Then $f(x)\,\big(1 + a\sin(2\pi\log x)\big)$ is also a density, and it has exactly the same moments, $\E[X^k] = e^{k^2/2}$ for $k = 0, 1, 2, \dots$<a class="cite" href="#ref-4">[4]</a></p>
+</div>
+<p><b>Proof.</b> We have to show that $\int x^kf(x)\sin(2\pi\log x)\,dx = 0$. With $x = e^z$ this is $\int e^{kz}\varphi(z)\sin(2\pi z)\,dz$. Now $e^{kz}\varphi(z) = e^{k^2/2}\varphi(z - k)$. Put $z = k + w$. The sine doesn’t notice a shift by a whole number, so what is left is $e^{k^2/2}\int\varphi(w)\sin(2\pi w)\,dw$. Here the left half cancels the right half.<span class="end"></span></p>
+<p>The moments $e^{k^2/2}$ grow so fast that $M_X(t)$ is infinite for every $t > 0$. That is the loophole. We will see in a moment that it is the only one.</p>
+
+<figure class="fig" data-figure="twins">
+  <div class="fig-controls"><label class="slider"><span>Wave $a$</span> <input type="range" min="-100" max="100" value="80"> <output></output></label><label class="slider"><span>Moment $k$</span> <input type="range" min="0" max="5" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two different densities on the positive numbers, and below the difference between their contributions to a moment, whose positive and negative parts cancel."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Above, the density of $e^Z$ in blue and its twin in amber. They look nothing like each other. Below, what the wave adds to the moment number $k$, drawn over $z = \log x$. The bell under the wave moves to $k$, the wave stays, and the parts above and below the axis are always equally large.</figcaption>
+</figure>
+
+<h3 data-covers="Characteristic functions of random variables">Averages of waves</h3>
+<p>$e^{tX}$ can be infinite on average. $e^{itX}$ can’t, because it never leaves the unit circle.</p>
+<div class="statement">
+  <p><b>Definition (characteristic function).</b> $\psi_X(t) = \E[e^{itX}] = \E[\cos tX] + i\,\E[\sin tX]$, for all real $t$.</p>
+</div>
+<p>Here is a picture for it. Wind the number line around the unit circle, so that the number $x$ comes to lie at the angle $tx$. The distribution is wound up with it, and $\psi_X(t)$ is its centre of mass. For $t = 0$ everything lies on one point. The larger $t$ is, the more often it goes round, and the closer the centre of mass comes to the middle, if the distribution is smooth. If $X$ and $Y$ are independent, then $\psi_{X+Y} = \psi_X\psi_Y$, for the same reason as before. So a blur, which was a complicated integral, has become a multiplication.</p>
+<div class="table">
+  <table>
+    <caption>The two functions for some distributions. Wherever $M_X$ is finite, you get $\psi_X$ by writing $it$ in place of $t$.</caption>
+    <thead><tr><th scope="col">Distribution</th><th scope="col">$\E[e^{tX}]$</th><th scope="col">$\E[e^{itX}]$</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Coin, $p$ and $q$</th><td>$q + pe^t$</td><td>$q + pe^{it}$</td></tr>
+      <tr><th scope="row">Poisson, mean $\lambda$</th><td>$e^{\lambda(e^t - 1)}$</td><td>$e^{\lambda(e^{it} - 1)}$</td></tr>
+      <tr><th scope="row">Uniform on $[-1, 1]$</th><td>$\frac{\sinh t}t$</td><td>$\frac{\sin t}t$</td></tr>
+      <tr><th scope="row">Exponential, rate $\lambda$</th><td>$\frac\lambda{\lambda - t}$, $t < \lambda$</td><td>$\frac\lambda{\lambda - it}$</td></tr>
+      <tr><th scope="row">$N(\mu, \sigma^2)$</th><td>$e^{\mu t + \sigma^2t^2/2}$</td><td>$e^{i\mu t - \sigma^2t^2/2}$</td></tr>
+      <tr><th scope="row">Cauchy</th><td>infinite, $t \neq 0$</td><td>$e^{-|t|}$</td></tr>
+    </tbody>
+  </table>
+</div>
+<div class="statement">
+  <p><b>Theorem (characteristic functions).</b></p>
+  <ol>
+    <li>For a standard normal $Z$, $\psi_Z(t) = e^{-t^2/2}$.</li>
+    <li>If $Z$ is independent of $X$ and $s > 0$, then $X + sZ$ has the density $\dfrac1{2\pi}\displaystyle\int e^{-itx}\,\psi_X(t)\,e^{-s^2t^2/2}\,dt$.</li>
+    <li>If $X$ and $Y$ have the same characteristic function, then they have the same distribution.</li>
+    <li>If $\int|\psi_X(t)|\,dt$ is finite, then $X$ has the density $\dfrac1{2\pi}\displaystyle\int e^{-itx}\,\psi_X(t)\,dt$.</li>
+  </ol>
+  <details>
+    <summary>Proof</summary>
+    <p>For 1, take the derivative: $\psi_Z'(t) = \E[iZe^{itZ}] = i\int e^{itz}z\varphi(z)\,dz$. Since $z\varphi(z) = -\varphi'(z)$, integration by parts gives $i \cdot it\int e^{itz}\varphi(z)\,dz = -t\,\psi_Z(t)$. With $\psi_Z(0) = 1$, the only solution is $e^{-t^2/2}$.</p>
+    <p>For 2, read this backwards: $e^{-u^2/2} = \int e^{iu\tau}\varphi(\tau)\,d\tau$ for every $u$. Put $u = \frac xs$ and $\tau = st$, and you get the density of $sZ$ as a sum of waves,</p>
+    $$\frac1s\,\varphi\Big(\frac xs\Big) = \frac1{2\pi}\int e^{-itx}e^{-s^2t^2/2}\,dt.$$
+    <p>(The sign in front of $itx$ doesn’t matter, because $t$ and $-t$ both occur.) By the theorem on convolution, $X + sZ$ has the density $\E\big[\frac1s\varphi(\frac{x - X}s)\big]$. Put $x - X$ into the formula and take the average inside. The order may be exchanged, because the integral of $e^{-s^2t^2/2}$ is finite.</p>
+    <p>For 3, $X + sZ$ and $Y + sZ$ have the same density by 2, for every $s > 0$. Now let the blur go to 0. For $\delta > 0$, $X \le x$ implies that $X + sZ \le x + \delta$ or $s|Z| > \delta$. So $P(X \le x) \le P(X + sZ \le x + \delta) + P(s|Z| > \delta)$. On the right side you may write $Y$ in place of $X$. And in the same way $P(Y + sZ \le x + \delta) \le P(Y \le x + 2\delta) + P(s|Z| > \delta)$. Together, $P(X \le x) \le P(Y \le x + 2\delta) + 2P(s|Z| > \delta)$. Let $s \to 0$, then $\delta \to 0$, and you have $P(X \le x) \le P(Y \le x)$. The converse follows by symmetry.</p>
+    <p>For 4, let $h$ be the density from 2 and $h_0$ the function in the claim. Then $|h(x) - h_0(x)| \le \frac{1}{2\pi}\int|\psi_X(t)|\,(1 - e^{-s^2t^2/2})\,dt$. This doesn’t depend on $x$, and it tends to 0 with $s$. So $P(a < X + sZ \le b) \to \int_a^bh_0(x)\,dx$. As in 3, the left side tends to $P(a < X \le b)$, if neither $a$ nor $b$ is a jump of the CDF. So $h_0$ is the density of $X$.<span class="end"></span></p>
+  </details>
+</div>
+<p>The idea of this proof is worth more than the theorem. Blur first, by a tiny bell. A blurred distribution has a smooth density, and with that you can calculate as you like. Then let the blur go to 0. We will use it once more, for the central limit theorem.</p>
+<p>Now the loophole. Suppose that $M_X = M_Y$, and that both are finite for $|t| < h$. Around every point $t_0$, $\psi_X(t_0 + u) = \sum_k\frac{(iu)^k}{k!}\E[X^ke^{it_0X}]$ for $|u| < h$. At $t_0 = 0$ only the moments occur, so $\psi_X = \psi_Y$ for $|t| < h$. Then all their derivatives agree at every $t_0$ in this interval, so they agree in an interval that is twice as long, and so on. So $\psi_X = \psi_Y$, and <b>if the moment-generating function is finite around 0, it determines the distribution</b>.</p>
+<p>And now a distribution for which averaging is useless.</p>
+<div class="statement">
+  <p><b>Theorem (the Cauchy distribution).</b> The density $\frac{1}{\pi(1 + x^2)}$ has the characteristic function $e^{-|t|}$. So the average of $n$ independent variables with this density has the same density again.</p>
+</div>
+<p><b>Proof.</b> Start with the density $\frac12e^{-|x|}$. Its characteristic function is $\frac12\big(\frac1{1 - it} + \frac1{1 + it}\big) = \frac{1}{1 + t^2}$, which has a finite integral. So by part 4, $\frac12e^{-|x|} = \frac1{2\pi}\int\frac{e^{-itx}}{1 + t^2}\,dt$. Multiply by 2 and exchange the names of $x$ and $t$: $e^{-|t|} = \int e^{-itx}\frac{1}{\pi(1 + x^2)}\,dx$. This is the first claim. The average has the characteristic function $(e^{-|t|/n})^n = e^{-|t|}$.<span class="end"></span></p>
+<p>A million such numbers know no more than one. And they aren’t exotic. This is Student’s t with one degree of freedom, the quotient of two independent normal numbers. Whenever you divide by something that can come close to 0, you have a tail like this.</p>
+
+<figure class="fig" data-figure="wind">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Distribution"><button type="button" data-value="bell">Bell</button><button type="button" data-value="box">Uniform</button><button type="button" data-value="coin">Two points</button><button type="button" data-value="wait">Exponential</button><button type="button" data-value="cauchy">Cauchy</button></div><label class="slider"><span>Speed $t$</span> <input type="range" min="0" max="200" value="36"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A distribution wound around a circle with its centre of mass, and beside it the real and the imaginary part of the characteristic function."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> On the left, the distribution is wound around the circle at the speed $t$. The dot is its centre of mass, and the thin line is the way it has come from $t = 0$. On the right are its two coordinates, the real part in blue and the imaginary part in amber. The two points never blur, so their centre of mass goes back and forth for ever.</figcaption>
+</figure>
+
+<p>In $n$ dimensions everything works in the same way with $\psi_X(t) = \E[e^{it\T X}]$ for vectors $t$. This function only looks at the numbers $t\T X$, so the shadows of a distribution on all lines determine it.<a class="cite" href="#ref-5">[5]</a> In particular, if $a\T X$ is normal for every vector $a$, then $X$ is multivariate normal. (A constant counts as normal with variance 0.)</p>
+
+<h2 id="conditional-expectation">Conditional expectation</h2>
+<p>You want to know $Y$, and you are told $X$. What is your best guess? Nearly all of supervised learning is this question.</p>
+
+<h3 data-covers="Conditional expectation as least-squares prediction">The best guess</h3>
+<p>If you know that $X = x$, then $Y$ still has a distribution, the conditional one. Let $m(x) = \E[Y \mid X = x]$ be its mean. This is a function of $x$. Put the random variable $X$ into it, and you have $\E[Y \mid X] = m(X)$, the <b>conditional expectation</b> of $Y$ given $X$. It is not a number. It is a random variable, because it depends on what $X$ turns out to be.</p>
+<div class="statement">
+  <p><b>Theorem (the best guess).</b> Let $\E[Y^2]$ be finite, and consider only functions of $X$ with a finite mean square.</p>
+  <ol>
+    <li>The error is orthogonal to everything you can compute from $X$: $\E\big[(Y - m(X))\,h(X)\big] = 0$ for every $h$.</li>
+    <li>For every prediction $g(X)$, $\;\E\big[(Y - g(X))^2\big] = \E\big[(Y - m(X))^2\big] + \E\big[(m(X) - g(X))^2\big]$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> $\E[Y\,h(X)] = \iint y\,h(x)\,f(y \mid x)\,f_X(x)\,dy\,dx = \int m(x)\,h(x)\,f_X(x)\,dx = \E[m(X)\,h(X)]$, and in the same way with sums. That is 1. For 2, write $Y - g = (Y - m) + (m - g)$ and square. The mixed term has the average 0, by 1 with $h = m - g$.<span class="end"></span></p>
+<p>Read $\E[UV]$ as an inner product, so that $\E[U^2]$ is a squared length. Then 2 is the theorem of Pythagoras. All functions of $X$ together form a flat space, like a floor, and $Y$ hovers above it. Its shadow is $m(X)$, the point of the floor that is closest to $Y$. Smaller floors give other shadows. If you only allow constants, you get the mean $\E[Y]$. If you allow $a + bX$, you get the regression line from the last chapter. For jointly normal variables the last two shadows are the same, because there the conditional mean is linear.</p>
+<p>This is what a network learns if you train it with the squared error. By 2, the best it can do is $m(x)$. If $y$ is a class, written as a vector with a single 1, then $m(x)$ is the vector of the class probabilities. And if there are several good answers that are far apart, $m(x)$ is their average, which may be no good at all. A network that fills in the missing part of a photo with the squared error produces a blur. A car that can pass an obstacle on the left or on the right drives into it.</p>
+
+<figure class="fig" data-figure="guess">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Data"><button type="button" data-value="one">One answer</button><button type="button" data-value="two">Two answers</button></div><button type="button" class="button">Best constant</button><button type="button" class="button">Best line</button><button type="button" class="button">Best guess</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A cloud of points, a movable curve as the prediction, and a bar that splits its mean squared error into the part nobody can avoid and the part that is due to the curve."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> Drag the curve to predict $y$ from $x$. The bar shows the mean squared error. The blue part is the noise in the data, which no prediction can remove. The amber part is the distance of your curve from $\E[Y \mid X]$. With two answers, the best guess runs where there are hardly any points.</figcaption>
+</figure>
+
+<p>Here is the most useful conditional expectation of recent years. Somebody shows you a number, or a picture, to which noise has been added. What was it before?</p>
+<div class="statement">
+  <p><b>Theorem (Tweedie’s formula).</b> Let $Y = X + \sigma Z$, where $Z$ is a standard normal vector that is independent of $X$. Then $Y$ has a smooth density $p$, and<a class="cite" href="#ref-6">[6]</a></p>
+  $$\E[X \mid Y = y] = y + \sigma^2\,\nabla\log p(y).$$
+</div>
+<p><b>Proof.</b> Let $\varphi_\sigma$ be the density of $\sigma Z$. Then $p(y) = \E[\varphi_\sigma(y - X)]$, and by Bayes’ rule $\E[X \mid Y = y] = \E[X\varphi_\sigma(y - X)]/p(y)$. Since $\nabla\varphi_\sigma(u) = -\frac{u}{\sigma^2}\varphi_\sigma(u)$,</p>
+$$\sigma^2\nabla p(y) = -\E\big[(y - X)\,\varphi_\sigma(y - X)\big] = -y\,p(y) + \E[X\varphi_\sigma(y - X)].$$
+<p>Divide by $p(y)$. (The derivative may be taken inside the average, because the derivatives of $\varphi_\sigma$ are bounded. More on this below.)<span class="end"></span></p>
+<p>Look at what is missing on the right side. The distribution of the clean data doesn’t occur. To remove the noise, you only need the density of the noisy data, and you go uphill, to where there is more of it. Diffusion models use the formula from right to left. To generate data they need $\nabla\log p$ at every level of noise, and nobody can compute that. But everybody can add noise to a picture, and train a network with the squared error to remove it. The best it can learn is $\E[X \mid Y = y]$, and the formula turns that into $\nabla\log p$.<a class="cite" href="#ref-7">[7]</a><a class="cite" href="#ref-8">[8]</a></p>
+
+<figure class="fig" data-figure="denoise">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Clean data"><button type="button" data-value="star">A few points</button><button type="button" data-value="ring">A ring</button><button type="button" data-value="wave">Two arcs</button></div><label class="slider"><span>Noise $\sigma$</span> <input type="range" min="0" max="100" value="45"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Clean points in the plane, the density of the points with noise, arrows to the best guess from every place, and one noisy point that can be moved."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> The coloured dots are the clean data, and the shading is the density with noise. Every arrow points from a noisy place towards the best guess $\E[X \mid Y = y]$. Drag the open ring. The lines show which clean points could have been its origin. With much noise all arrows point to the average of the data. With little noise each one points to the nearest dot. A diffusion model walks from the first picture to the second.</figcaption>
+</figure>
+
+<h3 data-covers="The tower property of conditional expectation">The average of the averages</h3>
+<div class="statement">
+  <p><b>Theorem (rules for conditional expectations).</b> Let $\E|Y|$ be finite.</p>
+  <ol>
+    <li>$\E\big[\E[Y \mid X]\big] = \E[Y]$.</li>
+    <li>$\E\big[\E[Y \mid X, W] \,\big|\, X\big] = \E[Y \mid X]$. This is the <b>tower property</b>.</li>
+    <li>$\E[h(X)\,Y \mid X] = h(X)\,\E[Y \mid X]$ for bounded $h$. What you know can be taken out.</li>
+    <li>If $Y$ is independent of $X$, then $\E[Y \mid X] = \E[Y]$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> $m(X)$ satisfies $\E[m(X)\,h(X)] = \E[Y\,h(X)]$ for every bounded $h$, and it is the only function of $X$ that does, up to probability 0. For if $m_1$ and $m_2$ both do, take for $h$ the sign of $m_1 - m_2$, and you get $\E|m_1(X) - m_2(X)| = 0$. So each rule can be proved by checking this one equation. For 1, take $h = 1$. For 2, $h(X)$ is also a function of $X$ and $W$, so $\E\big[\E[Y \mid X, W]\,h(X)\big] = \E[Y\,h(X)]$. For 3, $\E[h(X)m(X)k(X)] = \E[Y\,h(X)k(X)]$, because $hk$ is bounded too. For 4, $\E[Y\,h(X)] = \E[Y]\,\E[h(X)]$.<span class="end"></span></p>
+<p>In the picture, the tower property says this. Take the shadow on a floor, and then the shadow of the shadow on a line in this floor. You could have gone to the line at once.</p>
+<p>The first rule is the law of total probability for averages. How long do you flip a fair coin until you see HH? After one head already there are $b$ flips to go on average, and at the beginning $a$. Look at the next flip: $a = 1 + \frac12b + \frac12a$ and $b = 1 + \frac12a$. So $a = 6$. For HT it is $b = 1 + \frac12b$, which gives only $a = 4$. After HT fails, you still have a head. After HH fails, you have nothing.</p>
+<p>The second rule is the equation on which reinforcement learning is built. The value $V(s)$ of a state is the average of all future rewards from there, each discounted by a factor $\gamma$ per step. Split off the first reward $R$, let $S'$ be the next state, and use the tower:</p>
+$$V(s) = \E\big[R + \gamma\,V(S') \,\big|\, S = s\big].$$
+<p>This is the <b>Bellman equation</b>. The guess of tomorrow, averaged over what you may learn until then, is the guess of today. If you expect to change your mind in a certain direction, you should change it now.</p>
+
+<h3 data-covers="Conditional expectation for a random sum and Wald’s equation">Sums with a random number of terms</h3>
+<p>How many tokens does a server write in an hour? A random number of requests, with a random length each.</p>
+<div class="statement">
+  <p><b>Theorem (random sums).</b> Let $X_1, X_2, \dots$ be independent with mean $\mu$ and variance $\sigma^2$, let $N$ be a random whole number that is independent of them all, and let $S = X_1 + \cdots + X_N$. Then</p>
+  $$\E[S] = \E[N]\,\mu \qquad \Var(S) = \E[N]\,\sigma^2 + \Var(N)\,\mu^2.$$
+</div>
+<p><b>Proof.</b> If you know $N$, the mean of $S$ is $N\mu$ and its variance is $N\sigma^2$. So $\E[S^2 \mid N] = N\sigma^2 + N^2\mu^2$. Take the average over $N$ in both, and subtract the square of the first.<span class="end"></span></p>
+<p>It becomes more interesting if $N$ is not independent, because you decide when to stop while you are watching. A rule for stopping is called a <b>stopping time</b> if the decision to stop after step $k$ uses only $X_1, \dots, X_k$. You may look at the past, and you may not look into the future.</p>
+<div class="statement">
+  <p><b>Theorem (Wald’s equation).</b> Let $X_1, X_2, \dots$ be independent with the same distribution and mean $\mu$, and let $N$ be a stopping time with $\E[N] < \infty$. Then $\E[X_1 + \cdots + X_N] = \E[N]\,\mu$.<a class="cite" href="#ref-9">[9]</a></p>
+</div>
+<p><b>Proof.</b> Step $k$ is taken if $N \ge k$. This was decided after step $k - 1$, so it is independent of $X_k$, and $\E[X_k\mathbf 1_{N \ge k}] = \mu\,P(N \ge k)$. Add this up over all $k$. On the left you get the average of the sum, and on the right $\mu\,\E[N]$, by the theorem on tails. The infinite sum may be exchanged with the average, because $\sum_k\E|X_k|\,P(N \ge k) = \E|X_1|\,\E[N]$ is finite.<span class="end"></span></p>
+<p>So no clever moment to stop can turn a fair game into a profitable one. But what about this rule: stop as soon as you are ahead by one? With a fair coin that happens sooner or later with probability 1. Then you have won 1, for certain, while Wald’s equation promises 0. The only way out is that $\E[N]$ is infinite. You always win in the end, but on average it takes for ever, and on the way you need unlimited credit. If your patience or your money has any limit at all, the average is 0 again. You win a little nearly always, and now and then you lose a lot.</p>
+
+<figure class="fig" data-figure="stop">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="When to stop"><button type="button" data-value="count">After 40 steps</button><button type="button" data-value="wall">At +8 or −8</button><button type="button" data-value="ahead">When ahead</button><button type="button" data-value="cheat">Before the first loss</button></div><label class="slider"><span>Win</span> <input type="range" min="40" max="60" value="50"> <output></output></label><button type="button" class="button">Play a hundred</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Paths of a game that wins or loses one in each step, up to the moment when the rule says stop, and how the results are distributed."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Every path is a game with steps of +1 and −1, up to the moment when it stops. On the right you see where they end. For the third rule everybody gives up after 200 steps. Compare the average result with the average length times the average step. The last rule looks into the future, and it is the only one that beats the equation.</figcaption>
+</figure>
+
+<h3 data-covers="The law of total variance">Pythagoras for variances</h3>
+<div class="statement">
+  <p><b>Theorem (total variance).</b> $\Var(Y) = \E\big[\Var(Y \mid X)\big] + \Var\big(\E[Y \mid X]\big)$.</p>
+</div>
+<p><b>Proof.</b> This is part 2 of the theorem on the best guess, for the constant prediction $g = \E[Y]$. Its first term on the right is the average of the conditional variance.<span class="end"></span></p>
+<p>The variance has two sources. One is the spread that is left if you know $X$, and the other is the spread of the means. The share $\Var(\E[Y \mid X])/\Var(Y)$ is what $X$ explains. A straight line explains $\rho^2$, and that is never more.</p>
+<p>This is how you find out where the noise in an experiment comes from. A benchmark has prompts of different difficulty. A model solves prompt $i$ with probability $p_i$, and you let it answer $m$ prompts $k$ times each. The score then has the variance</p>
+$$\frac1m\Big(\Var(p) + \frac{\E[p(1 - p)]}k\Big).$$
+<p>More answers per prompt only shrink the second term. If the $p_i$ have the mean 0.8 and the standard deviation 0.16, the bracket is $0.026 + 0.134/k$. Going from one answer to five brings it down from 0.160 to 0.052. But it can never fall below 0.026, so after that only more prompts help.</p>
+
+<h3 data-covers="The law of total covariance">The same for covariances</h3>
+<div class="statement">
+  <p><b>Theorem (total covariance).</b> $\Cov(Y, W) = \E\big[\Cov(Y, W \mid X)\big] + \Cov\big(\E[Y \mid X], \E[W \mid X]\big)$.</p>
+</div>
+<p><b>Proof.</b> By the tower property $\E[YW] = \E\big[\E[YW \mid X]\big]$, and inside there is $\Cov(Y, W \mid X) + \E[Y \mid X]\,\E[W \mid X]$. Subtract $\E[Y]\,\E[W]$, which is the product of the averages of the two conditional means.<span class="end"></span></p>
+<p>The two terms can have opposite signs. People who type faster make more mistakes: for every single person, speed and errors go together. But practised typists are faster and make fewer mistakes, so over all people the correlation can be negative. This is Simpson’s paradox for slopes.</p>
+<p>For a vector with class $X$, the theorem says that the covariance matrix is the sum of a part within the classes and a part between them. Linear discriminant analysis looks for the direction in which the second is largest compared with the first.</p>
+
+<figure class="fig" data-figure="groups">
+  <div class="fig-controls"><label class="slider"><span>Correlation inside</span> <input type="range" min="-95" max="95" value="-75"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three groups of points with movable centres, the regression line of each group and of all points, and bars that split the variance and the covariance into a part inside and a part between the groups."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> Three groups of points. Drag their centres. The bars split the variance of $y$ and the covariance of $x$ and $y$ into the part inside the groups, in blue, and the part between them, in amber. Move the centres so that the line through all points rises although it falls in every group.</figcaption>
+</figure>
+<h2 id="inequalities">Inequalities</h2>
+<p>Often you know very little about a distribution, perhaps only its mean and its variance. What can you still say for certain?</p>
+
+<h3 data-covers="Jensen’s inequality and expectation">Averages and curves</h3>
+<div class="statement">
+  <p><b>Theorem (Jensen, 1906).</b> Let $g$ be convex on an interval that contains all values of $X$, and let $\E|X|$ be finite. Then $g(\E[X]) \le \E[g(X)]$. If $g$ is strictly convex, the two sides are equal only if $X$ is constant. The same is true under any condition, $g(\E[X \mid W]) \le \E[g(X) \mid W]$.<a class="cite" href="#ref-10">[10]</a></p>
+</div>
+<p><b>Proof.</b> Let $\mu = \E[X]$. Since $g$ is convex, a chord from $\mu$ to a point on its left is never steeper than a chord from $\mu$ to a point on its right. Take a slope $c$ in between. The line $g(\mu) + c(x - \mu)$ meets the graph at $\mu$ and stays below it everywhere. So $g(X) \ge g(\mu) + c(X - \mu)$. Take the average, and the last term is gone. If $g$ is strictly convex, the line meets the graph only at $\mu$, so equality needs $P(X = \mu) = 1$. Under a condition, do the same with conditional averages.<span class="end"></span></p>
+<p>In a picture: the points $(X, g(X))$ lie on the graph, and their centre of mass is $(\E[X], \E[g(X)])$. It hangs inside the curve, above the graph. For a concave function like the logarithm everything is upside down. This one inequality has a surprising number of consequences.</p>
+<ul>
+  <li>$\E\big[|X|^p\big]^{1/p}$ never falls if $p$ grows. (For $p < r$ take $g(y) = y^{r/p}$ and the variable $|X|^p$.) So if a high moment is finite, all lower ones are too.</li>
+  <li>$\E[\log X] \le \log\E[X]$ for $X > 0$. The gambler from the last chapter lives with the left side. The right side is what the casino prints in its brochure. The evidence lower bound, with which variational autoencoders are trained, is this inequality as well (Problem 23).</li>
+  <li>$1/\E[X] \le \E[1/X]$ for $X > 0$. If you average the speeds of several runs over the same distance, you get more than the real overall speed. This goes wrong in many tables with tokens per second.</li>
+  <li>If a loss is convex in the prediction, the average of several predictions has at most the average of their losses. That is why ensembles work (Problem 10).</li>
+</ul>
+<p>How large is the gap? If $X$ doesn’t stray far from $\mu$, the second-order term of Taylor’s formula gives</p>
+$$\E[g(X)] - g(\mu) \approx \tfrac12\,g''(\mu)\,\Var(X).$$
+<p>Curvature times variance. For example, the logarithm of a noisy estimate is too low on average, by about half the square of its relative error.</p>
+
+<figure class="fig" data-figure="bend">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Function"><button type="button" data-value="square">Square</button><button type="button" data-value="exp">Exponential</button><button type="button" data-value="inverse">1/x</button><button type="button" data-value="log">Logarithm</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A curve with four movable points on it, the shape that they span, their centre of mass inside it, and the point of the curve below."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> $X$ takes four values, each with probability $\frac14$. Drag them. The centre of mass of the four points on the curve is always inside the shape that they span, so it can’t reach the curve unless all four meet. The thick line is the gap in Jensen’s inequality.</figcaption>
+</figure>
+
+<h3 data-covers="Markov’s and Chebyshev’s inequalities">How much can be far away?</h3>
+<p>If the average age in a room is 30, then at most a third of the people can be 90 or older. Otherwise they alone would already bring the average above 30.</p>
+<div class="statement">
+  <p><b>Theorem (Markov and Chebyshev).</b></p>
+  <ol>
+    <li>If $X \ge 0$ and $a > 0$, then $P(X \ge a) \le \dfrac{\E[X]}a$.</li>
+    <li>If $X$ has the mean $\mu$ and the standard deviation $\sigma$, then $P(|X - \mu| \ge k\sigma) \le \dfrac1{k^2}$ for every $k > 0$.</li>
+  </ol>
+  <p>If you know nothing more about $X$, neither bound can be improved.</p>
+</div>
+<p><b>Proof.</b> For 1, $a\,\mathbf 1_{X \ge a} \le X$. Take the average on both sides. For 2, use 1 for the variable $(X - \mu)^2$ and the number $k^2\sigma^2$. For the last claim, let $X$ be $a$ with probability $\frac\mu a$ and 0 otherwise. Then 1 is an equality. For 2, let $k \ge 1$ and let $X$ be $\mu - k\sigma$ and $\mu + k\sigma$ with probability $\frac{1}{2k^2}$ each, and $\mu$ otherwise. The variance is $\sigma^2$, and 2 is an equality.<span class="end"></span></p>
+<p>So at most 25% of any distribution lies beyond two standard deviations, 11% beyond three and 4% beyond five. For a bell it is 4.6%, 0.3%, and one in 1.7 million. Chebyshev’s inequality is so weak because it has to be true for every distribution. If you know more, the same trick gives much more. For $t > 0$, $X \ge a$ means that $e^{tX} \ge e^{ta}$. Use Markov’s inequality for that.</p>
+<div class="statement">
+  <p><b>Theorem (Chernoff bound).</b> For every $t > 0$, $P(X \ge a) \le e^{-ta}M_X(t)$. For the average $\bar X$ of $n$ independent copies, $P(\bar X \ge a) \le \big(e^{-ta}M_X(t)\big)^n$. If $a > \mu$ and $M_X$ is finite around 0, then some $t$ makes the bracket smaller than 1.<a class="cite" href="#ref-11">[11]</a></p>
+</div>
+<p><b>Proof.</b> The first claim is Markov’s inequality. For the average use it for the sum, with $na$ in place of $a$. The moment-generating function of the sum is $M_X(t)^n$. The bracket is 1 at $t = 0$, and its derivative there is $\mu - a < 0$.<span class="end"></span></p>
+<p>So a deviation of a fixed size becomes exponentially unlikely with $n$. How likely are 75 heads or more in 100 fair flips? Markov says at most 67%, Chebyshev at most 4%, and Chernoff, with the best $t$, at most $2.1 \cdot 10^{-6}$. The truth is $2.8 \cdot 10^{-7}$. Bounds of this kind carry most of <a href="../../learning/learning-theory/">Learning theory</a>.</p>
+
+<figure class="fig" data-figure="bounds">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Distribution"><button type="button" data-value="coins">100 coin flips</button><button type="button" data-value="poisson">Poisson, mean 10</button><button type="button" data-value="wait">Exponential</button><button type="button" data-value="worst">Chebyshev’s worst case</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A distribution with a movable limit, and below on a logarithmic scale the probability beyond the limit with the bounds of Markov, Chebyshev and Chernoff."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> Drag the limit $a$. The lower chart shows on a logarithmic scale how likely it is to be at or beyond it, and what the three bounds say. In the last example the distribution changes with the limit. Both tails together are then always exactly as large as Chebyshev allows.</figcaption>
+</figure>
+
+<h2 id="limit-theorems">Limit theorems</h2>
+<p>Flip a coin a million times, and about half of the flips are heads. Everybody knows that. But nothing in the three rules of probability says that frequencies settle down. It has to be proved, and first of all it has to be said precisely.</p>
+
+<h3 data-covers="Modes of convergence of random variables">Four ways to come close</h3>
+<p>A sequence of numbers converges, or it doesn’t. A sequence of random variables can converge in several ways.</p>
+<div class="statement">
+  <p><b>Definition (modes of convergence).</b> $X_n$ converges to $X$</p>
+  <ul>
+    <li><b>almost surely</b> if $P(X_n \to X) = 1$. With probability 1, the numbers that you see converge.</li>
+    <li><b>in mean square</b> if $\E[(X_n - X)^2] \to 0$, and <b>in mean</b> if $\E|X_n - X| \to 0$.</li>
+    <li><b>in probability</b> if $P(|X_n - X| > \varepsilon) \to 0$ for every $\varepsilon > 0$. Large errors become rare.</li>
+    <li><b>in distribution</b> if $P(X_n \le x) \to P(X \le x)$ at every $x$ where the CDF of $X$ has no jump. Only the histograms become alike.</li>
+  </ul>
+</div>
+<div class="statement">
+  <p><b>Theorem.</b> Almost sure convergence implies convergence in probability. So does convergence in mean square, and in mean. Convergence in probability implies convergence in distribution, and if the limit is a constant, the converse is true too. In general nothing else is true.</p>
+  <details>
+    <summary>Proof</summary>
+    <p><b>Almost surely, so in probability.</b> Let $A_n$ be the event that $|X_k - X| \le \varepsilon$ for all $k \ge n$. These events grow, and every outcome for which $X_n \to X$ is in one of them. So $P(A_n) \to 1$, and $|X_n - X| > \varepsilon$ is only possible outside $A_n$.</p>
+    <p><b>In mean square, so in mean, so in probability.</b> $\E|X_n - X| \le \E[(X_n - X)^2]^{1/2}$ by Jensen, and $P(|X_n - X| > \varepsilon) \le \E|X_n - X|/\varepsilon$ by Markov.</p>
+    <p><b>In probability, so in distribution.</b> If $X_n \le x$, then $X \le x + \varepsilon$ or $|X_n - X| > \varepsilon$. So $P(X_n \le x) \le P(X \le x + \varepsilon) + P(|X_n - X| > \varepsilon)$, and in the same way $P(X \le x - \varepsilon) \le P(X_n \le x) + P(|X_n - X| > \varepsilon)$. Let $n \to \infty$, then $\varepsilon \to 0$. If the CDF of $X$ has no jump at $x$, then $P(X_n \le x)$ is caught between two numbers that both tend to $P(X \le x)$.</p>
+    <p><b>If the limit is a constant $c$</b>, then $P(|X_n - c| > \varepsilon) \le P(X_n \le c - \varepsilon) + 1 - P(X_n \le c + \varepsilon) \to 0 + 1 - 1$.</p>
+    <p><b>Nothing else.</b> Let $U$ be uniform on $[0, 1]$. The <b>tower</b> $n\,\mathbf 1_{U < 1/n}$ tends to 0 almost surely, but its mean is always 1. The <b>typewriter</b> takes the indicators of $U$ being in $[0, 1]$, then in $[0, \frac12]$ and $[\frac12, 1]$, then in the four quarters, and so on. The intervals become short, so it tends to 0 in mean square and in probability. But whatever $U$ is, the value 1 comes back in every round, so the sequence never converges. And $1 - U$ has the same distribution as $U$. So the sequence that is always $1 - U$ converges to $U$ in distribution, and in no other way.<span class="end"></span></p>
+  </details>
+</div>
+<p>For almost sure convergence there is one tool that you need all the time. It answers this question: a machine fails on day $n$ with probability $p_n$. Does it ever stop failing?</p>
+<div class="statement">
+  <p><b>Theorem (Borel–Cantelli).</b> If $\sum_nP(A_n)$ is finite, then with probability 1 only finitely many of the events $A_n$ happen. If the sum is infinite and the events are independent, then with probability 1 infinitely many happen.</p>
+</div>
+<p><b>Proof.</b> The number of events that happen has the average $\sum_nP(A_n)$. If this is finite, the number is finite with probability 1. For the second part, the probability that none of $A_n, \dots, A_m$ happens is $\prod_{k=n}^m(1 - P(A_k)) \le \exp\big(-\sum_{k=n}^mP(A_k)\big)$, which tends to 0 as $m \to \infty$. So with probability 1 there is, for every $n$, another event from $A_n$ on that happens.<span class="end"></span></p>
+<p>For $p_n = \frac1{n^2}$ the machine has a last failure. For $p_n = \frac1n$ it hasn’t, although the failures become rarer and rarer. And here is a consequence that we will need twice: <b>if $X_n \to X$ in probability, then a part of the sequence converges almost surely</b>. Choose $n_1 < n_2 < \cdots$ such that $P(|X_{n_k} - X| > \frac1k) \le 2^{-k}$. By Borel–Cantelli, this event happens only finitely often.</p>
+
+<figure class="fig" data-figure="modes">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Sequence"><button type="button" data-value="typewriter">Typewriter</button><button type="button" data-value="tower">Tower</button><button type="button" data-value="flip">Flipped copies</button><button type="button" data-value="coins">Averages of coins</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A field with one column for every outcome and one row for every n, filled where the variable is far from its limit, and the sequence that belongs to one outcome."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Every column is an outcome, and every row is one $X_n$, from the top downwards. The ink shows how far $X_n$ is from the limit. Drag the marker to follow a single outcome. Almost surely means that the columns become clean. In probability means that the rows do. The bars on the right show the share of each row with an error above 0.1.</figcaption>
+</figure>
+
+<h3 data-covers="Weak and strong laws of large numbers">Averages settle down</h3>
+<div class="statement">
+  <p><b>Theorem (weak law of large numbers).</b> Let $X_1, X_2, \dots$ be uncorrelated, with the same mean $\mu$ and the same variance $\sigma^2$, and let $\bar X_n$ be the average of the first $n$. Then $\E[(\bar X_n - \mu)^2] = \frac{\sigma^2}n$. So $\bar X_n \to \mu$ in mean square and in probability, and</p>
+  $$P\big(|\bar X_n - \mu| \ge \varepsilon\big) \le \frac{\sigma^2}{n\,\varepsilon^2}.$$
+</div>
+<p><b>Proof.</b> For uncorrelated variables the variances add up, so the average has the variance $\frac{1}{n^2} \cdot n\sigma^2$. The last line is Chebyshev’s inequality.<span class="end"></span></p>
+<p>That was easy. It says that for each large $n$ a bad average is unlikely. It doesn’t say that the sequence that you are watching will settle down. There could always be another bad moment later on. The strong law rules this out, and it doesn’t even need a variance.</p>
+<div class="statement">
+  <p><b>Theorem (strong law of large numbers).</b> Let $X_1, X_2, \dots$ be independent with the same distribution. If $\E|X_1|$ is finite, then $\bar X_n \to \E[X_1]$ almost surely. If $\E|X_1|$ is infinite, then with probability 1 the averages don’t converge.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>This proof is due to Etemadi.<a class="cite" href="#ref-12">[12]</a> It uses independence only for pairs. Look at the positive and the negative parts one by one, so let $X_i \ge 0$, and let $\mu = \E[X_1]$.</p>
+    <p><b>Step 1: cut off.</b> Let $Y_i = X_i$ if $X_i \le i$, and $Y_i = 0$ otherwise. Then $\sum_iP(X_i \neq Y_i) = \sum_iP(X_1 > i) \le \int_0^\infty P(X_1 > t)\,dt = \mu$. By Borel–Cantelli, with probability 1 only finitely many $X_i$ differ from $Y_i$, and in the long run these don’t matter. So it is enough to show that $T_n/n \to \mu$ for $T_n = Y_1 + \cdots + Y_n$.</p>
+    <p><b>Step 2: only look now and then.</b> Let $a > 1$ and let $k_n$ be $a^n$, rounded down. By Chebyshev, and since $\Var(Y_i) \le \E[Y_i^2]$,</p>
+    $$\sum_nP\big(|T_{k_n} - \E[T_{k_n}]| > \varepsilon k_n\big) \le \sum_n\frac{1}{\varepsilon^2k_n^2}\sum_{i \le k_n}\E[Y_i^2] = \frac1{\varepsilon^2}\sum_i\E[Y_i^2]\sum_{n\,:\,k_n \ge i}\frac1{k_n^2}.$$
+    <p>Now $k_n \ge \frac12a^n$. So the last sum is at most $4\sum_{a^n \ge i}a^{-2n} \le C/i^2$, with a number $C$ that depends only on $a$. And $\sum_i\E[Y_i^2]/i^2 = \E\big[X_1^2\sum_{i \ge X_1}\frac1{i^2}\big] \le \E\big[X_1^2 \cdot \frac2{X_1}\big] = 2\mu$. So everything is finite. By Borel–Cantelli, used for $\varepsilon = 1, \frac12, \frac13, \dots$, the difference $(T_{k_n} - \E[T_{k_n}])/k_n$ tends to 0 almost surely. The means $\E[Y_i]$ grow to $\mu$, by the theorem on monotone convergence below. So $T_{k_n}/k_n \to \mu$.</p>
+    <p><b>Step 3: fill the gaps.</b> $T_n$ never falls. So for $k_n \le m \le k_{n+1}$ the value $T_m/m$ lies between $\frac{T_{k_n}}{k_{n+1}}$ and $\frac{T_{k_{n+1}}}{k_n}$. Since $k_{n+1}/k_n \to a$, these two tend to $\frac\mu a$ and $a\mu$. This is true with probability 1 for all $a = 1 + \frac1j$ at once, so $T_m/m \to \mu$.</p>
+    <p><b>The converse.</b> If $\E|X_1|$ is infinite, then so is $\sum_nP(|X_n| > n)$, by the theorem on tails. The events are independent, so $|X_n| > n$ happens infinitely often. But if $\bar X_n$ had a limit, then $\frac{X_n}n = \bar X_n - \frac{n-1}n\bar X_{n-1}$ would tend to 0.<span class="end"></span></p>
+  </details>
+</div>
+<p>Let $X_i$ be 1 if an event $A$ happens in the $i$-th experiment, and 0 if not. Then the theorem says that the share of experiments in which $A$ happens tends to $P(A)$. So the frequencies that many people take as the definition of probability come out of the three rules as a theorem. Another example: the decimal digits of a uniform random number are independent. So with probability 1 each digit takes up exactly a tenth of all places. Practically every number is like that, and nobody can prove it for $\pi$.</p>
+<p>The law has a reputation for things that it doesn’t say. After ten heads in a row, the coin doesn’t owe you any tails. The ten heads aren’t made up for, they are drowned. The difference between heads and tails doesn’t even go to 0. It grows, like $\sqrt n$. Only its share in the whole disappears.</p>
+<p>It is also the most used theorem in computing. If you can’t work out an integral $\E[g(X)]$, draw many $X$ and average $g(X)$. The error is about $\sigma/\sqrt n$, and the number of dimensions doesn’t occur in it. This is the <b>Monte Carlo method</b>. The loss on a mini-batch is one example, and the score on a benchmark is another.</p>
+
+<figure class="fig" data-figure="settle">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Distribution"><button type="button" data-value="die">Die</button><button type="button" data-value="wait">Exponential</button><button type="button" data-value="heavy">Heavy tail</button><button type="button" data-value="cauchy">Cauchy</button></div><button type="button" class="button">Run again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Running averages of twelve sequences of random numbers on a logarithmic time axis, with the mean and a funnel of two standard deviations."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> Twelve running averages of up to 100,000 numbers. The dashed funnel is two standard deviations of the average, $2\sigma/\sqrt n$. The heavy tail has a mean but no variance. Its averages do settle, but slowly, and with sudden jumps. The averages of Cauchy numbers never settle at all.</figcaption>
+</figure>
+
+<h3 data-covers="The central limit theorem and normal approximation">The bell, at last</h3>
+<p>The error of an average is about $\sigma/\sqrt n$. Put it under a magnifying glass that enlarges by $\sqrt n$, so that the errors stay the same size. What do you see? Always the same picture. First we need a bridge from characteristic functions to distributions.</p>
+<div class="statement">
+  <p><b>Theorem (continuity theorem).</b> If $\psi_{X_n}(t) \to \psi_X(t)$ for every $t$, then $X_n \to X$ in distribution.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>Blur first. Let $Z$ be standard normal and independent of everything, and let $s > 0$. The density of $X_n + sZ$ is $\frac{1}{2\pi}\int e^{-itx}\psi_{X_n}(t)\,e^{-s^2t^2/2}\,dt$. The integrand converges for every $t$, and it is never larger than $e^{-s^2t^2/2}$. So by dominated convergence, which is proved in the last section, the density of $X_n + sZ$ tends to that of $X + sZ$ at every $x$. All these densities are at most $\frac{1}{s\sqrt{2\pi}}$. So by dominated convergence again, the probabilities of every bounded interval converge. If an interval has more than $1 - \varepsilon$ for $X + sZ$, then in the end also for $X_n + sZ$. So nothing can escape to infinity, and $P(X_n + sZ \le x) \to P(X + sZ \le x)$.</p>
+    <p>Now take the blur away. For $\delta > 0$, $P(X_n \le x) \le P(X_n + sZ \le x + \delta) + P(s|Z| > \delta)$. Let $n \to \infty$. The largest possible limit of the left side is at most</p>
+    $$P(X + sZ \le x + \delta) + P(s|Z| > \delta) \le P(X \le x + 2\delta) + 2P(s|Z| > \delta).$$
+    <p>Let $s \to 0$, then $\delta \to 0$, and what remains is $P(X \le x)$. In the same way, the smallest possible limit is at least $P(X < x)$. If the CDF of $X$ has no jump at $x$, the two are equal.<span class="end"></span></p>
+  </details>
+</div>
+<div class="statement">
+  <p><b>Theorem (central limit theorem).</b> Let $X_1, X_2, \dots$ be independent with the same distribution, with mean $\mu$ and finite variance $\sigma^2 > 0$. Then</p>
+  $$\frac{X_1 + \cdots + X_n - n\mu}{\sigma\sqrt n} \;\to\; N(0, 1) \quad\text{in distribution.}$$
+</div>
+<p><b>Proof.</b> Take $\mu = 0$ and $\sigma = 1$, which only changes the units. Let $\psi$ be the characteristic function of one $X_i$. Then the sum divided by $\sqrt n$ has $\psi(\frac t{\sqrt n})^n$, and we have to show that this tends to $e^{-t^2/2}$. By Taylor’s formula, $|e^{ix} - 1 - ix + \frac{x^2}2|$ is at most $\frac{|x|^3}6$, and also at most $x^2$. Put $x = \frac{tX}{\sqrt n}$ and take the average:</p>
+$$n\,\Big|\psi\Big(\frac t{\sqrt n}\Big) - 1 + \frac{t^2}{2n}\Big| \le \E\Big[\min\Big(\frac{|t|^3|X|^3}{6\sqrt n},\; t^2X^2\Big)\Big].$$
+<p>The minimum tends to 0 for every value of $X$, and it is never larger than $t^2X^2$, which has a finite average. So by dominated convergence the right side tends to 0. The same is true for $e^{-t^2/2n}$ in place of $\psi$. So the two numbers $a = \psi(\frac t{\sqrt n})$ and $b = e^{-t^2/2n}$ satisfy $n|a - b| \to 0$. Both have size at most 1, and then $|a^n - b^n| \le n|a - b|$, because $a^n - b^n = (a - b)(a^{n-1} + a^{n-2}b + \cdots + b^{n-1})$. So $\psi(\frac t{\sqrt n})^n - e^{-t^2/2} \to 0$. The continuity theorem does the rest.<span class="end"></span></p>
+<p>The shape of the $X_i$ has disappeared. A die, a waiting time, a coin that hardly ever shows heads: whatever you put in, only the mean and the variance are left. This is why you can put an error bar on an average without knowing the distribution. In 95% of all cases $\bar X_n$ is within $1.96\,\sigma/\sqrt n$ of $\mu$, if $n$ is large.</p>
+<p>How large? If the third moment is finite, then for every $n$ and every $x$ the probabilities differ from those of the bell by at most</p>
+$$0.4748 \cdot \frac{\E|X_1 - \mu|^3}{\sigma^3\sqrt n}.$$
+<p>This is the theorem of Berry and Esseen, the second fact that is only quoted.<a class="cite" href="#ref-13">[13]</a> The fraction measures how lopsided the $X_i$ are. For a coin that shows heads with probability 1%, it is ten times larger than for a fair one, and you need a hundred times more flips. For a count like the number of right answers, it helps to remember that it is a whole number. If a model solves each of 1,000 questions with probability 0.8, how likely is a score of 82% or more? The exact answer is 6.0%. The bell says 5.7%. If you give every whole number an interval of length 1, that is, if you start at 819.5, it says 6.2%.</p>
+<p>And there are things for which you must not use the bell.</p>
+<ul>
+  <li><b>Tails.</b> The theorem is about the middle. How likely is it that the average of 100 exponential waiting times is five standard deviations too large? The bell says $2.9 \cdot 10^{-7}$. The truth is $5.9 \cdot 10^{-6}$, twenty times as much. For small probabilities use the bounds of the last section.</li>
+  <li><b>Infinite variance.</b> Then the sums usually go to other shapes, with heavy tails (Problem 21).</li>
+  <li><b>Dependence.</b> If the numbers are correlated, $\sigma/\sqrt n$ is the wrong width. If one of them outweighs the rest, the shape is wrong as well.</li>
+</ul>
+<p>The theorem is also true for vectors. Then $\sqrt n\,(\bar X_n - \mu) \to N(0, \Sigma)$, where $\Sigma$ is the covariance matrix of one vector. Every shadow $a\T X$ satisfies the theorem that we have, and the shadows determine the distribution. So the noise in the gradient of a large mini-batch is nearly a normal vector. And a neuron in a wide network adds up so many independent terms at the start of training that its output is nearly normal too (Problem 18).</p>
+
+<figure class="fig" data-figure="adding">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Start from"><button type="button" data-value="die">A fair die</button><button type="button" data-value="ends">Two ends</button><button type="button" data-value="slope">A slope</button><button type="button" data-value="rare">A rare event</button></div><label class="slider"><span>Copies $n$</span> <input type="range" min="1" max="60" value="3"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A distribution on six values with movable bars, and the exact distribution of the sum of n independent copies in standard units, with the bell."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> Make up a distribution: drag the six bars. Below is the exact distribution of the sum of $n$ independent copies, in standard units, with the bell as a curve. Whatever you draw, the bell appears. A rare event is the hardest to convince.</figcaption>
+</figure>
+
+<h3 data-covers="The continuous mapping theorem and Slutsky’s theorem">Limits pass through functions</h3>
+<p>Convergence in distribution is weak, because $X_n$ and $X$ needn’t live in the same world. A beautiful trick makes it strong. Let them happen in the same world.</p>
+<div class="statement">
+  <p><b>Theorem (Skorokhod).</b> Let $X_n \to X$ in distribution. Then there are variables $Y_n$ and $Y$ on one sample space, such that $Y_n$ is distributed like $X_n$, $Y$ is distributed like $X$, and $Y_n \to Y$ almost surely.<a class="cite" href="#ref-14">[14]</a></p>
+  <details>
+    <summary>Proof</summary>
+    <p>Take a uniform $U$ and the quantile functions from the last chapter, $Y_n = Q_n(U)$ and $Y = Q(U)$. They have the right distributions. Now $Q$ never falls, so it has at most countably many jumps, and $U$ hits none of them, with probability 1. So let $Q$ be continuous at $u$, and let $\varepsilon > 0$. We use that $Q(u) \le x$ exactly when $u \le F(x)$.</p>
+    <p>Choose $x$ between $Q(u) - \varepsilon$ and $Q(u)$ such that $F$ has no jump there. Then $F(x) < u$, so $F_n(x) < u$ for large $n$, and $Q_n(u) > x > Q(u) - \varepsilon$. For the other side take $v > u$ with $Q(v) < Q(u) + \varepsilon$, and $x$ between $Q(v)$ and $Q(u) + \varepsilon$ such that $F$ has no jump there. Then $F(x) \ge v > u$, so $F_n(x) \ge u$ for large $n$, and $Q_n(u) \le x < Q(u) + \varepsilon$.<span class="end"></span></p>
+  </details>
+</div>
+<div class="statement">
+  <p><b>Theorem (continuous mapping).</b> Let $g$ be continuous. If $X_n \to X$ almost surely, in probability or in distribution, then $g(X_n) \to g(X)$ in the same sense.</p>
+</div>
+<p><b>Proof.</b> Almost surely: that is what continuous means. In distribution: take the copies $Y_n \to Y$ of Skorokhod. Then $g(Y_n) \to g(Y)$ almost surely, so in distribution, and these have the distributions of $g(X_n)$ and $g(X)$. In probability: if it were wrong, then $P(|g(X_n) - g(X)| > \varepsilon) \ge \delta$ for infinitely many $n$ and some $\varepsilon, \delta > 0$. Among these $n$ choose a part along which $X_n \to X$ almost surely. Along it $g(X_n) \to g(X)$ almost surely, so in probability, which is a contradiction.<span class="end"></span></p>
+<p>In the same way, $X_n \to X$ in distribution implies $\E[g(X_n)] \to \E[g(X)]$ for every function $g$ that is bounded and continuous. (Use the copies, and dominated convergence.) The converse is true too, because an indicator can be squeezed between two steep ramps.</p>
+<div class="statement">
+  <p><b>Theorem (Slutsky, 1925).</b> Let $X_n \to X$ in distribution and $Y_n \to c$ in probability, where $c$ is a constant. Then $X_n + Y_n \to X + c$ and $X_nY_n \to cX$ in distribution, and if $c \neq 0$, also $X_n/Y_n \to X/c$.<a class="cite" href="#ref-15">[15]</a></p>
+</div>
+<p><b>Proof.</b> First let $D_n \to 0$ in probability. Then $X_n + D_n \to X$ in distribution, because $P(X_n + D_n \le x) \le P(X_n \le x + \varepsilon) + P(|D_n| > \varepsilon)$, and similarly from below. So the sum is $(X_n + c) + (Y_n - c)$, and the product is $cX_n + X_n(Y_n - c)$. The last term tends to 0 in probability: it can only be larger than $\varepsilon$ if $|X_n| > k$ or $|Y_n - c| > \frac\varepsilon k$. The first is rare for large $k$, for all large $n$ at once, and the second becomes rare for every $k$. For the quotient, $\frac1{Y_n} \to \frac1c$ by continuous mapping.<span class="end"></span></p>
+<p>Here is what this is good for. In the central limit theorem you divide by $\sigma$, and in practice you don’t know $\sigma$. You divide by the sample standard deviation $S$. By the strong law, $\frac1n\sum X_i^2$ and $\bar X_n$ tend to $\E[X^2]$ and $\mu$, so $S \to \sigma$ by continuous mapping. Then Slutsky says</p>
+$$\frac{\bar X_n - \mu}{S/\sqrt n} = \frac{\bar X_n - \mu}{\sigma/\sqrt n} \cdot \frac\sigma S \;\to\; N(0, 1).$$
+<p>So the interval $\bar X_n \pm 1.96\,S/\sqrt n$ contains the true mean in 95% of all cases, for large $n$, whatever the distribution is. Student needed normal data for this, and in return he had it for every $n$. For skewed data “large” can mean a lot. With lognormal numbers ($\sigma = 1$), the interval holds the mean in only 87% of the cases for $n = 30$, in 91% for $n = 100$, and in 94% for $n = 1000$.</p>
+<p>Two things don’t pass through a limit in distribution. One is the mean: the tower tends to 0, and its mean is 1. The other is anything about two variables together. $X_n = Z$ and $Y_n = -Z$ both tend to a bell, and so does $Y_n = Z$. The sums are $0$ and $2Z$.</p>
+<h2 id="measure-underneath">Measure underneath</h2>
+<p>So far everything came in two versions, with sums for discrete variables and with integrals for continuous ones. Many variables are neither. The output of a ReLU is exactly 0 about half of the time, and spread out otherwise. The pictures that a network can make lie on a thin surface in the space of all pictures. And we have used theorems about limits that still have to be proved. One theory takes care of all this. It begins with bad news.</p>
+
+<h3 data-covers="Sigma-algebras and Borel sets">Sets without a probability</h3>
+<p>Choose a point on a circle at random, with no place preferred. How likely is it to fall into a set $A$? If $A$ is an arc, the answer is its share of the circle. But what if $A$ is just any set of points?</p>
+<div class="statement">
+  <p><b>Theorem (Vitali, 1905).</b> There is no probability that is defined for all subsets of a circle and that stays the same when the circle is turned.<a class="cite" href="#ref-16">[16]</a></p>
+</div>
+<p><b>Proof.</b> Call two points related if you can turn one into the other by a fraction of the full circle, like $\frac13$ or $\frac{17}{100}$. This divides the circle into families. Choose one member of every family, and let $V$ be the set of all these members. (That we may do this is the axiom of choice.) For every fraction $q$ with $0 \le q < 1$ let $V_q$ be the set $V$, turned by $q$. No two of these sets overlap, because $V$ has only one member of each family. Together they are the whole circle. They all have the same probability $p$, and they can be numbered. So $1 = p + p + p + \cdots$, and there is no such $p$.<span class="end"></span></p>
+<p>So we can’t have a probability for everything. We have to say which sets are events, and there should be enough of them for the usual operations.</p>
+<div class="statement">
+  <p><b>Definition (<span class="nb">σ-algebra</span>).</b> A collection $\mathcal F$ of subsets of $\Omega$ is a <b><span class="nb">σ-algebra</span></b> if it contains $\Omega$, the complement of each of its sets, and the union of every sequence of its sets. The sets in $\mathcal F$ are the events. If $P$ gives every event a probability, by the three rules, then $(\Omega, \mathcal F, P)$ is a <b>probability space</b>.</p>
+</div>
+<p>Intersections come for free, and so does everything that you can say with “for all $n$” and “for some $n$”. Every collection of sets has a smallest <span class="nb">σ-algebra</span> around it, the intersection of all that contain it. On the real line, the smallest one that contains all half-lines $(-\infty, x]$ is the collection of <b>Borel sets</b>. All intervals belong to it, all open and closed sets, and everything that you will ever write down.</p>
+<p>There is another way to think of a <span class="nb">σ-algebra</span>, and it is the more important one. It is a state of knowledge. Let $\mathcal F_n$ contain the events that you can decide after $n$ flips of a coin. Then $\mathcal F_1 \subset \mathcal F_2 \subset \cdots$. The larger the <span class="nb">σ-algebra</span>, the more you know.</p>
+<p>How many probabilities do you need, to know them all?</p>
+<div class="statement">
+  <p><b>Theorem (Dynkin).</b> If two probabilities on the real line agree on all half-lines $(-\infty, x]$, then they agree on all Borel sets. So the CDF determines the distribution.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>Call a collection of Borel sets good if it contains the whole line, the complement of each of its sets, and the union of every sequence of its sets that don’t overlap. The sets on which two probabilities agree form a good collection. Let $\mathcal D$ be the smallest good collection that contains all half-lines. It is enough to show that $\mathcal D$ also contains the intersection of any two of its sets. Then it is a <span class="nb">σ-algebra</span>, because every union can be written as a union of sets that don’t overlap. So it contains all Borel sets.</p>
+    <p>Fix a half-line $H$. The sets $A$ for which $A \cap H$ is in $\mathcal D$ form a good collection. (For complements, note that $A^c \cap H$ is the complement of $H^c \cup (A \cap H)$, and these two don’t overlap.) All half-lines belong to it, since two half-lines meet in a half-line. So all of $\mathcal D$ belongs to it. Now fix any $A$ in $\mathcal D$. The sets $B$ for which $A \cap B$ is in $\mathcal D$ form a good collection too. We have just seen that it contains all half-lines. So it contains all of $\mathcal D$.<span class="end"></span></p>
+  </details>
+</div>
+<p>The other question is whether these probabilities exist in the first place. They do. Every rule for intervals that fits together can be extended to all Borel sets. This is Carathéodory’s extension theorem, the last of the three facts that are only quoted.<a class="cite" href="#ref-17">[17]</a> For the length of intervals between 0 and 1 it gives a uniform random number $U$. All other distributions on the line are then distributions of $Q(U)$, as in the last chapter.</p>
+
+<h3 data-covers="Measurable functions and random variables">Random variables, once more</h3>
+<p>A random variable is a function on $\Omega$. We want to know the probability of $X \le x$, so this had better be an event.</p>
+<div class="statement">
+  <p><b>Definition (measurable function).</b> A function $X$ on $\Omega$ is <b>measurable</b>, and is called a random variable, if $\{X \le x\}$ is in $\mathcal F$ for every $x$.</p>
+</div>
+<p>Then $\{X \in B\}$ is an event for every Borel set $B$, because the sets $B$ for which this is true form a <span class="nb">σ-algebra</span> that contains the half-lines. You might fear that some calculation leads out of this world. None does.</p>
+<div class="statement">
+  <p><b>Theorem.</b> If $X, Y, X_1, X_2, \dots$ are measurable, then so are $X + Y$, $XY$ and $g(X)$ for every continuous $g$, and also $\sup_nX_n$, $\limsup_nX_n$, and $\lim_nX_n$ if it exists.</p>
+</div>
+<p><b>Proof.</b> $X + Y < x$ is true exactly if there is a fraction $q$ with $X < q$ and $Y < x - q$. So this event is a countable union of events. (And $X + Y \le x$ means that $X + Y < x + \frac1n$ for all $n$.) If $g$ is continuous, the set where $g \le x$ is closed. The product is $\frac14\big((X + Y)^2 - (X - Y)^2\big)$. $\sup_nX_n \le x$ is true if $X_n \le x$ for all $n$. The infimum is similar, and $\limsup_nX_n = \inf_n\sup_{k \ge n}X_k$.<span class="end"></span></p>
+<p>All events $\{X \in B\}$ together form a <span class="nb">σ-algebra</span>, $\sigma(X)$. It contains what you can decide once somebody has told you $X$.</p>
+<div class="statement">
+  <p><b>Theorem (Doob and Dynkin).</b> $Y$ is measurable with respect to $\sigma(X)$ exactly if $Y = g(X)$ for some function $g$ that is measurable on the Borel sets.</p>
+</div>
+<p><b>Proof.</b> If $Y = g(X)$, then $\{Y \le y\}$ is an event about $X$. Now let $Y$ be measurable with respect to $\sigma(X)$. If $Y$ is an indicator, then its event is some $\{X \in B\}$, so $Y = \mathbf 1_B(X)$. If $Y$ has only countably many values, put it together from such pieces. In general, round $Y$ down to a multiple of $2^{-n}$. The result is $g_n(X)$ for some $g_n$. Let $g$ be the limit of the $g_n$ where it exists, and 0 elsewhere.<span class="end"></span></p>
+<p>So “measurable with respect to” is a technical way to say “can be computed from”. Keep this in mind for the end of the chapter.</p>
+
+<h3 data-covers="Simple functions and the Lebesgue integral">Slice the other way</h3>
+<p>Now we can define the average once and for all. Riemann cuts the ground into small intervals and puts a box on each. That needs a function which hardly changes within a small interval, and on a general $\Omega$ there is no ground to cut. Lebesgue cuts the height. He explained it with money. If you have to pay a bill, you can take the notes out of your pocket as they come, and add them up one by one. That is Riemann’s integral. Or you sort them by value first and count every heap. That is his own.<a class="cite" href="#ref-18">[18]</a></p>
+<div class="statement">
+  <p><b>Definition (expected value, for everything).</b></p>
+  <ul>
+    <li>A <b>simple</b> variable $S$ has finitely many values $a_1, \dots, a_m$, on the events $A_1, \dots, A_m$. Its average is $\E[S] = \sum_ia_iP(A_i)$.</li>
+    <li>For $X \ge 0$, $\E[X]$ is the supremum of $\E[S]$ over all simple $S$ with $0 \le S \le X$. It can be infinite.</li>
+    <li>If $\E|X|$ is finite, then $\E[X] = \E[X^+] - \E[X^-]$, with $X^+ = \max(X, 0)$ and $X^- = \max(-X, 0)$.</li>
+  </ul>
+</div>
+<p>This is also written as $\int X\,dP$. For discrete variables it is the old sum. Where Riemann’s integral exists, it is the same number, because the lower and the upper sums are averages of simple functions that squeeze it. But it goes further. Let $f$ be 1 at every fraction between 0 and 1, and 0 at all other places. Every interval contains points of both kinds, so Riemann’s boxes have the height 0 or 1, as you like, and never settle. For Lebesgue it is easy. The fractions can be numbered, so together they have the length 0, and the integral is $1 \cdot 0 + 0 \cdot 1 = 0$.</p>
+<div class="statement">
+  <p><b>Theorem (monotone convergence).</b> If $0 \le X_1 \le X_2 \le \cdots$ and $X = \lim X_n$, then $\E[X_n] \to \E[X]$.</p>
+</div>
+<p><b>Proof.</b> The averages grow, and they are never larger than $\E[X]$. For the other direction, let $S$ be simple with $0 \le S \le X$, and let $0 < c < 1$. The events $B_n = \{X_n \ge cS\}$ grow to all of $\Omega$, because where $S > 0$ we have $X \ge S > cS$. So $\E[X_n] \ge \E[cS\,\mathbf 1_{B_n}] = c\sum_ia_iP(A_i \cap B_n)$, and this tends to $c\,\E[S]$. So $\lim\E[X_n] \ge c\,\E[S]$ for every $c < 1$ and every such $S$, and therefore it is at least $\E[X]$.<span class="end"></span></p>
+<p>With this we can finally prove the rule that we have used on nearly every page.</p>
+<div class="statement">
+  <p><b>Theorem (linearity).</b> If $\E|X|$ and $\E|Y|$ are finite, then $\E[aX + bY] = a\,\E[X] + b\,\E[Y]$.</p>
+</div>
+<p><b>Proof.</b> For simple variables, cut $\Omega$ into the pieces $A_i \cap B_j$, on which both are constant, and add up. Now let $X, Y \ge 0$. Round $X$ down to a multiple of $2^{-n}$, and cut it off at $n$. The result $X_n$ is simple, and it grows to $X$. Do the same with $Y$. Then $X_n + Y_n$ grows to $X + Y$, and monotone convergence takes the equation $\E[X_n + Y_n] = \E[X_n] + \E[Y_n]$ to the limit. In general, let $S = X + Y$. Then $S^+ + X^- + Y^- = S^- + X^+ + Y^+$. Take averages of both sides and rearrange. A constant factor is no problem at any step.<span class="end"></span></p>
+<p>Look at the route: indicators, simple variables, limits from below, differences. Nearly every theorem about averages is proved like that, so it is worth a name. Let us call it the <b>standard route</b>. For example, it shows that a double integral can be taken in either order, if the function is never negative, or if the integral of its absolute value is finite. For rectangles this is clear. By Dynkin’s theorem it is then true for all indicators, and the standard route does the rest.</p>
+
+<figure class="fig" data-figure="layers">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Function"><button type="button" data-value="hill">Hills</button><button type="button" data-value="wild">A wild one</button><button type="button" data-value="steps">Steps</button></div><div class="seg" role="radiogroup" aria-label="What to slice"><button type="button" data-value="ground">Slice the ground</button><button type="button" data-value="height">Slice the height</button></div><label class="slider"><span>Slices</span> <input type="range" min="0" max="60" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The graph of a function, filled from below with upright boxes or with horizontal layers, and the error of both methods for every number of slices."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> The same area, filled from below in two ways. Upright boxes have to stay under the lowest point of the function in each interval. Horizontal layers only ask how long the function is above a given height, wherever that may be. The chart shows how much is missing for every number of slices. Try the wild function. The layers don’t care how often it goes up and down.</figcaption>
+</figure>
+
+<h3 data-covers="The dominated convergence theorem">When may a limit go inside?</h3>
+<p>If $X_n \to X$, do the averages converge as well? The tower $n\,\mathbf 1_{U < 1/n}$ says no. Its average is always 1, and in the limit all of it has escaped through the top.</p>
+<div class="statement">
+  <p><b>Theorem (dominated convergence).</b></p>
+  <ol>
+    <li>If $X_n \ge 0$, then $\E[\liminf X_n] \le \liminf\E[X_n]$. This is <b>Fatou’s lemma</b>.</li>
+    <li>If $X_n \to X$ almost surely, and there is a $Y$ with $|X_n| \le Y$ for all $n$ and $\E[Y] < \infty$, then $\E|X_n - X| \to 0$, and so $\E[X_n] \to \E[X]$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> For 1, let $I_n = \inf_{k \ge n}X_k$. These variables grow to $\liminf X_n$, and $\E[I_n] \le \E[X_n]$. Use monotone convergence for the $I_n$. For 2, note that $|X| \le Y$ too. So the variables $2Y - |X_n - X|$ are never negative, and they tend to $2Y$. By Fatou $2\,\E[Y] \le 2\,\E[Y] - \limsup\E|X_n - X|$. So the last term is 0.<span class="end"></span></p>
+<p>In words: in a limit, mass can disappear, but it can’t come from nowhere. If one fixed variable with a finite average keeps watch above all $X_n$, it can’t disappear either. For the tower the smallest possible guard is about $\frac1U$, and its average is infinite.</p>
+<p>In machine learning you need this theorem every time you compute a gradient. A loss is an average, and you take its derivative inside.</p>
+<div class="statement">
+  <p><b>Theorem (derivative of an average).</b> For all $\theta, \theta'$ near $\theta_0$ let $|f(\theta, X) - f(\theta', X)| \le Y\,|\theta - \theta'|$ with $\E[Y] < \infty$, and let $\E|f(\theta_0, X)|$ be finite. If $f(\theta, X)$ is differentiable at $\theta_0$ with probability 1, then</p>
+  $$\frac{d}{d\theta}\,\E[f(\theta, X)] = \E\Big[\pd{}{\theta}f(\theta, X)\Big] \quad\text{at } \theta = \theta_0.$$
+</div>
+<p><b>Proof.</b> For every sequence $h_n \to 0$, the quotient $\frac{f(\theta_0 + h_n, X) - f(\theta_0, X)}{h_n}$ is never larger than $Y$ in size, and it tends to the derivative almost surely. Use dominated convergence.<span class="end"></span></p>
+<p>So a ReLU does no harm. It has a kink, but its slope is bounded, and the input hits the kink with probability 0. A step does harm. It can’t satisfy the condition, however large $Y$ is. Its derivative is 0 wherever it exists, while the average of a step certainly depends on $\theta$. If there is a hard decision somewhere inside your model, then backpropagation gives you a perfect gradient of the wrong function.</p>
+
+<figure class="fig" data-figure="escape">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Sequence"><button type="button" data-value="spike">Up and away</button><button type="button" data-value="slide">To the side</button><button type="button" data-value="puddle">Thinner and thinner</button><button type="button" data-value="held">Held back</button></div><label class="slider"><span>Number $n$</span> <input type="range" min="0" max="60" value="12"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A function from a sequence, some of its predecessors, the smallest function that lies above all of them, and a movable place at which the values are followed."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> Four sequences of functions. At every single place the values tend to 0, as you can check with the marker. In the first three the area stays 1 for ever, and it leaves the picture in three different directions. The dashed line is the smallest guard above all of them. Only in the last example is the area below it finite.</figcaption>
+</figure>
+
+<h3 data-covers="Pushforward measures and distributions">A distribution is a measure that has moved</h3>
+<p>Let $T$ be a measurable map from $\Omega$ to some other space. It carries $P$ along. The <b>pushforward</b> $T_\#P$ gives a set $B$ the probability $P(T \in B)$. For a random variable $X$, the pushforward $X_\#P$ is nothing but its distribution, and we write $P_X$ for it.</p>
+<div class="statement">
+  <p><b>Theorem (change of variables).</b> $\E[g(X)] = \int g\,dP_X$, for every measurable $g \ge 0$, and for every $g$ with $\E|g(X)| < \infty$.</p>
+</div>
+<p><b>Proof.</b> For $g = \mathbf 1_B$ both sides are $P(X \in B)$. Then take the standard route.<span class="end"></span></p>
+<p>This is the law of the unconscious statistician, for all distributions in one line. It also explains why nobody ever tells you what $\Omega$ is. For every question about $X$, its distribution is enough.</p>
+<p>Every generative model is a pushforward. You draw noise $Z$ from a simple distribution, a network computes $G(Z)$, and the distribution of $G(Z)$ should be that of the data. If the network is a flow, $G$ is invertible and the Jacobian gives you a density. In a GAN, $Z$ has a hundred entries and the picture has a million. So all pictures $G(Z)$ lie on a surface without any volume. The pushforward exists, as it always does. A density doesn’t, so you can’t even ask how likely a given picture is.</p>
+
+<h3 data-covers="Absolute continuity and the Radon–Nikodym derivative">Densities, once more</h3>
+<p>A density turns one measure into another. If $L \ge 0$ has the average 1 under $P$, then $Q(A) = \E_P[L\,\mathbf 1_A]$ is a new probability. When are two given probabilities connected in this way? One condition is obvious.</p>
+<div class="statement">
+  <p><b>Definition (absolute continuity).</b> $Q$ is absolutely continuous with respect to $P$, written $Q \ll P$, if $P(A) = 0$ implies $Q(A) = 0$.</p>
+</div>
+<p>What is impossible under $P$ must be impossible under $Q$. It is a deep fact that nothing more is needed. The proof is a projection, but in a space with infinitely many dimensions, and there we first have to make sure that shadows exist.</p>
+<div class="statement">
+  <p><b>Theorem (projection).</b> Let $L^2$ be the space of all random variables with $\E[X^2] < \infty$, and $\norm X = \E[X^2]^{1/2}$.</p>
+  <ol>
+    <li>$L^2$ has no holes: if $\norm{X_n - X_m} \to 0$ for $n, m \to \infty$, then $\norm{X_n - X} \to 0$ for some $X$ in $L^2$.</li>
+    <li>Let $V$ be a subspace that contains the limits of all its sequences. Then every $Y$ has exactly one shadow $Y_V$ in $V$, with $\E[(Y - Y_V)h] = 0$ for all $h$ in $V$. It is the point of $V$ that is closest to $Y$.</li>
+    <li>If $\ell$ is a linear function on $L^2$ with $|\ell(X)| \le C\,\norm X$, then there is an $h$ in $L^2$ with $\ell(X) = \E[Xh]$ for all $X$.</li>
+  </ol>
+  <details>
+    <summary>Proof</summary>
+    <p><b>Part 1.</b> Choose $n_1 < n_2 < \cdots$ with $\norm{X_{n_{k+1}} - X_{n_k}} \le 2^{-k}$. By Jensen $\E|X_{n_{k+1}} - X_{n_k}| \le 2^{-k}$. So the sum of all $|X_{n_{k+1}} - X_{n_k}|$ has a finite average, by monotone convergence, and is finite with probability 1. This means that $X_{n_k}$ converges almost surely to some $X$. By Fatou $\norm{X - X_m}^2 \le \liminf_k\norm{X_{n_k} - X_m}^2$, and for large $m$ this is as small as you like.</p>
+    <p><b>Part 2.</b> Let $d$ be the infimum of $\norm{Y - v}$ over all $v$ in $V$, and let $\norm{Y - v_n} \to d$. For all $a$ and $b$, $\norm{a - b}^2 = 2\norm a^2 + 2\norm b^2 - \norm{a + b}^2$. With $a = Y - v_n$ and $b = Y - v_m$ this says</p>
+    $$\norm{v_m - v_n}^2 = 2\norm{Y - v_n}^2 + 2\norm{Y - v_m}^2 - 4\,\Big\lVert Y - \frac{v_n + v_m}2\Big\rVert^2.$$
+    <p>The last norm is at least $d$. So the right side is at most a number that tends to $2d^2 + 2d^2 - 4d^2 = 0$. By part 1, the $v_n$ have a limit $Y_V$. It is in $V$, and $\norm{Y - Y_V} = d$. For $h$ in $V$, the function $\norm{Y - Y_V - th}^2$ of $t$ is smallest at $t = 0$. So its linear term $-2t\,\E[(Y - Y_V)h]$ is 0. If there were two such points, their difference would be in $V$ and orthogonal to itself.</p>
+    <p><b>Part 3.</b> If $\ell$ is always 0, take $h = 0$. Otherwise let $V$ be the set of all $X$ with $\ell(X) = 0$. It contains its limits, because $|\ell(X_n) - \ell(X)| \le C\,\norm{X_n - X}$. Take a $Y$ with $\ell(Y) = 1$ and let $N = Y - Y_V$. Then $N$ is orthogonal to $V$, and $\ell(N) = 1$. For every $X$, the variable $X - \ell(X)N$ is in $V$, so $\E[XN] = \ell(X)\,\E[N^2]$. So $h = N/\E[N^2]$ does it.<span class="end"></span></p>
+  </details>
+</div>
+<div class="statement">
+  <p><b>Theorem (Radon and Nikodym).</b> If $Q \ll P$, then there is an $L \ge 0$ with $Q(A) = \E_P[L\,\mathbf 1_A]$ for every event $A$. It is unique up to probability 0, and it is written $\frac{dQ}{dP}$. For every $X \ge 0$, $\E_Q[X] = \E_P[XL]$.<a class="cite" href="#ref-19">[19]</a></p>
+</div>
+<p><b>Proof.</b> This proof is von Neumann’s.<a class="cite" href="#ref-20">[20]</a> Let $R = \frac12(P + Q)$, which is a probability too. In the space $L^2$ of $R$, $|\E_Q[X]| \le \E_Q[X^2]^{1/2} \le (2\,\E_R[X^2])^{1/2}$. So $\E_Q$ is a linear function as in part 3, and there is an $h$ with $\E_Q[X] = \E_R[Xh]$. Since $\E_R = \frac12(\E_P + \E_Q)$, this means that for all $X$ in $L^2$</p>
+$$\E_Q[X(2 - h)] = \E_P[Xh].$$
+<p>Now choose $X$ cleverly. For $X = \mathbf 1_{h < 0}$ the left side is not negative and the right side is not positive. So both are 0, and $h < 0$ has probability 0 under $P$ and $Q$. For $X = \mathbf 1_{h \ge 2}$ the left side is at most 0, and the right side is at least $2P(h \ge 2)$. So $P(h \ge 2) = 0$, and since $Q \ll P$, also $Q(h \ge 2) = 0$. So we may assume that $0 \le h < 2$. For an event $A$, take $X = \mathbf 1_A\min\big(n, \frac1{2 - h}\big)$ and let $n \to \infty$. By monotone convergence on both sides, $Q(A) = \E_P\big[\mathbf 1_A\frac h{2 - h}\big]$. So $L = \frac h{2 - h}$. If $L'$ does the same, look at the event $A$ that $L > L'$. There $\E_P[(L - L')\mathbf 1_A] = 0$, so $P(A) = 0$, and the same is true for $L < L'$. The last claim follows by the standard route.<span class="end"></span></p>
+<p>So the density exists because a shadow does. You know many of these derivatives by other names. An ordinary density is $\frac{dP_X}{d\lambda}$, where $\lambda$ is length, area or volume. (The theorem is also true for such measures. Cut the space into boxes.) A likelihood ratio is $\frac{dQ}{dP}$. The Kullback–Leibler divergence is $\E_Q\big[\log\frac{dQ}{dP}\big]$. And $\E_Q[X] = \E_P[XL]$ is <b>importance sampling</b>. You can find out something about $Q$ by drawing from $P$, if you give every draw the weight $L$. For rare events this can save nearly all the work:</p>
+<pre class="code"><code>rng = np.random.default_rng(0)
+z = rng.normal(size=100_000)
+np.mean(z > 5)                                      # 0.0, nobody came
+x = z + 5                                           # draw from N(5, 1) instead
+f"{np.mean((x > 5) * np.exp(12.5 - 5 * x)):.1e}"    # 2.8e-07, the truth is 2.9e-07</code></pre>
+<p>It needs $Q \ll P$. If $P$ never goes to a place that counts under $Q$, the estimate is wrong, and nothing in the data warns you.</p>
+<p>What if two probabilities have nothing in common? That happens more easily than you would think.</p>
+<div class="statement">
+  <p><b>Theorem (two coins).</b> Under $P$, a coin shows heads with probability $p$ in every flip, and under $Q$ with probability $q \neq p$, where both are strictly between 0 and 1. For the first $n$ flips there is a density $L_n = \frac{dQ}{dP}$, and $\E_P[L_n] = 1$. But $L_n \to 0$ with $P$-probability 1. On infinite rows of flips there is an event with $P(A) = 1$ and $Q(A) = 0$, so there is no density at all.</p>
+</div>
+<p><b>Proof.</b> $L_n$ is the product of the ratios $r(X_i)$, where $r = \frac qp$ for heads and $\frac{1 - q}{1 - p}$ for tails. By the strong law, $\frac1n\log L_n \to \E_P[\log r(X)]$. By Jensen this is smaller than $\log\E_P[r(X)] = \log1 = 0$. So $L_n$ falls to 0 exponentially fast. For $A$ take the event that the share of heads tends to $p$, and use the strong law for $P$ and for $Q$.<span class="end"></span></p>
+<p>Read the flips as binary digits. A fair coin gives a uniform random number. A coin that shows heads 50.1% of the time gives a number whose distribution has no jump anywhere and no density either. All its probability lies on a set of length 0, the numbers that have the digit 1 in 50.1% of all places. Such a distribution is called <b>singular</b>.</p>
+<p>And look at $L_n$ once more. It tends to 0, and its average is always 1. That is the escape through the top from the last figure. All of the average sits in rows of flips that $P$ practically never produces. This is why importance sampling fails for long sequences, for example if you want to judge a new policy from the logs of an old one (Problem 19).</p>
+
+<figure class="fig" data-figure="digits">
+  <div class="fig-controls"><label class="slider"><span>Digit 1, $p$</span> <input type="range" min="10" max="90" value="65"> <output></output></label><label class="slider"><span>Digits $n$</span> <input type="range" min="0" max="13" value="8"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The density of a random number whose first binary digits come from a biased coin, and its distribution function below."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> A random number whose first $n$ binary digits come from a coin with bias. Above is its density, on a scale that is compressed for large values, and below its CDF. With every digit the peaks become higher and the valleys deeper. The amber parts are the smallest set that holds half of the probability. Unless $p = \frac12$, its length tends to 0.</figcaption>
+</figure>
+
+<h3 data-covers="Conditional expectation given a sigma-algebra">The best guess, given what you know</h3>
+<p>We defined $\E[Y \mid X = x]$ with a conditional density. That doesn’t work if there is no density, or if you know the whole past of a process. Now we can do better. What you know is a <span class="nb">σ-algebra</span> $\mathcal G$. The guess may only use what you know, so it has to be measurable with respect to $\mathcal G$. And it is the shadow of $Y$.</p>
+<div class="statement">
+  <p><b>Theorem (Kolmogorov, 1933).</b> Let $\E|Y|$ be finite, and let $\mathcal G \subset \mathcal F$ be a <span class="nb">σ-algebra</span>. There is a variable $\E[Y \mid \mathcal G]$ that is measurable with respect to $\mathcal G$, with<a class="cite" href="#ref-21">[21]</a></p>
+  $$\E\big[\E[Y \mid \mathcal G]\,\mathbf 1_A\big] = \E[Y\,\mathbf 1_A] \quad\text{for every } A \text{ in } \mathcal G.$$
+  <p>It is unique up to probability 0. If $\E[Y^2]$ is finite, it is the shadow of $Y$ on the space of all variables in $L^2$ that are measurable with respect to $\mathcal G$. So no other guess that uses only $\mathcal G$ has a smaller mean squared error.</p>
+</div>
+<p><b>Proof.</b> Let $V$ be this space. It contains its limits, because a part of a convergent sequence converges almost surely, and limits of measurable functions are measurable. If $\E[Y^2]$ is finite, take the shadow $Y_V$, with $h = \mathbf 1_A$. Shadows keep their order: if $Y \le W$, let $A$ be the event that $Y_V > W_V$. It is in $\mathcal G$, and $\E[(Y_V - W_V)\mathbf 1_A] = \E[(Y - W)\mathbf 1_A] \le 0$, so $P(A) = 0$. Now let $Y \ge 0$ with a finite mean. The shadows of $\min(Y, n)$ grow with $n$, and by monotone convergence on both sides their limit satisfies the equation. For any $Y$, treat the positive and the negative part separately. If two variables satisfy the equation, look at the event that one is larger than the other, as before.<span class="end"></span></p>
+<p>All the rules from before are still true, with the same proofs, and so is Jensen’s inequality. If $\mathcal G = \sigma(X)$, then by Doob and Dynkin the best guess is a function $m(X)$, and it is the one that you know. If $\mathcal G$ only tells you in which of finitely many pieces of $\Omega$ you are, then the best guess is the average of $Y$ over this piece. So a picture with large pixels is a conditional expectation of the picture with small ones. The tower property says that it doesn’t matter if you make the pixels larger in one step or in two. The law of total variance says how much of the picture is lost. And a sequence of guesses with more and more information is a <b>martingale</b>, the main character of <a href="../stochastic-processes/">Stochastic processes</a>.</p>
+
+<figure class="fig" data-figure="mosaic">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="What you know"><button type="button" data-value="tiles">The tile</button><button type="button" data-value="rows">The row</button><button type="button" data-value="columns">The column</button><button type="button" data-value="shade">The shade</button></div><label class="slider"><span>How finely</span> <input type="range" min="0" max="6" value="3"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A landscape as a function on a square, and the best guess for it if only a part of the information about the place is known."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 20.</b> A place in the picture on the left is chosen at random, and $Y$ says how much ink there is. You are only told in which tile the place lies, or in which row or column. The picture on the right is the best guess. In the last case you are told $Y$ itself, but only roughly. Four shades are worth more than a thousand tiles.</figcaption>
+</figure>
+
+<p>One warning remains. What is $\E[Y \mid X = x]$ for a single $x$ that has probability 0? By itself, it is nothing. Only the whole function $m$ is determined, up to probability 0, and you may change it at any single $x$ as you like. The value makes sense only together with its neighbours, and these depend on $\mathcal G$, that is, on how you have learned what you know. Problem 24 shows a case in which two careful people give two different answers, and both are right.</p>
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="transforming-random-variables">
+    <summary>How does a density change if you put the variable through a function?</summary>
+    <p>It is divided by the stretch, $|g'(x)|$ in one dimension and $|\det J_T(x)|$ in several. If several $x$ lead to the same $y$, their contributions add up. Where the function is flat, the density piles up.</p>
+  </details>
+  <details data-about="transforming-random-variables">
+    <summary>What is the density of a sum of two independent variables?</summary>
+    <p>The average of all copies of the first density, moved by the values of the second variable, $\int f_X(s - y)f_Y(y)\,dy$. To add independent noise is to blur.</p>
+  </details>
+  <details data-about="transforming-random-variables">
+    <summary>How does the largest of $n$ independent numbers grow?</summary>
+    <p>Its CDF is $F^n$. For a bell it creeps, a little slower than $\sqrt{2\log n}$. With a tail like $x^{-\alpha}$ it leaps, like $n^{1/\alpha}$, and can outweigh all the others.</p>
+  </details>
+  <details data-about="gaussians">
+    <summary>What does the covariance ellipse show? How many points does it hold in the plane?</summary>
+    <p>Its shadow in every direction is one standard deviation to each side of the centre. Its axes are the eigenvectors of $\Sigma$, with the half-lengths $\sqrt{\lambda_i}$. It holds only 39% of the points.</p>
+  </details>
+  <details data-about="gaussians">
+    <summary>$X$ and $Y$ are jointly normal, and you learn $Y = y$. What do you know about $X$?</summary>
+    <p>It is normal with mean $\mu + \Sigma_{XY}\Sigma_Y^{-1}(y - \nu)$ and covariance $\Sigma_X - \Sigma_{XY}\Sigma_Y^{-1}\Sigma_{YX}$. The mean is linear in $y$, and the covariance doesn’t depend on $y$.</p>
+  </details>
+  <details data-about="gaussians">
+    <summary>What does a zero mean in $\Sigma$, and what in $\Sigma^{-1}$, for a normal vector?</summary>
+    <p>In $\Sigma$: the two variables are independent. In $\Sigma^{-1}$: they are independent once you know all the others.</p>
+  </details>
+  <details data-about="moments">
+    <summary>What do you get from the logarithm of the moment-generating function?</summary>
+    <p>Its first two derivatives are the mean and the variance after reweighting with $e^{tx}$, and at $t = 0$ those of $X$ itself. So it is convex. For sums of independent variables it adds up.</p>
+  </details>
+  <details data-about="moments">
+    <summary>Do the moments determine a distribution?</summary>
+    <p>Not always. The lognormal distribution has twins with the same moments. But they do if $\E[e^{tX}]$ is finite for all $t$ close to 0.</p>
+  </details>
+  <details data-about="moments">
+    <summary>What is a characteristic function, in a picture? What is it good for?</summary>
+    <p>Wind the distribution around the unit circle at speed $t$ and take the centre of mass. It always exists, it determines the distribution, and for sums of independent variables it multiplies.</p>
+  </details>
+  <details data-about="conditional-expectation">
+    <summary>What is $\E[Y \mid X]$, as a picture and as the solution of a problem?</summary>
+    <p>The shadow of $Y$ on the space of all functions of $X$. It is the function of $X$ with the smallest mean squared error, and the error is orthogonal to every function of $X$.</p>
+  </details>
+  <details data-about="conditional-expectation">
+    <summary>A network is trained with the squared error, and there are several good answers. What does it learn?</summary>
+    <p>Their average, weighted by how likely they are. It may lie where no good answer is.</p>
+  </details>
+  <details data-about="conditional-expectation">
+    <summary>State Tweedie’s formula. Why do diffusion models need it?</summary>
+    <p>If $Y = X + \sigma Z$, then $\E[X \mid Y = y] = y + \sigma^2\nabla\log p(y)$, where $p$ is the density of $Y$. So a network that removes noise with the squared error learns $\nabla\log p$, without anybody knowing $p$.</p>
+  </details>
+  <details data-about="conditional-expectation">
+    <summary>State the tower property. Which equation of reinforcement learning is it?</summary>
+    <p>$\E[\E[Y \mid X, W] \mid X] = \E[Y \mid X]$. With the first reward split off, it is the Bellman equation.</p>
+  </details>
+  <details data-about="conditional-expectation">
+    <summary>What does Wald’s equation say, and what does it need?</summary>
+    <p>$\E[X_1 + \cdots + X_N] = \E[N]\,\mu$, if the decision to stop uses only the past, and $\E[N]$ is finite. So there is no clever way to stop a fair game.</p>
+  </details>
+  <details data-about="conditional-expectation">
+    <summary>Split the variance of $Y$ with the help of $X$.</summary>
+    <p>$\Var(Y) = \E[\Var(Y \mid X)] + \Var(\E[Y \mid X])$: the spread inside the groups, and the spread between their means.</p>
+  </details>
+  <details data-about="inequalities">
+    <summary>State Jensen’s inequality. Which way does it go for the logarithm?</summary>
+    <p>$g(\E[X]) \le \E[g(X)]$ for convex $g$. The logarithm is concave, so $\E[\log X] \le \log\E[X]$. The gap is about half the curvature times the variance.</p>
+  </details>
+  <details data-about="inequalities">
+    <summary>State the inequalities of Markov and Chebyshev. How do you get the Chernoff bound from them?</summary>
+    <p>$P(X \ge a) \le \E[X]/a$ for $X \ge 0$, and $P(|X - \mu| \ge k\sigma) \le 1/k^2$. Use Markov’s for $e^{tX}$ and choose the best $t$. For sums the bound is then exponentially small.</p>
+  </details>
+  <details data-about="limit-theorems">
+    <summary>Name the four modes of convergence. Which implies which?</summary>
+    <p>Almost surely, in mean square, in probability, in distribution. Each of the first two implies the third, and the third implies the fourth. For a constant limit the last two are the same.</p>
+  </details>
+  <details data-about="limit-theorems">
+    <summary>What is the difference between the weak and the strong law of large numbers?</summary>
+    <p>The weak law says that for each large $n$ the average is probably close to $\mu$. The strong law says that with probability 1 the sequence of averages converges to $\mu$. It holds exactly if $\E|X|$ is finite.</p>
+  </details>
+  <details data-about="limit-theorems">
+    <summary>What does the central limit theorem say, and where must you not use it?</summary>
+    <p>$\sqrt n\,(\bar X - \mu)/\sigma \to N(0, 1)$ in distribution, for independent copies with finite variance. Not for small probabilities far out in the tail, not with an infinite variance, and not for dependent numbers.</p>
+  </details>
+  <details data-about="limit-theorems">
+    <summary>Why may you replace $\sigma$ by the sample standard deviation in an error bar?</summary>
+    <p>$S \to \sigma$ by the law of large numbers and continuous mapping. By Slutsky’s theorem, dividing by $S$ in place of $\sigma$ doesn’t change the limit. For skewed data this can take a very large $n$.</p>
+  </details>
+  <details data-about="measure-underneath">
+    <summary>What is a <span class="nb">σ-algebra</span>? Give two answers.</summary>
+    <p>The collection of sets that have a probability, closed under complements and countable unions. And a state of knowledge: all events that you can decide.</p>
+  </details>
+  <details data-about="measure-underneath">
+    <summary>How does Lebesgue’s integral differ from Riemann’s?</summary>
+    <p>It slices the height and not the ground, and asks how large the set is on which the function is above each level. So it works on every probability space, and jumps don’t matter.</p>
+  </details>
+  <details data-about="measure-underneath">
+    <summary>When may you take a limit or a derivative inside an average?</summary>
+    <p>If one variable with a finite average is larger than all members of the sequence, or if the sequence grows and is never negative. For a derivative: if the function changes by at most $Y\,|\theta - \theta'|$ with $\E[Y] < \infty$. Kinks are fine, jumps aren’t.</p>
+  </details>
+  <details data-about="measure-underneath">
+    <summary>When does $Q$ have a density with respect to $P$?</summary>
+    <p>Exactly if everything that is impossible under $P$ is impossible under $Q$. The density is the Radon–Nikodym derivative $\frac{dQ}{dP}$, and $\E_Q[X] = \E_P[X\frac{dQ}{dP}]$.</p>
+  </details>
+  <details data-about="measure-underneath">
+    <summary>What is $\E[Y \mid \mathcal G]$?</summary>
+    <p>The variable that can be computed from what you know, $\mathcal G$, and has the same average as $Y$ on every event in $\mathcal G$. If $\E[Y^2]$ is finite, it is the shadow of $Y$.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Work with paper first, and with a computer where the problem asks for it. The ones marked “in practice” come from situations you can run into.</p>
+
+<h3>Easy</h3>
+<p>You can do these in your head, or nearly.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>If two normal variables are uncorrelated, they are independent.</li>
+    <li>If $X_n \to 0$ in probability, then $\E[X_n] \to 0$.</li>
+    <li>With enough data, a histogram of the data looks like a bell.</li>
+    <li>If $X$ and $Y$ are independent and positive, then $\E[X/Y] = \E[X]/\E[Y]$.</li>
+    <li>An event with probability 0 can’t happen.</li>
+    <li>The variance of $\E[Y \mid X]$ is never larger than the variance of $Y$.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>False. $Z$ and $SZ$ with a random sign $S$ are a counterexample. It is true if they are jointly normal.</li>
+      <li>False. The tower $n\,\mathbf 1_{U < 1/n}$ always has the mean 1.</li>
+      <li>False. It looks like the distribution that the data come from. Only averages and sums become bells.</li>
+      <li>False. $\E[X/Y] = \E[X]\,\E[1/Y]$, and by Jensen this is at least $\E[X]/\E[Y]$.</li>
+      <li>False. A uniform random number takes some value, and each value had the probability 0.</li>
+      <li>True. By the law of total variance, the difference is the average of $\Var(Y \mid X)$.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. One rate for every decade <span>in practice</span></h4>
+  <p>You are looking for a good learning rate $r$ between $10^{-5}$ and $10^{-1}$, and you draw $\log_{10}r$ uniformly between −5 and −1.</p>
+  <ol>
+    <li>What is the density of $r$? How many of the trials have $r > 0.01$?</li>
+    <li>And if you draw $r$ itself uniformly between the same two limits?</li>
+    <li>A momentum $\beta$ should be tried between 0.9 and 0.9999. How would you draw it?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $r = 10^U$ has the slope $r\ln10$, so the density is $\frac{1}{4\ln10} \cdot \frac1r$. Every decade gets a quarter of the trials, and so does the one above 0.01.</p>
+    <p><b>b.</b> Then 90% of all trials are above 0.01, and fewer than one in a thousand is below $10^{-4}$. You would hardly search there at all.</p>
+    <p><b>c.</b> What counts is $1 - \beta$, the inverse of the memory. Draw $1 - \beta = 10^U$ with $U$ uniform between −4 and −1. The density of $\beta$ is then $\frac{1}{3\ln10} \cdot \frac{1}{1 - \beta}$, and half of the values lie above 0.9968.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. The best of sixty <span>in practice</span></h4>
+  <p>You try $n$ random settings for a training run, and keep the best one.<a class="cite" href="#ref-22">[22]</a></p>
+  <ol>
+    <li>How large must $n$ be, so that with probability 95% your best setting is among the best 5% of all possible settings?</li>
+    <li>On average, which share of all settings is better than your best one?</li>
+    <li>The answers don’t depend on the number of hyperparameters. Where is the catch?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> All $n$ trials miss the best 5% with probability $0.95^n$. This is at most 0.05 for $n \ge 59$.</p>
+    <p><b>b.</b> $\frac{1}{n+1}$, by the theorem on order statistics. For $n = 59$ it is 1.7%.</p>
+    <p><b>c.</b> The best 5% needn’t be good. If only one setting in ten thousand works, you need 30,000 trials to find one with probability 95%. With more hyperparameters, good settings usually become rarer. And the scores must be free of noise. Otherwise you also select for luck.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. Read an ellipse</h4>
+  <p>$(X, Y)$ is normal with mean 0 and covariance matrix $\left(\begin{smallmatrix}5 & 2 \\ 2 & 2\end{smallmatrix}\right)$.</p>
+  <ol>
+    <li>Find the axes of the ellipse with $r = 1$, and the correlation.</li>
+    <li>What do you know about $Y$ if $X = 3$?</li>
+    <li>What is the distribution of $X - Y$?</li>
+    <li>How likely is it that $(X, Y)$ lies in the ellipse with $r = 2$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The trace is 7 and the determinant 6, so the eigenvalues are 6 and 1. The long axis points along $(2, 1)$ with the half-length $\sqrt6 = 2.45$, the short one along $(1, -2)$ with the half-length 1. The correlation is $2/\sqrt{10} = 0.63$.</p>
+    <p><b>b.</b> It is normal with mean $\frac25 \cdot 3 = 1.2$ and variance $2 - \frac45 = 1.2$.</p>
+    <p><b>c.</b> Normal with mean 0 and variance $5 + 2 - 2 \cdot 2 = 3$.</p>
+    <p><b>d.</b> $1 - e^{-2} = 86\%$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. Two measurements, one answer <span>in practice</span></h4>
+  <p>Two groups have measured the accuracy of the same model. The first reports 71 with a standard error of 2, the second 74 with a standard error of 1.</p>
+  <ol>
+    <li>Which weighted average of the two has the smallest variance? What is its standard error?</li>
+    <li>The two groups have used some of the same questions, so their errors have the correlation $\rho$. What is the best weight now? What happens for $\rho = \frac12$, and for $\rho = 0.8$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The weights are proportional to the precisions, $\frac14$ and 1. So the answer is $\frac15 \cdot 71 + \frac45 \cdot 74 = 73.4$, and its variance is $1/(\frac14 + 1) = 0.8$. The standard error is 0.89.</p>
+    <p><b>b.</b> $w^2\sigma_1^2 + (1 - w)^2\sigma_2^2 + 2w(1 - w)\rho\sigma_1\sigma_2$ is smallest for $w = \frac{\sigma_2^2 - \rho\sigma_1\sigma_2}{\sigma_1^2 + \sigma_2^2 - 2\rho\sigma_1\sigma_2} = \frac{1 - 2\rho}{5 - 4\rho}$. For $\rho = \frac12$ this is 0. The first measurement is worth nothing any more. For $\rho = 0.8$ it is $-\frac13$, and the best answer is 75, outside of the two. If the errors go together and the worse measurement lies 3 below the better one, then the better one is probably too low as well.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. What a day costs <span>in practice</span></h4>
+  <p>The number of requests in a day is Poisson with mean 10,000. A request costs 2 cents on average, with a standard deviation of 5 cents.</p>
+  <ol>
+    <li>Find the mean and the standard deviation of the total cost.</li>
+    <li>How much of the variance is due to the number of requests?</li>
+    <li>Which budget is exceeded on one day in a thousand? When would you not trust this?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The mean is 200 dollars. For a Poisson number the variance is $\lambda(\sigma^2 + \mu^2) = 10{,}000 \cdot 29$ square cents, so the standard deviation is 539 cents, or 5.39 dollars.</p>
+    <p><b>b.</b> $\lambda\mu^2$ is 40,000 of 290,000, or 14%. The rest comes from a few very long requests.</p>
+    <p><b>c.</b> The sum is nearly normal, so $200 + 3.09 \cdot 5.39 = 217$ dollars. Don’t trust it if requests come in waves. Then the number of requests varies much more than a Poisson number, and that is a matter of the days, not of the requests.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. How many votes? <span>in practice</span></h4>
+  <p>People compare the answers of two models and vote. Model A wins each vote with probability $p$, close to $\frac12$.</p>
+  <ol>
+    <li>You want the measured win rate to be within one percentage point of $p$, with probability 95%. How many votes does Chebyshev’s inequality ask for? And the central limit theorem?</li>
+    <li>In truth $p = 0.51$. That is a lead of 7 Elo points. After how many votes is the measured rate above $\frac12$ with probability 95%?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> With $\sigma^2 = \frac14$, Chebyshev needs $\frac{0.25}{n \cdot 0.01^2} \le 0.05$, so $n = 50{,}000$. The bell needs $1.96 \cdot \frac{0.5}{\sqrt n} \le 0.01$, so $n = 9{,}604$.</p>
+    <p><b>b.</b> The lead of 0.01 must be 1.645 standard deviations, and that takes about 6,800 votes. For half the lead it takes four times as many.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. In which sense?</h4>
+  <p>$U$ is uniform on $[0, 1]$, $Z$ is standard normal, and $B_1, B_2, \dots$ are independent, where $B_n$ is 1 with probability $\frac1n$ and 0 otherwise. In which of the four senses do these sequences converge, and to what?</p>
+  <ol>
+    <li>$U^n$</li>
+    <li>$\sqrt n\,\mathbf 1_{U < 1/n}$</li>
+    <li>$B_n$</li>
+    <li>$(-1)^nZ$</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>To 0 in every sense. $\E[U^{2n}] = \frac{1}{2n+1}$, and $U^n \to 0$ unless $U = 1$.</li>
+      <li>To 0 almost surely, and in mean, since the mean is $\frac{1}{\sqrt n}$. Not in mean square, since the mean square is always 1.</li>
+      <li>To 0 in mean square and in probability, since $\E[B_n^2] = \frac1n$. Not almost surely. The sum of the $\frac1n$ is infinite, so by Borel–Cantelli the value 1 comes back infinitely often.</li>
+      <li>In distribution to $Z$, since $-Z$ has the same distribution. In no other sense.</li>
+    </ol>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>A few lines each, and one real idea.</p>
+
+<div class="problem">
+  <h4>9. An average that never settles <span>in practice</span></h4>
+  <p>Many optimisers keep a running average $m_t = \beta m_{t-1} + (1 - \beta)g_t$ with $m_0 = 0$. Let the $g_t$ be independent with mean $\mu$ and variance $\sigma^2$.</p>
+  <ol>
+    <li>Find the mean and the variance of $m_t$.</li>
+    <li>How many numbers would a plain average need, to be as precise as $m_t$ for large $t$? Put in $\beta = 0.9$, 0.99 and 0.999.</li>
+    <li>In which sense does $m_t$ converge?</li>
+    <li>How must $\beta$ change with $t$, to make $m_t$ the plain average?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $m_t = (1 - \beta)\sum_{k=0}^{t-1}\beta^kg_{t-k}$. So the mean is $(1 - \beta^t)\mu$, and the variance is $(1 - \beta)^2\sigma^2\frac{1 - \beta^{2t}}{1 - \beta^2} = \sigma^2\,\frac{1 - \beta}{1 + \beta}\,(1 - \beta^{2t})$. Adam divides by $1 - \beta^t$ to repair the mean.</p>
+    <p><b>b.</b> $\frac{1 + \beta}{1 - \beta}$, so 19, 199 and 1,999.</p>
+    <p><b>c.</b> Only in distribution. $m_t$ is distributed like $(1 - \beta)\sum_{k<t}\beta^kg_{k+1}$, where the order of the $g$ has been reversed. This sum converges almost surely, because $\sum_k\beta^k\,\E|g_{k+1}|$ is finite. But $m_t$ itself doesn’t settle. The step $m_{t+1} - m_t = (1 - \beta)(g_{t+1} - m_t)$ never becomes small. It would be a mistake to report the last value as if it had converged.</p>
+    <p><b>d.</b> $\beta_t = \frac{t - 1}t$. Then $m_t$ converges almost surely, by the strong law. Averaging the weights of a network at the end of training is based on this.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. Better than its members <span>in practice</span></h4>
+  <p>$M$ models give the predictions $f_1, \dots, f_M$ for a target $y$. Let $\bar f$ be their average.</p>
+  <ol>
+    <li>Show that $(\bar f - y)^2 = \frac1M\sum_i(f_i - y)^2 - \frac1M\sum_i(f_i - \bar f)^2$. What does this say about ensembles?</li>
+    <li>Now let the models give probabilities $p_i(k)$ to the classes $k$, and take the loss $-\log p_i(y)$. Show that the average of the probabilities has at most the average loss.</li>
+    <li>Show the same if you average the logits in place of the probabilities.</li>
+    <li>Does it work if you average the weights of the networks?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part a, let $X$ be one of the $f_i$, chosen at random. For part c, averaging the logits gives $q(k) = \frac1c\prod_ip_i(k)^{1/M}$. How large is $c$?</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> This is $\E[(X - y)^2] = \Var(X) + (\E[X] - y)^2$ for a random $X$ among the $f_i$. The ensemble is better than its average member by exactly the variance of the members.<a class="cite" href="#ref-23">[23]</a> So an ensemble needs members that are good and that disagree.</p>
+    <p><b>b.</b> $-\log$ is convex, so $-\log\big(\frac1M\sum_ip_i(y)\big) \le \frac1M\sum_i-\log p_i(y)$, by Jensen.</p>
+    <p><b>c.</b> The loss of $q$ is $\frac1M\sum_i-\log p_i(y) + \log c$, where $c = \sum_k\prod_ip_i(k)^{1/M}$. A geometric mean is at most the arithmetic mean, so $c \le \sum_k\frac1M\sum_ip_i(k) = 1$, and $\log c \le 0$.</p>
+    <p><b>d.</b> Nothing guarantees it. The loss is convex in the prediction, but not in the weights. And all of this only compares with the average member. The best member can still be better than the ensemble.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. Soft labels <span>in practice</span></h4>
+  <p>For an input $X$ the class $Y$ is random, with the probabilities $p(k \mid X)$. A student gives the probabilities $q(k \mid X)$ and is trained with $\ell = -\log q(Y \mid X)$. A teacher knows the true $p$. So one could also train with $\tilde\ell = -\sum_kp(k \mid X)\log q(k \mid X)$.</p>
+  <ol>
+    <li>Show that $\tilde\ell = \E[\ell \mid X]$. What follows for the mean and the variance of the two losses, and of their gradients?</li>
+    <li>There are two classes, and for some input both are equally likely. The student says 0.7 and 0.3. Find the standard deviation of $\ell$ and of $\tilde\ell$ for this input.</li>
+    <li>Real teachers are wrong now and then. When does it still pay to use one?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Given $X$, $\ell$ is $-\log q(k \mid X)$ with probability $p(k \mid X)$. So $\tilde\ell$ is its conditional mean. By the tower property both losses have the same mean, and by the law of total variance $\Var(\ell) = \Var(\tilde\ell) + \E[\Var(\ell \mid X)]$. The gradients are linear in the labels, so the same is true for them. The student climbs down the same hill, with less noise.</p>
+    <p><b>b.</b> $\ell$ is 0.36 or 1.20, each half of the time, so its standard deviation is $\frac12\log\frac{0.7}{0.3} = 0.42$. For $\tilde\ell$ it is 0. The label was a coin flip, and the teacher has removed it.</p>
+    <p><b>c.</b> A wrong teacher shifts the mean of the loss by an amount that doesn’t shrink with the data. The noise that it removes shrinks like $\frac1{\sqrt n}$ anyway. So it pays if data are scarce and the teacher is good. This is one of the explanations for why distillation works.<a class="cite" href="#ref-24">[24]</a></p>
+    <p>Replacing an estimate by its conditional expectation never makes it worse. In statistics this is the theorem of Rao and Blackwell.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. The slowest one percent <span>in practice</span></h4>
+  <p>You have measured the response times of 10,000 requests, and you report the 99th percentile. How precise is that? Assume only that the requests are independent and that the distribution is continuous. Let $q$ be the true 99th percentile, and $N$ the number of requests that were faster than $q$.</p>
+  <ol>
+    <li>How is $N$ distributed?</li>
+    <li>Show that $X_{(j)} \le q < X_{(k)}$ is the same as $j \le N < k$. Which two order statistics hold $q$ between them with probability 95%?</li>
+    <li>You only have 200 requests. Can you give an upper limit for $q$ with probability 95%?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Binomial with $n = 10{,}000$ and $p = 0.99$, with mean 9,900 and standard deviation $\sqrt{99} = 9.95$. The distribution of the response times doesn’t matter at all.</p>
+    <p><b>b.</b> The $j$-th smallest is at most $q$ if at least $j$ requests were faster. So $q$ lies between number 9,880 and number 9,920 of the sorted list with probability 95.6%. Read off the two numbers, and you have an honest interval, without any formula for the distribution.</p>
+    <p><b>c.</b> No. Even the largest of 200 is above $q$ only with probability $1 - 0.99^{200} = 87\%$. You need 299 requests before even the maximum is a limit that you can trust at 95%.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. One step back <span>in practice</span></h4>
+  <p>A diffusion model starts from data $x_0$ and adds noise in steps, $x_t = \sqrt{1 - \beta_t}\,x_{t-1} + \sqrt{\beta_t}\,\varepsilon_t$ with independent standard normal $\varepsilon_t$. Let $\alpha_t = 1 - \beta_t$ and $\bar\alpha_t = \alpha_1\alpha_2 \cdots \alpha_t$.<a class="cite" href="#ref-8">[8]</a></p>
+  <ol>
+    <li>Show that $x_t = \sqrt{\bar\alpha_t}\,x_0 + \sqrt{1 - \bar\alpha_t}\,\varepsilon$ with a standard normal $\varepsilon$.</li>
+    <li>Suppose that you know $x_t$ and $x_0$. Show that $x_{t-1}$ is normal, with variance $\frac{1 - \bar\alpha_{t-1}}{1 - \bar\alpha_t}\beta_t$ and mean $\frac{\sqrt{\bar\alpha_{t-1}}\,\beta_t}{1 - \bar\alpha_t}\,x_0 + \frac{\sqrt{\alpha_t}\,(1 - \bar\alpha_{t-1})}{1 - \bar\alpha_t}\,x_t$.</li>
+    <li>When you generate a picture, you don’t know $x_0$. What is $\E[x_{t-1} \mid x_t]$ then? Why is it enough to train a network to guess the noise $\varepsilon$, with the squared error?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part b, given $x_0$ the pair $(x_{t-1}, x_t)$ is jointly normal. Use the theorem on conditioning.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> By induction, $x_t = \sqrt{\alpha_t\bar\alpha_{t-1}}\,x_0$ plus two independent normal parts with the variances $\alpha_t(1 - \bar\alpha_{t-1})$ and $1 - \alpha_t$. These add up to $1 - \bar\alpha_t$.</p>
+    <p><b>b.</b> Given $x_0$, let $v = 1 - \bar\alpha_{t-1}$. This is the variance of $x_{t-1}$. The covariance with $x_t$ is $\sqrt{\alpha_t}\,v$, and the variance of $x_t$ is $1 - \bar\alpha_t$. So $K = \frac{\sqrt{\alpha_t}\,v}{1 - \bar\alpha_t}$. The new variance is $v - K\sqrt{\alpha_t}\,v = v\,\frac{1 - \bar\alpha_t - \alpha_t(1 - \bar\alpha_{t-1})}{1 - \bar\alpha_t} = v\,\frac{1 - \alpha_t}{1 - \bar\alpha_t}$. The new mean is $\sqrt{\bar\alpha_{t-1}}\,x_0 + K(x_t - \sqrt{\bar\alpha_t}\,x_0)$. The coefficient of $x_0$ is $\sqrt{\bar\alpha_{t-1}}\big(1 - \frac{\alpha_tv}{1 - \bar\alpha_t}\big) = \sqrt{\bar\alpha_{t-1}}\,\frac{\beta_t}{1 - \bar\alpha_t}$.</p>
+    <p><b>c.</b> By the tower property, take the average of the mean in part b over what $x_0$ may be, given $x_t$. It is linear in $x_0$, so it is the same formula with $\E[x_0 \mid x_t]$ in place of $x_0$. By part a, $x_0 = (x_t - \sqrt{1 - \bar\alpha_t}\,\varepsilon)/\sqrt{\bar\alpha_t}$. So all you need is $\E[\varepsilon \mid x_t]$, and that is exactly what a network learns if it guesses $\varepsilon$ from $x_t$ with the squared error.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. Gradients without backpropagation <span>in practice</span></h4>
+  <p>Let $f$ be a function on $\R^d$ that doesn’t grow too fast. It may have jumps. Let $F(\theta) = \E[f(\theta + \sigma Z)]$ with a standard normal vector $Z$.</p>
+  <ol>
+    <li>Show that $\nabla F(\theta) = \frac1\sigma\,\E[f(\theta + \sigma Z)\,Z]$. So you can estimate the gradient just by trying things out.<a class="cite" href="#ref-25">[25]</a></li>
+    <li>Conclude that $\E[g(Z)\,Z] = \E[\nabla g(Z)]$ if $g$ is smooth and its derivatives are bounded. This is <b>Stein’s identity</b>.<a class="cite" href="#ref-26">[26]</a></li>
+    <li>In practice one takes $\frac{1}{2\sigma}\big(f(\theta + \sigma Z) - f(\theta - \sigma Z)\big)Z$. Why is the mean the same, and what is gained?</li>
+    <li>Let $f(x) = a\T x$, whose gradient is $a$. Show that a single estimate $\frac1\sigma f(\sigma Z)Z = (a\T Z)Z$ has the mean squared length $(d + 2)\norm a^2$. What does this mean for a model with a million weights?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $F(\theta) = \int f(u)\,\varphi_\sigma(u - \theta)\,du$. The parameter now only occurs in a smooth function, and the gradient of $\varphi_\sigma(u - \theta)$ with respect to $\theta$ is $\frac{u - \theta}{\sigma^2}\varphi_\sigma(u - \theta)$. With $u = \theta + \sigma z$ this is the claim. A blurred function is smooth, whatever it was before.</p>
+    <p><b>b.</b> For a smooth $f$, the derivative may also be taken inside the average, $\nabla F(\theta) = \E[\nabla f(\theta + \sigma Z)]$. Take $\sigma = 1$, $\theta = 0$ and $f = g$.</p>
+    <p><b>c.</b> $-Z$ is distributed like $Z$, so $-f(\theta - \sigma Z)Z$ has the same mean as $f(\theta + \sigma Z)Z$. The large constant part $f(\theta)$ cancels in the difference. It contributed nothing to the mean, but a lot of noise.</p>
+    <p><b>d.</b> Turn the axes so that $a$ points along the first one. Then $\E[(a\T Z)^2\norm Z^2] = \norm a^2\,\E[Z_1^2(Z_1^2 + \cdots + Z_d^2)] = \norm a^2(3 + d - 1)$. The signal has the squared length $\norm a^2$, so the noise is $d + 1$ times larger. You need about as many trials as there are weights. Backpropagation gives you the whole gradient for the price of a few.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. Far out, on one side</h4>
+  <ol>
+    <li>Show that $P(X - \mu \ge k\sigma) \le \dfrac{1}{1 + k^2}$ for $k > 0$. This is Cantelli’s inequality.</li>
+    <li>Conclude that the median of every distribution is at most one standard deviation away from its mean.</li>
+    <li>You average rewards that contain a few huge outliers. Split the $n$ numbers into $K$ groups of equal size, average each group, and take the median of the $K$ averages. Show that it is wrong by more than $2\sigma\sqrt{K/n}$ with probability at most $2 \cdot 0.8^K$.</li>
+    <li>You want an error bar that fails only once in a million cases. Compare this with the plain average and Chebyshev’s inequality.</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part a, add a number $b \ge 0$ on both sides before you square, and choose the best $b$. For part c, if a coin shows heads with probability $p < \frac12$, a Chernoff bound for at least $\frac K2$ heads in $K$ flips is $(4p(1 - p))^{K/2}$.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> If $X - \mu \ge k\sigma$, then $(X - \mu + b)^2 \ge (k\sigma + b)^2$. By Markov the probability is at most $\frac{\sigma^2 + b^2}{(k\sigma + b)^2}$. For $b = \frac\sigma k$ this is $\frac{1 + 1/k^2}{(k + 1/k)^2} = \frac{1}{1 + k^2}$.</p>
+    <p><b>b.</b> For $k > 1$ the bound is below $\frac12$. So the median can’t be $k$ standard deviations above the mean, and by symmetry not below it either.</p>
+    <p><b>c.</b> The average of one group has the standard deviation $\sigma\sqrt{K/n}$. By part a with $k = 2$, it is too high by more than twice that with probability at most $\frac15$. The median is only too high if at least half of the groups are. By the Chernoff bound this has a probability of at most $(4 \cdot \frac15 \cdot \frac45)^{K/2} = 0.8^K$. The same is true for “too low”. (To get the bound in the hint, minimise $e^{-tK/2}(1 - p + pe^t)^K$. The best $t$ has $e^t = \frac{1 - p}p$.)</p>
+    <p><b>d.</b> $2 \cdot 0.8^K \le 10^{-6}$ needs $K = 66$, and the error bar is $16\,\sigma/\sqrt n$. Chebyshev promises for the plain average only $1000\,\sigma/\sqrt n$, and there are distributions for which that is nearly the truth. This <b>median of means</b> behaves as if the data were normal, although only the variance is finite.<a class="cite" href="#ref-27">[27]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. Every shard once <span>in practice</span></h4>
+  <p>A data loader picks one of $n$ shards at random, again and again, with replacement. Let $T$ be the number of draws until every shard has been seen. Put $m = n\log n + cn$.</p>
+  <ol>
+    <li>Show that $P(T \le m) = \sum_{j=0}^n(-1)^j\binom nj\big(1 - \frac jn\big)^m$.</li>
+    <li>What is the limit of each term for $n \to \infty$? Use dominated convergence to show that $P(T \le m) \to e^{-e^{-c}}$.<a class="cite" href="#ref-28">[28]</a></li>
+    <li>For $n = 10{,}000$ shards, how many draws make sure with probability 99% that all have been seen?</li>
+  </ol>
+  <details><summary>Hint</summary><p>A sum is an average too, or an integral. The “guard” now has to be a series with a finite sum.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let $N$ be the number of shards that are still missing after $m$ draws. Then $\sum_j(-1)^j\binom Nj = (1 - 1)^N$ is 1 if $N = 0$, and 0 otherwise. Take the average. $\binom Nj$ counts the sets of $j$ missing shards, and each of the $\binom nj$ sets is missing with probability $(1 - \frac jn)^m$.</p>
+    <p><b>b.</b> For fixed $j$, $\binom nj \approx \frac{n^j}{j!}$ and $(1 - \frac jn)^m \approx e^{-jm/n} = n^{-j}e^{-cj}$. So the term tends to $\frac{(-e^{-c})^j}{j!}$. In size it is never larger than $\frac{n^j}{j!}e^{-jm/n} = \frac{e^{-cj}}{j!}$, and these numbers have a finite sum. So the limit may be taken term by term, and the sum of the limits is $e^{-e^{-c}}$. It is the Gumbel distribution. Waiting for the last shard is waiting for the largest of $n$ nearly independent waiting times.</p>
+    <p><b>c.</b> $e^{-e^{-c}} = 0.99$ gives $c = 4.6$, so $m = 10{,}000\,(9.21 + 4.60) \approx 138{,}000$. That is 14 times as many as with shuffling.</p>
+  </details>
+</div>
+<h3>Tough</h3>
+<p>Take your time with these. Several are small versions of results from research papers.</p>
+
+<div class="problem">
+  <h4>17. The bell by swapping</h4>
+  <p>Here is a proof of the central limit theorem without characteristic functions. The idea is Lindeberg’s.<a class="cite" href="#ref-29">[29]</a> Let $X_1, X_2, \dots$ be independent with mean 0, variance 1 and $\E|X_i|^3 \le \rho$, and let $Z_1, Z_2, \dots$ be independent standard normal numbers. Let $S_n = \frac{1}{\sqrt n}\sum_iX_i$, and let $g$ be a function whose third derivative is never larger than $C$ in size.</p>
+  <ol>
+    <li>Let $W$ be independent of $X_1$ and $Z_1$. Show that $\E[g(W + \frac{X_1}{\sqrt n})]$ and $\E[g(W + \frac{Z_1}{\sqrt n})]$ differ by at most $\frac{C(\rho + 1.6)}{6\,n^{3/2}}$.</li>
+    <li>Replace the $X_i$ by the $Z_i$, one at a time. Conclude that $\big|\E[g(S_n)] - \E[g(Z)]\big| \le \frac{C(\rho + 1.6)}{6\sqrt n}$.</li>
+    <li>Must all $X_i$ have the same distribution? And what if you look at $F(X_1, \dots, X_n)$ for some other smooth function $F$, and not at a sum?</li>
+    <li>Squeeze the indicator of $(-\infty, x]$ between two smooth ramps of width $\delta$. Which speed of convergence do you get for $P(S_n \le x)$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> By Taylor $g(W + h) = g(W) + g'(W)h + \frac12g''(W)h^2 + r$ with $|r| \le \frac C6|h|^3$. Put in $h = X_1/\sqrt n$ and $h = Z_1/\sqrt n$ and take averages. Both $h$ are independent of $W$ and have the same mean and the same variance, so the first three terms agree. The two remainders are at most $\frac{C\rho}{6n^{3/2}}$ and $\frac{C\,\E|Z|^3}{6n^{3/2}}$, and $\E|Z|^3 = 2\sqrt{2/\pi} < 1.6$.</p>
+    <p><b>b.</b> After $k$ swaps the sum is $\frac{1}{\sqrt n}(Z_1 + \cdots + Z_k + X_{k+1} + \cdots + X_n)$. One swap changes a single term, and the rest is $W$. There are $n$ swaps, and at the end stands a standard normal number.</p>
+    <p><b>c.</b> No. Only their means and variances were used, and these may be different for every $i$. For a general $F$ the same steps work, as long as no single variable has much influence, that is, if the third derivatives of $F$ in each direction are small. Then the distribution of $F(X_1, \dots, X_n)$ hardly depends on that of the $X_i$. This is called <b>universality</b>. It explains why the singular values of a large random matrix look the same for every kind of noise.</p>
+    <p><b>d.</b> A ramp of width $\delta$ has a third derivative of the size $\delta^{-3}$. It moves the probability by at most about $\delta$, because the density of the bell is bounded. So the total error is about $\delta + \frac{1}{\delta^3\sqrt n}$, and this is smallest for $\delta = n^{-1/8}$. The true speed is $n^{-1/2}$, by Berry and Esseen. Averages of smooth functions converge fast, and here they do have the speed $n^{-1/2}$. Probabilities of sharp events are harder.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. What a wide network knows at the start <span>in practice</span></h4>
+  <p>A network with one hidden layer computes $f(x) = \frac{1}{\sqrt m}\sum_{j=1}^ma_j\max(0, w_j\T x)$. At the start, all $a_j$ and all entries of the $w_j$ are independent standard normal numbers.</p>
+  <ol>
+    <li>Show that for $m \to \infty$ the pair $\big(f(x), f(x')\big)$ tends to a normal vector. What is its covariance?</li>
+    <li>Let $x$ and $x'$ be unit vectors with the angle $\theta$ between them, and let $u = w\T x$ and $u' = w\T x'$. Show that $P(u > 0, u' > 0) = \frac{\pi - \theta}{2\pi}$.</li>
+    <li>Let $\rho = \cos\theta$ and $k(\rho) = \E[\max(0, u)\max(0, u')]$. Show that $k'(\rho)$ is the probability from part b, and conclude that $k(\rho) = \frac{1}{2\pi}\big(\sqrt{1 - \rho^2} + (\pi - \arccos\rho)\rho\big)$.<a class="cite" href="#ref-30">[30]</a></li>
+    <li>In a deep network every layer does the same again. With the right scaling, the correlation $\rho$ of two inputs becomes $2k(\rho)$ in the next layer. What happens to two orthogonal inputs in 50 layers?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part c, write $u' = \rho u + \sqrt{1 - \rho^2}\,v$ with $v$ independent of $u$. Differentiate $\E[F(u)G(u')]$ with respect to $\rho$ for smooth $F$ and $G$, and use Stein’s identity from Problem 14 twice.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The vector $\big(f(x), f(x')\big)$ is $\frac{1}{\sqrt m}$ times a sum of $m$ independent vectors with the same distribution. Their mean is 0, because $a_j$ has the mean 0 and is independent of $w_j$. By the central limit theorem for vectors the limit is normal, with the covariance $\E[\max(0, w\T x)\max(0, w\T x')]$. The same is true for any number of inputs. So before training, a very wide network is a Gaussian process, as in Figure 5. This was found by Neal,<a class="cite" href="#ref-31">[31]</a> and it is also true for deep networks.<a class="cite" href="#ref-32">[32]</a><a class="cite" href="#ref-33">[33]</a></p>
+    <p><b>b.</b> Only the shadow of $w$ on the plane of $x$ and $x'$ counts, and its direction is uniform. $u > 0$ and $u' > 0$ are two half-planes, and they overlap in a wedge with the angle $\pi - \theta$.</p>
+    <p><b>c.</b> The derivative is $\E\big[F(u)\,G'(u')\,(u - \frac{\rho}{\sqrt{1 - \rho^2}}v)\big]$. By Stein’s identity in $u$, $\E[F(u)G'(u')u] = \E[F'(u)G'(u')] + \rho\,\E[F(u)G''(u')]$. In $v$, $\E[F(u)G'(u')v] = \sqrt{1 - \rho^2}\,\E[F(u)G''(u')]$. The terms with $G''$ cancel, and $\E[F'(u)G'(u')]$ is left. The ReLU is a limit of smooth functions, and its derivative is the indicator of $u > 0$. So $k'(\rho) = \frac{\pi - \arccos\rho}{2\pi}$. For $\rho = -1$, $u$ and $u'$ are never both positive, so $k(-1) = 0$. The formula has this value and this derivative.</p>
+    <p><b>d.</b></p>
+    <pre class="code"><code>def layer(rho):
+    return (np.sqrt(1 - rho**2) + (np.pi - np.arccos(rho)) * rho) / np.pi
+
+rho, seen = 0.0, []
+for _ in range(50):
+    rho = min(layer(rho), 1.0)
+    seen.append(rho)
+np.round([seen[0], seen[4], seen[9], seen[49]], 3)     # [0.318, 0.736, 0.872, 0.988]</code></pre>
+    <p>After ten layers the correlation is 0.87, and after fifty it is 0.99. Close to 1, $1 - \rho$ shrinks like $\frac{9\pi^2}{2L^2}$ with the depth $L$. So a deep plain network forgets the direction of its input before it has learned anything. All inputs look alike at the output. That is one of the reasons why such networks are hard to train, and why residual connections help.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. Weights that die out <span>in practice</span></h4>
+  <p>You want to know how good a new policy $Q$ is, but all you have are logs of an old policy $P$. An episode has $T$ steps. To keep it simple, each step is an independent choice between two actions, with the probabilities 0.5 and 0.5 under $P$, and 0.6 and 0.4 under $Q$. The weight of an episode is $L_T = \frac{dQ}{dP}$, a product of $T$ ratios.</p>
+  <ol>
+    <li>Show that $\E_P[L_T] = 1$ and $\E_P[L_T^2] = 1.04^T$.</li>
+    <li>The <b>effective sample size</b> of $n$ weighted episodes is $n\,\E[L_T]^2/\E[L_T^2]$. How large is it for $T = 100$ and for $T = 1{,}000$?</li>
+    <li>How large is a typical weight for $T = 1{,}000$?</li>
+    <li>Simulate 100,000 episodes with $T = 1{,}000$. The average of the weights should be 1. What do you see?</li>
+    <li>What can you do about it?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> One ratio is 1.2 or 0.8, each with probability $\frac12$. Its mean is 1 and its mean square is $\frac12(1.44 + 0.64) = 1.04$. The steps are independent, so multiply.</p>
+    <p><b>b.</b> $n/1.04^{100} = n/50$, and $n/1.04^{1000} = n/10^{17}$. In the second case, all the episodes in the world together aren’t worth a single one.</p>
+    <p><b>c.</b> By the strong law $\frac1T\log L_T \to \frac12\log1.2 + \frac12\log0.8 = -0.0204$. So a typical weight is about $e^{-20.4} = 1.4 \cdot 10^{-9}$.</p>
+    <p><b>d.</b></p>
+    <pre class="code"><code>rng = np.random.default_rng(0)
+ones = rng.binomial(1000, 0.5, size=100_000)     # how often it was the first action
+L = 1.2 ** ones * 0.8 ** (1000 - ones)
+L.mean().round(3), (L.max() / L.sum()).round(2)  # (0.356, 0.93)</code></pre>
+    <p>The average is 0.36 in place of 1, and 93% of it comes from a single episode out of 100,000. With other seeds it is anything between 0.04 and 0.4. The theorem is still true. The missing part sits in episodes with about 600 first actions, as $Q$ would produce them, and under $P$ these come up once in several billions. The estimate gives no warning, because the variance that you compute from the sample is far too small as well.</p>
+    <p><b>e.</b> Weight every reward only with the steps before it. Cut off large weights, and accept a bias. Look for methods that don’t need the product over all steps.<a class="cite" href="#ref-34">[34]</a> Above all, keep $Q$ close to $P$. Here half of the sample is lost after only 17 steps. PPO looks at the ratio of a single step and stops pushing when it leaves a small interval around 1.<a class="cite" href="#ref-35">[35]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Stop as soon as you can <span>in practice</span></h4>
+  <p>Data come in one by one, independent, with the density $p$ under $P$ and $q$ under $Q$. Let $L_n = \prod_{i \le n}\frac{q(X_i)}{p(X_i)}$, and let $B < 1 < A$. Stop as soon as $L_n \ge A$, and decide for $Q$, or as soon as $L_n \le B$, and decide for $P$. This is Wald’s sequential test.<a class="cite" href="#ref-36">[36]</a> Let $N$ be the time at which you stop.</p>
+  <ol>
+    <li>Show: if $P$ is true, you decide for $Q$ with probability at most $\frac1A$. If $Q$ is true, you decide for $P$ with probability at most $B$.</li>
+    <li>Let $D = \E_Q[\log\frac{q(X)}{p(X)}]$. Show that $\E_Q[N] = \E_Q[\log L_N]/D$, if $\E_Q[N]$ is finite.</li>
+    <li>Is a coin fair, or does it show heads with probability 0.6? You allow errors of 5% on both sides. How many flips do you need on average? (With a fixed number of flips you need 268.)</li>
+    <li>Somebody else flips a fair coin, computes the usual p-value after every flip, and stops as soon as it is below 5%. What goes wrong there, and why not in part a?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part a, change the measure: $P(E) = \E_Q[\mathbf 1_E/L_n]$ for every event $E$ about the first $n$ data.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let $E_n$ be the event that you stop at time $n$ with $L_n \ge A$. Then $P(E_n) = \E_Q[\mathbf 1_{E_n}/L_n] \le \frac1AQ(E_n)$. Add up over all $n$. In the same way, the probability under $Q$ of stopping with $L_n \le B$ is a sum of terms $\E_P[L_n\mathbf 1] \le B \cdot P(\dots)$.</p>
+    <p><b>b.</b> Under $Q$, $\log L_n$ is a sum of independent terms with the mean $D$, and $N$ is a stopping time. This is Wald’s equation.</p>
+    <p><b>c.</b> Take $A = 19$ and $B = \frac1{19}$, the ratio of 95% and 5%. When the test stops under $Q$, $\log L_N$ is about $\log19$ in 95% of all cases and $-\log19$ in 5%, if you ignore that it jumps a little too far. So its mean is about $0.9 \cdot 2.94 = 2.65$. With $D = 0.6\log1.2 + 0.4\log0.8 = 0.0201$, this gives $\E_Q[N] \approx 132$. A simulation gives 138, and 135 if the coin is fair. That is half of what the fixed test needs. Clear cases are decided early.</p>
+    <p><b>d.</b> A p-value is right for a fixed $n$. If you may choose $n$ after looking, you will find a small one sooner or later. If you start to look after 10 flips, it has happened to 28% of all fair coins after 100 flips, and to 46% after 1,000. In part a, all times have been added up. The probability that $L_n \ge A$ happens at any time at all is at most $\frac1A$. So a likelihood ratio may be watched as long as you like. Tests that can be stopped at any time are built on this.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. When one number outweighs the rest <span>in practice</span></h4>
+  <p>Let $X$ be symmetric around 0, with $P(|X| > x) = x^{-\alpha}$ for $x \ge 1$, where $0 < \alpha < 2$. Its variance is infinite. For every such $\alpha$ and every $c > 0$ there is a distribution with the characteristic function $e^{-c|t|^\alpha}$. It is called <b>stable</b>.</p>
+  <ol>
+    <li>Show that $1 - \psi_X(t) = |t|^\alpha\displaystyle\int_{|t|}^\infty(1 - \cos u)\,\alpha u^{-\alpha-1}\,du$.</li>
+    <li>Show that the sum of $n$ independent copies, divided by $n^{1/\alpha}$, converges in distribution to a stable variable. Which one do you know?</li>
+    <li>How fast does the error of an average shrink for $\alpha = 1.5$? How much data do you need to halve it? And for $\alpha < 1$?</li>
+    <li>Compare the sum with its largest term. What does this mean for training with gradients like these, and what does clipping do?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> By symmetry $\psi_X(t) = \E[\cos tX]$, and $|X|$ has the density $\alpha x^{-\alpha-1}$ for $x \ge 1$. So $1 - \psi_X(t) = \int_1^\infty(1 - \cos tx)\,\alpha x^{-\alpha-1}\,dx$. Substitute $u = |t|x$.</p>
+    <p><b>b.</b> For $t \to 0$ the integral tends to $c = \int_0^\infty(1 - \cos u)\,\alpha u^{-\alpha-1}\,du$. It is finite, because $1 - \cos u$ is at most $\frac{u^2}2$ near 0 and at most 2 far out. So $n\big(1 - \psi_X(t/n^{1/\alpha})\big) \to c\,|t|^\alpha$, and as in the proof of the central limit theorem, $\psi_X(t/n^{1/\alpha})^n \to e^{-c|t|^\alpha}$. For $\alpha = 1$, $c = \frac\pi2$, and the limit is a Cauchy variable, stretched by $\frac\pi2$.</p>
+    <p><b>c.</b> The average is $n^{1/\alpha - 1}$ times something that settles down in distribution. For $\alpha = 1.5$ this factor is $n^{-1/3}$. To halve the error you need eight times the data, not four times. For $\alpha < 1$ the exponent is positive. Then the average gets worse, the more data you have.</p>
+    <p><b>d.</b> By the theorem on extremes, the largest $|X_i|$ is of the size $n^{1/\alpha}$ too. So a single term is about as large as the whole sum. Training would consist of long quiet times and rare violent jumps. Some measurements of gradient noise have found tails like these,<a class="cite" href="#ref-37">[37]</a> and others find a bell as soon as the batches are large.<a class="cite" href="#ref-38">[38]</a> Clipping the gradients at a fixed length makes the variance finite, and the bell comes back. The price is a bias, because the mean of a clipped gradient is not the gradient.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. A likelihood that runs away <span>in practice</span></h4>
+  <p>The values in a picture are whole numbers from 0 to 255. You train a density model $p$, for example a flow, such that the average of $\log p(x)$ over the data becomes as large as possible.</p>
+  <ol>
+    <li>Show that this average can be made as large as you like, by a model that has learned nothing. What has gone wrong, in the language of the last section?</li>
+    <li>Now add an independent uniform number between 0 and 1 to every value, and train on $x + U$. Show that $\E[\log p(x + U)] \le \log P(x)$, where $P(x)$ is the probability that the model gives to the unit cube at $x$. Why can’t the likelihood run away any more?</li>
+    <li>When are the two sides equal?</li>
+    <li>A flow that was trained like this reports 3.1 bits per value. What does that say about compression?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For each value put a narrow bell with standard deviation $s$ around each of the 256 possible numbers. The density at every one of them is at least $\frac{1}{256\,s\sqrt{2\pi}}$, and this tends to infinity for $s \to 0$. The data are discrete. All their probability lies on a set of volume 0, so the distribution has no density. The model chases something that doesn’t exist.</p>
+    <p><b>b.</b> $P(x) = \E[p(x + U)]$, because $U$ is uniform on the unit cube. By Jensen $\E[\log p(x + U)] \le \log\E[p(x + U)] = \log P(x)$. The cubes don’t overlap, so the $P(x)$ add up to at most 1, and $\log P(x) \le 0$.</p>
+    <p><b>c.</b> If $p$ is constant on every cube that occurs.</p>
+    <p><b>d.</b> $3.1$ is an average of $-\log_2p(x + U)$, so the average of $-\log_2P(x)$ is at most 3.1 bits per value. This is the length of a code for whole pictures without any loss, as you will see in <a href="../information-theory/">Information theory</a>. So with this model you could store pictures with 3.1 bits per value in place of 8, or fewer. And you may compare the number with models that predict whole numbers directly.<a class="cite" href="#ref-39">[39]</a> The noise isn’t a trick to make training easier. It is a blur that gives the data a density.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. The logarithm of an average <span>in practice</span></h4>
+  <p>In a model with hidden variables, the likelihood of a picture is an average, $\E[W]$ with some $W > 0$. You draw $k$ independent copies of $W$ and report $\log\big(\frac1k\sum_iW_i\big)$. Let $\mathcal L_k$ be the mean of what you report.</p>
+  <ol>
+    <li>Show that $\mathcal L_1 \le \mathcal L_2 \le \mathcal L_3 \le \cdots \le \log\E[W]$.<a class="cite" href="#ref-40">[40]</a></li>
+    <li>Show that for large $k$ the gap is about $\dfrac{\Var(W)}{2k\,\E[W]^2}$.</li>
+    <li>Let $W = e^{\sigma Z - \sigma^2/2}$ with a standard normal $Z$, so that $\E[W] = 1$. Find the gap with a computer for $\sigma = 5$ and $k = 1$, 1,000 and 5,000. Does part b help?</li>
+    <li>One paper reports its likelihoods with $k = 5{,}000$, another one with $k = 100$. What can you say?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part a: the average of $k + 1$ numbers is also the average of its $k + 1$ averages of $k$ numbers, where one number is left out each time.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let $A_j$ be the average of $W_1, \dots, W_{k+1}$ without $W_j$. The average of all $k + 1$ numbers is $\frac{1}{k+1}\sum_jA_j$. By Jensen its logarithm is at least $\frac{1}{k+1}\sum_j\log A_j$, and each $\log A_j$ has the mean $\mathcal L_k$. The last inequality is Jensen again. $\mathcal L_1 = \E[\log W]$ is the evidence lower bound, or ELBO.</p>
+    <p><b>b.</b> The average of $k$ copies has the relative variance $\frac{\Var(W)}{k\,\E[W]^2}$, and the logarithm loses half of it.</p>
+    <p><b>c.</b></p>
+    <pre class="code"><code>rng = np.random.default_rng(0)
+
+def gap(k, runs=2000):
+    w = 5 * rng.normal(size=(runs, k)) - 12.5              # log W
+    top = w.max(axis=1, keepdims=True)                     # so that nothing overflows
+    return -np.mean(top[:, 0] + np.log(np.mean(np.exp(w - top), axis=1)))
+
+[round(gap(k), 1) for k in (1, 1000, 5000)]                # [12.6, 2.5, 1.7]</code></pre>
+    <p>Part b predicts a gap of 36 million for $k = 1{,}000$, so it is of no use here. It assumes that the average has nearly settled. But with $\sigma = 5$ the variance of $W$ is $e^{25}$, and the average is carried by its few largest terms. Then the gap closes very slowly.</p>
+    <p><b>d.</b> The second model looks worse than it is, perhaps by more than a nat. Even with the same $k$ the comparison isn’t quite fair, because the gap depends on the model. Whenever you see the logarithm of an estimated average, remember that it is too low.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. The paradox of the great circle</h4>
+  <p>A point is chosen at random on a globe, so that equal areas are equally likely. You learn that it lies on a certain great circle. Where on this circle?<a class="cite" href="#ref-41">[41]</a></p>
+  <ol>
+    <li>Describe the point by its longitude $\lambda$ and its latitude $\beta$. Find the joint density.</li>
+    <li>You learn that $\lambda = 0$, so the point is on the meridian of Greenwich. How is the latitude distributed? How likely is it that the point is within 30° of the equator?</li>
+    <li>You learn that $\beta = 0$, so the point is on the equator. How is the longitude distributed?</li>
+    <li>But the equator is a great circle like any other. You could turn the globe until it becomes a meridian. Who is right?</li>
+    <li>Somebody tells you that two continuous measurements $X$ and $Y$ “are equal”. What do you have to ask before you can compute with it?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The area of a small patch is $\cos\beta\,d\beta\,d\lambda$, and the whole globe has the area $4\pi$. So the density is $\frac{\cos\beta}{4\pi}$.</p>
+    <p><b>b.</b> The density is a product, so the latitude is independent of the longitude. It has the density $\frac12\cos\beta$, whatever $\lambda$ is. The probability of being within 30° of the equator is $\sin30^\circ = \frac12$, although this is only a third of the way from pole to pole.</p>
+    <p><b>c.</b> Uniformly.</p>
+    <p><b>d.</b> Both are. In part b, “$\lambda = 0$” stands for a thin wedge between two meridians. It is wide at the equator and vanishes at the poles. In part c, “$\beta = 0$” stands for a thin belt with the same width everywhere. Both shrink to a great circle, but the points in them are spread along it in different ways. The circle itself has probability 0, and it doesn’t determine anything. What counts is the <span class="nb">σ-algebra</span>, that is, which other answers you could have got. In part b these were all the longitudes, and in part c all the latitudes.</p>
+    <p><b>e.</b> How they were compared. If a sensor says that $|X - Y|$ is below a small $\varepsilon$, you are in a belt around the diagonal. If it says that $X/Y$ is within $\varepsilon$ of 1, you are in a wedge, and large values of $Y$ count for more, by a factor $|Y|$. In a simulation, always condition on a region with a size and a shape, and never on an equality.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<p>If you want one more book, take Williams. It is short, it proves everything, and it is written with obvious pleasure.<a class="cite" href="#ref-42">[42]</a> Billingsley is the classic with all the details.<a class="cite" href="#ref-17">[17]</a> Durrett is what many graduate courses use, and he gives his book away for free.<a class="cite" href="#ref-43">[43]</a> Tao explains how one could have come up with measure theory.<a class="cite" href="#ref-44">[44]</a> And if you want to see what all this does in high dimensions, read Vershynin.<a class="cite" href="#ref-45">[45]</a></p>
+<ol class="references">
+  <li id="ref-1">G. E. P. Box and M. E. Muller. A Note on the Generation of Random Normal Deviates. The Annals of Mathematical Statistics 29(2), 1958.</li>
+  <li id="ref-2">R. A. Fisher and L. H. C. Tippett. Limiting Forms of the Frequency Distribution of the Largest or Smallest Member of a Sample. Mathematical Proceedings of the Cambridge Philosophical Society 24(2), 1928.</li>
+  <li id="ref-3">B. Gnedenko. Sur la distribution limite du terme maximum d’une série aléatoire. Annals of Mathematics 44(3), 1943.</li>
+  <li id="ref-4">C. C. Heyde. On a Property of the Lognormal Distribution. Journal of the Royal Statistical Society, Series B 25(2), 1963. Stieltjes had found the phenomenon in 1894.</li>
+  <li id="ref-5">H. Cramér and H. Wold. Some Theorems on Distribution Functions. Journal of the London Mathematical Society 11(4), 1936.</li>
+  <li id="ref-6">H. Robbins. An Empirical Bayes Approach to Statistics. Proceedings of the Third Berkeley Symposium on Mathematical Statistics and Probability, 1956. He credits the formula to M. C. K. Tweedie.</li>
+  <li id="ref-7">P. Vincent. A Connection Between Score Matching and Denoising Autoencoders. Neural Computation 23(7), 2011.</li>
+  <li id="ref-8">J. Ho, A. Jain and P. Abbeel. Denoising Diffusion Probabilistic Models. NeurIPS 2020. <a href="https://arxiv.org/abs/2006.11239">arXiv:2006.11239</a></li>
+  <li id="ref-9">A. Wald. On Cumulative Sums of Random Variables. The Annals of Mathematical Statistics 15(3), 1944.</li>
+  <li id="ref-10">J. L. W. V. Jensen. Sur les fonctions convexes et les inégalités entre les valeurs moyennes. Acta Mathematica 30, 1906.</li>
+  <li id="ref-11">H. Chernoff. A Measure of Asymptotic Efficiency for Tests of a Hypothesis Based on the Sum of Observations. The Annals of Mathematical Statistics 23(4), 1952.</li>
+  <li id="ref-12">N. Etemadi. An Elementary Proof of the Strong Law of Large Numbers. Zeitschrift für Wahrscheinlichkeitstheorie und verwandte Gebiete 55, 1981.</li>
+  <li id="ref-13">I. Shevtsova. On the Absolute Constants in the Berry–Esseen Type Inequalities for Identically Distributed Summands. 2011. <a href="https://arxiv.org/abs/1111.6554">arXiv:1111.6554</a>. It has the constant. The theorem is from 1941 and 1942.</li>
+  <li id="ref-14">A. V. Skorokhod. Limit Theorems for Stochastic Processes. Theory of Probability and Its Applications 1(3), 1956.</li>
+  <li id="ref-15">E. Slutsky. Über stochastische Asymptoten und Grenzwerte. Metron 5(3), 1925.</li>
+  <li id="ref-16">G. Vitali. Sul problema della misura dei gruppi di punti di una retta. Gamberini e Parmeggiani, Bologna, 1905.</li>
+  <li id="ref-17">P. Billingsley. Probability and Measure. Third edition, Wiley, 1995.</li>
+  <li id="ref-18">R. Siegmund-Schultze. Henri Lebesgue. In The Princeton Companion to Mathematics, Princeton University Press, 2008. It quotes Lebesgue’s letter to Paul Montel.</li>
+  <li id="ref-19">O. Nikodym. Sur une généralisation des intégrales de M. J. Radon. Fundamenta Mathematicae 15, 1930.</li>
+  <li id="ref-20">J. von Neumann. On Rings of Operators. III. Annals of Mathematics 41(1), 1940.</li>
+  <li id="ref-21">A. N. Kolmogorov. Grundbegriffe der Wahrscheinlichkeitsrechnung. Springer, Berlin, 1933.</li>
+  <li id="ref-22">J. Bergstra and Y. Bengio. <a href="https://jmlr.org/papers/v13/bergstra12a.html">Random Search for Hyper-Parameter Optimization</a>. Journal of Machine Learning Research 13, 2012.</li>
+  <li id="ref-23">A. Krogh and J. Vedelsby. Neural Network Ensembles, Cross Validation, and Active Learning. NeurIPS 1994.</li>
+  <li id="ref-24">A. K. Menon, A. S. Rawat, S. J. Reddi, S. Kim and S. Kumar. Why Distillation Helps: A Statistical Perspective. 2020. <a href="https://arxiv.org/abs/2005.10419">arXiv:2005.10419</a></li>
+  <li id="ref-25">T. Salimans, J. Ho, X. Chen, S. Sidor and I. Sutskever. Evolution Strategies as a Scalable Alternative to Reinforcement Learning. 2017. <a href="https://arxiv.org/abs/1703.03864">arXiv:1703.03864</a></li>
+  <li id="ref-26">C. M. Stein. Estimation of the Mean of a Multivariate Normal Distribution. The Annals of Statistics 9(6), 1981.</li>
+  <li id="ref-27">G. Lugosi and S. Mendelson. Mean Estimation and Regression Under Heavy-Tailed Distributions: A Survey. Foundations of Computational Mathematics 19, 2019. <a href="https://arxiv.org/abs/1906.04280">arXiv:1906.04280</a></li>
+  <li id="ref-28">P. Erdős and A. Rényi. On a Classical Problem of Probability Theory. Magyar Tudományos Akadémia Matematikai Kutató Intézetének Közleményei 6, 1961.</li>
+  <li id="ref-29">J. W. Lindeberg. Eine neue Herleitung des Exponentialgesetzes in der Wahrscheinlichkeitsrechnung. Mathematische Zeitschrift 15, 1922.</li>
+  <li id="ref-30">Y. Cho and L. K. Saul. Kernel Methods for Deep Learning. NeurIPS 2009.</li>
+  <li id="ref-31">R. M. Neal. Bayesian Learning for Neural Networks. Springer, 1996.</li>
+  <li id="ref-32">J. Lee, Y. Bahri, R. Novak, S. S. Schoenholz, J. Pennington and J. Sohl-Dickstein. Deep Neural Networks as Gaussian Processes. ICLR 2018. <a href="https://arxiv.org/abs/1711.00165">arXiv:1711.00165</a></li>
+  <li id="ref-33">A. G. de G. Matthews, M. Rowland, J. Hron, R. E. Turner and Z. Ghahramani. Gaussian Process Behaviour in Wide Deep Neural Networks. ICLR 2018. <a href="https://arxiv.org/abs/1804.11271">arXiv:1804.11271</a></li>
+  <li id="ref-34">Q. Liu, L. Li, Z. Tang and D. Zhou. Breaking the Curse of Horizon: Infinite-Horizon Off-Policy Estimation. NeurIPS 2018. <a href="https://arxiv.org/abs/1810.12429">arXiv:1810.12429</a></li>
+  <li id="ref-35">J. Schulman, F. Wolski, P. Dhariwal, A. Radford and O. Klimov. Proximal Policy Optimization Algorithms. 2017. <a href="https://arxiv.org/abs/1707.06347">arXiv:1707.06347</a></li>
+  <li id="ref-36">A. Wald. Sequential Tests of Statistical Hypotheses. The Annals of Mathematical Statistics 16(2), 1945.</li>
+  <li id="ref-37">U. Şimşekli, L. Sagun and M. Gürbüzbalaban. A Tail-Index Analysis of Stochastic Gradient Noise in Deep Neural Networks. ICML 2019. <a href="https://arxiv.org/abs/1901.06053">arXiv:1901.06053</a></li>
+  <li id="ref-38">A. Panigrahi, R. Somani, N. Goyal and P. Netrapalli. Non-Gaussianity of Stochastic Gradient Noise. 2019. <a href="https://arxiv.org/abs/1910.09626">arXiv:1910.09626</a></li>
+  <li id="ref-39">L. Theis, A. van den Oord and M. Bethge. A Note on the Evaluation of Generative Models. ICLR 2016. <a href="https://arxiv.org/abs/1511.01844">arXiv:1511.01844</a></li>
+  <li id="ref-40">Y. Burda, R. Grosse and R. Salakhutdinov. Importance Weighted Autoencoders. ICLR 2016. <a href="https://arxiv.org/abs/1509.00519">arXiv:1509.00519</a></li>
+  <li id="ref-41">É. Borel. Éléments de la théorie des probabilités. Hermann, Paris, 1909.</li>
+  <li id="ref-42">D. Williams. Probability with Martingales. Cambridge University Press, 1991.</li>
+  <li id="ref-43">R. Durrett. <a href="https://services.math.duke.edu/~rtd/PTE/pte.html">Probability: Theory and Examples</a>. Fifth edition, Cambridge University Press, 2019.</li>
+  <li id="ref-44">T. Tao. An Introduction to Measure Theory. American Mathematical Society, 2011.</li>
+  <li id="ref-45">R. Vershynin. <a href="https://www.math.uci.edu/~rvershyn/papers/HDP-book/HDP-book.html">High-Dimensional Probability</a>. Cambridge University Press, 2018.</li>
+</ol>
