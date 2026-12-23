@@ -24,6 +24,14 @@ export function label(c, text, x, y, align = 'left') {
   c.restore();
 }
 
+/** Plain words on a canvas, for titles, axes and names. Returns their width. */
+export function say(c, text, x, y, { align = 'left', ink = 'ink-3', size = 12, weight = 400, base = 'middle' } = {}) {
+  c.fillStyle = color(ink); c.font = `${weight} ${size}px "IBM Plex Sans", sans-serif`; c.textAlign = align; c.textBaseline = base; c.fillText(text, x, y);
+  return c.measureText(text).width;
+}
+/** A straight line in the present color and width. */
+export function line(c, a, b) { c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke(); }
+
 /** An arrow from one point to another. */
 export function arrow(c, [x0, y0], [x1, y1], ink, { width = 2.25, head = 9 } = {}) {
   const long = Math.hypot(x1 - x0, y1 - y0), a = Math.atan2(y1 - y0, x1 - x0), h = Math.min(head, long * 0.6);

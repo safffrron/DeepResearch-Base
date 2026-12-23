@@ -70,7 +70,7 @@ export const topics = [
     cloud: 0.72,
     hue: ['#7c5ed2', '#9d86f0'],
     chapters: [
-      { slug: 'probability', name: 'Probability', line: 'Events, conditioning, and the distributions that keep turning up.', needs: ['foundations/proofs-and-counting', 'foundations/calculus'] },
+      { slug: 'probability', name: 'Probability', line: 'Events, conditioning, and the distributions that keep turning up.', needs: ['foundations/proofs-and-counting', 'foundations/calculus', 'foundations/multivariable-calculus'] },
       { slug: 'expectation-and-limits', name: 'Expectation, limits and measure', line: 'Why averages settle down, and what probability is underneath.', needs: ['uncertainty/probability', 'foundations/real-analysis', 'foundations/multivariable-calculus'] },
       { slug: 'statistics', name: 'Statistics', line: 'From a sample to a claim, with an honest error bar.', needs: ['uncertainty/expectation-and-limits'] },
       { slug: 'experiments-and-causality', name: 'Experiments and causality', line: 'Telling what caused something from what merely came with it.', needs: ['uncertainty/statistics'] },
