@@ -168,3 +168,20 @@ export function handles(canvas, points) {
     canvas.after(b);
   }
 }
+
+/**
+ * Something that turns when you drag beside the points: onTurn(dx, dy) gets the way in px. Call it after handles(), so
+ * that points come first. `inside(x, y)` says where on the canvas it works, and `name` is for the keyboard.
+ */
+export function turns(canvas, name, inside, onTurn) {
+  let last = null;
+  const where = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  canvas.style.touchAction = 'pan-y'; // sideways it turns, up and down the page still scrolls
+  canvas.addEventListener('pointerdown', (e) => { const p = where(e); if (e.defaultPrevented || !inside(...p)) return; last = p; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', (e) => { const p = where(e); if (last) { onTurn(p[0] - last[0], p[1] - last[1]); last = p; canvas.style.cursor = 'grabbing'; } else if (inside(...p)) canvas.style.cursor ||= 'ew-resize'; else if (canvas.style.cursor === 'ew-resize') canvas.style.cursor = ''; });
+  for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => { if (last) canvas.style.cursor = ''; last = null; });
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'grip'; b.setAttribute('aria-label', `${name}. Use the left and right arrow keys.`);
+  b.addEventListener('keydown', (e) => { const d = { ArrowLeft: -12, ArrowRight: 12 }[e.key]; if (d) { e.preventDefault(); onTurn(d, 0); } });
+  canvas.after(b);
+}

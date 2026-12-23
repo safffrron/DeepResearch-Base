@@ -9,6 +9,7 @@ import { $, $$ } from './kit.js';
 const macros = {
   '\\term': '\\htmlClass{term-#1}{#2}', '\\T': '^{\\mathsf{T}}', '\\norm': '\\lVert #1\\rVert', '\\R': '\\mathbb{R}', '\\C': '\\mathbb{C}', '\\E': '\\mathbb{E}',
   '\\tr': '\\operatorname{tr}', '\\rank': '\\operatorname{rank}', '\\diag': '\\operatorname{diag}', '\\nul': '\\operatorname{null}', '\\spn': '\\operatorname{span}', '\\vc': '\\operatorname{vec}', '\\bm': '\\begin{pmatrix}#1\\end{pmatrix}',
+  '\\pd': '\\frac{\\partial #1}{\\partial #2}', '\\Div': '\\operatorname{div}', '\\curl': '\\operatorname{curl}',
 };
 
 /** Several formulas on one line, with \qquad between them, are set one by one, so that a narrow screen can put them under each other. */

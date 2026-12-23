@@ -1,0 +1,1267 @@
+<p class="lede"><strong>In short</strong> Look closely enough at a smooth function and it becomes a linear one. The matrix of that linear function is the <b>derivative</b>, whatever goes in and comes out: numbers, vectors or whole matrices. Gradients, tangent planes, Newton’s method, the change of variables in an integral and backpropagation are all this one idea, at work in different places. The <b>chain rule</b> says that these matrices get multiplied, and deep learning is affordable because of the order in which we multiply them.</p>
+<p>Every theorem here is proved. Short proofs are in the text and long ones are folded away, so you can read on and come back to them. The figures are meant to be dragged. At the end there are 24 problems, from warm-ups to small pieces of research papers.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../calculus/">Calculus</a>: the mean value theorem, $f(b) - f(a) = f'(\xi)(b - a)$ for some $\xi$ between $a$ and $b$. Taylor’s formula, $f(x + h) = f(x) + f'(x)h + \frac12f''(\xi)h^2$. And the fundamental theorem, $\int_a^bf'(t)\,dt = f(b) - f(a)$.</li>
+      <li>A continuous function on a closed and bounded set has a largest and a smallest value there. It is also uniformly continuous: for every $\varepsilon$ there is one $\delta$ that works at all points of the set.</li>
+      <li>From <a href="../eigenvalues-and-svd/">Eigenvalues and the SVD</a>: a symmetric matrix has real eigenvalues and orthonormal eigenvectors, and it is positive definite if all of them are positive. For the norm of a matrix, $\norm{Ax} \le \norm{A}\,\norm{x}$. The factor by which $A$ changes volumes is $|\det A|$, the product of its singular values.</li>
+      <li>Vectors are columns, $x\T y$ is their dot product, and $\norm{x}$ is the usual length.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="vectors-curves-and-level-sets">Vectors, curves and level sets</h2>
+<p>Before we differentiate anything, here is the geometry it happens in: angles and planes, curves that run through space, and the contour lines of a landscape.</p>
+
+<h3 data-covers="Dot products, angles and orthogonal projections onto a line">The dot product</h3>
+<p>The dot product of two vectors is $x\T u = x_1u_1 + \dots + x_nu_n$. What it measures is best seen through a question. Which multiple of $u \neq 0$ is closest to $x$? The squared distance is a parabola in $t$,</p>
+$$\norm{x - tu}^2 = \norm{x}^2 - 2t\,x\T u + t^2\,\norm{u}^2,$$
+<p>and it is lowest at $t = x\T u/\norm{u}^2$. So the closest point, the <b>projection</b> of $x$ onto the line through $u$, is</p>
+$$p = \frac{x\T u}{\norm{u}^2}\,u.$$
+<p>The rest, $x - p$, is perpendicular to $u$, because $u\T(x - p) = u\T x - x\T u = 0$. The smallest squared distance is $\norm{x}^2 - (x\T u)^2/\norm{u}^2$. It can’t be negative, and that is a famous inequality.</p>
+<div class="statement">
+  <p><b>Theorem (Cauchy–Schwarz).</b> $|x\T u| \le \norm{x}\,\norm{u}$, with equality only if one of the two vectors is a multiple of the other.</p>
+</div>
+<p><b>Proof.</b> For $u \neq 0$ this is what we have just seen. Equality means that the distance is 0, so $x = tu$. For $u = 0$ both sides are 0.<span class="end"></span></p>
+<p>So the quotient $x\T u/(\norm{x}\,\norm{u})$ always lies between −1 and 1, and we may call it the cosine of an <b>angle</b>, in any number of dimensions. In the plane it is the angle you would measure with a protractor: expand $\norm{x - u}^2 = \norm{x}^2 + \norm{u}^2 - 2\,x\T u$ and compare it with the law of cosines.</p>
+<p>In high dimensions, angles behave in an unfamiliar way. Take two random unit vectors. Turn space until the second one is $e_1$. Their dot product is now the first entry of a random unit vector. The squares of its $n$ entries add up to 1 and have the same mean, so the mean of each is $1/n$. In 768 dimensions, a common size for an embedding, a typical cosine is therefore $1/\sqrt{768} \approx 0.036$. Almost all directions are almost perpendicular. A cosine of 0.2 between two embeddings looks small, but it is more than five times what chance would give.</p>
+
+<h3 data-covers="Cross products and normal vectors to planes">The cross product</h3>
+<p>In three dimensions, two vectors $a$ and $b$ that are not parallel leave exactly one line that is perpendicular to both. The <b>cross product</b> is a vector on it:</p>
+$$a \times b = \bm{a_2b_3 - a_3b_2 \\ a_3b_1 - a_1b_3 \\ a_1b_2 - a_2b_1}.$$
+<div class="statement">
+  <p><b>Theorem.</b> For all $a, b, c$ in $\R^3$, $(a \times b)\T c = \det(a, b, c)$. So $a \times b$ is perpendicular to $a$ and to $b$. Its length is the area of the parallelogram that they span.</p>
+</div>
+<p><b>Proof.</b> Expand the determinant along its third column. The factors of $c_1, c_2, c_3$ are exactly the entries above. For $c = a$ or $c = b$ the determinant has two equal columns, so it is zero. For the length, take $c = a \times b$. The determinant is the volume of the box spanned by $a$, $b$ and $a \times b$. The last edge stands upright on the other two, so this volume is the area of the parallelogram times $\norm{a \times b}$. On the other side of the equation is $\norm{a \times b}^2$. Divide. (If $a \times b = 0$, the determinant is zero for every $c$, so $a$ and $b$ are parallel and the area is 0 as well.)<span class="end"></span></p>
+<p>A vector that is perpendicular to a plane is called a <b>normal</b> of it. One normal $n$ and one point $p$ describe the whole plane: $x$ lies in it exactly when $n\T(x - p) = 0$. How far is some other point $q$ from the plane? Project $q - p$ onto the normal, and only the part that matters is left:</p>
+$$\text{distance} = \frac{|n\T(q - p)|}{\norm{n}}.$$
+<p>This works in any dimension. A linear classifier decides by the sign of $w\T x + b$. Its boundary is a plane with normal $w$, and an example $q$ is at the distance $|w\T q + b|/\norm{w}$ from it. This number is the margin that a support vector machine makes as large as possible.</p>
+
+<h3 data-covers="Parametric space curves, velocity and acceleration">Curves</h3>
+<p>A curve is a point that moves, $r(t) = (x(t), y(t), z(t))$. Its derivative, taken entry by entry, is the <b>velocity</b> $r'(t)$. It points along the curve, and its length $v = \norm{r'}$ is the <b>speed</b>. Adding up the speed gives the length of the curve, $\int_a^b\norm{r'(t)}\,dt$. The second derivative $r''(t)$ is the <b>acceleration</b>.</p>
+<p>Dot products of moving vectors obey the product rule, because every product $x_iy_i$ does. This has a useful consequence. If a vector $x(t)$ keeps its length, then $0 = (x\T x)' = 2\,x\T x'$, so its derivative is always perpendicular to it.</p>
+<div class="statement">
+  <p><b>Theorem.</b> Let $T = r'/v$ be the direction of motion. Then the acceleration has two parts,</p>
+  $$r'' = v'\,T + \kappa v^2\,N,$$
+  <p>where $N$ is a unit vector perpendicular to $T$, and $\kappa = \norm{r' \times r''}/v^3$ is the <b>curvature</b>.</p>
+</div>
+<p><b>Proof.</b> Differentiate $r' = vT$ to get $r'' = v'T + vT'$. The length of $T$ is always 1, so $T'$ is perpendicular to $T$. Write it as $T' = \kappa v\,N$ with a unit vector $N$ and a number $\kappa \ge 0$. For the formula, $T \times T = 0$ leaves $r' \times r'' = vT \times \kappa v^2N = \kappa v^3\,(T \times N)$, and $T \times N$ has length 1.<span class="end"></span></p>
+<p>The first part changes the speed and leaves the direction alone. The second turns the direction and leaves the speed alone. A car has a pedal for the one and a steering wheel for the other. The curvature belongs to the road and not to the driver: it is the angle by which the direction turns for each metre, and $1/\kappa$ is the radius of the circle that fits the road best. What you feel in the bend is $\kappa v^2$. At twice the speed it is four times as strong.</p>
+
+<figure class="fig" data-figure="ride">
+  <div class="fig-body"><canvas role="img" aria-label="A closed curve in space with a moving point, its velocity, its acceleration split into two parts, the circle that fits the curve best, and a graph of the speed."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Drag the point along the curve, or drag beside it to turn the whole picture. Blue is the velocity. Amber is the acceleration, split into its part along the curve and its part across. The dashed circle is the one that fits best. Where the speed rises, the acceleration leans forward. Where it falls, it leans back.</figcaption>
+</figure>
+
+<h3 data-covers="Level sets, contours and gradient directions">Level sets</h3>
+<p>Now take a function with several inputs and one number as its output: the height of a landscape, the temperature in a room, the loss of a network. You can look at it in two ways. Its <b>graph</b> is the landscape itself, and needs one more dimension than the inputs have. The <b>level set</b> $\{x : f(x) = c\}$ collects all places at height $c$, and it lives among the inputs. The contour lines of a hiking map are level sets, and so is the decision boundary of a classifier.</p>
+<p>One function will stay with us through the whole chapter:</p>
+$$f(x, y) = x^3 + y^3 - 3xy.$$
+<p>Its level set at height 0 is famous. In 1638 Descartes put this curve into a letter to Mersenne, to test Fermat’s new method of finding tangents. The method passed, and did better than Descartes’ own.<a class="cite" href="#ref-1">[1]</a><span class="side">The curve is called the <i>folium</i> of Descartes, after the leaf in its middle.</span> By the end of the chapter we will have found its tangents, the one point where it has none, and the area of its leaf.</p>
+
+<figure class="fig" data-figure="flood">
+  <div class="fig-controls"><label class="slider"><span>Water level</span> <input type="range" min="-60" max="60" value="-8"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A block of land with a hollow in it, partly under water, and beside it a map of the same land with the shoreline."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> The landscape $f(x, y) = x^3 + y^3 - 3xy$, with its heights squeezed to fit. Raise the water. The shoreline is a level set of $f$. For a while it has two pieces, the coast of a sea and the shore of a lake. At height 0 the two waters meet at a pass, and there the shoreline is the folium. Drag the block to turn it.</figcaption>
+</figure>
+
+<p>Watch when the shoreline changes its shape. It does so only twice. At height −1 the lake appears, as a single point, and at 0 the lake meets the sea. In between, the curves move, but they stay the same kind of curve.<span class="side">Reading the shape of a space from the heights at which its level sets change is the idea of Morse theory.</span></p>
+<p>What is special about these places shows in the <b>gradient</b>, the vector of the derivatives along each axis:</p>
+$$\nabla f = \bm{\partial f/\partial x \\ \partial f/\partial y} = \bm{3x^2 - 3y \\ 3y^2 - 3x}.$$
+<p>The next section proves two facts about it. The gradient points in the direction in which $f$ rises fastest, and it is perpendicular to the level set. With the second fact, tangents are easy. At the tip of the leaf, $(\frac32, \frac32)$, the gradient is $(\frac94, \frac94)$. So the tangent is perpendicular to $(1, 1)$, and it is the line $x + y = 3$. The gradient is zero in two places only: at $(1, 1)$, the deepest point of the lake, and at $(0, 0)$, the pass. Those are the two places where the level set changed its shape.</p>
+
+<h2 id="derivatives-in-many-variables">Derivatives in many variables</h2>
+<p>In one variable, the derivative is the slope of the tangent. With many variables there are infinitely many directions and no single slope. What survives is another way of saying the same thing: the derivative is the best linear approximation.</p>
+
+<h3 data-covers="Multivariable limits and path dependence">Limits, from every side at once</h3>
+<p>The definition of a limit is the same as in one variable. We write $\lim_{x \to a}g(x) = L$ if for every $\varepsilon > 0$ there is a $\delta > 0$ such that $|g(x) - L| < \varepsilon$ whenever $0 < \norm{x - a} < \delta$. What is new hides in the word “whenever”. On a line you can only come from the left or from the right. In the plane you can come from every direction, along a curve, or in a spiral, and all these ways must lead to the same value.</p>
+<p>Here is a function that shows how much this asks:</p>
+$$g(x, y) = \frac{x^2y}{x^4 + y^2}.$$
+<p>Go to the origin on a straight line $y = mx$. There $g = mx/(x^2 + m^2)$, which goes to 0, whatever $m \neq 0$ is, and on the two axes $g$ is 0 everywhere. So all straight lines agree. Now go along the parabola $y = x^2$. There $g = x^4/(2x^4) = \frac12$, all the way in. The limit does not exist, and infinitely many paths that agree were no proof that it does.</p>
+
+<figure class="fig" data-figure="approach">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Path"><button type="button" data-value="line">A line</button><button type="button" data-value="parabola">A parabola</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A map of a function near the origin with a path that leads into the origin, and a graph of the function along that path."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> The function $g$ near the origin, blue where it is positive and rose where it is negative. Drag the point to choose a path, and follow $g$ along it in the graph. Every line ends at 0, although steep and flat ones take very different routes. Every parabola $y = kx^2$ ends at its own value, $k/(1 + k^2)$.</figcaption>
+</figure>
+
+<p>Two paths with different values prove that there is no limit. To prove that there is one, you need a bound that doesn’t care about the path, usually in terms of the distance $\norm{x}$. For example $\left|\frac{x^2y}{x^2 + y^2}\right| \le |y| \le \sqrt{x^2 + y^2}$, so this function does go to 0.</p>
+
+<h3 data-covers="Partial derivatives and total differentiability">Differentiable</h3>
+<p>A <b>partial derivative</b> $\partial f/\partial x_j$ is an ordinary derivative with respect to one variable, while all the others are held fixed. This makes it easy to compute. But it only looks along the axes, and we have just seen how little that can say. The function $xy/(x^2 + y^2)$, with the value 0 at the origin, is zero on both axes. So both partial derivatives at the origin exist, and both are 0. Yet on the diagonal the function is constantly $\frac12$. It isn’t even continuous.</p>
+<p>So we ask for more: one linear map that is right in all directions at once.</p>
+<div class="statement">
+  <p><b>Definition (differentiable, Jacobian).</b> A function $f$ from $\R^n$ to $\R^m$ is differentiable at $x$ if there is an $m \times n$ matrix $J$ with</p>
+  $$f(x + h) = f(x) + Jh + r(h), \qquad \frac{\norm{r(h)}}{\norm{h}} \to 0 \;\text{ as }\; h \to 0.$$
+  <p>The matrix $J$ is called the Jacobian of $f$ at $x$ and written $J_f(x)$.</p>
+</div>
+<p>Everything is in the condition on the remainder $r$. It is not enough that it goes to zero. It has to go to zero faster than the step does, so that close enough to $x$ only the linear part is left to see.</p>
+<div class="statement">
+  <p><b>Theorem.</b> If $f$ is differentiable at $x$, then it is continuous there, and the matrix $J$ is unique. Its entries are the partial derivatives, $J_{ij} = \partial f_i/\partial x_j$.</p>
+</div>
+<p><b>Proof.</b> Both $Jh$ and $r(h)$ go to zero with $h$, so $f(x + h) \to f(x)$. Now step along an axis, $h = te_j$. Then $\frac1t\big(f(x + te_j) - f(x)\big) = Je_j + \frac1tr(te_j)$, and the last term goes to zero. So the left side has a limit. By definition it holds the partial derivatives with respect to $x_j$, and it is column $j$ of $J$.<span class="end"></span></p>
+<p>The Jacobian has one row for every output and one column for every input. If there is a single output, it is a single row. Written as a column this is the gradient, and the definition reads</p>
+$$f(x + h) = f(x) + \nabla f(x)\T h + r(h).$$
+<p>Do we have to check the definition every time? No. Partial derivatives are enough after all, if they are continuous.</p>
+<div class="statement">
+  <p><b>Theorem.</b> If all partial derivatives of $f$ exist near $x$ and are continuous at $x$, then $f$ is differentiable at $x$.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>Each output can be treated by itself, so let $f$ be a number. Go from $x$ to $x + h$ along the axes, one coordinate after the other. Step $j$ changes only $x_j$, by $h_j$. By the mean value theorem in one variable it changes $f$ by $\pd{f}{x_j}(\xi_j)\,h_j$, where $\xi_j$ is some point on the way. Add up the steps:</p>
+    $$f(x + h) - f(x) - \sum_j\pd{f}{x_j}(x)\,h_j = \sum_j\Big(\pd{f}{x_j}(\xi_j) - \pd{f}{x_j}(x)\Big)h_j.$$
+    <p>No $|h_j|$ is larger than $\norm{h}$. So the right side is at most $\norm{h}$ times the sum of the sizes of the $n$ brackets. All the $\xi_j$ are within $\norm{h}$ of $x$, and the partial derivatives are continuous at $x$, so the brackets go to zero with $h$.<span class="end"></span></p>
+  </details>
+</div>
+<p>Such functions are called <b>continuously differentiable</b>, or $C^1$. Sums, products and compositions of $C^1$ functions are $C^1$ again. So everything you can write down with polynomials, exponentials and their relatives is differentiable wherever the formula makes sense.<span class="side">A ReLU has a kink where its input is zero. Real inputs rarely land exactly there. If one does, PyTorch takes the slope to be 0.</span> From here on, all functions are as smooth as the statement needs.</p>
+
+<h3 data-covers="Tangent planes and local linearisation">The tangent plane</h3>
+<p>Leave out the remainder and you have the <b>linearisation</b> of $f$ at a point. For a function of two variables, the graph of the linearisation is the tangent plane. Our function has $f(2, 1) = 3$ and $\nabla f(2, 1) = (9, -3)$, so its tangent plane there is</p>
+$$z = 3 + 9(x - 2) - 3(y - 1).$$
+<p>At $(2.1, 1.1)$ the plane says 3.6, and the true value is 3.662. At $(2.01, 1.01)$ it says 3.06, and the true value is 3.060602. The step got ten times smaller and the error a hundred times. This is what the condition on the remainder looks like in numbers.</p>
+<p>The picture to keep is a hiking map under a magnifying glass. The closer you look, at any point where the gradient is not zero, the more the contour lines become straight, parallel and evenly spaced. Those are the contour lines of a tilted plane.</p>
+
+<h3 data-covers="Directional derivatives and steepest ascent">The steepest way up</h3>
+<p>Stand at $x$ and walk in the direction of a unit vector $u$. The slope under your feet is the <b>directional derivative</b></p>
+$$D_uf(x) = \lim_{t \to 0}\frac{f(x + tu) - f(x)}{t} = \nabla f(x)\T u.$$
+<p>The second equality is the definition of differentiable, with $h = tu$. So a few slopes along the axes give the slope in every other direction, with one dot product.</p>
+<div class="statement">
+  <p><b>Theorem (steepest ascent).</b> If $\nabla f(x) \neq 0$, the slope is largest in the direction of the gradient, where it is $\norm{\nabla f(x)}$. It is lowest in the opposite direction, and it is zero in every direction perpendicular to the gradient.</p>
+</div>
+<p><b>Proof.</b> If $\theta$ is the angle between $u$ and the gradient, then $\nabla f\T u = \norm{\nabla f}\cos\theta$.<span class="end"></span></p>
+
+<figure class="fig" data-figure="climb">
+  <div class="fig-body"><canvas role="img" aria-label="A contour map with a point, the gradient at that point and a direction, and a curve of the slope in every direction."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> Drag the point over the map, or turn the direction. The curve shows the slope in every direction, and it is always a cosine. Its crest is the gradient. Its zeros are the two directions along the contour line. At the pass and at the bottom of the lake the wave goes flat.</figcaption>
+</figure>
+
+<p>Two warnings. The converse is false: a function can have a slope in every direction without being differentiable. The function $g$ of Figure 3, with $g(0, 0) = 0$, has the slope $u_1^2/u_2$ in every direction $u$ with $u_2 \neq 0$, and it isn’t even continuous. And “steepest” depends on what you call a step of length 1. If you may change every coordinate by up to 1, the best step is not along the gradient. It is $\operatorname{sign}(\nabla f)$. Some well-known optimisers differ mainly in this choice, and Problem 12 is about it.</p>
+
+<h3 data-covers="The multivariable chain rule in Jacobian form">The chain rule</h3>
+<p>What is the best linear approximation of one function after another? The best linear approximation of the first, followed by that of the second.</p>
+<div class="statement">
+  <p><b>Theorem (chain rule).</b> Let $g$ be differentiable at $x$, and $f$ at $g(x)$. Then $f \circ g$ is differentiable at $x$, and</p>
+  $$J_{f \circ g}(x) = J_f\big(g(x)\big)\,J_g(x).$$
+</div>
+<p><b>Proof.</b> Let $k = g(x + h) - g(x) = J_gh + r(h)$, and $f(g(x) + k) = f(g(x)) + J_fk + s(k)$. Put the first into the second:</p>
+$$f\big(g(x + h)\big) = f\big(g(x)\big) + J_fJ_g\,h + \big[\,J_f\,r(h) + s(k)\,\big].$$
+<p>The bracket has to be small compared with $\norm{h}$. Its first part is, because $\norm{J_fr(h)} \le \norm{J_f}\,\norm{r(h)}$. For the second part, note that $\norm{k} \le (\norm{J_g} + 1)\,\norm{h}$ as soon as $h$ is small. So $k$ goes to zero with $h$. Then $\norm{s(k)}$ is a vanishing fraction of $\norm{k}$, and $\norm{k}$ is at most a constant times $\norm{h}$.<span class="end"></span></p>
+<p>Entry by entry, the matrix product is a sum over all the ways in which $x_j$ can influence $f_i$:</p>
+$$\pd{f_i}{x_j} = \sum_k\pd{f_i}{g_k}\,\pd{g_k}{x_j}.$$
+<p>Three consequences will be with us all the time.</p>
+<p><b>Along a curve.</b> For a curve $r(t)$ the inner Jacobian is the velocity, so $\frac{d}{dt}f(r(t)) = \nabla f(r(t))\T r'(t)$. If the curve stays inside a level set, the left side is zero. So the gradient is perpendicular to every curve in the level set. This is the fact that gave us the tangent of the folium.</p>
+<p><b>Through many layers.</b> A network is a composition $f_L \circ \dots \circ f_1$, so its Jacobian is a product $J_L \cdots J_2J_1$. Everything the previous chapter said about products of matrices now applies to gradients. They vanish if these matrices shrink things, and explode if they stretch them.</p>
+<p><b>From the derivative back to the function.</b> If the derivative is small everywhere, the function can’t change much.</p>
+<div class="statement">
+  <p><b>Theorem (mean value inequality).</b> If $\norm{J_f} \le M$ on the whole segment from $a$ to $b$, then $\norm{f(b) - f(a)} \le M\,\norm{b - a}$.</p>
+</div>
+<p><b>Proof.</b> Walk along the segment. By the chain rule and the fundamental theorem of calculus,</p>
+$$f(b) - f(a) = \int_0^1J_f\big(a + t(b - a)\big)\,(b - a)\,dt,$$
+<p>and the length of an integral is at most the integral of the lengths.<span class="end"></span></p>
+<p>This works for every norm of vectors and the matrix norm that belongs to it. With several outputs there is no mean value theorem with an equals sign. The point $(\cos t, \sin t)$ is back where it started after one round, but its velocity was never zero.</p>
+
+<h3 data-covers="Jacobians as local linear maps">Space under a microscope</h3>
+<p>A function from the plane to the plane moves every point somewhere. The Jacobian at a point says what this looks like close by. A small step $h$ becomes the small step $Jh$. So a small square becomes a small parallelogram whose sides are the columns of $J$, up to scale. Everything we know about matrices holds in this small world: the square is stretched by the singular values of $J$, its area is multiplied by $|\det J|$, and if the determinant is negative it is turned over.</p>
+
+<figure class="fig" data-figure="zoom">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Map"><button type="button" data-value="whirl">A whirl</button><button type="button" data-value="layer">A layer</button><button type="button" data-value="fold">A fold</button></div><label class="slider"><span>Zoom</span> <input type="range" min="0" max="60" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A grid of squares on the left, its curved image on the right, and the parallelogram that the Jacobian predicts for one of the squares."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> Drag the point, then zoom in. On the right, the blue lines are the true image of the grid, and the amber parallelogram is what the Jacobian predicts for the shaded square. From far away they disagree. Close up, you can’t tell them apart. The whirl bends every square but keeps every area. The layer is $\tanh(Wx)$, and near its corners everything is squashed. The fold has a crease, where the determinant is zero.</figcaption>
+</figure>
+
+<h2 id="curvature-and-extremes">Curvature and extremes</h2>
+<p>Where the gradient is not zero, the linear part decides which way is up. The interesting places are the others. There you have to look one order further.</p>
+
+<h3 data-covers="The gradient and Hessian of least squares">Least squares</h3>
+<p>Start with a case where everything can be seen without taking a single derivative. Fit a linear model $Xw$ to targets $y$ with the loss $E(w) = \frac12\norm{Xw - y}^2$. Change $w$ by $h$ and multiply out:</p>
+$$E(w + h) = E(w) + \underbrace{(Xw - y)\T X}_{\nabla E(w)\T}\,h + \tfrac12\,h\T\underbrace{X\T X}_{H}\,h.$$
+<p>That is all there is. The part that is linear in $h$ gives the gradient, $\nabla E = X\T(Xw - y)$: the errors, collected by the inputs that caused them. The quadratic part gives the curvature $H = X\T X$, and it is the same everywhere.</p>
+<p>Where the gradient is zero, $E(w + h) = E(w) + \frac12\norm{Xh}^2 \ge E(w)$ for every $h$, however large. So the best $w$ are exactly the solutions of the <b>normal equations</b> $X\T Xw = X\T y$. There is only one if the columns of $X$ are independent, because then $\norm{Xh} > 0$ for every $h \neq 0$.</p>
+<p>Other functions are not this kind. But close to any point they look the same, up to a small remainder.</p>
+
+<h3 data-covers="Hessians and equality of mixed partial derivatives">The Hessian</h3>
+<p>The gradient of $f$ is a function from $\R^n$ to $\R^n$. Its Jacobian is the <b>Hessian</b> $H$, the matrix of all second derivatives of $f$. For our function</p>
+$$H(x, y) = \bm{6x & -3 \\ -3 & 6y}.$$
+<p>The two entries off the diagonal are equal. That is no accident.</p>
+<div class="statement">
+  <p><b>Theorem (Schwarz).</b> If the second derivatives of $f$ are continuous, their order doesn’t matter:</p>
+  $$\pd{}{y}\pd{f}{x} = \pd{}{x}\pd{f}{y}.$$
+  <p>So the Hessian is a symmetric matrix.</p>
+</div>
+<p><b>Proof.</b> Only two variables take part, so let $f$ depend on $x$ and $y$. Compare the four corners of a small rectangle:</p>
+$$\Delta = f(x + h, y + k) - f(x + h, y) - f(x, y + k) + f(x, y).$$
+<p>This is the change of $\varphi(s) = f(s, y + k) - f(s, y)$ from $s = x$ to $s = x + h$. By the mean value theorem it equals $h\,\varphi'(\xi)$, which is $h$ times the change of $\pd{f}{x}(\xi, \cdot)$ from $y$ to $y + k$. By the same theorem in the other variable, that is $hk$ times $\pd{}{y}\pd{f}{x}$ at some point of the rectangle. But $\Delta$ treats the two variables alike. So it is also $hk$ times $\pd{}{x}\pd{f}{y}$ at some other point. Divide by $hk$ and let the rectangle shrink. Both points go to $(x, y)$, and by continuity the two derivatives agree there.<span class="end"></span></p>
+<p>Continuity is needed. For $f = xy\,(x^2 - y^2)/(x^2 + y^2)$ with $f(0, 0) = 0$ you find $\pd{f}{x}(0, y) = -y$ and $\pd{f}{y}(x, 0) = x$. So at the origin one mixed derivative is −1 and the other is 1. In practice you will hardly ever meet such a function. You may use everything the previous chapter proved about symmetric matrices: a Hessian has real eigenvalues, which are the curvatures of $f$ along perpendicular directions.</p>
+
+<h3 data-covers="Second-order Taylor expansion in several variables">The second-order picture</h3>
+<div class="statement">
+  <p><b>Theorem (Taylor).</b> If the second derivatives of $f$ are continuous near $x$, then</p>
+  $$f(x + h) = f(x) + \nabla f(x)\T h + \tfrac12\,h\T H(x)\,h + r(h), \qquad \frac{|r(h)|}{\norm{h}^2} \to 0 \;\text{ as }\; h \to 0.$$
+</div>
+<p><b>Proof.</b> Look at $f$ along the segment from $x$ to $x + h$, that is at $\varphi(t) = f(x + th)$. By the chain rule $\varphi'(t) = \nabla f(x + th)\T h$ and $\varphi''(t) = h\T H(x + th)\,h$. Taylor’s formula in one variable says that $\varphi(1) = \varphi(0) + \varphi'(0) + \frac12\varphi''(\tau)$ for some $\tau$ between 0 and 1. This is the claim, with $r(h) = \frac12h\T\big(H(x + \tau h) - H(x)\big)h$. So $|r(h)| \le \frac12\norm{H(x + \tau h) - H(x)}\,\norm{h}^2$, and the first factor goes to zero because $H$ is continuous.<span class="end"></span></p>
+<p>Around the point $(1, 1)$ our function is</p>
+$$f(1 + h, 1 + k) = -1 + \big(3h^2 - 3hk + 3k^2\big) + \big(h^3 + k^3\big).$$
+<p>There is no linear part. The first bracket is the quadratic form of the Hessian, and the second is the remainder.</p>
+<p>The second-order picture is good for more than understanding. It can be solved. The quadratic model around $x$ has a critical point of its own, where $\nabla f(x) + H(x)h = 0$. So take the step $h = -H^{-1}\nabla f$, build a new model there, and repeat. This is <b>Newton’s method</b>. From $(2, 1)$ it goes</p>
+$$(2,\,1) \to (1.2857,\,1.1429) \to (1.0424,\,1.0275) \to (1.0014,\,1.0010) \to (1.000002,\,1.000001),$$
+<p>and the number of correct digits roughly doubles with every step. For a model with a million parameters, the Hessian would have $10^{12}$ entries. The last section shows what can be done without ever writing it down.</p>
+
+<figure class="fig" data-figure="model">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Approximation"><button type="button" data-value="one">First order</button><button type="button" data-value="two">Second order</button></div><button type="button" class="button">Take the Newton step</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A contour map of the landscape with the contour lines of its approximation around a point, and a graph of both along a line."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> The amber lines are the contour lines of the approximation around the point $p$. In first order it is a tilted plane. In second order it is a bowl, a hill or a saddle, and the star marks its centre, the place where Newton’s method would go. The graph compares both along the line from $p$ to $q$. Drag either point.</figcaption>
+</figure>
+
+<h3 data-covers="Classifying multivariable critical points with the Hessian">Valleys, hilltops and passes</h3>
+<p>A point with $\nabla f = 0$ is called <b>critical</b>. Every minimum is one, because where the gradient is not zero, you can walk downhill. But not every critical point is a minimum. What it is can be read off the signs of the eigenvalues of the Hessian.</p>
+<div class="statement">
+  <p><b>Theorem (second derivative test).</b> Let $\nabla f(x) = 0$, and let $H$ be the Hessian at $x$.</p>
+  <ul>
+    <li>If all eigenvalues of $H$ are positive, $x$ is a local minimum. If all are negative, it is a local maximum.</li>
+    <li>If $H$ has positive and negative eigenvalues, $x$ is neither. It is a <b>saddle point</b>.</li>
+    <li>In the other cases the Hessian alone doesn’t decide.</li>
+  </ul>
+</div>
+<p><b>Proof.</b> By Taylor’s theorem $f(x + h) - f(x) = \frac12h\T Hh + r(h)$. Let all eigenvalues be positive and let $\mu$ be the smallest. Then $\frac12h\T Hh \ge \frac12\mu\norm{h}^2$, while $|r(h)| \le \frac14\mu\norm{h}^2$ once $h$ is small enough. So $f(x + h) - f(x) \ge \frac14\mu\norm{h}^2$, which is positive for $h \neq 0$. If all are negative, apply this to $-f$. For the second case take small steps along a unit eigenvector, $Hq = \lambda q$. Then $f(x + tq) - f(x) = \frac12\lambda t^2 + r(tq)$ has the sign of $\lambda$ for small $t$. So some directions lead up and others lead down.<span class="end"></span></p>
+<p>Our function is critical where $x^2 = y$ and $y^2 = x$. Then $x^4 = x$, so the only real solutions are $(1, 1)$ and $(0, 0)$. At $(1, 1)$ the Hessian $\left(\begin{smallmatrix}6 & -3 \\ -3 & 6\end{smallmatrix}\right)$ has the eigenvalues 3 and 9. This is the bottom of the lake. At the origin, $\left(\begin{smallmatrix}0 & -3 \\ -3 & 0\end{smallmatrix}\right)$ has the eigenvalues 3 and −3. This is the pass. Along $(1, 1)$, the eigenvector for −3, it goes down on both sides, to the lake and to the sea. Along $(1, -1)$, the eigenvector for 3, it goes up into the hills.</p>
+<p>When some eigenvalue is zero, higher orders can decide. The functions $x^2 + y^4$, $x^2 - y^4$ and $x^2 + y^3$ all have the same Hessian at the origin. Only the first has a minimum there.</p>
+<p>In the plane, minima and saddles are both common. In high dimensions they are not. A minimum needs every single eigenvalue to be positive, and each new dimension is one more way to fail. Fill a symmetric $n \times n$ matrix with random numbers from the bell curve. The probability that all its eigenvalues are positive is 15% for $n = 2$, 2.5% for $n = 3$ and 0.24% for $n = 4$. For large $n$ it falls like $3^{-n^2/4}$.<a class="cite" href="#ref-2">[2]</a> The Hessian of a network is no random matrix, but the argument has shaped how people think about training: what gets in the way is less often a bad local minimum than a saddle, with a wide and nearly flat surrounding.<a class="cite" href="#ref-3">[3]</a></p>
+
+<h3 data-covers="Lagrange multipliers for equality constraints">Extremes with strings attached</h3>
+<p>Often you are not free to go everywhere. Probabilities have to add up to 1, a direction has to have length 1, a budget has to be kept. So look for the smallest or largest value of $f(x)$ among those points where $g(x) = 0$. Here $g$ has one output for each of the $m$ constraints.</p>
+<p>Think of a footpath on a hillside. At the highest point of the path, the path is level. The mountain may go on rising beside it, but not along it. So the gradient of $f$ has no part along the path. It points straight across, and so does the gradient of $g$.</p>
+<div class="statement">
+  <p><b>Theorem (Lagrange multipliers).</b> Let $x^*$ be a local minimum or maximum of $f$ among the points with $g(x) = 0$, and let the gradients of $g_1, \dots, g_m$ at $x^*$ be independent. Then there are numbers $\lambda_1, \dots, \lambda_m$ with</p>
+  $$\nabla f(x^*) = \lambda_1\nabla g_1(x^*) + \dots + \lambda_m\nabla g_m(x^*) = J_g(x^*)\T\lambda.$$
+  <details>
+    <summary>Proof</summary>
+    <p>Let $x^*$ be a minimum. (For a maximum, take $-f$.) The idea is to replace the constraint by a spring, and to make the spring stiffer and stiffer.<a class="cite" href="#ref-4">[4]</a> Choose a closed ball $B$ around $x^*$ so small that $f(x) \ge f(x^*)$ for all points of $B$ with $g(x) = 0$. For $k = 1, 2, 3, \dots$ let $x_k$ be a point of $B$ where</p>
+    $$F_k(x) = f(x) + \tfrac k2\,\norm{g(x)}^2 + \tfrac12\,\norm{x - x^*}^2$$
+    <p>is smallest.</p>
+    <p><b>The points $x_k$ go to $x^*$.</b> At $x^*$ both extra terms are zero, so $F_k(x_k) \le F_k(x^*) = f(x^*)$. This gives $\frac k2\norm{g(x_k)}^2 \le f(x^*) - f(x_k)$. The right side stays bounded while $k$ grows, so $g(x_k) \to 0$. Now let $\bar x$ be the limit of any subsequence that converges. Then $g(\bar x) = 0$, and in the limit $f(\bar x) + \frac12\norm{\bar x - x^*}^2 \le f(x^*)$. But $\bar x$ obeys the constraint, so $f(\bar x) \ge f(x^*)$. Together this leaves only $\bar x = x^*$. Since $B$ is closed and bounded, and every convergent subsequence has the same limit, the whole sequence converges to it.</p>
+    <p><b>The forces balance.</b> From some $k$ on, $x_k$ lies inside $B$ and not on its edge. So the gradient of $F_k$ is zero there:</p>
+    $$\nabla f(x_k) + x_k - x^* = J_g(x_k)\T\lambda_k, \qquad \lambda_k = -k\,g(x_k).$$
+    <p>The rows of $J_g(x^*)$ are independent, so $J_gJ_g\T$ is invertible at $x^*$, and also at all points close to it. Multiply by $J_g$ and solve: $\lambda_k = (J_gJ_g\T)^{-1}J_g\,\big(\nabla f(x_k) + x_k - x^*\big)$, with everything taken at $x_k$. The right side is continuous, so $\lambda_k$ converges to some $\lambda$. In the limit the equation reads $\nabla f(x^*) = J_g(x^*)\T\lambda$.<span class="end"></span></p>
+  </details>
+</div>
+<p>In the proof, the multiplier is the force with which the spring holds the point in place. It is also a price. Let the constraint be $g(x) = c$, and suppose that the best point $x^*(c)$ moves smoothly with $c$. Use the chain rule twice:</p>
+$$\frac{d}{dc}f(x^*(c)) = \nabla f\T\frac{dx^*}{dc} = \lambda\,\nabla g\T\frac{dx^*}{dc} = \lambda\,\frac{d}{dc}g(x^*(c)) = \lambda.$$
+<p>So $\lambda$ says how much the best value changes when the constraint is moved by one unit.</p>
+
+<figure class="fig" data-figure="tether">
+  <div class="fig-body"><canvas role="img" aria-label="A contour map with a ring, a point on the ring, the gradients of the function and of the constraint at that point, and a graph of the function along the ring."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> You may only move on the ring. Amber is the gradient of $f$, and blue is its part along the ring. The third arrow is the gradient of the constraint, which always points straight out. As long as there is a blue arrow, you can get higher. Find the four places where it vanishes, and see what the graph does there.</figcaption>
+</figure>
+
+<p>Two examples show how much this can do.</p>
+<p><b>Eigenvectors.</b> Where on the unit sphere is $x\T Sx$ largest, for a symmetric $S$? The two gradients are $2Sx$ and $2x$, so the condition is $Sx = \lambda x$. The candidates are the eigenvectors, and the multiplier is the eigenvalue.</p>
+<p><b>Softmax.</b> You have scores $z_1, \dots, z_n$. You want probabilities that follow the scores, but commit to as little as possible. So make $\sum_i p_iz_i - \sum_i p_i\log p_i$ as large as possible, under the constraint $\sum_i p_i = 1$. The second sum, with its minus sign, is the entropy, which is large when the probabilities are spread out. The condition is $z_i - \log p_i - 1 = \lambda$ for every $i$. So $p_i$ is a constant times $e^{z_i}$, and the constraint fixes the constant:</p>
+$$p_i = \frac{e^{z_i}}{\sum_je^{z_j}}.$$
+<p>This is where softmax comes from. (The function bends downwards everywhere, so the only critical point is the maximum.) Give the entropy a weight $T$, and $z_i$ is replaced by $z_i/T$. That is what the temperature of a language model does.</p>
+
+<h2 id="inverse-and-implicit-functions">Inverse and implicit functions</h2>
+<p>If the linear approximation of a function can be undone, so can the function itself, at least nearby. That is one theorem. Most questions of the form “can I solve this for $y$?” are the same theorem in other clothes.</p>
+
+<h3 data-covers="The inverse function theorem">When a function can be undone</h3>
+<div class="statement">
+  <p><b>Theorem (inverse function theorem).</b> Let $f$ be a $C^1$ function from $\R^n$ to $\R^n$, and let $J_f(a)$ be invertible. Then $f$ is one-to-one near $a$: there are open sets $U$ around $a$ and $V$ around $f(a)$ such that every $y$ in $V$ comes from exactly one $x$ in $U$. The inverse function from $V$ to $U$ is $C^1$ too, and its Jacobian is the inverse matrix,</p>
+  $$J_{f^{-1}}\big(f(x)\big) = J_f(x)^{-1}.$$
+  <details>
+    <summary>Proof</summary>
+    <p>Let $A = J_f(a)$ and $b = f(a)$. For a given $y$, look at the function</p>
+    $$\varphi_y(x) = x + A^{-1}\big(y - f(x)\big).$$
+    <p>It is Newton’s step with the matrix frozen at $a$. A point that it doesn’t move, $\varphi_y(x) = x$, is a solution of $f(x) = y$, and the other way round.</p>
+    <p><b>Step 1: $\varphi_y$ pulls points together.</b> Its Jacobian is $I - A^{-1}J_f(x)$, which is zero at $a$. By continuity its norm is at most $\frac12$ on a small closed ball $B$ around $a$, of radius $\rho$. So by the mean value inequality</p>
+    $$\norm{\varphi_y(x) - \varphi_y(x')} \le \tfrac12\,\norm{x - x'} \quad\text{for all } x, x' \text{ in } B.$$
+    <p>In particular no two points of $B$ can both stay where they are. So for every $y$ there is at most one solution in $B$.</p>
+    <p><b>Step 2: there is a solution.</b> Let $V$ be the set of all $y$ with $\norm{A^{-1}(y - b)} < \rho/2$. For such a $y$, the function $\varphi_y$ maps $B$ into itself, because $\norm{\varphi_y(x) - a} \le \norm{\varphi_y(x) - \varphi_y(a)} + \norm{\varphi_y(a) - a} < \rho/2 + \rho/2$. Start at $x_0 = a$ and repeat $x_{k+1} = \varphi_y(x_k)$. By step 1, each move is at most half as long as the one before. So the $x_k$ converge, and their limit is a point of $B$ that $\varphi_y$ doesn’t move. Call it $x = f^{-1}(y)$. It lies in the interior of $B$, and the points of the interior with $f(x)$ in $V$ form the open set $U$.</p>
+    <p><b>Step 3: the inverse is continuous.</b> For $f(x) = y$ and $f(x') = y'$ we have $x - x' = \varphi_0(x) - \varphi_0(x') + A^{-1}(y - y')$. By step 1 the first difference is at most $\frac12\norm{x - x'}$. So $\norm{x - x'} \le 2\,\norm{A^{-1}}\,\norm{y - y'}$.</p>
+    <p><b>Step 4: it is differentiable.</b> On $B$ the matrix $J = J_f(x)$ is invertible: if $Jv = 0$, then $\norm{v} = \norm{(I - A^{-1}J)v} \le \frac12\norm{v}$, so $v = 0$. Now move $y$ by $k$, and let $x$ move by $h$. Then $k = f(x + h) - f(x) = Jh + r(h)$, so $h = J^{-1}k - J^{-1}r(h)$. By step 3, $\norm{h}$ is at most a constant times $\norm{k}$. So $\norm{r(h)}$ is a vanishing fraction of $\norm{k}$, and $J^{-1}$ is the Jacobian of the inverse at $y$. It is continuous, because $f^{-1}$, $J_f$ and taking the inverse of a matrix are.<span class="end"></span></p>
+  </details>
+</div>
+<p>The formula for the Jacobian can be remembered without the proof. Differentiate $f^{-1}(f(x)) = x$ with the chain rule, and you get $J_{f^{-1}}J_f = I$.</p>
+<p>“Near $a$” can’t be left out. The function $(x, y) \mapsto e^x(\cos y, \sin y)$ has the determinant $e^{2x}$, which is never zero. So it can be undone near every point. Still, it is not one-to-one, because $y$ and $y + 2\pi$ give the same result. And where the determinant is zero, expect a crease, as in the fold of Figure 5: points from both sides of it land on top of each other.</p>
+
+<h3 data-covers="The implicit function theorem">Solving for some of the variables</h3>
+<p>The equation $x^3 + y^3 = 3xy$ describes a curve. Is $y$ a function of $x$ on it? Not on the whole curve, since the leaf has two values of $y$ for most $x$. But look at a small piece.</p>
+<p>Linear equations show what to expect. From $Ax + By = 0$ we get $y = -B^{-1}Ax$, provided that $B$ is invertible. In general, $B$ is replaced by a derivative.</p>
+<div class="statement">
+  <p><b>Theorem (implicit function theorem).</b> Let $g(x, y)$ be $C^1$, with $x$ in $\R^n$, $y$ in $\R^m$, and $m$ equations $g(x, y) = 0$. Let $(a, b)$ be a solution at which the $m \times m$ matrix $\partial g/\partial y$ is invertible. Then near $(a, b)$ the solutions are exactly the points $(x, \varphi(x))$ of a $C^1$ function $\varphi$, and</p>
+  $$J_\varphi = -\Big(\pd{g}{y}\Big)^{-1}\pd{g}{x}.$$
+</div>
+<p><b>Proof.</b> Keep $x$ and add the value of $g$: let $F(x, y) = (x, g(x, y))$. This is a function from $\R^{n+m}$ to $\R^{n+m}$, and its Jacobian is</p>
+$$J_F = \bm{I & 0 \\ \partial g/\partial x & \partial g/\partial y}, \qquad \det J_F = \det\pd{g}{y} \neq 0.$$
+<p>So $F$ can be undone near $(a, b)$. Since $F$ keeps $x$, its inverse has the form $(x, z) \mapsto (x, \psi(x, z))$. Now $g(x, y) = 0$ says that $F(x, y) = (x, 0)$, which says that $y = \psi(x, 0)$. That is $\varphi(x)$. Differentiate $g(x, \varphi(x)) = 0$ by the chain rule, $\pd{g}{x} + \pd{g}{y}J_\varphi = 0$, and solve.<span class="end"></span></p>
+<p>On the folium this gives the slope that Fermat was asked for:</p>
+$$\frac{dy}{dx} = -\frac{\partial f/\partial x}{\partial f/\partial y} = \frac{y - x^2}{y^2 - x}.$$
+<p>The theorem works wherever $y^2 \neq x$. On the curve, only two points are left out. One is $(\sqrt[3]4, \sqrt[3]2) \approx (1.59, 1.26)$, where the tangent is vertical. But there $\partial f/\partial x$ is not zero, so you can solve for $x$ instead. The other is the origin. There both derivatives are zero and nothing helps, because the curve crosses itself. In general, a level set is a smooth curve or surface around every point where the gradient isn’t zero.</p>
+
+<figure class="fig" data-figure="branch">
+  <div class="fig-body"><canvas role="img" aria-label="The folium of Descartes with a point on it, and a magnified view of the curve around that point."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> Drag the point along the folium. The window shows what is around it, eight times larger. It is green where $y$ is a function of $x$: no vertical line meets the curve twice. Find the two points for which no window, however small, could be green.</figcaption>
+</figure>
+
+<h3 data-covers="Implicit differentiation through a linear solve">Differentiating an answer</h3>
+<p>Programs often don’t evaluate a formula. They solve an equation. How does the answer change when the equation changes? Take $Ax = b$. Differentiating the solver line by line would be a nightmare, and it isn’t necessary. Differentiate the equation: $dA\,x + A\,dx = db$, so</p>
+$$dx = A^{-1}\big(db - dA\,x\big).$$
+<p>Here $dA$ is a small change of $A$, and $dx$ is the change of $x$ to first order. (The section on matrix calculus says more about this notation.)</p>
+<p>In machine learning the question comes the other way round. A loss $L(x)$ depends on the solution, we know its gradient $\bar x$ with respect to $x$, and we want its gradients with respect to $A$ and $b$. So look at $dL = \bar x\T dx$ and give the vector $A^{-\mathsf T}\bar x$ a name, $u$:</p>
+$$dL = \bar x\T A^{-1}(db - dA\,x) = u\T db - u\T dA\,x, \qquad A\T u = \bar x.$$
+<p>Read off the factors. The gradient with respect to $b$ is $u$, and the gradient with respect to $A$ is $-ux\T$. All it takes is one more linear system, with the transposed matrix:</p>
+<pre class="code"><code>import numpy as np
+
+def solve_backward(A, x, x_bar):
+    """Gradients of a loss with respect to A and b, where A x = b."""
+    u = np.linalg.solve(A.T, x_bar)
+    return -np.outer(u, x), u
+
+rng = np.random.default_rng(0)
+A, b, t = rng.normal(size=(4, 4)), rng.normal(size=4), rng.normal(size=4)
+loss = lambda A, b: 0.5 * np.sum((np.linalg.solve(A, b) - t) ** 2)
+
+x = np.linalg.solve(A, b)
+A_bar, b_bar = solve_backward(A, x, x - t)
+
+e = np.zeros((4, 4)); e[1, 2] = 1e-6          # nudge one entry of A
+slope = (loss(A + e, b) - loss(A - e, b)) / 2e-6
+np.isclose(slope, A_bar[1, 2])                # True</code></pre>
+<p>The same works for every equation $g(z, \theta) = 0$ whose solution $z$ depends on parameters $\theta$. By the implicit function theorem $dz/d\theta = -(\partial g/\partial z)^{-1}\,\partial g/\partial\theta$. It doesn’t matter how the solution was found or how many steps that took. Only the solution itself is needed, so nothing has to be stored along the way. A deep equilibrium model makes a layer out of this. Its output is the point $z = f(z, x)$ at which applying the layer once more changes nothing, as if the network were infinitely deep, and it can still be trained with constant memory.<a class="cite" href="#ref-5">[5]</a></p>
+
+<h2 id="integrals-and-vector-fields">Integrals and vector fields</h2>
+<p>So far we took functions apart. Now we put them back together, over areas, along curves and through surfaces. The fundamental theorem of calculus says that the change of a function is the sum of its small changes. Everything in this section is a version of that sentence.</p>
+
+<h3 data-covers="Double integrals and changing the order of integration">Double integrals</h3>
+<p>Cut a rectangle into small boxes, multiply the value of $f$ in each box by the area of the box, and add up. If $f$ is continuous, these sums settle on one number as the boxes shrink, the <b>double integral</b> $\iint f\,dA$. For a positive $f$ it is the volume under the graph. To compute it, integrate over one variable at a time.</p>
+<div class="statement">
+  <p><b>Theorem (Fubini).</b> If $f$ is continuous on the rectangle $[a, b] \times [c, d]$, then</p>
+  $$\iint f\,dA = \int_a^b\!\Big(\int_c^df(x, y)\,dy\Big)dx = \int_c^d\!\Big(\int_a^bf(x, y)\,dx\Big)dy.$$
+</div>
+<p><b>Proof.</b> Let $\varepsilon > 0$. Since $f$ is uniformly continuous, we can choose the boxes so small that $f$ varies by at most $\varepsilon$ in each of them. Replace $f$ by its value at one point of each box. This changes each of the three expressions by at most $\varepsilon$ times the area of the rectangle. And for a function that is constant on every box, all three are the same finite sum.<span class="end"></span></p>
+<p>The same is true for regions with curved edges, and for unbounded functions and regions as long as $\iint|f|\,dA$ is finite. (In this generality it needs Lebesgue’s integral, which has its place in <a href="../../uncertainty/expectation-and-limits/">Expectation, limits and measure</a>.) Changing the order can make a hopeless integral easy. Nobody can write down an antiderivative of $e^{y^2}$ in terms of familiar functions, so $\int_0^1\!\int_x^1e^{y^2}dy\,dx$ looks stuck. But the region is the triangle $0 \le x \le y \le 1$. Cut it the other way:</p>
+$$\int_0^1\!\int_0^ye^{y^2}dx\,dy = \int_0^1y\,e^{y^2}dy = \tfrac12(e - 1) \approx 0.859.$$
+<p>The condition on $|f|$ is not decoration. For $f = (x^2 - y^2)/(x^2 + y^2)^2$ on the unit square, one order gives $\pi/4$ and the other $-\pi/4$. Whenever you pull an expectation into a sum, or a sum out of an integral, you are using this theorem.</p>
+
+<h3 data-covers="Change of variables and the absolute Jacobian determinant">Stretching space</h3>
+<p>In one variable, the substitution $x = \varphi(u)$ needs a correction, $dx = \varphi'(u)\,du$, because $\varphi$ stretches some parts of the line more than others. In several variables a small box around $u$ becomes a small parallelepiped. The factor by which its volume grows is $|\det J_\varphi(u)|$.</p>
+<div class="statement">
+  <p><b>Theorem (change of variables).</b> Let $\varphi$ be $C^1$ and one-to-one on an open set $G$ in $\R^n$, with $\det J_\varphi \neq 0$ everywhere. Then for every continuous $f \ge 0$,</p>
+  $$\int_{\varphi(G)}f(x)\,dx = \int_Gf\big(\varphi(u)\big)\,|\det J_\varphi(u)|\,du.$$
+  <p>If $f$ changes its sign, treat the positive and the negative part separately. This works whenever the integral of $|f|$ is finite.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>This proof is due to Jacob Schwartz.<a class="cite" href="#ref-6">[6]</a> It measures vectors by their largest entry, so that the balls are cubes.</p>
+    <p><b>Step 1: one cube.</b> Let $Q$ be a closed cube in $G$ with centre $p$ and side $s$, and let $T = J_\varphi(p)$. The function $\psi = T^{-1}\varphi$ has the Jacobian $T^{-1}J_\varphi(u)$. Let $M$ be the largest norm of this matrix on $Q$. Every point of $Q$ is within $s/2$ of $p$. By the mean value inequality its image is within $Ms/2$ of $\psi(p)$, so $\psi(Q)$ fits into a cube of side $Ms$. A linear map multiplies all volumes by the size of its determinant, so</p>
+    $$\operatorname{vol}\varphi(Q) = |\det T|\,\operatorname{vol}\psi(Q) \le |\det J_\varphi(p)|\,M^n\operatorname{vol}Q.$$
+    <p><b>Step 2: many cubes.</b> Cut $Q$ into small cubes $Q_i$ with centres $p_i$. On $Q$, the matrix $J_\varphi$ is uniformly continuous and its inverse is bounded. So as the small cubes shrink, all the numbers $M_i$ go to 1 together. The largest value of $f$ on $\varphi(Q_i)$ also gets uniformly close to $f(\varphi(p_i))$. Multiply step 1 by this largest value and add up. In the limit the right side becomes an integral:</p>
+    $$\int_{\varphi(Q)}f(x)\,dx \le \int_Qf\big(\varphi(u)\big)\,|\det J_\varphi(u)|\,du.$$
+    <p>An open set is a union of countably many cubes that meet only in their faces. So the same inequality holds with $G$ in place of $Q$.</p>
+    <p><b>Step 3: the other direction comes for free.</b> The inequality holds for every such function, so it also holds for the inverse $\varphi^{-1}$, which is $C^1$ by the inverse function theorem. Apply it to $\varphi^{-1}$ and to the function $h(u) = f(\varphi(u))\,|\det J_\varphi(u)|$:</p>
+    $$\int_Gh(u)\,du \le \int_{\varphi(G)}h\big(\varphi^{-1}(x)\big)\,|\det J_{\varphi^{-1}}(x)|\,dx = \int_{\varphi(G)}f(x)\,dx.$$
+    <p>The two determinants cancel, because the two Jacobians are inverse to each other. With an inequality in both directions, the two sides are equal.<span class="end"></span></p>
+  </details>
+</div>
+<p>The most famous case is <b>polar coordinates</b>, $x = r\cos\theta$ and $y = r\sin\theta$. The Jacobian $\left(\begin{smallmatrix}\cos\theta & -r\sin\theta \\ \sin\theta & r\cos\theta\end{smallmatrix}\right)$ has the determinant $r$, so $dx\,dy = r\,dr\,d\theta$. The extra $r$ solves an integral that resists everything else. Let $I = \int_{-\infty}^\infty e^{-x^2/2}dx$. Then</p>
+$$I^2 = \iint e^{-(x^2 + y^2)/2}\,dx\,dy = \int_0^{2\pi}\!\!\int_0^\infty e^{-r^2/2}\,r\,dr\,d\theta = 2\pi,$$
+<p>so $I = \sqrt{2\pi}$. For a positive definite matrix $S$, the substitution $x = S^{-1/2}u$ turns this into the constant of every multivariate normal distribution:</p>
+$$\int_{\R^n}e^{-\frac12x\T Sx}\,dx = \frac{(2\pi)^{n/2}}{\sqrt{\det S}}.$$
+<p><b>Densities.</b> Draw a random $u$ with density $p$, and let $x = \varphi(u)$. What is the density $q$ of $x$? The probability of landing in a region doesn’t change when the region moves along with the points. So by the theorem</p>
+$$q\big(\varphi(u)\big) = \frac{p(u)}{|\det J_\varphi(u)|}.$$
+<p>Where $\varphi$ pulls points apart, the density falls. A normalising flow is a network used as $\varphi$, built in such a way that this determinant is cheap. In Real NVP, each layer changes only one half of the vector, by $y_2 = x_2 \odot e^{s(x_1)} + t(x_1)$, and keeps the other half, $y_1 = x_1$.<a class="cite" href="#ref-7">[7]</a> The Jacobian is triangular, so the logarithm of its determinant is just the sum of the entries of $s(x_1)$, whatever networks $s$ and $t$ are.</p>
+<p>Here is a small question with a surprising answer. How do you pick a random point in a disc? Take $u$ and $v$ uniformly between 0 and 1, go to the angle $2\pi v$, and to a radius that depends on $u$. The determinant of this map is $2\pi r\,r'(u)$. The obvious choice $r = u$ gives $2\pi u$, which is small near the centre, so the points crowd there. With $r = \sqrt u$ the determinant is $\pi$ everywhere, and every part of the disc gets its fair share.</p>
+
+<figure class="fig" data-figure="scatter">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Radius"><button type="button" data-value="plain">r = u</button><button type="button" data-value="root">r = √u</button><button type="button" data-value="normal">r = √(−2 ln u)</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Random points in a square, and the same points mapped to a disc, with one small cell marked in both."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> On the left, points spread evenly over a square. On the right, the same points after the map. Drag the marked cell. It always holds the same points, but its area changes, and so does the density. The third choice makes a bell curve in every direction. This is the Box–Muller method for normal random numbers,<a class="cite" href="#ref-8">[8]</a> and the figures of the previous chapter draw theirs this way.</figcaption>
+</figure>
+
+<h3 data-covers="Differentiating under the integral sign">A parameter under the integral</h3>
+<p>When an integral depends on a parameter, you would like to take the derivative inside. Usually you may.</p>
+<div class="statement">
+  <p><b>Theorem.</b> If $f(x, t)$ and $\partial f/\partial t$ are continuous for $x$ in $[a, b]$ and $t$ in some interval, then</p>
+  $$\frac{d}{dt}\int_a^bf(x, t)\,dx = \int_a^b\pd{f}{t}(x, t)\,dx.$$
+</div>
+<p><b>Proof.</b> Call the right side $G(t)$. Integrate it from $t_0$ to $t$ and change the order of integration:</p>
+$$\int_{t_0}^tG(s)\,ds = \int_a^b\!\int_{t_0}^t\pd{f}{s}(x, s)\,ds\,dx = \int_a^bf(x, t)\,dx - \int_a^bf(x, t_0)\,dx.$$
+<p>Differentiate both sides with respect to $t$.<span class="end"></span></p>
+<p>On an infinite range you also need a function that doesn’t depend on $t$, stays above $|\partial f/\partial t|$, and has a finite integral. Then the tails can’t cause trouble. For example, start from $\int e^{-ax^2}dx = \sqrt{\pi/a}$ and differentiate with respect to $a$. Without any further work, $\int x^2e^{-ax^2}dx = \frac12\sqrt\pi\,a^{-3/2}$.</p>
+<p>In machine learning the integral is usually an expectation, and the parameter sits in the distribution. How does $\E[f(x)]$ change when $x$ is drawn from a density $p_\theta$ and $\theta$ moves? There are two ways to take the derivative inside.<a class="cite" href="#ref-9">[9]</a></p>
+<ul>
+  <li><b>Differentiate the density.</b> Since $\nabla_\theta p_\theta = p_\theta\,\nabla_\theta\log p_\theta$, the gradient is $\E\big[f(x)\,\nabla_\theta\log p_\theta(x)\big]$. This needs no derivative of $f$, so it works for rewards, for words, for anything. It is the basis of REINFORCE. The price is a lot of noise.</li>
+  <li><b>Move the samples.</b> Write $x = \varphi_\theta(\varepsilon)$ with noise $\varepsilon$ that doesn’t depend on $\theta$. Then the gradient is the average of the gradients of $f(\varphi_\theta(\varepsilon))$. This is the reparametrisation trick of variational autoencoders. It is much less noisy, but it needs a smooth $f$.</li>
+</ul>
+<p>The second way fails silently when $f$ jumps. Let $f(x)$ be 1 for $x > 0$ and 0 otherwise, and $x = \theta + \varepsilon$. The slope of $f$ is 0 wherever it exists, so the average slope is 0. But $\E[f(x)]$ is the probability that $\varepsilon > -\theta$, and it certainly changes with $\theta$. The theorem didn’t fail. Its condition did.</p>
+
+<h3 data-covers="Vector fields, divergence and curl">Vector fields</h3>
+<p>A <b>vector field</b> puts an arrow $F(x)$ at every point $x$. It can be the velocity of a river, a force, the gradient of a loss, or the direction in which an optimiser wants to move the weights. Follow the arrows and you get a flow.</p>
+<p>Close to a point, the field is $F(x + h) \approx F(x) + Jh$. The first part carries everything along. What does $J$ do? Split it into a symmetric and a skew-symmetric part, $J = \frac12(J + J\T) + \frac12(J - J\T)$. By the spectral theorem, the symmetric part stretches along perpendicular axes. The skew-symmetric part has only three different entries in $\R^3$, and it acts as a cross product:</p>
+$$\tfrac12(J - J\T)\,h = \tfrac12\,\curl F \times h, \qquad \curl F = \bm{\partial F_3/\partial y - \partial F_2/\partial z \\ \partial F_1/\partial z - \partial F_3/\partial x \\ \partial F_2/\partial x - \partial F_1/\partial y}.$$
+<p>That is a rotation around the axis $\curl F$, with half its length as the speed. So the <b>curl</b> measures how fast a tiny paddle wheel in the flow would turn. In the plane only its third entry is left.</p>
+<p>The trace of $J$ is the <b>divergence</b>, $\Div F = \partial F_1/\partial x_1 + \dots + \partial F_n/\partial x_n$. It measures how fast the flow makes room. In a short time $\varepsilon$, the flow moves $x$ to about $x + \varepsilon F(x)$, which has the Jacobian $I + \varepsilon J$. If $\mu_i$ are the eigenvalues of $J$, volumes grow by the factor</p>
+$$\det(I + \varepsilon J) = \prod_i(1 + \varepsilon\mu_i) = 1 + \varepsilon\tr J + \text{terms with } \varepsilon^2 \text{ and higher powers}.$$
+
+<figure class="fig" data-figure="dye">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Field"><button type="button" data-value="source">Source</button><button type="button" data-value="saddle">Saddle</button><button type="button" data-value="whirl">Whirl</button><button type="button" data-value="shear">Shear</button><button type="button" data-value="vortex">Vortex</button></div><label class="slider"><span>Time</span> <input type="range" min="0" max="100" value="35"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A field of arrows, a drop of dye that the flow has carried along and deformed, and a small paddle wheel in the middle of the drop."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Put a drop of dye into the flow and let time run. The divergence says how its area grows, and the curl how the small wheel in it turns. Two of the fields are surprising. In the shear everything moves in straight lines, and yet the wheel turns. In the vortex everything goes round, and the wheel doesn’t turn at all.</figcaption>
+</figure>
+
+<p>Two rules follow from the symmetry of second derivatives. A gradient field has no curl, $\curl\nabla f = 0$, and a curl has no divergence, $\Div\curl F = 0$. The first will matter in a moment.</p>
+
+<h3 data-covers="Scalar and vector line integrals">Adding up along a curve</h3>
+<p>There are two things you can add up along a curve $r(t)$, for $t$ from $a$ to $b$. The first is a number at every point, such as the density of a wire. Multiply it by the length of each small piece:</p>
+$$\int_Cg\,ds = \int_a^bg(r(t))\,\norm{r'(t)}\,dt.$$
+<p>The second is a vector field. Now only the part along the curve counts, as in the work that a force does:</p>
+$$\int_CF \cdot dr = \int_a^bF(r(t))\T r'(t)\,dt.$$
+<p>Neither depends on how fast you go. If you run through the curve on another schedule $t = \tau(s)$, the factor $\tau'(s)$ from the velocity is exactly what substitution needs. But if you go backwards, the first integral stays the same and the second changes its sign. Once around a circle of radius $R$ against the clock, the whirl $F = (-y, x)$ gives $2\pi R^2$, because it always points along the way and has length $R$.</p>
+
+<h3 data-covers="Conservative vector fields and potential functions">When the path doesn’t matter</h3>
+<div class="statement">
+  <p><b>Theorem (fundamental theorem for line integrals).</b> If $C$ is a curve from $a$ to $b$, then</p>
+  $$\int_C\nabla\phi \cdot dr = \phi(b) - \phi(a).$$
+</div>
+<p><b>Proof.</b> By the chain rule, the integrand $\nabla\phi(r(t))\T r'(t)$ is the derivative of $\phi(r(t))$.<span class="end"></span></p>
+<p>However you climb a mountain, you gain the same height. This even gives a way of sharing out a prediction among its inputs. Walk from a neutral input to the real one in a straight line, and split the integral of $\nabla f \cdot dr$ into its $n$ terms, one for each input. By the theorem they add up to exactly the difference between the two outputs. The method is called integrated gradients.<a class="cite" href="#ref-10">[10]</a></p>
+<p>A field that is the gradient of something is called <b>conservative</b>, and the function $\phi$ is its <b>potential</b>. How can you tell?</p>
+<div class="statement">
+  <p><b>Theorem.</b> For a continuous field $F$ on a connected open set $D$, these say the same thing:</p>
+  <ol>
+    <li>$F = \nabla\phi$ for some function $\phi$;</li>
+    <li>$\int_CF \cdot dr$ depends only on where $C$ begins and ends;</li>
+    <li>$\int_CF \cdot dr = 0$ for every closed curve.</li>
+  </ol>
+  <p>If $F$ is $C^1$, they imply that $J_F$ is symmetric everywhere, which in $\R^3$ means $\curl F = 0$. If $D$ is all of $\R^n$, or any convex set, the symmetry of $J_F$ is also enough.</p>
+  <details>
+    <summary>Proof</summary>
+    <p><b>1 gives 2</b> by the theorem above. <b>2 and 3</b> agree, because two curves with the same ends make one closed curve, if you go back along the second.</p>
+    <p><b>2 gives 1.</b> Fix a point $x_0$ and let $\phi(x)$ be the integral along any curve from $x_0$ to $x$. To get to $x + te_i$, go to $x$ first and then straight on. So $\phi(x + te_i) - \phi(x) = \int_0^tF_i(x + se_i)\,ds$, and its derivative at $t = 0$ is $F_i(x)$.</p>
+    <p><b>Symmetry.</b> If $F = \nabla\phi$, then $J_F$ is the Hessian of $\phi$. For the converse on a convex set, move the origin into $D$ and add up along straight lines from there: $\phi(x) = \int_0^1F(tx)\T x\,dt$. Differentiate under the integral and use the symmetry, $\partial F_j/\partial x_i = \partial F_i/\partial x_j$:</p>
+    $$\pd{\phi}{x_i} = \int_0^1\!\Big(F_i(tx) + t\sum_jx_j\pd{F_i}{x_j}(tx)\Big)dt = \int_0^1\!\frac{d}{dt}\big[t\,F_i(tx)\big]dt = F_i(x).$$
+    <p>That is $\nabla\phi = F$.<span class="end"></span></p>
+  </details>
+</div>
+<p>The shape of $D$ matters. The vortex $F = (-y, x)/(x^2 + y^2)$ lives on the plane without the origin, and its curl is zero. But once around the origin it gives $2\pi$. Its potential would be the angle $\theta$, and after one round the angle doesn’t come back to the same value.</p>
+
+<figure class="fig" data-figure="path">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Field"><button type="button" data-value="slope">The landscape</button><button type="button" data-value="whirl">The whirl</button><button type="button" data-value="vortex">The vortex</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A field of arrows with a bendable path from A to B, and a graph of the line integral as it adds up along the path."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> Bend the path from A to B. It is blue where the field helps and rose where it resists, and the graph shows the running total. In the first field, $\nabla f$ of our landscape, the total never changes. In the whirl it depends on the path. In the vortex it doesn’t, until you pull the path across the centre.</figcaption>
+</figure>
+
+<p>So is every rule for updating weights the gradient of something? No. In a game between two networks, one goes down the loss $L(x, y)$ in $x$ while the other goes up in $y$. For $L = xy$ the field is $(-y, x)$, the whirl. No function has it as its gradient, and following it leads around in circles. Problem 18 shows how this can be cured. Diffusion models have a milder form of the same thing. They learn the field $\nabla\log p$ directly, as a network with $n$ outputs, and nothing forces its Jacobian to be symmetric.<a class="cite" href="#ref-11">[11]</a></p>
+
+<h3 data-covers="Surface integrals and flux">Through a surface</h3>
+<p>A surface in space is described by two parameters, $r(u, v)$. A small rectangle $du\,dv$ becomes a small parallelogram with the sides $r_u\,du$ and $r_v\,dv$, where $r_u$ and $r_v$ are the partial derivatives. Its area is $\norm{r_u \times r_v}\,du\,dv$, so</p>
+$$\iint_Sg\,dS = \iint g(r(u, v))\,\norm{r_u \times r_v}\,du\,dv.$$
+<p>With $r_u$ and $r_v$ as the columns of a $3 \times 2$ matrix $J$, the factor is $\sqrt{\det(J\T J)}$, the product of its two singular values. In this form it works for a surface of any dimension in a space of any dimension.</p>
+<p>Now let $F$ be the velocity of a fluid. How much flows through the surface per second? Only the part of $F$ along the unit normal $n$ gets through. The total is the <b>flux</b></p>
+$$\iint_SF \cdot n\,dS = \iint F(r(u, v))\T(r_u \times r_v)\,du\,dv.$$
+<p>For a sphere of radius $R$, described by the angle $\varphi$ from the north pole and the longitude $\theta$, the factor is $R^2\sin\varphi$, and the area comes out as $\int_0^{2\pi}\!\int_0^\pi R^2\sin\varphi\,d\varphi\,d\theta = 4\pi R^2$. The field $x/\norm{x}^3$ has length $1/R^2$ on this sphere and points straight out. So its flux is $4\pi$, whatever the radius. Gravity and electric fields fall off with the square of the distance for this reason: nothing gets lost on the way.</p>
+
+<h3 data-covers="Gauss’s divergence theorem">What flows out was made inside</h3>
+<div class="statement">
+  <p><b>Theorem (Gauss).</b> Let $V$ be a bounded region whose boundary $\partial V$ is made of smooth pieces, with the unit normal $n$ pointing outwards. If $F$ is $C^1$ on $V$ and its boundary, then</p>
+  $$\iiint_V\Div F\,dV = \iint_{\partial V}F \cdot n\,dS.$$
+</div>
+<p><b>Proof.</b> Suppose first that $V$ lies between two graphs, $z = g_1(x, y)$ below and $z = g_2(x, y)$ above, over some region $D$ of the plane. By the fundamental theorem of calculus,</p>
+$$\iiint_V\pd{F_3}{z}\,dV = \iint_D\big(F_3(x, y, g_2) - F_3(x, y, g_1)\big)\,dx\,dy = \iint_{\partial V}F_3\,n_3\,dS.$$
+<p>The last step uses that $n_3\,dS$ is $dx\,dy$ on the upper graph, since there $r_x \times r_y = (-\partial g_2/\partial x, -\partial g_2/\partial y, 1)$. It is $-dx\,dy$ on the lower one, and 0 on vertical walls. If $V$ can be described like this in all three directions, as a ball or a box can, add up the three equations. Any other region is cut into such pieces. On each cut, the two neighbours have opposite normals. What leaves one of them enters the other, so all the cuts cancel, and only the outer boundary is left.<span class="end"></span></p>
+
+<figure class="fig" data-figure="cells">
+  <div class="fig-controls"><label class="slider"><span>Pull apart</span> <input type="range" min="0" max="100" value="60"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A square made of twenty-five cells with arrows for the flow through every wall, and a source that can be moved."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> A flow from a source, cut into 25 cells. The thicker an arrow, the more passes through that wall. Each cell shows how much more flows out of it than in. Push the cells together, and on every inner wall what leaves one cell enters the next. Drag the source to other cells, and then out of the square.</figcaption>
+</figure>
+
+<p>In the plane, a region and its boundary curve take the place of the volume and its surface. Turn the field by a quarter turn, and the theorem of Gauss becomes <b>Green’s theorem</b> for a curve that runs around $D$ against the clock:</p>
+$$\iint_D\Big(\pd{F_2}{x} - \pd{F_1}{y}\Big)dA = \oint_{\partial D}F \cdot dr.$$
+<p>So the small paddle wheels inside add up to the circulation around the edge. For $F = \frac12(-y, x)$ the left side is the area of $D$. A surveyor can find the area of a field by walking around it, and we can find the area of the leaf. The lines $y = tx$ through the origin meet the folium at</p>
+$$x = \frac{3t}{1 + t^3}, \qquad y = \frac{3t^2}{1 + t^3},$$
+<p>and as $t$ goes from 0 to ∞ the point runs once around the leaf. From $y = tx$ we get $x\,dy - y\,dx = x^2dt$. So the area is</p>
+$$\frac12\oint(x\,dy - y\,dx) = \frac12\int_0^\infty\frac{9t^2}{(1 + t^3)^2}\,dt = \frac12\Big[\frac{-3}{1 + t^3}\Big]_0^\infty = \frac32.$$
+
+<h3>A density that flows</h3>
+<p>One application is worth the whole section. Let points with density $p(x, t)$ be carried along by a velocity field $F(x, t)$. No point is created and none gets lost. So the amount in a region $V$ can only change by what passes through its boundary, and by the theorem of Gauss</p>
+$$\iiint_V\pd{p}{t}\,dV = -\iint_{\partial V}p\,F \cdot n\,dS = -\iiint_V\Div(pF)\,dV.$$
+<p>This holds for every region, however small. So the integrands must be equal:</p>
+$$\pd{p}{t} = -\Div(pF).$$
+<p>This is the <b>continuity equation</b>. Now ride along with one point, $\dot x = F(x, t)$. By the chain rule the density around you changes by $\frac{dp}{dt} = \pd{p}{t} + \nabla p\T F$, and since $\Div(pF) = \nabla p\T F + p\,\Div F$, this is $-p\,\Div F$. Divide by $p$:</p>
+$$\frac{d}{dt}\log p\big(x(t), t\big) = -\Div F\big(x(t), t\big).$$
+<p>To know the density of a sample, you only have to add up a divergence along its way. No determinant is needed. Continuous normalising flows are trained with this formula,<a class="cite" href="#ref-12">[12]</a> and diffusion models and flow matching rest on the same two equations. More about them is in <a href="../../modelling/energy-and-diffusion/">Energy and diffusion</a>.</p>
+
+<h2 id="matrix-calculus">Matrix calculus</h2>
+<p>The parameters of a network are matrices. You could stack their entries into one long vector and use everything above. But then the structure is lost, and the formulas become a mess of indices. There is a better way, and it is so simple that it is easy to miss: don’t compute derivatives, compute changes.</p>
+
+<h3 data-covers="Matrix differentials and the trace trick">Differentials and the trace trick</h3>
+<p>Let $f(X)$ be a number that depends on a matrix. Change $X$ by a small matrix $dX$. The part of the change of $f$ that is linear in $dX$ is called the <b>differential</b> $df$. For vectors it is $df = \nabla f\T dx$, a dot product. For matrices, the dot product of $A$ and $B$ is the sum of all $a_{ij}b_{ij}$, and that is $\tr(A\T B)$. So the gradient of $f$ is the matrix $G$ with</p>
+$$df = \tr(G\T dX).$$
+<p>It has the same shape as $X$, and its entries are the partial derivatives $\partial f/\partial x_{ij}$. It is also unique. If $\tr(G\T dX) = \tr(K\T dX)$ for every $dX$, choose $dX = G - K$, and you get $\norm{G - K}_F^2 = 0$. This makes a method:</p>
+<ol>
+  <li>Write down $df$, using the rules below.</li>
+  <li>Move the factors around until $dX$ stands alone at the end of a trace.</li>
+  <li>What stands before it is $G\T$.</li>
+</ol>
+<p>The rules for step 1 are the usual ones, except that matrices don’t commute, so everything stays in its place:</p>
+$$d(X + Y) = dX + dY, \qquad d(XY) = dX\,Y + X\,dY, \qquad d(X\T) = (dX)\T, \qquad d\tr X = \tr dX.$$
+<p>The second one is what remains of $(X + dX)(Y + dY) - XY$ when the product of two small matrices is left out. For step 2 you have $\tr(A) = \tr(A\T)$ and $\tr(ABC) = \tr(BCA) = \tr(CAB)$.</p>
+<p>Take a linear layer with inputs in the columns of $X$, targets $Y$, and the loss $f(W) = \frac12\norm{WX - Y}_F^2$. Let $E = WX - Y$. Then</p>
+$$df = \tr(E\T dE) = \tr(E\T dW\,X) = \tr(X E\T dW), \qquad\text{so}\quad \nabla f = EX\T.$$
+<p>Error times input. We will meet this product again in every layer of every network. If you ever doubt a formula like this, check the shapes. The gradient must have the shape of $W$, and there is only one way to multiply $E$ and $X$ so that it does.</p>
+
+<h3 data-covers="Gradients of linear and quadratic forms">A short table</h3>
+<p>These come up so often that it pays to know them by sight. Each takes one line. For example, $d(x\T Ax) = dx\T Ax + x\T A\,dx = x\T(A\T + A)\,dx$.</p>
+<div class="table words">
+  <table>
+    <caption>Gradients of the most common functions. $S$ is symmetric.</caption>
+    <thead><tr><th scope="col">Function</th><th scope="col">Gradient</th><th scope="col">Function</th><th scope="col">Gradient</th></tr></thead>
+    <tbody>
+      <tr><td>$a\T x$</td><td>$a$</td><td>$\tr(A\T X)$</td><td>$A$</td></tr>
+      <tr><td>$x\T Ax$</td><td>$(A + A\T)x$</td><td>$a\T Xb$</td><td>$ab\T$</td></tr>
+      <tr><td>$\frac12x\T Sx$</td><td>$Sx$</td><td>$\frac12\norm{X}_F^2$</td><td>$X$</td></tr>
+      <tr><td>$\frac12\norm{Ax - b}^2$</td><td>$A\T(Ax - b)$</td><td>$\frac12\tr(X\T SX)$</td><td>$SX$</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Some books write the transpose of all this and call it the derivative. Both conventions are in use, and papers rarely say which one they follow. Here the gradient always has the shape of the variable, as in PyTorch.</p>
+
+<h3 data-covers="Derivatives of a matrix inverse">The inverse</h3>
+<p>Differentiate $XX^{-1} = I$ with the product rule: $dX\,X^{-1} + X\,d(X^{-1}) = 0$. So</p>
+$$d(X^{-1}) = -X^{-1}\,dX\,X^{-1}.$$
+<p>For a $1 \times 1$ matrix this is the familiar $-dx/x^2$. (The inverse does have a derivative. By Cramer’s rule its entries are quotients of polynomials in the entries of $X$.) As an example, how do the weights of a ridge regression move when you turn up the penalty? With $M = X\T X + \lambda I$ and $w = M^{-1}X\T y$ we get $dw = -M^{-1}(d\lambda\,I)M^{-1}X\T y = -M^{-1}w\,d\lambda$. Along the singular directions of $X$ with small singular values, $M^{-1}$ is large, and those are the parts of $w$ that shrink first.</p>
+
+<h3 data-covers="Jacobi’s formula and the log-determinant gradient">The determinant</h3>
+<div class="statement">
+  <p><b>Theorem (Jacobi’s formula).</b> If $X$ is invertible, $d\det X = \det X\,\tr(X^{-1}dX)$. So</p>
+  $$\nabla\log|\det X| = X^{-\mathsf T}.$$
+</div>
+<p><b>Proof.</b> Expand the determinant along row $i$: $\det X = \sum_kx_{ik}C_{ik}$, with the cofactors $C_{ik}$. The cofactors of row $i$ don’t contain any entry of row $i$, so $\partial\det X/\partial x_{ij} = C_{ij}$. Therefore $d\det X = \sum_{i,j}C_{ij}\,dx_{ij} = \tr(C\T dX)$. By Cramer’s rule $C\T = \det X \cdot X^{-1}$. Finally, $d\log|\det X| = d\det X/\det X$.<span class="end"></span></p>
+<p>Geometrically: near the identity, $\det(I + dX) \approx 1 + \tr dX$. That is the divergence again, the first-order growth of a volume.</p>
+<p>With this formula you can fit a normal distribution to data in three lines. Let $S$ be the average of $(x_i - \mu)(x_i - \mu)\T$ over the data. Up to constants, the negative log-likelihood of a covariance matrix $\Sigma$ is $\log\det\Sigma + \tr(\Sigma^{-1}S)$. Write it in terms of the precision matrix $\Lambda = \Sigma^{-1}$:</p>
+$$\ell(\Lambda) = -\log\det\Lambda + \tr(S\Lambda), \qquad d\ell = \tr\big((S - \Lambda^{-1})\,d\Lambda\big).$$
+<p>This is zero for every $d\Lambda$ exactly when $\Lambda^{-1} = S$. So the best covariance matrix is the one you measured. It is a minimum, since the second differential is $\tr(\Lambda^{-1}d\Lambda\,\Lambda^{-1}d\Lambda) = \norm{\Lambda^{-1/2}\,d\Lambda\,\Lambda^{-1/2}}_F^2 \ge 0$.<span class="side">If $X$ has to stay symmetric, the gradient is the symmetric part of $G$. Some well-known tables give $G + G\T - G \circ I$ instead. That is not a gradient, and it is a known mistake.<a class="cite" href="#ref-13">[13]</a></span></p>
+
+<h3 data-covers="Perturbation derivatives of simple eigenvalues">Eigenvalues that move</h3>
+<p>An eigenvalue is the root of a polynomial, so there is no formula to differentiate. But there is an equation.</p>
+<div class="statement">
+  <p><b>Theorem.</b> Let $\lambda$ be an eigenvalue of the symmetric matrix $S$ that occurs only once, with the unit eigenvector $q$. Then $\lambda$ and $q$ are smooth functions of $S$ near this matrix, and</p>
+  $$d\lambda = q\T dS\,q, \qquad dq = (\lambda I - S)^+dS\,q = \sum_{\lambda_j \neq \lambda}\frac{q_j\T dS\,q}{\lambda - \lambda_j}\,q_j.$$
+</div>
+<p><b>Proof.</b> The pair $(q, \lambda)$ solves the $n + 1$ equations $Sq - \lambda q = 0$ and $\frac12(1 - q\T q) = 0$. Their Jacobian with respect to $(q, \lambda)$ is</p>
+$$\bm{S - \lambda I & -q \\ -q\T & 0}.$$
+<p>Suppose it sends $(v, \mu)$ to zero. Then $(S - \lambda I)v = \mu q$ and $q\T v = 0$. Multiply the first by $q\T$. The left side vanishes, so $\mu = 0$. Then $v$ is an eigenvector for $\lambda$, so it is a multiple of $q$, and $q\T v = 0$ makes it zero. So the matrix is invertible, and the implicit function theorem says that $q$ and $\lambda$ are smooth.</p>
+<p>Now differentiate $Sq = \lambda q$ to get $dS\,q + S\,dq = d\lambda\,q + \lambda\,dq$, and multiply by $q\T$. Since $q\T S = \lambda q\T$, the terms with $dq$ cancel, and $d\lambda = q\T dS\,q$ remains. For $j$ with $\lambda_j \neq \lambda$, multiply by $q_j\T$ instead: $q_j\T dS\,q + \lambda_jq_j\T dq = \lambda\,q_j\T dq$. This gives the part of $dq$ along $q_j$. It has no part along $q$, because $q$ keeps its length.<span class="end"></span></p>
+<p>The eigenvalue moves by what the change does along its own eigenvector. The same steps work for a singular value, $d\sigma_i = u_i\T dA\,v_i$. So the gradient of the spectral norm is $u_1v_1\T$, if $\sigma_1$ occurs only once, and the gradient of the nuclear norm of an invertible matrix is $\sum_iu_iv_i\T = UV\T$, the polar factor from the previous chapter.</p>
+<p>The eigenvector is another matter. The differences $\lambda - \lambda_j$ are in the denominators, so if another eigenvalue is close by, a tiny change can turn the eigenvector a lot. And differentiating once more along $S + tE$ shows that eigenvalues feel each other:</p>
+$$\lambda'' = 2\,q\T Eq' = 2\sum_{\lambda_j \neq \lambda}\frac{(q_j\T Eq)^2}{\lambda - \lambda_j}.$$
+<p>Every eigenvalue below pushes $\lambda$ up, and every one above pushes it down, the harder the closer it is. Eigenvalues repel each other.</p>
+
+<figure class="fig" data-figure="repel">
+  <div class="fig-controls"><label class="slider"><span>Coupling</span> <input type="range" min="0" max="100" value="20"> <output></output></label><button type="button" class="button">Another matrix</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Five eigenvalues of a matrix as curves over time, and below them the eigenvectors at the chosen time."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> The five eigenvalues of $S + tE$ as $t$ grows. Drag the point. The amber line is the slope $q\T Eq$, and the squares show which coordinates each eigenvector is made of. Without coupling, the matrix is diagonal and the lines cross. With the slightest coupling they turn away from each other at the last moment, and the two eigenvectors trade places.</figcaption>
+</figure>
+
+<p>“Occurs only once” can’t be left out. The larger eigenvalue of $\diag(t, -t)$ is $|t|$, which has a kink where the two meet.</p>
+
+<h2 id="automatic-differentiation">Automatic differentiation</h2>
+<p>Nobody differentiates a network by hand. Difference quotients would need one evaluation for every parameter, and they lose half of the digits to rounding. What everyone uses is the chain rule, applied to the program itself, one step at a time. It is exact up to rounding, and it is much cheaper than you would expect.</p>
+
+<h3 data-covers="Jacobian–vector and vector–Jacobian products">Two ways to use a Jacobian</h3>
+<p>Let $y = f(x)$ with a Jacobian $J$ of size $m \times n$. For large $m$ and $n$ you can’t even store it. You don’t need to. There are two questions that you can ask it:</p>
+<ul>
+  <li>The input moves in the direction $\dot x$. How does the output move? $\dot y = J\dot x$, a <b>Jacobian–vector product</b>, or JVP.</li>
+  <li>Someone cares about the output with the weights $\bar y$. How much should they care about each input? $\bar x = J\T\bar y$, a <b>vector–Jacobian product</b>, or VJP.</li>
+</ul>
+<p>Read a dot as “how much does this change?” and a bar as “how much does the loss care?”. For the building blocks of a network, both products are simple, and no Jacobian is ever written down.</p>
+<div class="table words">
+  <table>
+    <caption>Forward and backward rules for common steps. $\odot$ multiplies entry by entry.</caption>
+    <thead><tr><th scope="col">Step</th><th scope="col">Forward, $J\dot x$</th><th scope="col">Backward, $J\T\bar y$</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">$y = Wx$</th><td>$\dot y = W\dot x + \dot Wx$</td><td>$\bar x = W\T\bar y, \;\; \bar W = \bar yx\T$</td></tr>
+      <tr><th scope="row">$y = \sigma(x)$, entry by entry</th><td>$\dot y = \sigma'(x) \odot \dot x$</td><td>$\bar x = \sigma'(x) \odot \bar y$</td></tr>
+      <tr><th scope="row">$y = a \odot b$</th><td>$\dot y = \dot a \odot b + a \odot \dot b$</td><td>$\bar a = b \odot \bar y, \;\; \bar b = a \odot \bar y$</td></tr>
+      <tr><th scope="row">$y = a + b$</th><td>$\dot y = \dot a + \dot b$</td><td>$\bar a = \bar y, \;\; \bar b = \bar y$</td></tr>
+      <tr><th scope="row">$y = \operatorname{softmax}(x)$</th><td>$\dot y = y \odot \dot x - y\,(y\T\dot x)$</td><td>$\bar x = y \odot \bar y - y\,(y\T\bar y)$</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Two things in the table are worth a second look. The backward rule of an addition is a copy. In the same way, the backward rule of a copy is an addition: if a value is used twice, the two answers are added. And the two columns belong together. For any $\dot x$ and $\bar y$, the numbers $\bar y\T(J\dot x)$ and $(J\T\bar y)\T\dot x$ have to agree. If you ever write a backward rule yourself, test it like this with random vectors. It takes one line and finds nearly every mistake. (In PyTorch the two products are <code>torch.func.jvp</code> and <code>torch.func.vjp</code>.)</p>
+<p>Now put many steps in a row, so that $J = J_L \cdots J_2J_1$. A product of matrices can be computed from either end. Say that all layers have width $d$, and that the last one gives a single number, the loss. From the left, you start with a row and it stays a row, so every step costs about $d^2$ operations. From the right, you multiply matrices with matrices, and every step costs about $d^3$. For $d = 4096$ the two differ by a factor of 4096. Same product, same result.</p>
+
+<h3 data-covers="Forward-mode automatic differentiation and dual numbers">Forward mode</h3>
+<p>To compute $J\dot x$, let every number in the program carry its derivative with it. This can be done with <b>dual numbers</b> $a + b\,\varepsilon$, which follow the usual rules and one more: $\varepsilon^2 = 0$. Multiply two of them,</p>
+$$(a + b\,\varepsilon)(c + d\,\varepsilon) = ac + (ad + bc)\,\varepsilon,$$
+<p>and the product rule appears by itself. For every other function that you allow, define $\varphi(a + b\,\varepsilon) = \varphi(a) + \varphi'(a)\,b\,\varepsilon$.</p>
+<div class="statement">
+  <p><b>Theorem.</b> Run a program for $f$ with $x + \dot x\,\varepsilon$ as its input. The result is $f(x) + \big(J_f(x)\,\dot x\big)\,\varepsilon$.</p>
+</div>
+<p><b>Proof.</b> By induction over the steps of the program. If every value $v$ up to now carries the correct $\dot v$, the next step $w = \varphi(v_1, v_2)$ produces $\pd{\varphi}{v_1}\dot v_1 + \pd{\varphi}{v_2}\dot v_2$ as the factor of $\varepsilon$. By the chain rule that is $\dot w$.<span class="end"></span></p>
+<p>In Python this is a small class. Here it is with just enough for our landscape:</p>
+<pre class="code"><code>class Dual:
+    """a + b * eps, with eps * eps = 0."""
+    def __init__(self, a, b=0.0):
+        self.a, self.b = a, b
+    def __add__(self, other):
+        return Dual(self.a + other.a, self.b + other.b)
+    def __mul__(self, other):
+        return Dual(self.a * other.a, self.a * other.b + self.b * other.a)
+
+def f(x, y):
+    return x * x * x + y * y * y + x * y * Dual(-3.0)
+
+along_x = f(Dual(2.0, 1.0), Dual(1.0))
+along_y = f(Dual(2.0), Dual(1.0, 1.0))
+along_x.a, along_x.b, along_y.b      # (3.0, 9.0, -3.0)</code></pre>
+<p>The code of <code>f</code> knows nothing about derivatives, and still we get $f(2, 1) = 3$ and the gradient $(9, -3)$, with no approximation anywhere. Forward mode needs no extra memory, and one run costs only a few times as much as $f$. But each run answers for one direction. We needed two runs for two inputs, and a network with a billion weights would need a billion.</p>
+
+<h3 data-covers="Reverse-mode automatic differentiation and adjoints">Reverse mode</h3>
+<p>So go through the chain from the other end. Write the program as a list of simple steps: $v_1, \dots, v_n$ are the inputs, each later $v_i$ is computed from one or two earlier values, and the last one, $v_N$, is the result. For every value we want the <b>adjoint</b> $\bar v_i$, which says how much the result changes when $v_i$ is nudged and everything after it is computed again.</p>
+<div class="statement">
+  <p><b>Theorem (reverse mode).</b> Set $\bar v_N = 1$ and all other $\bar v_i = 0$. For $i = N, N - 1, \dots, n + 1$, take each value $v_k$ from which $v_i$ was computed, and add $\bar v_i\,\pd{v_i}{v_k}$ to $\bar v_k$. In the end, $\bar v_1, \dots, \bar v_n$ is the gradient.</p>
+</div>
+<p><b>Proof.</b> Let $y_i(v_1, \dots, v_i)$ be the result as a function of the first $i$ values, that is what the rest of the program makes of them. Then $y_N = v_N$, which has the derivative 1 with respect to $v_N$ and 0 with respect to all others. That is how the adjoints start. Going back one step means that $v_i$ is no longer free, but computed from the values before it:</p>
+$$y_{i-1}(v_1, \dots, v_{i-1}) = y_i\big(v_1, \dots, v_{i-1},\, v_i(v_1, \dots, v_{i-1})\big).$$
+<p>By the chain rule, $\pd{y_{i-1}}{v_k} = \pd{y_i}{v_k} + \pd{y_i}{v_i}\pd{v_i}{v_k}$. This is exactly the update. At the end only the inputs are free, and the adjoints are the derivatives of $y_n = f$.<span class="end"></span></p>
+
+<figure class="fig" data-figure="tape">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Mode"><button type="button" data-value="x">Forward, from x</button><button type="button" data-value="y">Forward, from y</button><button type="button" data-value="back">Reverse</button></div><button type="button" class="button">Next step</button><button type="button" class="button">Start again</button><label class="slider"><span><i>x</i></span> <input type="range" min="-20" max="30" value="20"> <output></output></label><label class="slider"><span><i>y</i></span> <input type="range" min="-20" max="30" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Our function as a graph of small steps, with the value and the derivative at every step."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Our function as a program with five steps, $f = x\,(x^2 - 3y) + y^3$. The number on each arrow is a local derivative. Go through it forwards and one run gives one partial derivative. Go through it backwards and one run gives both. Where a value is used twice, watch the two contributions add up.</figcaption>
+</figure>
+
+<p>One backward run gives the derivatives with respect to all inputs. How much does it cost? Here is one of the most remarkable facts in all of computing.</p>
+<div class="statement">
+  <p><b>Theorem (Baur and Strassen).</b> If $f$ is computed with $N$ additions, subtractions, multiplications and divisions, then $f$ and its whole gradient can be computed with at most $5N$, however many inputs there are.<a class="cite" href="#ref-14">[14]</a></p>
+</div>
+<p><b>Proof.</b> Count what each step needs on the way back. For $v = a \pm b$, two additions. For $v = ab$, the updates $\bar a \mathrel{+}= \bar vb$ and $\bar b \mathrel{+}= \bar va$, two multiplications and two additions. For $v = a/b$, compute $t = \bar v/b$ and then $\bar a \mathrel{+}= t$ and $\bar b \mathrel{-}= tv$, four operations again. So there are at most four for each step, plus the step itself.<span class="end"></span></p>
+<p>With a billion parameters, difference quotients would take a billion evaluations of the loss. The backward run takes the time of a few. Without this, there would be no deep learning.<span class="side">Seppo Linnainmaa found the method in 1970. He remembered that the idea came to him one afternoon in a park in Copenhagen. He used it to follow rounding errors through a computation.<a class="cite" href="#ref-15">[15]</a></span></p>
+<p>The whole method fits into a page of Python. Every value remembers what it was made from, and the local derivatives:</p>
+<pre class="code"><code>class Var:
+    def __init__(self, value, made_from=()):
+        self.value, self.made_from, self.bar = value, made_from, 0.0
+    def __add__(self, other):
+        return Var(self.value + other.value, [(self, 1.0), (other, 1.0)])
+    def __mul__(self, other):
+        slopes = [(self, other.value), (other, self.value)]
+        return Var(self.value * other.value, slopes)
+
+def backward(result):
+    order, seen = [], set()
+    def visit(v):                       # list every value after the ones it needs
+        if id(v) not in seen:
+            seen.add(id(v))
+            for source, _ in v.made_from:
+                visit(source)
+            order.append(v)
+    visit(result)
+    result.bar = 1.0
+    for v in reversed(order):
+        for source, slope in v.made_from:
+            source.bar += v.bar * slope
+
+x, y = Var(2.0), Var(1.0)
+z = x * x * x + y * y * y + x * y * Var(-3.0)
+backward(z)
+z.value, x.bar, y.bar      # (3.0, 9.0, -3.0)</code></pre>
+<p>The line with <code>+=</code> is the addition for values that are used more than once. Forget it, and every network with a residual connection gets wrong gradients.</p>
+<p>For a network with the layers $a_l = W_lh_{l-1} + b_l$ and $h_l = \sigma(a_l)$, the table of backward rules gives, from the last layer to the first,</p>
+$$\bar a_l = \sigma'(a_l) \odot \bar h_l, \qquad \bar W_l = \bar a_l\,h_{l-1}\T, \qquad \bar b_l = \bar a_l, \qquad \bar h_{l-1} = W_l\T\bar a_l.$$
+<p>That is <b>backpropagation</b>, complete. It is reverse mode, applied to a network.<a class="cite" href="#ref-16">[16]</a> Every weight matrix gets error times input, as before.</p>
+<p>There is one price. The local derivatives depend on the values of the forward run, and they are needed in the opposite order. So all of them have to be kept. That is why training a model takes so much more memory than using it. Problem 16 is about ways to pay less.</p>
+
+<h3 data-covers="Hessian–vector products without forming the Hessian">Curvature without the Hessian</h3>
+<p>The Hessian of a model with a million parameters has $10^{12}$ entries, 4 terabytes in 32-bit numbers. But often you only need $Hv$ for some vector $v$, and that is a derivative of the gradient in one direction:</p>
+$$Hv = \frac{d}{dt}\nabla f(x + tv)\Big|_{t=0} = \nabla\big(\nabla f(x)\T v\big).$$
+<p>The gradient is a program too, so you can differentiate it. On the left, run it in forward mode in the direction $v$. On the right, take the number $\nabla f\T v$ and run reverse mode once more. (That gives $H\T v$, and the Hessian is symmetric.) Either way it costs a few gradients, and nothing large is ever stored.<a class="cite" href="#ref-17">[17]</a></p>
+<pre class="code"><code>import torch
+
+def hvp(f, x, v):
+    """The Hessian of f at x, times v."""
+    x = x.detach().requires_grad_()
+    grad, = torch.autograd.grad(f(x), x, create_graph=True)
+    return torch.autograd.grad(grad @ v, x)[0]
+
+landscape = lambda p: p[0] ** 3 + p[1] ** 3 - 3 * p[0] * p[1]
+bottom = torch.tensor([1.0, 1.0])
+hvp(landscape, bottom, torch.tensor([1.0, 1.0]))       # tensor([3., 3.])
+hvp(landscape, bottom, torch.tensor([1.0, -1.0]))      # tensor([ 9., -9.])</code></pre>
+<p>These are the two eigenvectors from before, with the eigenvalues 3 and 9. Every method that only multiplies by a matrix now works for Hessians that nobody could write down. Power iteration finds the largest eigenvalue, the <b>sharpness</b> of the loss. Conjugate gradients solve $Hh = -\nabla f$ for Newton’s step. Measured in this way, the sharpness of networks trained by plain gradient descent has a strange habit. It rises until it reaches 2 divided by the learning rate, the largest value at which gradient descent is stable, and then it hovers there.<a class="cite" href="#ref-18">[18]</a> Problem 22 explains the number.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="vectors-curves-and-level-sets">
+    <summary>Which multiple of $u$ is closest to $x$, and which inequality does this prove?</summary>
+    <p>$\frac{x\T u}{\norm{u}^2}\,u$. The squared distance to it, $\norm{x}^2 - (x\T u)^2/\norm{u}^2$, can’t be negative. That is Cauchy–Schwarz.</p>
+  </details>
+  <details data-about="vectors-curves-and-level-sets">
+    <summary>What are the two parts of an acceleration, and what does each of them do?</summary>
+    <p>$v'T$ along the motion changes the speed. $\kappa v^2N$ across it changes the direction, with $1/\kappa$ the radius of the circle that fits the curve best.</p>
+  </details>
+  <details data-about="vectors-curves-and-level-sets">
+    <summary>How does the gradient lie to a level set, and where can a level set change its shape?</summary>
+    <p>Perpendicular to it. It can only change its shape at a height where the gradient is zero somewhere.</p>
+  </details>
+  <details data-about="derivatives-in-many-variables">
+    <summary>What does it mean that $f$ is differentiable at $x$?</summary>
+    <p>$f(x + h) = f(x) + Jh + r(h)$ with a remainder that is small even compared with $\norm{h}$. The entries of $J$ are then the partial derivatives. Their existence alone is not enough, but their continuity is.</p>
+  </details>
+  <details data-about="derivatives-in-many-variables">
+    <summary>What is the slope in direction $u$, and where is it largest?</summary>
+    <p>$\nabla f\T u$ for a unit vector $u$. It is largest along the gradient, where it equals $\norm{\nabla f}$.</p>
+  </details>
+  <details data-about="derivatives-in-many-variables">
+    <summary>State the chain rule for functions of several variables.</summary>
+    <p>$J_{f \circ g}(x) = J_f(g(x))\,J_g(x)$. The Jacobians are multiplied in the order in which the functions are written.</p>
+  </details>
+  <details data-about="curvature-and-extremes">
+    <summary>What are the gradient and the Hessian of $\frac12\norm{Xw - y}^2$?</summary>
+    <p>$X\T(Xw - y)$ and $X\T X$.</p>
+  </details>
+  <details data-about="curvature-and-extremes">
+    <summary>How do you tell a minimum from a saddle?</summary>
+    <p>At a critical point, look at the eigenvalues of the Hessian. All positive means a local minimum. Both signs mean a saddle. If some are zero and the others have one sign, the Hessian doesn’t decide.</p>
+  </details>
+  <details data-about="curvature-and-extremes">
+    <summary>What does Lagrange’s condition say, and what does the multiplier mean?</summary>
+    <p>$\nabla f = \lambda\nabla g$: along the constraint, $f$ is level. The multiplier is the rate at which the best value changes when the constraint $g = c$ is moved.</p>
+  </details>
+  <details data-about="inverse-and-implicit-functions">
+    <summary>When can $g(x, y) = 0$ be solved for $y$ near a solution, and what is the derivative?</summary>
+    <p>When $\partial g/\partial y$ is an invertible matrix there. Then $J = -(\partial g/\partial y)^{-1}\,\partial g/\partial x$.</p>
+  </details>
+  <details data-about="inverse-and-implicit-functions">
+    <summary>$x$ solves $Ax = b$, and a loss has the gradient $\bar x$ with respect to $x$. What are its gradients with respect to $b$ and $A$?</summary>
+    <p>Solve $A\T u = \bar x$. They are $u$ and $-ux\T$.</p>
+  </details>
+  <details data-about="integrals-and-vector-fields">
+    <summary>A random $u$ has density $p$. What is the density of $x = \varphi(u)$?</summary>
+    <p>$p(u)/|\det J_\varphi(u)|$ at the point $x = \varphi(u)$, if $\varphi$ is one-to-one.</p>
+  </details>
+  <details data-about="integrals-and-vector-fields">
+    <summary>What do divergence and curl measure?</summary>
+    <p>The divergence is the trace of the Jacobian, the rate at which the flow makes volumes grow. The curl is twice the speed at which a tiny paddle wheel turns.</p>
+  </details>
+  <details data-about="integrals-and-vector-fields">
+    <summary>When is a vector field on $\R^n$ the gradient of a function?</summary>
+    <p>Exactly when its Jacobian is symmetric everywhere. Then line integrals don’t depend on the path. If the region has a hole, this is not enough.</p>
+  </details>
+  <details data-about="integrals-and-vector-fields">
+    <summary>State the theorem of Gauss, and why it is true.</summary>
+    <p>The integral of the divergence over a region is the flux through its boundary. Cut the region into pieces. What leaves one piece enters the next, so only the outer boundary is left.</p>
+  </details>
+  <details data-about="matrix-calculus">
+    <summary>How do you read a gradient off a differential?</summary>
+    <p>Bring $df$ into the form $\tr(G\T dX)$. Then $G$ is the gradient. For $\frac12\norm{WX - Y}_F^2$ it is $(WX - Y)X\T$.</p>
+  </details>
+  <details data-about="matrix-calculus">
+    <summary>What is $d(X^{-1})$, and what is the gradient of $\log|\det X|$?</summary>
+    <p>$-X^{-1}\,dX\,X^{-1}$ and $X^{-\mathsf T}$.</p>
+  </details>
+  <details data-about="matrix-calculus">
+    <summary>How fast does a simple eigenvalue of a symmetric matrix move, and what makes its eigenvector move fast?</summary>
+    <p>$d\lambda = q\T dS\,q$. The eigenvector moves fast when another eigenvalue is close, because the differences of eigenvalues are in the denominators.</p>
+  </details>
+  <details data-about="automatic-differentiation">
+    <summary>What do forward and reverse mode compute, and when is each one cheap?</summary>
+    <p>$J\dot x$ and $J\T\bar y$. One forward run is needed for each input direction and one reverse run for each output. For a single loss and many parameters, that means reverse mode.</p>
+  </details>
+  <details data-about="automatic-differentiation">
+    <summary>What does a gradient cost in reverse mode?</summary>
+    <p>At most about five times as many operations as the function, however many inputs there are. The price is memory: the values of the forward run have to be kept.</p>
+  </details>
+  <details data-about="automatic-differentiation">
+    <summary>How do you multiply a vector by a Hessian that doesn’t fit into memory?</summary>
+    <p>$Hv$ is the gradient of $\nabla f\T v$, or the derivative of the gradient in the direction $v$. Both cost a few gradients.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Work with paper first, and with a computer where the problem asks for it. The ones marked “in practice” come from situations you can run into.</p>
+
+<h3>Easy</h3>
+<p>You can do these in your head, or nearly.</p>
+
+<div class="problem">
+  <h4>1. Read the map</h4>
+  <p>In our landscape $f(x, y) = x^3 + y^3 - 3xy$, you stand at the point $(1, 0)$.</p>
+  <ol>
+    <li>Which way is steepest, and how steep is it?</li>
+    <li>In which directions is the ground level?</li>
+    <li>Find the tangent of the level curve through your point.</li>
+    <li>Estimate $f(1.1, 0.1)$ without a calculator.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The gradient is $(3x^2 - 3y,\; 3y^2 - 3x) = (3, -3)$. So go along $(1, -1)$, where the slope is $3\sqrt2 \approx 4.24$.</p>
+    <p><b>b.</b> Perpendicular to the gradient, along $(1, 1)$ or $(-1, -1)$.</p>
+    <p><b>c.</b> The gradient is a normal of the tangent, so $3(x - 1) - 3y = 0$, or $x - y = 1$.</p>
+    <p><b>d.</b> The step $(0.1, 0.1)$ is in a level direction, so $f$ stays close to $f(1, 0) = 1$. The true value is 1.002.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. True or false?</h4>
+  <ol>
+    <li>If all partial derivatives of $f$ exist at a point, $f$ is continuous there.</li>
+    <li>The gradient of $f$ is perpendicular to the graph of $f$.</li>
+    <li>If a function from $\R^2$ to $\R^2$ has an invertible Jacobian everywhere, it is one-to-one.</li>
+    <li>If a function has only one critical point, and it is a local minimum, then it is the global minimum.</li>
+    <li>If the curl of a field is zero wherever the field is defined, then the field is a gradient.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>False. $xy/(x^2 + y^2)$ at the origin.</li>
+      <li>False. It lies in the space of the inputs, and it is perpendicular to the level set. The vector perpendicular to the graph is $(\nabla f, -1)$.</li>
+      <li>False. $(x, y) \mapsto e^x(\cos y, \sin y)$ repeats itself in $y$.</li>
+      <li>False, although it is true for one variable. The function $x^2 + y^2(1 - x)^3$ has its only critical point at the origin, with the Hessian $2I$. But at $(2, 3)$ its value is −5, and further out it goes to −∞.</li>
+      <li>False. The vortex $(-y, x)/(x^2 + y^2)$. It is true if the region has no holes.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Too large to look at <span>in practice</span></h4>
+  <p>A linear layer computes $Y = XW$ for 2,048 tokens in the rows of $X$. The weight matrix $W$ is $4096 \times 4096$. How large would the Jacobian of $Y$ with respect to $W$ be, in 32-bit numbers? How is the gradient of the loss with respect to $W$ computed instead?</p>
+  <details><summary>Solution</summary>
+    <p>$Y$ has $2048 \cdot 4096 \approx 8.4$ million entries and $W$ has 16.8 million. The Jacobian has a row for each entry of $Y$ and a column for each entry of $W$, about $1.4 \cdot 10^{14}$ numbers. That is 563 terabytes, for one layer.</p>
+    <p>With $\bar Y$ for the gradient with respect to $Y$, we get $d\mathcal L = \tr(\bar Y\T dY) = \tr(\bar Y\T X\,dW)$. So $\bar W = X\T\bar Y$. This is a product of two matrices, and it costs about as much as the forward run.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. The gradient check that said zero <span>in practice</span></h4>
+  <p>You have written a backward rule and compare it with a difference quotient. In 32-bit numbers, with the step $h = 10^{-8}$, the quotient is exactly 0. What went wrong, and which step is best?</p>
+  <details><summary>Solution</summary>
+    <p>Close to 1, neighbouring 32-bit numbers are about $10^{-7}$ apart. So $x + h$ is rounded back to $x$, and you compared $f$ with itself.</p>
+    <p>But a tiny step is not the goal anyway. The quotient $\big(f(x + h) - f(x - h)\big)/2h$ has two errors. The formula itself is off by about $h^2$, and the rounding of $f$ adds about $\varepsilon/h$, where $\varepsilon$ is $10^{-16}$ for 64-bit numbers. The sum is smallest where the two are about equal, near $h = \varepsilon^{1/3} \approx 10^{-5}$.</p>
+    <pre class="code"><code>def error(h, kind):
+    """How far a difference quotient of sin at 1 is from cos(1)."""
+    x, h = kind(1.0), kind(h)
+    return abs((np.sin(x + h) - np.sin(x - h)) / (2 * h) - np.cos(1.0))
+
+round(error(1e-8, np.float32), 2)                       # 0.54, all of it
+for k in (1, 3, 5, 7, 9, 11):
+    print(f"{error(10.0 ** -k, np.float64):.0e}", end=" ")
+# 9e-04 9e-08 1e-11 2e-10 3e-09 1e-06</code></pre>
+    <p>So check gradients in 64 bits, with $h$ around $10^{-5}$, and expect about ten digits to agree. If only two or three do, there is a mistake.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. The unit of a learning rate</h4>
+  <p>Measure a weight $w$ in metres and the loss in bits. What is the unit of the gradient, and what must be the unit of the learning rate $\eta$ in $w \leftarrow w - \eta\,\nabla\mathcal L$? What happens if you measure $w$ in millimetres instead? Now answer the same questions for Newton’s step $-H^{-1}\nabla\mathcal L$.</p>
+  <details><summary>Solution</summary>
+    <p>The gradient is in bits per metre. The step has to be in metres, so $\eta$ is in square metres per bit. It is not a pure number. In millimetres the same weight is 1000 times larger and its gradient 1000 times smaller. With the same number for $\eta$, the step is a million times smaller compared with the weight. This is one reason why a learning rate that works for one network says little about another.</p>
+    <p>The Hessian is in bits per square metre, so $H^{-1}\nabla\mathcal L$ is in metres, as it should be. Newton’s method doesn’t care about units, or about any linear change of coordinates. Adam divides the gradient by its typical size, so its step has no unit at all, and its learning rate is in metres.<a class="cite" href="#ref-19">[19]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Linear flows</h4>
+  <p>Let $F(x) = Ax$.</p>
+  <ol>
+    <li>What is the divergence of $F$? When is $F$ a gradient, and of what?</li>
+    <li>By which factor does the flow $\dot x = Ax$ change volumes in time $t$?</li>
+    <li>Compare the turn $\left(\begin{smallmatrix}0 & -1 \\ 1 & 0\end{smallmatrix}\right)$, the saddle $\left(\begin{smallmatrix}1 & 0 \\ 0 & -1\end{smallmatrix}\right)$ and the shear $\left(\begin{smallmatrix}0 & 1 \\ 0 & 0\end{smallmatrix}\right)$.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The Jacobian is $A$ everywhere. So the divergence is $\tr A$, and $F$ is a gradient exactly when $A$ is symmetric. Then it is the gradient of $\frac12x\T Ax$.</p>
+    <p><b>b.</b> The solution is $x(t) = e^{tA}x(0)$. The determinant of $e^{tA}$ is the product of the numbers $e^{t\lambda_i}$, which is $e^{t\tr A}$.</p>
+    <p><b>c.</b> All three have trace 0, so none of them changes areas. The curl is $a_{21} - a_{12}$, which gives 2, 0 and −1. Only the saddle is a gradient, of $\frac12(x^2 - y^2)$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. Stuck? Turn it round</h4>
+  <p>Compute $\displaystyle\int_0^4\!\int_{\sqrt x}^2\frac{dy\,dx}{1 + y^3}$.</p>
+  <details><summary>Hint</summary><p>Draw the region. What are the limits if you integrate over $x$ first?</p></details>
+  <details><summary>Solution</summary>
+    <p>The region is $0 \le y \le 2$, $0 \le x \le y^2$. Integrating over $x$ first gives the factor $y^2$, which is just what was missing:</p>
+    $$\int_0^2\frac{y^2}{1 + y^3}\,dy = \tfrac13\ln(1 + y^3)\Big|_0^2 = \tfrac13\ln 9 \approx 0.73.$$
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. One neuron by hand <span>in practice</span></h4>
+  <p>A neuron computes $a = w\T x + b$ and $y = \sigma(a) = 1/(1 + e^{-a})$. Take $x = (1, 2)$, $w = (0.5, -0.25)$, $b = 0$ and the target $t = 1$.</p>
+  <ol>
+    <li>Find the gradients of $\frac12(y - t)^2$ with respect to $a$, $w$ and $b$. Use $\sigma' = \sigma(1 - \sigma)$.</li>
+    <li>Do the same for the cross-entropy $-\log y$.</li>
+    <li>Now the neuron is badly wrong, $a = -6$. Compare the two losses again.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Forward, $a = 0$ and $y = \frac12$. Backward, $\bar y = y - t = -\frac12$, and $\bar a = \sigma'(a)\,\bar y = -\frac18$. Then $\bar w = \bar a\,x = (-\frac18, -\frac14)$ and $\bar b = -\frac18$.</p>
+    <p><b>b.</b> Now $\bar y = -1/y$, so $\bar a = -(1 - y) = y - t = -\frac12$. The factor $\sigma'$ has cancelled. Everything is four times larger.</p>
+    <p><b>c.</b> With $a = -6$, $y = 0.0025$. The squared error gives $\bar a = -0.0025$ and the cross-entropy $-0.998$, four hundred times as much. With the squared error, a neuron that is certain and wrong learns almost nothing. That is why classifiers use the cross-entropy.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>A few lines each, and one real idea.</p>
+
+<div class="problem">
+  <h4>9. The last line of every classifier <span>in practice</span></h4>
+  <p>Let $p = \operatorname{softmax}(z)$, let $q$ be the target distribution, and let $\ell = -\sum_iq_i\log p_i$.</p>
+  <ol>
+    <li>Show that $\nabla_z\ell = p - q$.</li>
+    <li>The logits are $z = Wh$. What is the gradient with respect to $W$?</li>
+    <li>To distil a large network into a small one, the logits of both are divided by a temperature: $p = \operatorname{softmax}(z/T)$ and $q = \operatorname{softmax}(s/T)$. How does the gradient with respect to $z$ shrink when $T$ is large, and what should you do about it?</li>
+  </ol>
+  <details><summary>Hint</summary><p>Write $\log p_i = z_i - \log\sum_je^{z_j}$.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Since the $q_i$ add up to 1, $\ell = -q\T z + \log\sum_je^{z_j}$. The derivative of the second term with respect to $z_i$ is $e^{z_i}/\sum_je^{z_j} = p_i$.</p>
+    <p><b>b.</b> $d\ell = (p - q)\T dW\,h$, so the gradient is $(p - q)h\T$. Error times input once more.</p>
+    <p><b>c.</b> By the chain rule the gradient is $\frac1T(p - q)$. For large $T$ all exponents are small, and $e^{z_i/T} \approx 1 + z_i/T$. If both sets of logits have mean zero, this gives $p - q \approx \frac{1}{nT}(z - s)$ for $n$ classes. So the gradient shrinks like $1/T^2$. Multiply the loss by $T^2$, or a change of temperature will secretly change the learning rate.<a class="cite" href="#ref-20">[20]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. Weights whose length doesn’t matter <span>in practice</span></h4>
+  <p>If a layer is followed by batch normalisation, multiplying its weights $w$ by a positive number changes nothing: $\mathcal L(cw) = \mathcal L(w)$ for all $c > 0$.</p>
+  <ol>
+    <li>Show that $\nabla\mathcal L(w)$ is perpendicular to $w$, and that $\nabla\mathcal L(cw) = \frac1c\nabla\mathcal L(w)$.</li>
+    <li>Show that without weight decay, gradient descent makes $\norm{w}$ grow with every step. What does this do to the learning?</li>
+    <li>With weight decay, $w \leftarrow (1 - \eta\lambda)w - \eta\nabla\mathcal L(w)$, the length settles down. By which angle does $w$ turn in each step then?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Differentiate $\mathcal L(cw) = \mathcal L(w)$ with respect to $c$ at $c = 1$: $\nabla\mathcal L(w)\T w = 0$. Differentiate it with respect to $w$: $c\,\nabla\mathcal L(cw) = \nabla\mathcal L(w)$.</p>
+    <p><b>b.</b> The step is perpendicular to $w$. So by Pythagoras $\norm{w}^2$ grows by $\eta^2\norm{\nabla\mathcal L}^2$. Only the direction of $w$ matters. Let $g$ be the size of the gradient at $w/\norm{w}$. Then the gradient at $w$ has size $g/\norm{w}$, and the step turns $w$ by the angle $\eta g/\norm{w}^2$. As $\norm{w}$ grows, the network learns more and more slowly, although nobody has touched $\eta$.</p>
+    <p><b>c.</b> The length is stable when growth and decay cancel, $2\eta\lambda\norm{w}^2 = \eta^2g^2/\norm{w}^2$. So $\norm{w}^2 = g\sqrt{\eta/2\lambda}$, and the angle is $\sqrt{2\eta\lambda}$, whatever the gradients are. For $\eta = 0.1$ and $\lambda = 0.0005$ it is 0.01 radians. Here weight decay doesn’t make the function simpler. It sets the speed.<a class="cite" href="#ref-21">[21]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. What layer normalisation does to a gradient <span>in practice</span></h4>
+  <p>Layer normalisation takes a vector $x$ with $n$ entries, subtracts their mean $\mu$ and divides by their standard deviation $s$: $y = (x - \mu\mathbf 1)/s$. Show that its Jacobian is</p>
+  $$J = \frac1s\Big(I - \frac{\mathbf 1\mathbf 1\T}{n} - \frac{yy\T}{n}\Big).$$
+  <p>What kind of matrix is in the brackets? What does this mean for the gradients that pass through?</p>
+  <details><summary>Hint</summary><p>Let $P = I - \mathbf 1\mathbf 1\T/n$. Then $Px = sy$ and $ns^2 = \norm{Px}^2$.</p></details>
+  <details><summary>Solution</summary>
+    <p>From the hint, $2ns\,ds = 2(Px)\T P\,dx = 2s\,y\T dx$, because $P$ is a projection and $Py = y$. So $ds = y\T dx/n$. Now differentiate $y = Px/s$:</p>
+    $$dy = \frac{P\,dx}{s} - \frac{Px}{s^2}\,ds = \frac1s\Big(P - \frac{yy\T}{n}\Big)dx.$$
+    <p>The vectors $\mathbf 1$ and $y$ are perpendicular, and both have length $\sqrt n$. So the bracket is a projection, onto everything that is perpendicular to both.</p>
+    <p>The matrix is symmetric, so the backward rule is the same: subtract the mean of $\bar y$, take out its part along $y$, and divide by $s$. The gradient that arrives at $x$ can’t ask for more of what $y$ already is, nor for a shift of all entries. Both would be undone by the normalisation. And inputs with a small spread get large gradients.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Steepest, in which sense? <span>in practice</span></h4>
+  <p>To first order, a step $d$ changes the loss by $g\T d$, where $g$ is the gradient. Which step of size 1 changes it most, if the size is measured by</p>
+  <ol>
+    <li>the 2-norm, the ∞-norm, or the 1-norm?</li>
+    <li>the spectral norm, for a weight matrix with the gradient $G = U\Sigma V\T$?</li>
+    <li>An attacker may change each of the $224 \cdot 224 \cdot 3$ numbers in an image by at most $\varepsilon$. Compare the effect of the worst change with that of random changes $\pm\varepsilon$.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> In the 2-norm it is $g/\norm{g}_2$, by Cauchy–Schwarz. In the ∞-norm every entry may be as large as 1, so take $\operatorname{sign}(g)$, and the change is $\norm{g}_1$. In the 1-norm there is only one unit to spend, so spend it all on the largest entry of $g$.</p>
+    <p><b>b.</b> We want the largest $\tr(G\T D)$ with $\norm{D}_2 \le 1$. As in the proof about Procrustes, $\tr(V\Sigma U\T D) = \sum_i\sigma_i\,u_i\T Dv_i$, and no $u_i\T Dv_i$ is above 1. So the best step is $D = UV\T$, and the change is the nuclear norm.</p>
+    <p>These are the steps of normalised gradient descent, of sign descent (Adam without its memory), of coordinate descent and of Muon. They all go down the steepest slope. They only disagree about what a unit step is.</p>
+    <p><b>c.</b> The worst change is $\varepsilon\operatorname{sign}(g)$, with the effect $\varepsilon\norm{g}_1$. Random signs partly cancel, and their typical effect is $\varepsilon\norm{g}_2$. If the entries of $g$ are all about equally large, the first is $\sqrt n$ times the second. For $n = 150{,}528$ that is a factor of 388. This is why a change that nobody can see can fool a classifier that is not bothered by noise.<a class="cite" href="#ref-22">[22]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Which examples deserve attention? <span>in practice</span></h4>
+  <p>You want the sum $G = \sum_ig_i$ of the gradients of 100 examples, but you can afford only one of them. Pick example $i$ with probability $p_i$ and use $g_i/p_i$ as your estimate.</p>
+  <ol>
+    <li>Show that it is right on average.</li>
+    <li>Find the probabilities for which $\E\norm{g_i/p_i}^2$ is smallest.</li>
+    <li>For 90 examples the gradient has length 0.1, and for 10 it has length 1. How much is gained compared with picking uniformly?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\sum_ip_i \cdot g_i/p_i = G$.</p>
+    <p><b>b.</b> Minimise $\sum_i\norm{g_i}^2/p_i$ under the constraint $\sum_ip_i = 1$. Lagrange’s condition is $-\norm{g_i}^2/p_i^2 = \lambda$, the same number for every $i$. So $p_i$ is proportional to $\norm{g_i}$, and the smallest value is $\big(\sum_i\norm{g_i}\big)^2$. It is a true minimum, by Cauchy–Schwarz: $\big(\sum_i\frac{\norm{g_i}}{\sqrt{p_i}}\sqrt{p_i}\big)^2 \le \sum_i\frac{\norm{g_i}^2}{p_i} \cdot 1$.</p>
+    <p><b>c.</b> Uniformly, $100 \cdot (90 \cdot 0.01 + 10 \cdot 1) = 1090$. With the best probabilities, $(9 + 10)^2 = 361$, three times less. In practice the lengths have to be guessed from something cheap, such as the last loss of each example.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. Two ways to differentiate an average <span>in practice</span></h4>
+  <p>Let $x = \theta + \varepsilon$ with a standard normal $\varepsilon$, and $A(\theta) = \E[f(x)]$.</p>
+  <ol>
+    <li>For $f(x) = x^2$, write down both estimates of $A'(\theta)$ from a single sample: the one that moves the sample, and the one that differentiates the density. Check that both are right on average.</li>
+    <li>Compare their variances at $\theta = 1$.</li>
+    <li>Now let $f(x) = 1$ for $x > 0$ and 0 otherwise. What do both give?</li>
+    <li>A language model writes an answer and gets a reward. Which of the two can you use?</li>
+  </ol>
+  <details><summary>Hint</summary><p>The moments of $\varepsilon$ are $\E\varepsilon^2 = 1$, $\E\varepsilon^4 = 3$, $\E\varepsilon^6 = 15$, and the odd ones are zero.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Moving the sample gives $f'(x) = 2(\theta + \varepsilon)$. For the other, $\log p = -\frac12(x - \theta)^2 + \text{const}$ has the derivative $x - \theta = \varepsilon$, so the estimate is $(\theta + \varepsilon)^2\varepsilon$. The averages are $2\theta$ and $2\theta\,\E\varepsilon^2 = 2\theta$, which is right, since $A = \theta^2 + 1$.</p>
+    <p><b>b.</b> At $\theta = 1$ the first has the variance 4. The second has $\E[(1 + \varepsilon)^4\varepsilon^2] - 4 = (1 + 6 \cdot 3 + 15) - 4 = 30$.</p>
+    <p><b>c.</b> The slope of $f$ is 0 wherever it exists, so the first gives 0, always, and is wrong. The second gives $\varepsilon$ if $x > 0$ and 0 otherwise. Its average is $\int_{-\theta}^\infty\varepsilon\,\frac{1}{\sqrt{2\pi}}e^{-\varepsilon^2/2}\,d\varepsilon = \frac{1}{\sqrt{2\pi}}e^{-\theta^2/2}$, the density at 0, which is right.</p>
+    <p><b>d.</b> Words are chosen, not moved, and the reward is not a differentiable function of them. So only the second works. This is one reason why reinforcement learning for language models needs so many samples, and why it usually subtracts a baseline from the reward to lower the variance.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. Inverting without dividing</h4>
+  <p>Use Newton’s method to solve $X^{-1} - A = 0$ for the matrix $X$.</p>
+  <ol>
+    <li>Show that the step is $X \leftarrow X(2I - AX)$. It needs only multiplications.</li>
+    <li>Show that the error $E = I - AX$ becomes $E^2$.</li>
+    <li>Find a starting point that always works for an invertible $A$.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Linearise: $X^{-1} - A - X^{-1}\,dX\,X^{-1} = 0$. Multiply by $X$ from both sides to get $dX = X - XAX$. The new $X$ is $2X - XAX$.</p>
+    <p><b>b.</b> $I - AX(2I - AX) = I - 2AX + (AX)^2 = (I - AX)^2$.</p>
+    <p><b>c.</b> We need $\norm{E}_2 < 1$. With $X_0 = A\T/\norm{A}_F^2$, the matrix $E = I - AA\T/\norm{A}_F^2$ is symmetric with the eigenvalues $1 - \sigma_i^2/\norm{A}_F^2$. They all lie between 0 and 1, and none reaches 1 because no $\sigma_i$ is zero.</p>
+    <pre class="code"><code>A = np.random.default_rng(1).normal(size=(4, 4))
+X = A.T / np.sum(A * A)
+for step in range(12):
+    X = X @ (2 * np.eye(4) - A @ X)
+np.allclose(X, np.linalg.inv(A))     # True</code></pre>
+    <p>The error starts at 0.98, so the first few steps hardly help. Then the number of correct digits doubles each time, and after eleven steps it is down to rounding. Accelerators multiply matrices much faster than they invert them, so this old iteration is popular again.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. Paying for memory with time <span>in practice</span></h4>
+  <p>A network has $L$ equal layers. The backward run needs the activations of every layer, in reverse order. Storing the activations of one layer takes one unit of memory.</p>
+  <ol>
+    <li>Instead of all $L$, store only every $k$-th one, and compute the others again when they are needed. How much memory does this take? Which $k$ is best?</li>
+    <li>What does it cost in time, if a backward run takes twice as long as a forward run?</li>
+    <li>What happens if you use the same idea again inside each segment?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> There are $L/k$ stored layers. Going back, one segment of $k$ layers at a time is computed again and held in memory. Together that is $L/k + k$ units, smallest for $k = \sqrt L$, where it is $2\sqrt L$. For 100 layers, 20 units instead of 100.</p>
+    <p><b>b.</b> Every layer is computed forwards twice. That makes $2 + 2$ in place of $1 + 2$, so a third more time.</p>
+    <p><b>c.</b> With two levels, store $L^{1/3}$ layers at each stage: $3L^{1/3}$ units, for one more forward run. For 1,000 layers the numbers are 1,000, then 63, then 30. With $\log_2L$ levels the memory only grows like $\log L$, and so does the number of forward runs.<a class="cite" href="#ref-23">[23]</a></p>
+  </details>
+</div>
+
+<h3>Tough</h3>
+<p>Take your time with these. Several are small versions of results from research papers.</p>
+
+<div class="problem">
+  <h4>17. The orange is mostly peel <span>in practice</span></h4>
+  <ol>
+    <li>Compute $\int_{\R^n}e^{-\norm{x}^2/2}\,dx$ in two ways, and find the area $S_n$ of the unit sphere in $\R^n$.</li>
+    <li>Use the theorem of Gauss with $F(x) = x$ to get the volume $V_n$ of the unit ball.</li>
+    <li>What share of a ball in 768 dimensions lies within 1% of its surface?</li>
+    <li>A generative model turns vectors of 768 independent standard normal numbers into images. To blend two images, you walk from one vector to the other in a straight line, and the pictures in the middle look wrong. Why? What should you do?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For the second way, use thin shells. The sphere of radius $r$ has the area $S_nr^{n-1}$. You need $\Gamma(s) = \int_0^\infty t^{s-1}e^{-t}dt$. For part d, find the most likely length of such a vector.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The integral is a product of $n$ integrals in one variable, $(2\pi)^{n/2}$. With shells it is $S_n\int_0^\infty r^{n-1}e^{-r^2/2}dr$. Substitute $t = r^2/2$ to get $S_n\,2^{n/2-1}\,\Gamma(n/2)$. So $S_n = 2\pi^{n/2}/\Gamma(n/2)$. For $n = 2$ and 3 this gives $2\pi$ and $4\pi$.</p>
+    <p><b>b.</b> The divergence of $F$ is $n$ everywhere, and on the unit sphere $F \cdot n = 1$. So $nV_n = S_n$.</p>
+    <p><b>c.</b> The volume grows like $r^n$, so the inner ball with 99% of the radius holds a share of $0.99^{768} \approx 0.0004$. The other 99.96% are in the peel.</p>
+    <p><b>d.</b> The length $r$ has a density proportional to $r^{n-1}e^{-r^2/2}$. Its logarithm is largest at $r = \sqrt{n - 1} \approx 27.7$, and its second derivative there is −2, which means a spread of about $1/\sqrt2$. So nearly every sample has a length of $27.7 \pm 1.5$. They all lie on a thin shell, although the density is highest at the centre. The point halfway between two of them has a length of about $\sqrt{n/2} \approx 19.6$, more than eleven standard deviations off, and the model has never seen anything like it. Walk along the shell: $x\cos t + y\sin t$ is again standard normal for every $t$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. A game is not a descent <span>in practice</span></h4>
+  <p>Two players share the function $L(x, y) = xy$. One wants it small and moves $x$. The other wants it large and moves $y$. Both take gradient steps at the same time: $x \leftarrow x - \eta y$ and $y \leftarrow y + \eta x$.</p>
+  <ol>
+    <li>Show that they move away from the solution $(0, 0)$ in every step, for every $\eta > 0$. What happens in the limit of tiny steps?</li>
+    <li>Why is there no loss that both of them together go down?</li>
+    <li>The extragradient method first takes a trial step, and then steps from the old point with the gradients found at the trial point. Show that this converges for $0 < \eta < 1$. What is the best rate?</li>
+    <li>Close to a solution, a general game moves like $\dot z = Kz$. Let $K$ have the eigenvalues $a \pm ib$ with $a < 0$. For which $\eta$ do plain steps converge? Compare $b = 0$ with $b = 10|a|$.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $(x - \eta y)^2 + (y + \eta x)^2 = (1 + \eta^2)(x^2 + y^2)$. In the limit the motion follows the field $(-y, x)$. It is always perpendicular to the position, so the distance stays the same, and they circle for ever.</p>
+    <p><b>b.</b> The field would have to be a gradient, but its curl is 2.</p>
+    <p><b>c.</b> With $K = \left(\begin{smallmatrix}0 & -1 \\ 1 & 0\end{smallmatrix}\right)$ and $K^2 = -I$, the step is $z \leftarrow z + \eta K(z + \eta Kz) = (1 - \eta^2)z + \eta Kz$. The two parts are perpendicular, so $\norm{z}^2$ is multiplied by $(1 - \eta^2)^2 + \eta^2 = 1 - \eta^2 + \eta^4$. This is below 1 for $0 < \eta < 1$, and smallest for $\eta^2 = \frac12$. Then each step shrinks the distance by $\sqrt{3/4} \approx 0.87$.</p>
+    <p><b>d.</b> A step multiplies by $1 + \eta(a \pm ib)$. The square of its size is $(1 + \eta a)^2 + \eta^2b^2$, which is below 1 exactly for $\eta < 2|a|/(a^2 + b^2)$. For $b = 0$ the limit is $2/|a|$. For $b = 10|a|$ it is a hundred times smaller. This is what makes the training of adversarial networks so delicate: the rotation in the field forces tiny steps, or a better method.<a class="cite" href="#ref-24">[24]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. Learning the strength of a penalty <span>in practice</span></h4>
+  <p>Let $w(\lambda)$ minimise the training loss $\frac12\norm{Xw - y}^2 + \frac\lambda2\norm{w}^2$. You want the $\lambda$ for which the validation loss $V = \frac12\norm{X'w(\lambda) - y'}^2$ is smallest, without trying out many values.</p>
+  <ol>
+    <li>Find $dw/d\lambda$ and $V'(\lambda)$.</li>
+    <li>In general, $w(\theta)$ minimises some $F(w, \theta)$, with thousands of hyperparameters $\theta$. Show that the gradient of $V$ with respect to all of them takes a single linear system.</li>
+    <li>What does this give if every weight has its own penalty, $F = \text{training loss} + \frac12\sum_i\theta_iw_i^2$?</li>
+  </ol>
+  <details><summary>Hint</summary><p>At the minimum, $\nabla_wF(w(\theta), \theta) = 0$. That is an implicit equation for $w$.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> With $M = X\T X + \lambda I$ the minimum satisfies $Mw = X\T y$. Differentiate: $w\,d\lambda + M\,dw = 0$, so $dw/d\lambda = -M^{-1}w$. With $g = X'^{\mathsf T}(X'w - y')$, the gradient of the validation loss at $w$, this gives $V'(\lambda) = -g\T M^{-1}w$.</p>
+    <p><b>b.</b> Differentiate $\nabla_wF(w(\theta), \theta) = 0$. With the Hessian $H$ of $F$ in $w$ and the matrix $B$ of the derivatives of $\nabla_wF$ with respect to $\theta$, this reads $H\,dw + B\,d\theta = 0$. So $dV = g\T dw = -g\T H^{-1}B\,d\theta$. Solve $Hu = g$ once. Then the gradient is $-B\T u$, for all hyperparameters together. The matrix $H$ is never needed, only its products with vectors, if you solve with conjugate gradients.</p>
+    <p><b>c.</b> $B = \diag(w)$, so $\partial V/\partial\theta_i = -w_iu_i$. A weight should be penalised more if $w_i$ and $u_i$ have the same sign.</p>
+    <pre class="code"><code>rng = np.random.default_rng(0)
+X, X2 = rng.normal(size=(30, 20)), rng.normal(size=(50, 20))
+true = rng.normal(size=20)
+y = X @ true + 3 * rng.normal(size=30)
+y2 = X2 @ true + 3 * rng.normal(size=50)
+
+fit = lambda theta: np.linalg.solve(X.T @ X + np.diag(theta), X.T @ y)
+V = lambda theta: 0.5 * np.sum((X2 @ fit(theta) - y2) ** 2)
+
+def hypergradient(theta):
+    w = fit(theta)
+    u = np.linalg.solve(X.T @ X + np.diag(theta), X2.T @ (X2 @ w - y2))
+    return -w * u
+
+theta, e = np.full(20, 2.0), 1e-5 * np.eye(20)
+slopes = [(V(theta + d) - V(theta - d)) / 2e-5 for d in e]
+np.allclose(hypergradient(theta), slopes, rtol=1e-4)     # True</code></pre>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. What training can’t change</h4>
+  <p>A network with one hidden layer computes $\sum_ja_j\,\sigma(w_j\T x)$, where $\sigma$ is the ReLU. Train it by gradient flow, $\dot w_j = -\nabla_{w_j}\mathcal L$ and $\dot a_j = -\partial\mathcal L/\partial a_j$.</p>
+  <ol>
+    <li>Show that $w_j\T\nabla_{w_j}\mathcal L = a_j\,\partial\mathcal L/\partial a_j$ for every neuron.</li>
+    <li>Show that $\norm{w_j}^2 - a_j^2$ never changes during training.</li>
+    <li>Suppose that $|a_j| > \norm{w_j}$ at the start. Show that $a_j$ can’t change its sign.</li>
+    <li>For a linear network $W_2W_1$, show that $W_2\T W_2 - W_1W_1\T$ never changes.</li>
+    <li>What is left of this for gradient descent with a step size $\eta$?</li>
+  </ol>
+  <details><summary>Hint</summary><p>What happens to the network if $w_j$ is multiplied by $c > 0$ and $a_j$ is divided by $c$?</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Nothing happens to the network, because $\sigma(cs) = c\,\sigma(s)$. So $\mathcal L(cw_j, a_j/c)$ doesn’t depend on $c$. Its derivative at $c = 1$ is $w_j\T\nabla_{w_j}\mathcal L - a_j\,\partial\mathcal L/\partial a_j = 0$.</p>
+    <p><b>b.</b> $\frac{d}{dt}\norm{w_j}^2 = -2w_j\T\nabla_{w_j}\mathcal L$ and $\frac{d}{dt}a_j^2 = -2a_j\,\partial\mathcal L/\partial a_j$. By part a they are equal.</p>
+    <p><b>c.</b> $a_j^2 = \norm{w_j}^2 + c_j$ with a constant $c_j > 0$. So $a_j^2$ is never below $c_j$, and $a_j$ never gets to 0. A neuron that starts on the wrong side stays there.</p>
+    <p><b>d.</b> Let $G$ be the gradient with respect to the product $W_2W_1$. Then $\dot W_1 = -W_2\T G$ and $\dot W_2 = -GW_1\T$. Both $\frac{d}{dt}(W_2\T W_2)$ and $\frac{d}{dt}(W_1W_1\T)$ come out as $-(W_2\T GW_1\T + W_1G\T W_2)$.</p>
+    <p><b>e.</b> In one step, the linear terms cancel as before, and $\norm{w_j}^2 - a_j^2$ changes by $\eta^2\big(\norm{\nabla_{w_j}\mathcal L}^2 - (\partial\mathcal L/\partial a_j)^2\big)$. So with small steps it is nearly conserved. If all weights start small, the layers stay balanced: no layer can grow large while the next stays small.<a class="cite" href="#ref-25">[25]</a> As in physics, a symmetry has given us a conservation law.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Noise that flows</h4>
+  <p>Take data with the density $p_0$ and add normal noise of variance $t$ to every point. Let $p_t$ be the density of the noisy points. As $t$ grows, the data dissolves.</p>
+  <ol>
+    <li>Check that the density $\varphi_t$ of the noise satisfies $\pd{\varphi}{t} = \frac12\Delta\varphi$, where $\Delta = \Div\nabla$ is the sum of the second derivatives. Why does $p_t$ satisfy the same equation?</li>
+    <li>Now don’t shake the points at all. Move them along the velocity field $F = -\frac12\nabla\log p_t$ instead. Show that their density is again $p_t$ at every time.</li>
+    <li>Work this out for $p_0 = \mathcal N(0, s^2)$ in one dimension. Where does each point go?</li>
+    <li>What would you need to know to turn noise back into data?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part a, divide by $\varphi$. For part b, write the right side of the equation as the divergence of something.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For $\varphi_t(x) = (2\pi t)^{-n/2}e^{-\norm{x}^2/2t}$ we have $\pd{}{t}\log\varphi = -\frac{n}{2t} + \frac{\norm{x}^2}{2t^2}$. On the other side, $\nabla\varphi = -\frac xt\varphi$, so $\Delta\varphi/\varphi = \frac{\norm{x}^2}{t^2} - \frac nt$. Half of it is the same. The noisy density is an average of shifted copies, $p_t(x) = \int p_0(y)\,\varphi_t(x - y)\,dy$. Differentiate under the integral, and the equation holds for $p_t$.</p>
+    <p><b>b.</b> Since $\nabla p = p\,\nabla\log p$, the equation reads $\pd{p}{t} = \Div\big(\frac12\nabla p\big) = -\Div\big(p \cdot (-\frac12\nabla\log p)\big) = -\Div(pF)$. That is the continuity equation for $F$.</p>
+    <p><b>c.</b> The noisy density is $\mathcal N(0, s^2 + t)$, so $F(x) = \frac{x}{2(s^2 + t)}$. The solution of $\dot x = F$ is $x(t) = x(0)\sqrt{(s^2 + t)/s^2}$. Every point just moves outwards. No two paths cross, and at every time the points are spread exactly as if they had been shaken.</p>
+    <p><b>d.</b> Only $\nabla\log p_t$, at all times $t$. Then start from pure noise and run $\dot x = F$ backwards. A diffusion model is a network that has learned this one field, and this way of drawing samples is called the probability flow.<a class="cite" href="#ref-26">[26]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. The sharpest direction <span>in practice</span></h4>
+  <ol>
+    <li>For which step sizes $\eta$ does gradient descent converge on $\frac12\lambda x^2$ with $\lambda > 0$? What does this say about a loss with the Hessian $H$?</li>
+    <li>Your network has $10^8$ parameters. Write a function that finds the eigenvalue of $H$ that is largest in size. What does it cost?</li>
+    <li>That eigenvalue could be negative. How do you then find the largest positive one?</li>
+    <li>You train with full batches and $\eta = 0.01$. The sharpness climbs to about 200 and stays there. What is going on, and what do you expect after lowering $\eta$ to 0.005?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The step is $x \leftarrow (1 - \eta\lambda)x$. It converges exactly when $|1 - \eta\lambda| < 1$, that is for $\eta < 2/\lambda$. Near a minimum every eigenvector of $H$ behaves like this, so the largest eigenvalue sets the limit: $\lambda_{\max} < 2/\eta$.</p>
+    <p><b>b.</b> Power iteration, with the Hessian–vector product from the last section:</p>
+    <pre class="code"><code>def sharpness(f, x, steps=100):
+    """The eigenvalue of the Hessian that is largest in size."""
+    v = torch.randn_like(x)
+    for _ in range(steps):
+        v = v / v.norm()
+        Hv = hvp(f, x, v)
+        size, v = v @ Hv, Hv
+    return size.item()
+
+round(sharpness(landscape, bottom), 4)      # 9.0</code></pre>
+    <p>Each step costs a few gradients and stores a few vectors of the size of the network. The error shrinks by $|\lambda_2/\lambda_1|$ per step in $v$, and by the square of that in the eigenvalue.</p>
+    <p><b>c.</b> If the result is $\mu < 0$, run it again on $H - \mu I$, which has the products $Hv - \mu v$. All its eigenvalues are at least 0, so the largest in size is now $\lambda_{\max} - \mu$.</p>
+    <p><b>d.</b> $2/\eta = 200$. The curvature has grown until the sharpest directions are just at the limit. There the weights start to jump from side to side, and this keeps the curvature from growing further. With $\eta = 0.005$ the limit is 400, and the sharpness starts to climb again. This is what experiments show.<a class="cite" href="#ref-18">[18]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. The loss that turned into NaN <span>in practice</span></h4>
+  <p>To push a square weight matrix towards an orthogonal one, someone computes its polar factor and lets PyTorch differentiate it:</p>
+  <pre class="code"><code>A = torch.eye(3, requires_grad=True)
+U, S, Vh = torch.linalg.svd(A)
+Q = U @ Vh                      # the orthogonal matrix closest to A
+Q.sum().backward()
+A.grad[0]                       # tensor([nan, nan, nan])</code></pre>
+  <ol>
+    <li>Show that $d\sigma_i = u_i\T dA\,v_i$.</li>
+    <li>Show that for different singular values, the part of $dv_i$ along $v_j$ is $\dfrac{\sigma_i\,u_i\T dA\,v_j + \sigma_j\,u_j\T dA\,v_i}{\sigma_i^2 - \sigma_j^2}$. Now explain the output.</li>
+    <li>Show that $Q$ itself is perfectly well behaved: $dQ = U\,\Omega\,V\T$, where $\Omega_{ij} = \dfrac{u_i\T dA\,v_j - u_j\T dA\,v_i}{\sigma_i + \sigma_j}$.</li>
+    <li>Which of these can you safely differentiate through an SVD: the sum of all singular values, the sum of $\sigma_i^2$ over $i > k$, the first right singular vector?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part b, the $v_i$ are the eigenvectors of $A\T A$. For part c, write $A = QP$ with a symmetric $P$, and note that $Q\T dQ$ is skew-symmetric.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Differentiate $Av_i = \sigma_iu_i$ and multiply by $u_i\T$: $u_i\T dA\,v_i + \sigma_iv_i\T dv_i = d\sigma_i + \sigma_iu_i\T du_i$. Unit vectors don’t change their length, so $v_i\T dv_i = u_i\T du_i = 0$.</p>
+    <p><b>b.</b> Use the theorem on eigenvectors with $S = A\T A$ and the eigenvalues $\sigma_i^2$. The numerator is $v_j\T(dA\T A + A\T dA)v_i = \sigma_i\,v_j\T dA\T u_i + \sigma_j\,u_j\T dA\,v_i$. For $A = I$ all singular values are 1, so every denominator is zero. The derivatives of $U$ and $V$ are infinite. In $UV\T$ the infinite parts would cancel, but the program has to subtract one infinity from another, and the result is nan.</p>
+    <p><b>c.</b> Let $W = Q\T dQ$, which is skew because $Q\T Q = I$. From $dA = dQ\,P + Q\,dP$ we get $Q\T dA = WP + dP$. Subtract the transpose: $Q\T dA - dA\T Q = WP + PW$. With $P = V\Sigma V\T$ and $U = QV$, look at entry $(i, j)$ in the basis $V$. On the left it is $u_i\T dA\,v_j - v_i\T dA\T u_j$, and on the right $(\sigma_j + \sigma_i)\,\Omega_{ij}$, where $\Omega = V\T WV$. And $dQ = QW = QV\Omega V\T = U\Omega V\T$.</p>
+    <p>Only sums are in the denominators. So write the backward rule yourself from this formula, or compute $Q$ without an SVD, by an iteration as in the previous chapter.</p>
+    <p><b>d.</b> The sum of all singular values is safe if $A$ is invertible, since part a has no denominators. In PyTorch use <code>svdvals</code>, which never touches $U$ and $V$. The sum over $i > k$ is safe if $\sigma_k > \sigma_{k+1}$. The first singular vector is only safe if $\sigma_1$ is well above $\sigma_2$, and otherwise its gradient is huge for good reason.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. Backpropagation is a Lagrange multiplier</h4>
+  <p>A network computes $x_k = f_k(x_{k-1}, \theta_k)$ for $k = 1, \dots, L$, from a fixed input $x_0$. The loss is $\ell(x_L)$. Forget for a moment that the $x_k$ are computed. Treat them as free variables that are tied together by $L$ constraints.</p>
+  <ol>
+    <li>Write down the function whose critical points Lagrange’s theorem describes, with a vector $\lambda_k$ of multipliers for each layer. What do you get if you set its derivatives with respect to the $x_k$ to zero?</li>
+    <li>Show that the gradient of the loss with respect to $\theta_k$ is $(\partial f_k/\partial\theta_k)\T\lambda_k$.</li>
+    <li>What do the multipliers mean here?</li>
+    <li>Make the layers infinitely thin, so that the network becomes $\dot x = f(x, t, \theta)$ for $0 \le t \le T$. What becomes of the backward equations?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The function is</p>
+    $$\mathcal F = \ell(x_L) + \sum_{k=1}^L\lambda_k\T\big(f_k(x_{k-1}, \theta_k) - x_k\big).$$
+    <p>Its derivative with respect to $x_L$ is $\nabla\ell - \lambda_L$, and with respect to an earlier $x_k$ it is $J_{k+1}\T\lambda_{k+1} - \lambda_k$, where $J_{k+1}$ is the Jacobian of $f_{k+1}$ with respect to its input. Set them to zero:</p>
+    $$\lambda_L = \nabla\ell(x_L), \qquad \lambda_k = J_{k+1}\T\lambda_{k+1}.$$
+    <p>That is the backward run. The derivatives with respect to the $\lambda_k$ give the constraints, which are the forward run.</p>
+    <p><b>b.</b> As long as the constraints hold, $\mathcal F = \ell$, whatever the multipliers are. When $\theta_k$ moves, the $x_k$ move as well. But for these $\lambda_k$ the function $\mathcal F$ doesn’t react to that, because its derivatives with respect to the $x_k$ are zero. What remains is the direct dependence, $\partial\mathcal F/\partial\theta_k = (\partial f_k/\partial\theta_k)\T\lambda_k$.</p>
+    <p><b>c.</b> A multiplier is a price, the rate at which the best value changes when a constraint is moved. Here $\lambda_k = \bar x_k$ is the rate at which the loss changes if someone adds a little to the output of layer $k$.</p>
+    <p><b>d.</b> With thin layers, $f_k(x) = x + \delta f(x, t, \theta)$ and $J_k = I + \delta J$. Then $\lambda_{k-1} = \lambda_k + \delta J\T\lambda_k$, and in the limit</p>
+    $$\dot\lambda = -J(t)\T\lambda, \qquad \lambda(T) = \nabla\ell(x(T)), \qquad \nabla_\theta\ell = \int_0^T\Big(\pd{f}{\theta}\Big)^{\!\mathsf T}\lambda\,dt.$$
+    <p>This is the adjoint equation of optimal control. It is solved backwards in time, and if $x(t)$ is recomputed on the way back, nothing has to be stored. Neural ODEs are trained like this.<a class="cite" href="#ref-12">[12]</a> Yann LeCun described the connection for ordinary networks in 1988.<a class="cite" href="#ref-27">[27]</a></p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<p>For the classical part, watch the lectures of MIT’s course 18.02.<a class="cite" href="#ref-28">[28]</a> Hubbard and Hubbard give complete proofs in a friendly tone,<a class="cite" href="#ref-29">[29]</a> and Spivak gives them in one short, dense book.<a class="cite" href="#ref-30">[30]</a> For matrices, read the notes of Bright, Edelman and Johnson,<a class="cite" href="#ref-31">[31]</a> and Magnus and Neudecker for everything else.<a class="cite" href="#ref-32">[32]</a> The book on automatic differentiation is by Griewank and Walther.<a class="cite" href="#ref-33">[33]</a></p>
+<ol class="references">
+  <li id="ref-1">J. J. O’Connor and E. F. Robertson. <a href="https://mathshistory.st-andrews.ac.uk/Miscellaneous/messages/08-23">23rd August</a>, and the biography of <a href="https://mathshistory.st-andrews.ac.uk/Biographies/Fermat/">Pierre de Fermat</a>. MacTutor History of Mathematics Archive, University of St Andrews.</li>
+  <li id="ref-2">D. S. Dean and S. N. Majumdar. Large Deviations of Extreme Eigenvalues of Random Matrices. Physical Review Letters 97, 2006. <a href="https://arxiv.org/abs/cond-mat/0609651">arXiv:cond-mat/0609651</a></li>
+  <li id="ref-3">Y. Dauphin, R. Pascanu, C. Gulcehre, K. Cho, S. Ganguli and Y. Bengio. Identifying and Attacking the Saddle Point Problem in High-Dimensional Non-Convex Optimization. NeurIPS 2014. <a href="https://arxiv.org/abs/1406.2572">arXiv:1406.2572</a></li>
+  <li id="ref-4">E. J. McShane. The Lagrange Multiplier Rule. American Mathematical Monthly 80(8), 1973.</li>
+  <li id="ref-5">S. Bai, J. Z. Kolter and V. Koltun. Deep Equilibrium Models. NeurIPS 2019. <a href="https://arxiv.org/abs/1909.01377">arXiv:1909.01377</a></li>
+  <li id="ref-6">J. Schwartz. The Formula for Change in Variables in a Multiple Integral. American Mathematical Monthly 61(2), 1954.</li>
+  <li id="ref-7">L. Dinh, J. Sohl-Dickstein and S. Bengio. Density Estimation Using Real NVP. ICLR 2017. <a href="https://arxiv.org/abs/1605.08803">arXiv:1605.08803</a></li>
+  <li id="ref-8">G. E. P. Box and M. E. Muller. A Note on the Generation of Random Normal Deviates. Annals of Mathematical Statistics 29(2), 1958.</li>
+  <li id="ref-9">S. Mohamed, M. Rosca, M. Figurnov and A. Mnih. Monte Carlo Gradient Estimation in Machine Learning. Journal of Machine Learning Research 21(132), 2020. <a href="https://arxiv.org/abs/1906.10652">arXiv:1906.10652</a></li>
+  <li id="ref-10">M. Sundararajan, A. Taly and Q. Yan. Axiomatic Attribution for Deep Networks. ICML 2017. <a href="https://arxiv.org/abs/1703.01365">arXiv:1703.01365</a></li>
+  <li id="ref-11">C.-H. Chao, W.-F. Sun, B.-W. Cheng and C.-Y. Lee. On Investigating the Conservative Property of Score-Based Generative Models. ICML 2023. <a href="https://arxiv.org/abs/2209.12753">arXiv:2209.12753</a></li>
+  <li id="ref-12">R. T. Q. Chen, Y. Rubanova, J. Bettencourt and D. Duvenaud. Neural Ordinary Differential Equations. NeurIPS 2018. <a href="https://arxiv.org/abs/1806.07366">arXiv:1806.07366</a></li>
+  <li id="ref-13">S. Srinivasan and N. Panda. What Is the Gradient of a Scalar Function of a Symmetric Matrix? Indian Journal of Pure and Applied Mathematics, 2022. <a href="https://arxiv.org/abs/1911.06491">arXiv:1911.06491</a></li>
+  <li id="ref-14">W. Baur and V. Strassen. The Complexity of Partial Derivatives. Theoretical Computer Science 22(3), 1983.</li>
+  <li id="ref-15">A. Griewank. Who Invented the Reverse Mode of Differentiation? Documenta Mathematica, Extra Volume ISMP, 2012.</li>
+  <li id="ref-16">D. E. Rumelhart, G. E. Hinton and R. J. Williams. Learning Representations by Back-Propagating Errors. Nature 323, 1986.</li>
+  <li id="ref-17">B. A. Pearlmutter. Fast Exact Multiplication by the Hessian. Neural Computation 6(1), 1994.</li>
+  <li id="ref-18">J. M. Cohen, S. Kaur, Y. Li, J. Z. Kolter and A. Talwalkar. Gradient Descent on Neural Networks Typically Occurs at the Edge of Stability. ICLR 2021. <a href="https://arxiv.org/abs/2103.00065">arXiv:2103.00065</a></li>
+  <li id="ref-19">M. D. Zeiler. ADADELTA: An Adaptive Learning Rate Method. 2012. <a href="https://arxiv.org/abs/1212.5701">arXiv:1212.5701</a></li>
+  <li id="ref-20">G. Hinton, O. Vinyals and J. Dean. Distilling the Knowledge in a Neural Network. 2015. <a href="https://arxiv.org/abs/1503.02531">arXiv:1503.02531</a></li>
+  <li id="ref-21">T. van Laarhoven. L2 Regularization versus Batch and Weight Normalization. 2017. <a href="https://arxiv.org/abs/1706.05350">arXiv:1706.05350</a></li>
+  <li id="ref-22">I. J. Goodfellow, J. Shlens and C. Szegedy. Explaining and Harnessing Adversarial Examples. ICLR 2015. <a href="https://arxiv.org/abs/1412.6572">arXiv:1412.6572</a></li>
+  <li id="ref-23">T. Chen, B. Xu, C. Zhang and C. Guestrin. Training Deep Nets with Sublinear Memory Cost. 2016. <a href="https://arxiv.org/abs/1604.06174">arXiv:1604.06174</a></li>
+  <li id="ref-24">L. Mescheder, S. Nowozin and A. Geiger. The Numerics of GANs. NeurIPS 2017. <a href="https://arxiv.org/abs/1705.10461">arXiv:1705.10461</a></li>
+  <li id="ref-25">S. S. Du, W. Hu and J. D. Lee. Algorithmic Regularization in Learning Deep Homogeneous Models: Layers Are Automatically Balanced. NeurIPS 2018. <a href="https://arxiv.org/abs/1806.00900">arXiv:1806.00900</a></li>
+  <li id="ref-26">Y. Song, J. Sohl-Dickstein, D. P. Kingma, A. Kumar, S. Ermon and B. Poole. Score-Based Generative Modeling through Stochastic Differential Equations. ICLR 2021. <a href="https://arxiv.org/abs/2011.13456">arXiv:2011.13456</a></li>
+  <li id="ref-27">Y. LeCun. A Theoretical Framework for Back-Propagation. Proceedings of the 1988 Connectionist Models Summer School, Morgan Kaufmann, 1988.</li>
+  <li id="ref-28">D. Auroux. <a href="https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/">Multivariable Calculus, 18.02</a>. MIT OpenCourseWare, 2007.</li>
+  <li id="ref-29">J. H. Hubbard and B. B. Hubbard. Vector Calculus, Linear Algebra, and Differential Forms. Fifth edition, Matrix Editions, 2015.</li>
+  <li id="ref-30">M. Spivak. Calculus on Manifolds. Benjamin, 1965.</li>
+  <li id="ref-31">P. Bright, A. Edelman and S. G. Johnson. Matrix Calculus (for Machine Learning and Beyond). 2025. <a href="https://arxiv.org/abs/2501.14787">arXiv:2501.14787</a></li>
+  <li id="ref-32">J. R. Magnus and H. Neudecker. Matrix Differential Calculus with Applications in Statistics and Econometrics. Third edition, Wiley, 2019.</li>
+  <li id="ref-33">A. Griewank and A. Walther. Evaluating Derivatives. Second edition, SIAM, 2008.</li>
+</ol>
