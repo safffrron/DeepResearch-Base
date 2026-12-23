@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Eigenvalues and the SVD, DeepResearch Base</title>
-<meta name="description" content="What a matrix really does, one direction at a time. Coming to DeepResearch Base.">
+<meta name="description" content="What a matrix really does, one direction at a time.">
 <meta name="author" content="Kislay Aditya Oj">
 <link rel="canonical" href="https://safffrron.github.io/DeepResearch-Base/foundations/eigenvalues-and-svd/">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Eigenvalues and the SVD, DeepResearch Base">
-<meta property="og:description" content="What a matrix really does, one direction at a time. Coming to DeepResearch Base.">
+<meta property="og:description" content="What a matrix really does, one direction at a time.">
 <meta property="og:url" content="https://safffrron.github.io/DeepResearch-Base/foundations/eigenvalues-and-svd/">
 <meta property="og:image" content="https://safffrron.github.io/DeepResearch-Base/assets/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -27,6 +27,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@400..600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="../../assets/css/site.css">
 <script type="module" src="../../assets/js/site.js"></script>
 </head>
@@ -43,15 +45,1107 @@
     <p class="subtitle">What a matrix really does, one direction at a time.</p>
     <p class="needs">Builds on: <a href="../../foundations/linear-algebra/" data-needs="foundations/linear-algebra">Linear algebra</a></p>
   </header>
+<p class="lede"><strong>In short</strong> A matrix moves every vector, but a few directions get special treatment. <b>Eigenvectors</b> stay on their own line, and they decide what happens when the matrix is applied again and again. <b>Singular vectors</b> are perpendicular directions that stay perpendicular, and they decide what the matrix does in one go: how far it stretches, what it destroys, and how well something simpler could replace it. For a symmetric matrix the two are the same. Most of this chapter unfolds from those sentences.</p>
+<p>Every theorem here is proved, except one. Short proofs are in the text and long ones are folded away, so you can read on and come back to them. The figures are meant to be dragged. At the end there are 24 problems, from warm-ups to small pieces of research papers.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from linear algebra</summary>
+    <ul>
+      <li><span class="m">Ax</span> is a combination of the columns of <span class="nb"><span class="m">A</span>,</span> with the entries of <span class="m">x</span> as weights. The columns are where the unit vectors <span class="m">e_1, \dots, e_n</span> land.</li>
+      <li>For a matrix with <span class="m">n</span> columns, the rank and the dimension of the null space add up to <span class="nb"><span class="m">n</span>.</span></li>
+      <li>A square matrix is invertible exactly when only zero is sent to zero, and exactly when its determinant is not zero. Also <span class="nb"><span class="m">\det(AB) = \det A\,\det B</span>.</span></li>
+      <li>Vectors are orthonormal if each has length 1 and any two are perpendicular. A square matrix <span class="m">Q</span> with orthonormal columns is called orthogonal. Then <span class="nb"><span class="m">Q\T Q = QQ\T = I</span>,</span> and <span class="m">Q</span> keeps all lengths and angles.</li>
+      <li>If two subspaces of <span class="m">\R^n</span> have dimensions that add up to more than <span class="nb"><span class="m">n</span>,</span> they share a nonzero vector.</li>
+      <li><span class="m">\norm{x}</span> is the usual length of a vector and <span class="nb"><span class="m">\norm{x}^2 = x\T x</span>.</span> Matrices are real unless the text says otherwise.</li>
+    </ul>
+  </details>
+</div>
+
+<nav class="contents" aria-label="Contents"><ol>
+  <li><a href="#eigenvalues">Eigenvalues</a><ol><li><a href="#eigenvalues-finding-them">Finding them</a></li><li><a href="#eigenvalues-trace-and-determinant">Trace and determinant</a></li><li><a href="#eigenvalues-when-the-eigenvalues-are-complex">When the eigenvalues are complex</a></li><li><a href="#eigenvalues-where-they-can-be">Where they can be</a></li><li><a href="#eigenvalues-similar-matrices">Similar matrices</a></li><li><a href="#eigenvalues-counting-eigenvectors">Counting eigenvectors</a></li><li><a href="#eigenvalues-diagonalisation">Diagonalisation</a></li><li><a href="#eigenvalues-when-there-are-not-enough-eigenvectors">When there are not enough eigenvectors</a></li><li><a href="#eigenvalues-powers-in-the-long-run-and-before">Powers in the long run, and before</a></li><li><a href="#eigenvalues-a-matrix-satisfies-its-own-equation">A matrix satisfies its own equation</a></li></ol></li>
+  <li><a href="#symmetric-matrices">Symmetric matrices</a><ol><li><a href="#symmetric-matrices-quadratic-forms">Quadratic forms</a></li><li><a href="#symmetric-matrices-positive-definite-matrices">Positive definite matrices</a></li><li><a href="#symmetric-matrices-cholesky">Cholesky</a></li><li><a href="#symmetric-matrices-the-rayleigh-quotient">The Rayleigh quotient</a></li><li><a href="#symmetric-matrices-complex-matrices-and-normal-ones">Complex matrices, and normal ones</a></li></ol></li>
+  <li><a href="#norms">Norms</a><ol><li><a href="#norms-norms-of-vectors">Norms of vectors</a></li><li><a href="#norms-the-largest-stretch">The largest stretch</a></li><li><a href="#norms-three-norms-from-one-list">Three norms from one list</a></li></ol></li>
+  <li><a href="#the-singular-value-decomposition">The singular value decomposition</a><ol><li><a href="#the-singular-value-decomposition-by-hand-once">By hand, once</a></li><li><a href="#the-singular-value-decomposition-turn-stretch-turn">Turn, stretch, turn</a></li><li><a href="#the-singular-value-decomposition-where-everything-goes">Where everything goes</a></li><li><a href="#the-singular-value-decomposition-eigenvalues-or-singular-values">Eigenvalues or singular values?</a></li><li><a href="#the-singular-value-decomposition-full-reduced-compact">Full, reduced, compact</a></li><li><a href="#the-singular-value-decomposition-in-twenty-lines">In twenty lines</a></li><li><a href="#the-singular-value-decomposition-how-fast-they-decay">How fast they decay</a></li><li><a href="#the-singular-value-decomposition-signal-or-noise">Signal or noise?</a></li></ol></li>
+  <li><a href="#what-the-svd-solves">What the SVD solves</a><ol><li><a href="#what-the-svd-solves-the-best-approximation-of-low-rank">The best approximation of low rank</a></li><li><a href="#what-the-svd-solves-the-pseudoinverse">The pseudoinverse</a></li><li><a href="#what-the-svd-solves-the-polar-decomposition">The polar decomposition</a></li><li><a href="#what-the-svd-solves-procrustes">Procrustes</a></li></ol></li>
+  <li><a href="#matrices-with-structure">Matrices with structure</a><ol><li><a href="#matrices-with-structure-a-small-change-to-a-known-matrix">A small change to a known matrix</a></li><li><a href="#matrices-with-structure-kronecker-products">Kronecker products</a></li><li><a href="#matrices-with-structure-circulant-matrices">Circulant matrices</a></li></ol></li>
+  <li><a href="#by-heart">By heart</a></li>
+  <li><a href="#problems">Problems</a><ol><li><a href="#problems-easy">Easy</a></li><li><a href="#problems-medium">Medium</a></li><li><a href="#problems-tough">Tough</a></li></ol></li>
+  <li><a href="#references">References</a></li>
+</ol></nav>
+<h2 id="eigenvalues">Eigenvalues</h2>
+<p>Take a unit vector <span class="m">x</span> and look at where a matrix sends it. Usually <span class="m">Ax</span> points somewhere else. In Figure 1 you can turn <span class="m">x</span> yourself. Look for a direction where <span class="m">x</span> and <span class="m">Ax</span> lie on one line.</p>
+
+<figure class="fig" data-figure="hunt" data-look="lines">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Matrix"><button type="button" data-value="example">The example</button><button type="button" data-value="shear">A shear</button><button type="button" data-value="turn">A turn</button><button type="button" data-value="symmetric">Symmetric</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A vector x on the unit circle, its image Ax on an ellipse, and a curve of how far Ax is off the line through x."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Drag <span class="m">x</span> around the circle. The curve shows how far <span class="m">Ax</span> is off the line through <span class="nb"><span class="m">x</span>,</span> so every zero is a line that the matrix keeps. The first matrix keeps two lines, the shear only one, the turn none, and the symmetric matrix two at right angles.</figcaption>
+</figure>
+
+<div class="statement">
+  <p><b>Definition (eigenvalue, eigenvector).</b> Let <span class="m">A</span> be an <span class="m">n \times n</span> matrix. A number <span class="m">\lambda</span> is an eigenvalue of <span class="m">A</span> if there is a vector <span class="m">v \neq 0</span> with <span class="nb"><span class="m">Av = \lambda v</span>.</span> Every such <span class="m">v</span> is an eigenvector for <span class="nb"><span class="m">\lambda</span>.</span></p>
+</div>
+<p>Along an eigenvector a matrix is just a number. It doubles when <span class="nb"><span class="m">\lambda = 2</span>,</span> does nothing when <span class="nb"><span class="m">\lambda = 1</span>,</span> flips when <span class="m">\lambda = -1</span> and erases when <span class="nb"><span class="m">\lambda = 0</span>.</span> Rescaling <span class="m">v</span> changes nothing, so what the matrix really keeps is a line through the origin.<span class="side"><i>Eigen</i> is German for “own”. The word <i>Eigenwert</i> spread through David Hilbert’s papers on integral equations, from 1904 on.</span></p>
+<p>The curve in Figure 1 deserves a second look. For a <span class="m">2 \times 2</span> matrix it is always a wave that repeats every half turn. If <span class="m">x</span> points in direction <span class="nb"><span class="m">\theta</span>,</span> then</p>
+<div class="eq">\text{distance off the line} = \frac{c - b}{2} + \frac{c + b}{2}\cos 2\theta + \frac{d - a}{2}\sin 2\theta, \qquad A = \bm{a &amp; b \\ c &amp; d}.</div>
+<p>The first term lifts the whole wave. Lift it a little and it still crosses zero twice, which gives two lines. Lift it until it only touches zero, and there is one. Lift it further and there is none. A symmetric matrix has <span class="nb"><span class="m">b = c</span>,</span> so nothing lifts the wave. It has to cross zero, and its two crossings are a quarter turn apart. That is the spectral theorem for <span class="m">2 \times 2</span> matrices, and you have seen it before proving it.</p>
+
+<h3 id="eigenvalues-finding-them">Finding them</h3>
+<p>The equation <span class="m">Av = \lambda v</span> says that <span class="nb"><span class="m">(A - \lambda I)v = 0</span>.</span> A square matrix sends some nonzero vector to zero exactly when its determinant is zero. So the eigenvalues are the roots of the <b>characteristic polynomial</b></p>
+<div class="eq">p_A(t) = \det(tI - A).</div>
+<p>It has degree <span class="m">n</span> and starts with <span class="nb"><span class="m">t^n</span>,</span> so over the complex numbers it has exactly <span class="m">n</span> roots, if you count repeated ones as often as they occur. The eigenvectors for one eigenvalue <span class="nb"><span class="m">\lambda</span>,</span> together with zero, are the null space of <span class="nb"><span class="m">A - \lambda I</span>.</span> This subspace is called the <b>eigenspace</b> of <span class="nb"><span class="m">\lambda</span>.</span></p>
+<p>One matrix will stay with us through the whole chapter:</p>
+<div class="eq">A = \bm{1 &amp; 3 \\ 4 &amp; 0}, \qquad p_A(t) = (t - 1)\,t - 12 = (t - 4)(t + 3).</div>
+<p>Its eigenvalues are 4 and −3. For 4, the matrix <span class="m">A - 4I = \left(\begin{smallmatrix}-3 &amp; 3 \\ 4 &amp; -4\end{smallmatrix}\right)</span> sends <span class="m">(1, 1)</span> to zero. For −3, the matrix <span class="m">A + 3I = \left(\begin{smallmatrix}4 &amp; 3 \\ 4 &amp; 3\end{smallmatrix}\right)</span> sends <span class="m">(3, -4)</span> to zero. Those are the two lines of the first matrix in Figure 1, which is <span class="m">A</span> divided by 3 so that it fits on the screen.</p>
+<p>This is how to find eigenvalues on paper. A computer goes the other way. There is no general formula for the roots of a polynomial of degree five or more, and the roots can react violently to tiny changes in its coefficients. So libraries never form the characteristic polynomial. They work on the matrix itself, with the QR algorithm.<a class="cite" href="#ref-1">[1]</a> And when you ask NumPy for the roots of a polynomial, it builds a matrix that has this characteristic polynomial and computes its eigenvalues.</p>
+
+<h3 id="eigenvalues-trace-and-determinant">Trace and determinant</h3>
+<div class="statement">
+  <p><b>Theorem.</b> The trace of a matrix is the sum of its eigenvalues, and the determinant is their product, with every eigenvalue counted as often as it is a root.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>Write <span class="m">p_A(t) = (t - \lambda_1)(t - \lambda_2)\cdots(t - \lambda_n)</span> and compare it with <span class="nb"><span class="m">\det(tI - A)</span>.</span> At <span class="m">t = 0</span> this gives <span class="nb"><span class="m">(-1)^n \lambda_1 \cdots \lambda_n = \det(-A) = (-1)^n \det A</span>,</span> which is the second claim.</p>
+    <p>For the first, look at the coefficient of <span class="nb"><span class="m">t^{n-1}</span>.</span> On the left it is <span class="nb"><span class="m">-(\lambda_1 + \dots + \lambda_n)</span>.</span> On the right, use the formula for the determinant as a sum over permutations. A permutation that is not the identity moves at least two indices, so its term contains at most <span class="m">n - 2</span> diagonal entries, and no power above <span class="nb"><span class="m">t^{n-2}</span>.</span> Only the identity contributes, with <span class="nb"><span class="m">(t - a_{11})\cdots(t - a_{nn})</span>,</span> and there the coefficient of <span class="m">t^{n-1}</span> is <span class="nb"><span class="m">-(a_{11} + \dots + a_{nn})</span>.</span><span class="end"></span></p>
+  </details>
+</div>
+<p>So two numbers about the eigenvalues can be read off without solving anything. For a <span class="m">2 \times 2</span> matrix those two are everything:</p>
+<div class="eq">\lambda = \tfrac12 \tr A \pm \sqrt{\left(\tfrac12 \tr A\right)^2 - \det A}.</div>
+
+<h3 id="eigenvalues-when-the-eigenvalues-are-complex">When the eigenvalues are complex</h3>
+<p>If the determinant is larger than <span class="nb"><span class="m">(\frac12\tr A)^2</span>,</span> the root is imaginary and the eigenvalues are a pair <span class="nb"><span class="m">\lambda = re^{\pm i\theta}</span>.</span> No real line is kept, but a real plane is. Write the eigenvector as <span class="m">v = x + iy</span> with real <span class="m">x</span> and <span class="nb"><span class="m">y</span>,</span> and compare the real and the imaginary parts of <span class="nb"><span class="m">Av = \lambda v</span>:</span></p>
+<div class="eq">Ax = r\,(\cos\theta\; x - \sin\theta\; y), \qquad Ay = r\,(\sin\theta\; x + \cos\theta\; y).</div>
+<p>On the plane spanned by <span class="m">x</span> and <span class="nb"><span class="m">y</span>,</span> the matrix turns by the angle <span class="m">\theta</span> and scales by <span class="nb"><span class="m">r</span>.</span> A complex eigenvalue is how a real matrix says “turn”. Its size <span class="m">r</span> still says what happens in the long run: below 1 everything spirals in, above 1 everything spirals out.</p>
+
+<figure class="fig" data-figure="orbit">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Start from"><button type="button" data-value="in">Spiral in</button><button type="button" data-value="out">Spiral out</button><button type="button" data-value="saddle">Saddle</button><button type="button" data-value="one">One line</button><button type="button" data-value="flip">Flip</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three linked pictures: the plane of trace and determinant, the eigenvalues in the complex plane, and the paths of points under repeated multiplication."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> Drag the point. Every <span class="m">2 \times 2</span> matrix has a place in the first picture. Above the parabola its eigenvalues are complex, below it they are real, and inside the triangle both are smaller than 1. The second picture shows them in the complex plane, with the unit circle. The third shows what happens to a ring of points when such a matrix is applied up to 45 times.</figcaption>
+</figure>
+
+<h3 id="eigenvalues-where-they-can-be">Where they can be</h3>
+<div class="statement">
+  <p><b>Theorem (Gershgorin).</b> Every eigenvalue lies in at least one of the discs around a diagonal entry <span class="m">a_{ii}</span> whose radius is the rest of that row, <span class="nb"><span class="m">\sum_{j \neq i} |a_{ij}|</span>.</span></p>
+</div>
+<p><b>Proof.</b> Let <span class="nb"><span class="m">Av = \lambda v</span>,</span> and let <span class="m">v_i</span> be the entry of <span class="m">v</span> that is largest in size. Row <span class="m">i</span> says <span class="nb"><span class="m">(\lambda - a_{ii})v_i = \sum_{j \neq i} a_{ij}v_j</span>.</span> Divide by <span class="nb"><span class="m">v_i</span>.</span> No ratio <span class="m">|v_j / v_i|</span> is larger than 1, so <span class="nb"><span class="m">|\lambda - a_{ii}| \le \sum_{j \neq i}|a_{ij}|</span>.</span><span class="end"></span></p>
+<p>It is a rough map, but it is free. If every diagonal entry outweighs the rest of its row, no disc contains zero, so zero is not an eigenvalue and the matrix is invertible.</p>
+
+<h3 id="eigenvalues-similar-matrices">Similar matrices</h3>
+<p>Choose another basis and put it in the columns of a matrix <span class="nb"><span class="m">P</span>.</span> In these coordinates the same linear map has the matrix <span class="nb"><span class="m">P^{-1}AP</span>.</span> Two matrices related like this are called <b>similar</b>. They are one map, written down in two coordinate systems, and they have the same characteristic polynomial:</p>
+<div class="eq">\det(tI - P^{-1}AP) = \det\!\big(P^{-1}(tI - A)P\big) = \det(tI - A).</div>
+<p>So the eigenvalues belong to the map, and with them the trace and the determinant. The entries only belong to the coordinates.</p>
+<p>The best coordinates are the ones that split the problem. A subspace <span class="m">W</span> is <b>invariant</b> if <span class="m">A</span> never leads out of it. Put a basis of <span class="m">W</span> first, complete it to a basis of the whole space, and a block of zeros appears:</p>
+<div class="eq">P^{-1}AP = \bm{B &amp; C \\ 0 &amp; D}, \qquad p_A = p_B\, p_D.</div>
+<p>The eigenvalues of the big matrix are those of two smaller ones. An eigenvector is the smallest case, an invariant line.</p>
+
+<h3 id="eigenvalues-counting-eigenvectors">Counting eigenvectors</h3>
+<p>An eigenvalue can be counted in two ways. Its <b>algebraic multiplicity</b> <span class="m">a(\lambda)</span> is how often it occurs as a root of <span class="nb"><span class="m">p_A</span>.</span> Its <b>geometric multiplicity</b> <span class="m">g(\lambda)</span> is the dimension of its eigenspace, in other words how many independent eigenvectors it has.</p>
+<div class="statement">
+  <p><b>Theorem.</b> For every eigenvalue, <span class="nb"><span class="m">1 \le g(\lambda) \le a(\lambda)</span>.</span></p>
+</div>
+<p><b>Proof.</b> There is at least one eigenvector, so <span class="nb"><span class="m">g \ge 1</span>.</span> Now take a basis of the eigenspace as the first <span class="m">g</span> basis vectors. There <span class="m">A</span> is just multiplication by <span class="nb"><span class="m">\lambda</span>,</span> so the first block is <span class="nb"><span class="m">B = \lambda I_g</span>,</span> and <span class="nb"><span class="m">p_A(t) = (t - \lambda)^g\, p_D(t)</span>.</span> The root <span class="m">\lambda</span> occurs at least <span class="m">g</span> times.<span class="end"></span></p>
+<p>The two can differ. The shear <span class="m">\left(\begin{smallmatrix}1 &amp; 1 \\ 0 &amp; 1\end{smallmatrix}\right)</span> has the eigenvalue 1 twice, but only one line of eigenvectors. It is the curve in Figure 1 that touches zero without crossing it.</p>
+
+<h3 id="eigenvalues-diagonalisation">Diagonalisation</h3>
+<div class="statement">
+  <p><b>Theorem.</b> Eigenvectors for different eigenvalues are independent.</p>
+</div>
+<p><b>Proof.</b> Suppose some of them were dependent. Take the shortest combination that gives zero, <span class="nb"><span class="m">c_1v_1 + \dots + c_kv_k = 0</span>,</span> with all <span class="m">c_i \neq 0</span> and <span class="nb"><span class="m">k \ge 2</span>.</span> Apply <span class="m">A - \lambda_1 I</span> to it. The first term disappears, and every other one is multiplied by <span class="nb"><span class="m">\lambda_i - \lambda_1 \neq 0</span>.</span> What is left is a shorter combination that gives zero, which cannot be.<span class="end"></span></p>
+<div class="statement">
+  <p><b>Theorem (diagonalisation).</b> For an <span class="m">n \times n</span> matrix, these say the same thing:</p>
+  <ul>
+    <li>there are <span class="m">n</span> independent eigenvectors;</li>
+    <li><span class="nb"><span class="m">A = V\Lambda V^{-1}</span>,</span> with the eigenvectors in the columns of <span class="m">V</span> and the eigenvalues on the diagonal of <span class="nb"><span class="m">\Lambda</span>;</span></li>
+    <li><span class="m">g(\lambda) = a(\lambda)</span> for every eigenvalue.</li>
+  </ul>
+  <details>
+    <summary>Proof</summary>
+    <p>Read column by column, the equation <span class="m">AV = V\Lambda</span> says <span class="nb"><span class="m">Av_i = \lambda_i v_i</span>.</span> If the columns are independent, <span class="m">V</span> is invertible and this is <span class="nb"><span class="m">A = V\Lambda V^{-1}</span>.</span> So the first two agree.</p>
+    <p>For the third, take a basis of every eigenspace. All these vectors together are still independent: a combination that gives zero is a sum of eigenvectors for different eigenvalues, so by the theorem above each eigenspace’s share is zero, and then so are its coefficients. That makes <span class="m">\sum g(\lambda)</span> independent eigenvectors, and there can’t be more. Since <span class="m">g \le a</span> and the <span class="m">a(\lambda)</span> add up to <span class="nb"><span class="m">n</span>,</span> the sum is <span class="m">n</span> exactly when <span class="m">g = a</span> everywhere.<span class="end"></span></p>
+  </details>
+</div>
+<p>In particular, a matrix with <span class="m">n</span> different eigenvalues can always be diagonalised. It pays off as soon as a matrix is used more than once, because all the inner factors cancel:</p>
+<div class="eq">A^k = V\Lambda V^{-1}\; V\Lambda V^{-1} \cdots V\Lambda V^{-1} = V\Lambda^k V^{-1}.</div>
+<p>For our matrix this gives a formula that you can check at <span class="m">k = 0</span> and <span class="nb"><span class="m">k = 1</span>:</span></p>
+<div class="eq">A^k = \frac{4^k}{7}\bm{4 &amp; 3 \\ 4 &amp; 3} + \frac{(-3)^k}{7}\bm{3 &amp; -3 \\ -4 &amp; 4}.</div>
+<p>After a few steps only the first term matters, because <span class="m">(3/4)^k</span> dies out. In general, write <span class="nb"><span class="m">x = c_1v_1 + \dots + c_nv_n</span>.</span> Then <span class="nb"><span class="m">A^kx = c_1\lambda_1^k v_1 + \dots + c_n\lambda_n^k v_n</span>,</span> and the eigenvalue of largest size takes over. That is <b>power iteration</b>: multiply, rescale, repeat, and what is left is the dominant eigenvector. The same cancelling defines any function of a matrix as <span class="nb"><span class="m">f(A) = V f(\Lambda) V^{-1}</span>.</span> An example is <span class="nb"><span class="m">e^{tA}</span>,</span> which solves the differential equation <span class="nb"><span class="m">\dot x = Ax</span>.</span></p>
+
+<h3 id="eigenvalues-when-there-are-not-enough-eigenvectors">When there are not enough eigenvectors</h3>
+<p>A matrix with <span class="m">g(\lambda) &lt; a(\lambda)</span> for some eigenvalue is <b>defective</b>. The missing vectors can be supplied by a chain. Start from an eigenvector <span class="m">v_1</span> and look for vectors that step down to it:</p>
+<div class="eq">(A - \lambda I)v_1 = 0, \qquad (A - \lambda I)v_2 = v_1, \qquad (A - \lambda I)v_3 = v_2, \quad \dots</div>
+<p>In the basis of such a <b>Jordan chain</b>, the matrix has <span class="m">\lambda</span> on the diagonal and ones just above it. This is a <b>Jordan block</b>:</p>
+<div class="eq">J_3(\lambda) = \bm{\lambda &amp; 1 &amp; 0 \\ 0 &amp; \lambda &amp; 1 \\ 0 &amp; 0 &amp; \lambda}.</div>
+<div class="statement">
+  <p><b>Theorem (Jordan form).</b> Every complex square matrix is similar to a matrix made of Jordan blocks along the diagonal. The blocks are unique up to their order. For each eigenvalue there are <span class="m">g(\lambda)</span> blocks, and their sizes add up to <span class="nb"><span class="m">a(\lambda)</span>.</span></p>
+  <details>
+    <summary>Proof</summary>
+    <p><b>Step 1: one eigenvalue at a time.</b> Let <span class="nb"><span class="m">B = A - \lambda I</span>.</span> The null spaces of <span class="m">B, B^2, B^3, \dots</span> grow until one step adds nothing, and from then on they stay the same. This happens after at most <span class="m">n</span> steps, so <span class="m">B^n</span> and <span class="m">B^{2n}</span> have the same null space <span class="nb"><span class="m">N</span>.</span> Let <span class="m">R</span> be the range of <span class="nb"><span class="m">B^n</span>.</span> If <span class="m">x</span> is in both, then <span class="m">x = B^ny</span> and <span class="nb"><span class="m">B^{2n}y = B^nx = 0</span>,</span> so already <span class="nb"><span class="m">B^ny = 0</span>,</span> that is <span class="nb"><span class="m">x = 0</span>.</span> The dimensions of <span class="m">N</span> and <span class="m">R</span> add up to <span class="nb"><span class="m">n</span>,</span> so the whole space is <span class="nb"><span class="m">N \oplus R</span>.</span> Both parts are invariant under <span class="nb"><span class="m">A</span>.</span> On <span class="m">N</span> the only eigenvalue is <span class="nb"><span class="m">\lambda</span>,</span> and on <span class="m">R</span> it is not an eigenvalue, because the null space of <span class="m">B</span> lies in <span class="nb"><span class="m">N</span>.</span> Do the same on <span class="m">R</span> with the next eigenvalue, and so on.</p>
+    <p><b>Step 2: chains.</b> It remains to find a basis of chains for a matrix <span class="m">B</span> on a space <span class="m">N</span> where some power of <span class="m">B</span> is zero. Use induction on the dimension <span class="m">d</span> of <span class="nb"><span class="m">N</span>.</span> The range <span class="m">B(N)</span> has a smaller dimension, or no power of <span class="m">B</span> would vanish. So by induction it has a basis of chains, each of the form <span class="nb"><span class="m">x_i, Bx_i, \dots, B^{m_i - 1}x_i</span>,</span> whose last vector is sent to zero. Now <span class="m">x_i</span> is in the range, so <span class="nb"><span class="m">x_i = By_i</span>,</span> and putting <span class="m">y_i</span> in front makes each chain one longer. The last vectors of the chains are independent and lie in the null space of <span class="nb"><span class="m">B</span>.</span> Complete them to a basis of the null space with extra vectors <span class="nb"><span class="m">z_1, \dots, z_q</span>,</span> which are chains of length one.</p>
+    <p>There are the right number of vectors: with <span class="m">p</span> chains, the range has dimension <span class="m">\sum m_i</span> and the null space <span class="nb"><span class="m">p + q</span>,</span> so <span class="nb"><span class="m">d = \sum m_i + p + q = \sum(m_i + 1) + q</span>.</span> And they are independent. Apply <span class="m">B</span> to a combination that gives zero. It becomes a combination of the basis of the range, so all its coefficients vanish except those of the last vectors and the <span class="nb"><span class="m">z_j</span>.</span> These form a basis of the null space, so their coefficients vanish too.</p>
+    <p><b>Uniqueness.</b> The number of blocks of size at least <span class="m">j</span> is the dimension of the null space of <span class="m">(A - \lambda I)^j</span> minus that of <span class="nb"><span class="m">(A - \lambda I)^{j-1}</span>.</span> This doesn’t depend on any choice. For <span class="m">j = 1</span> it says that there are <span class="m">g(\lambda)</span> blocks, and the total size is the dimension of <span class="nb"><span class="m">N</span>,</span> which is <span class="nb"><span class="m">a(\lambda)</span>.</span><span class="end"></span></p>
+  </details>
+</div>
+<p>Powers of a block are easy. Write <span class="nb"><span class="m">J = \lambda I + N</span>,</span> where <span class="m">N</span> has only the ones. For a block of size <span class="m">m</span> we have <span class="nb"><span class="m">N^m = 0</span>,</span> so the binomial formula stops early:</p>
+<div class="eq">J^k = \sum_{j=0}^{m-1} \binom{k}{j} \lambda^{k-j} N^j.</div>
+<p>The Jordan form is a tool for proofs and not for computers, because the slightest error destroys it. Take the <span class="m">16 \times 16</span> block with <span class="nb"><span class="m">\lambda = 0</span>,</span> and put <span class="m">10^{-16}</span> in its bottom left corner. The characteristic polynomial changes from <span class="m">t^{16}</span> to <span class="nb"><span class="m">t^{16} - 10^{-16}</span>,</span> so the eigenvalues jump from 0 to a circle of radius <span class="nb"><span class="m">0.1</span>.</span> A change in the sixteenth decimal has moved them by a tenth.</p>
+
+<h3 id="eigenvalues-powers-in-the-long-run-and-before">Powers in the long run, and before</h3>
+<p>The size of the largest eigenvalue is called the <b>spectral radius</b>, <span class="nb"><span class="m">\rho(A) = \max |\lambda_i|</span>.</span></p>
+<div class="statement">
+  <p><b>Theorem.</b> <span class="m">A^k \to 0</span> exactly when <span class="nb"><span class="m">\rho(A) &lt; 1</span>.</span> And for any way of measuring the size of a matrix with a norm, <span class="nb"><span class="m">\norm{A^k}^{1/k} \to \rho(A)</span>.</span></p>
+</div>
+<p><b>Proof.</b> By the Jordan form <span class="nb"><span class="m">A^k = PJ^kP^{-1}</span>,</span> and the entries of <span class="m">J^k</span> are <span class="m">\binom{k}{j}\lambda^{k-j}</span> with <span class="nb"><span class="m">j &lt; n</span>.</span> That is a polynomial in <span class="m">k</span> times a power of <span class="nb"><span class="m">\lambda</span>.</span> If <span class="nb"><span class="m">|\lambda| &lt; 1</span>,</span> the power wins and the entry goes to zero. If some <span class="nb"><span class="m">|\lambda| \ge 1</span>,</span> then <span class="m">\lambda^k</span> stands on the diagonal of <span class="m">J^k</span> and doesn’t. For the second claim, the same formula gives <span class="m">c\,\rho^k \le \norm{A^k} \le C\,k^{n-1}\rho^k</span> with constants <span class="nb"><span class="m">c, C &gt; 0</span>.</span> Take <span class="m">k</span>-th roots. (If <span class="nb"><span class="m">\rho = 0</span>,</span> then <span class="m">A^k = 0</span> from <span class="m">k = n</span> on.)<span class="end"></span></p>
+<p>This theorem is about the limit. On the way there, things can get much worse before they get better:</p>
+<div class="eq">A = \bm{\rho &amp; c \\ 0 &amp; \rho}, \qquad A^k = \bm{\rho^k &amp; kc\rho^{k-1} \\ 0 &amp; \rho^k}.</div>
+
+<figure class="fig" data-figure="transient">
+  <div class="fig-controls"><label class="slider"><span>Eigenvalues</span> <input type="range" min="50" max="102" value="90"> <output></output></label><label class="slider"><span>Corner <i>c</i></span> <input type="range" min="0" max="80" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The norm of the powers of a matrix over sixty steps, rising to a peak before it falls, next to the powers of its eigenvalue, which only fall."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Drag along the curve. The blue line is the most that <span class="m">A^k</span> can stretch any vector. The dashed line is what the eigenvalues promise. In the long run they are right. In the first steps they are wrong by a factor of fifty.</figcaption>
+</figure>
+
+<p>This is no curiosity. A linear recurrent network <span class="m">h_{t+1} = Wh_t</span> with such a <span class="m">W</span> passes every eigenvalue check, and still blows a signal up nineteenfold in nine steps. Eigenvalues describe what happens on each line by itself. They are silent about how the lines lie to each other, and in this matrix the two lines have collapsed into one. To see the hump coming you need singular values.</p>
+
+<h3 id="eigenvalues-a-matrix-satisfies-its-own-equation">A matrix satisfies its own equation</h3>
+<div class="statement">
+  <p><b>Theorem (Cayley–Hamilton).</b> Put a matrix into its own characteristic polynomial and the result is zero: <span class="nb"><span class="m">p_A(A) = 0</span>.</span></p>
+</div>
+<p>Beware of the one-line “proof” that puts <span class="m">t = A</span> into <span class="nb"><span class="m">\det(tI - A)</span>.</span> The left side is a matrix and the right side is a number.</p>
+<p><b>Proof.</b> By the Jordan form, <span class="m">A = PTP^{-1}</span> with an upper triangular <span class="m">T</span> that has <span class="m">\lambda_1, \dots, \lambda_n</span> on its diagonal. Then <span class="nb"><span class="m">p_A(A) = P\,p_A(T)\,P^{-1}</span>,</span> so it is enough to show that <span class="nb"><span class="m">(T - \lambda_1I)(T - \lambda_2I)\cdots(T - \lambda_nI) = 0</span>.</span> Let <span class="m">W_j</span> be the vectors whose entries after the <span class="m">j</span>-th are zero. Because <span class="m">T</span> is upper triangular and <span class="m">T - \lambda_jI</span> has a zero in place <span class="m">j</span> of the diagonal, it sends <span class="m">W_j</span> into <span class="nb"><span class="m">W_{j-1}</span>.</span> Start with any vector. The last factor sends it into <span class="nb"><span class="m">W_{n-1}</span>,</span> the one before it into <span class="nb"><span class="m">W_{n-2}</span>,</span> and after all <span class="m">n</span> factors nothing is left.<span class="end"></span></p>
+<p>For our matrix <span class="nb"><span class="m">p_A(t) = t^2 - t - 12</span>,</span> so <span class="nb"><span class="m">A^2 = A + 12I</span>,</span> and from this <span class="nb"><span class="m">A^{-1} = \frac{1}{12}(A - I)</span>.</span> In general, every power of <span class="m">A</span> is a combination of <span class="nb"><span class="m">I, A, \dots, A^{n-1}</span>,</span> and so is the inverse if there is one. That means that <span class="m">b, Ab, A^2b, \dots</span> stop giving anything new after at most <span class="m">n</span> vectors, and that the solution of <span class="m">Ax = b</span> is a combination of them. Often the first few are enough for a very good answer. This is the idea behind conjugate gradients and the other Krylov methods, which have their place in <a href="../numerical-methods/">Numerical methods</a>.</p>
+
+<h2 id="symmetric-matrices">Symmetric matrices</h2>
+<p>A matrix with <span class="m">S = S\T</span> is symmetric. Covariances are symmetric, and so are kernels, Hessians, graph Laplacians, and <span class="m">A\T A</span> for any matrix <span class="nb"><span class="m">A</span>.</span> They are also the best behaved matrices there are. Their eigenvalues are never complex, they are never defective, and the lines they keep are at right angles.</p>
+<div class="statement">
+  <p><b>Theorem (spectral theorem).</b> Every real symmetric matrix <span class="m">S</span> has real eigenvalues <span class="m">\lambda_1, \dots, \lambda_n</span> and an orthonormal basis of eigenvectors <span class="nb"><span class="m">q_1, \dots, q_n</span>.</span> With the <span class="m">q_i</span> in the columns of <span class="nb"><span class="m">Q</span>,</span></p>
+  <div class="eq">S = Q\Lambda Q\T = \lambda_1 q_1q_1\T + \dots + \lambda_n q_nq_n\T.</div>
+</div>
+<p><b>Proof.</b> <i>The eigenvalues are real.</i> Let <span class="m">Sv = \lambda v</span> with <span class="nb"><span class="m">v \neq 0</span>,</span> and allow complex numbers for now. Write <span class="m">v^*</span> for the transpose with every entry conjugated. Then <span class="nb"><span class="m">v^*Sv = \lambda\, v^*v</span>.</span> The number <span class="m">v^*Sv</span> is its own conjugate, because <span class="nb"><span class="m">(v^*Sv)^* = v^*S^*v = v^*Sv</span>.</span> So it is real, and so is <span class="nb"><span class="m">v^*v &gt; 0</span>,</span> and therefore <span class="nb"><span class="m">\lambda</span>.</span> Then <span class="m">S - \lambda I</span> is a real matrix that is not invertible, so <span class="m">\lambda</span> also has a real eigenvector.</p>
+<p><i>What is perpendicular stays perpendicular.</i> Let <span class="m">Sq = \lambda q</span> and let <span class="m">x</span> be perpendicular to <span class="nb"><span class="m">q</span>.</span> Then <span class="nb"><span class="m">q\T(Sx) = (Sq)\T x = \lambda\, q\T x = 0</span>.</span> So <span class="m">S</span> never leads out of the space of all vectors perpendicular to <span class="nb"><span class="m">q</span>.</span></p>
+<p><i>Repeat.</i> Take one unit eigenvector <span class="nb"><span class="m">q_1</span>.</span> On the space perpendicular to it, which has one dimension less, <span class="m">S</span> is again a symmetric map: in an orthonormal basis <span class="m">W</span> of that space its matrix is <span class="nb"><span class="m">W\T SW</span>.</span> So it has an eigenvector <span class="m">q_2</span> there, and so on until the space is used up.<span class="end"></span></p>
+<p>The sum in the theorem is worth reading slowly. Each <span class="m">q_iq_i\T</span> projects onto one line. A symmetric matrix takes a vector apart along <span class="m">n</span> perpendicular directions, multiplies each part by its own number, and puts the parts back together. Functions work part by part. <span class="nb"><span class="m">S^{-1}</span>,</span> <span class="nb"><span class="m">S^{1/2}</span>,</span> <span class="m">\log S</span> and <span class="m">e^S</span> all keep the <span class="m">q_i</span> and only change the <span class="nb"><span class="m">\lambda_i</span>.</span></p>
+<p>Here is an example to remember, because it will come back. For our matrix <span class="nb"><span class="m">A = \left(\begin{smallmatrix}1 &amp; 3 \\ 4 &amp; 0\end{smallmatrix}\right)</span>,</span></p>
+<div class="eq">A\T A = \bm{17 &amp; 3 \\ 3 &amp; 9}, \qquad \lambda_1 = 18,\;\; q_1 = \tfrac{1}{\sqrt{10}}\bm{3 \\ 1}, \qquad \lambda_2 = 8,\;\; q_2 = \tfrac{1}{\sqrt{10}}\bm{1 \\ -3}.</div>
+
+<h3 id="symmetric-matrices-quadratic-forms">Quadratic forms</h3>
+<p>A symmetric matrix is also a function on vectors, the <b>quadratic form</b> <span class="nb"><span class="m">x\T Sx = \sum_{i,j} s_{ij}x_ix_j</span>.</span> In the coordinates <span class="m">y = Q\T x</span> along the eigenvectors, all the mixed terms disappear:</p>
+<div class="eq">x\T Sx = \lambda_1y_1^2 + \lambda_2y_2^2 + \dots + \lambda_ny_n^2.</div>
+<p>So the signs of the eigenvalues decide the shape of the landscape. All positive is a bowl, mixed signs are a saddle, and a zero is a valley with a flat floor. If all are positive, the points where the form equals 1 are an ellipsoid. Its axes point along the <span class="m">q_i</span> and have half-lengths <span class="nb"><span class="m">1/\sqrt{\lambda_i}</span>.</span> A large eigenvalue means a short axis, because the bowl is steep there.</p>
+
+<figure class="fig" data-figure="bowl">
+  <div class="fig-controls"><label class="slider"><span><i>λ</i><sub>1</sub></span> <input type="range" min="-20" max="60" value="44"> <output></output></label><label class="slider"><span><i>λ</i><sub>2</sub></span> <input type="range" min="-20" max="60" value="10"> <output></output></label><label class="slider"><span>Tilt</span> <input type="range" min="0" max="180" value="34"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A quadratic form printed as a landscape of dots with its two axes, and the curve of its values on the unit circle."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The form <span class="nb"><span class="m">x\T Sx</span>,</span> printed in dots: blue where it is positive, rose where it is negative, denser the further it is from zero. The blue line is where it equals 1. The curve beside it is its value on the unit circle, which never leaves the range between the two eigenvalues. Pull <span class="m">\lambda_2</span> to zero, and then below.</figcaption>
+</figure>
+
+<p>This is how to read a loss function near a point where its gradient vanishes. There <span class="nb"><span class="m">f(\theta) \approx f(\theta_0) + \frac12(\theta - \theta_0)\T H(\theta - \theta_0)</span>,</span> and the eigenvalues of the Hessian <span class="m">H</span> say how sharply the loss curves in each direction.</p>
+
+<h3 id="symmetric-matrices-positive-definite-matrices">Positive definite matrices</h3>
+<p>A symmetric matrix is <b>positive definite</b> if <span class="m">x\T Sx &gt; 0</span> for every <span class="nb"><span class="m">x \neq 0</span>,</span> and <b>positive semidefinite</b> if <span class="m">x\T Sx \ge 0</span> for every <span class="nb"><span class="m">x</span>.</span> There are many ways to recognise one.</p>
+<div class="statement">
+  <p><b>Theorem.</b> For a symmetric matrix <span class="nb"><span class="m">S</span>,</span> these say the same thing:</p>
+  <ol>
+    <li><span class="m">x\T Sx &gt; 0</span> for every <span class="nb"><span class="m">x \neq 0</span>;</span></li>
+    <li>every eigenvalue is positive;</li>
+    <li><span class="m">S = B\T B</span> for some matrix <span class="m">B</span> with independent columns;</li>
+    <li><span class="m">S = LL\T</span> with <span class="m">L</span> lower triangular and positive on the diagonal, the <b>Cholesky factorisation</b>;</li>
+    <li>the determinants of all upper left blocks, of size <span class="nb"><span class="m">1, 2, \dots, n</span>,</span> are positive.</li>
+  </ol>
+  <details>
+    <summary>Proof</summary>
+    <p><b>1 and 2</b> agree because <span class="nb"><span class="m">x\T Sx = \sum\lambda_iy_i^2</span>.</span></p>
+    <p><b>1 gives 5.</b> Vectors that are zero after the <span class="m">k</span>-th entry only see the upper left block <span class="nb"><span class="m">S_k</span>.</span> So <span class="m">S_k</span> is positive definite, its eigenvalues are positive, and their product is <span class="nb"><span class="m">\det S_k</span>.</span></p>
+    <p><b>5 gives 4,</b> by induction on <span class="nb"><span class="m">n</span>.</span> Split off the last row and column, <span class="nb"><span class="m">S = \left(\begin{smallmatrix}S_{n-1} &amp; b \\ b\T &amp; s\end{smallmatrix}\right)</span>,</span> and let <span class="nb"><span class="m">S_{n-1} = L_0L_0\T</span>.</span> With <span class="m">\ell = L_0^{-1}b</span> we want</p>
+    <div class="eq">S = \bm{L_0 &amp; 0 \\ \ell\T &amp; d}\bm{L_0\T &amp; \ell \\ 0 &amp; d}, \qquad \text{which needs } d^2 = s - \ell\T\ell.</div>
+    <p>This number is positive. Multiply out <span class="m">S = \left(\begin{smallmatrix}L_0 &amp; 0 \\ \ell\T &amp; 1\end{smallmatrix}\right)\left(\begin{smallmatrix}I &amp; 0 \\ 0 &amp; s - \ell\T\ell\end{smallmatrix}\right)\left(\begin{smallmatrix}L_0\T &amp; \ell \\ 0 &amp; 1\end{smallmatrix}\right)</span> to check it, and take determinants: <span class="nb"><span class="m">\det S = \det S_{n-1}\,(s - \ell\T\ell)</span>.</span> So <span class="m">s - \ell\T\ell</span> is a quotient of two positive numbers, and <span class="m">d</span> is its root.</p>
+    <p><b>4 gives 3</b> with <span class="nb"><span class="m">B = L\T</span>.</span> <b>3 gives 1</b> because <span class="nb"><span class="m">x\T B\T Bx = \norm{Bx}^2</span>,</span> and <span class="m">Bx</span> is only zero for <span class="nb"><span class="m">x = 0</span>.</span><span class="end"></span></p>
+  </details>
+</div>
+<p>For positive semidefinite matrices, change <span class="m">&gt;</span> into <span class="m">\ge</span> in the first two, and let <span class="m">B</span> be any matrix in the third. The last test does not carry over. The matrix <span class="m">\left(\begin{smallmatrix}0 &amp; 0 \\ 0 &amp; -1\end{smallmatrix}\right)</span> has upper left determinants 0 and 0, and it is not semidefinite.</p>
+<p>The third condition explains why these matrices are everywhere. Whenever a matrix is made of dot products, as a covariance, a kernel or <span class="m">A\T A</span> is, it is positive semidefinite.</p>
+
+<h3 id="symmetric-matrices-cholesky">Cholesky</h3>
+<p>The step from 5 to 4 in the proof is also an algorithm. It fills <span class="m">L</span> row by row, and it fails exactly when the matrix is not positive definite.</p>
+<pre class="code"><code>import numpy as np
+
+def cholesky(S):
+    """S = L @ L.T, one entry at a time."""
+    n = len(S)
+    L = np.zeros((n, n))
+    for i in range(n):
+        for j in range(i):
+            L[i, j] = (S[i, j] - L[i, :j] @ L[j, :j]) / L[j, j]
+        rest = S[i, i] - L[i, :i] @ L[i, :i]
+        if rest &lt;= 0:
+            raise ValueError("not positive definite")
+        L[i, i] = rest ** 0.5
+    return L
+
+A = np.array([[1.0, 3], [4, 0]])
+L = cholesky(A.T @ A)
+L.round(4)                       # [[4.1231, 0], [0.7276, 2.9104]]
+2 * np.log(np.diag(L)).sum()     # 4.9698, the log-determinant: log(144)</code></pre>
+<p>It costs about <span class="m">n^3/3</span> operations, half as many as Gaussian elimination, and it needs no row exchanges, because the entries of row <span class="m">i</span> of <span class="m">L</span> can’t outgrow <span class="nb"><span class="m">\sqrt{s_{ii}}</span>.</span> That makes it the usual way to solve equations with a positive definite matrix, to compute <span class="m">\log\det S</span> in a Gaussian likelihood without overflow, and to draw samples: if <span class="m">z</span> is standard normal, then <span class="m">\mu + Lz</span> has covariance <span class="nb"><span class="m">S</span>.</span></p>
+
+<h3 id="symmetric-matrices-the-rayleigh-quotient">The Rayleigh quotient</h3>
+<p>How large can <span class="m">x\T Sx</span> get on the unit sphere? For any <span class="m">x \neq 0</span> divide by <span class="nb"><span class="m">x\T x</span>.</span> The result is the <b>Rayleigh quotient</b></p>
+<div class="eq">R(x) = \frac{x\T Sx}{x\T x} = \frac{\lambda_1y_1^2 + \dots + \lambda_ny_n^2}{y_1^2 + \dots + y_n^2}.</div>
+<p>It is an average of the eigenvalues, weighted by how much of <span class="m">x</span> lies along each eigenvector. So it lies between the smallest and the largest one, and it reaches them at their eigenvectors. From here on, order them as <span class="nb"><span class="m">\lambda_1 \ge \dots \ge \lambda_n</span>.</span> The largest eigenvalue is no longer the root of something. It is the solution of an optimisation problem, and that is often the better way to think of it.</p>
+<p>The gradient <span class="m">\nabla R(x) = \frac{2}{x\T x}\big(Sx - R(x)\,x\big)</span> is zero exactly at the eigenvectors. So near an eigenvector <span class="m">R</span> is flat: a direction that is off by a small <span class="m">\varepsilon</span> gives an eigenvalue that is off by only about <span class="nb"><span class="m">\varepsilon^2</span>.</span></p>
+<p>The eigenvalues in between are optima as well, of a contest between two players. One picks a subspace of dimension <span class="nb"><span class="m">k</span>,</span> and the other finds the worst vector in it.</p>
+<div class="statement">
+  <p><b>Theorem (Courant–Fischer).</b> For a symmetric matrix with eigenvalues <span class="nb"><span class="m">\lambda_1 \ge \dots \ge \lambda_n</span>,</span></p>
+  <div class="eq">\lambda_k = \max_{\dim U = k}\;\min_{0 \neq x \in U} R(x) = \min_{\dim U = n - k + 1}\;\max_{0 \neq x \in U} R(x).</div>
+</div>
+<p><b>Proof.</b> With <span class="nb"><span class="m">U = \spn(q_1, \dots, q_k)</span>,</span> every <span class="m">R(x)</span> is an average of <span class="nb"><span class="m">\lambda_1, \dots, \lambda_k</span>,</span> so the minimum is <span class="nb"><span class="m">\lambda_k</span>.</span> No other <span class="m">U</span> does better. The space <span class="m">\spn(q_k, \dots, q_n)</span> has dimension <span class="nb"><span class="m">n - k + 1</span>.</span> Together with <span class="m">k</span> that is more than <span class="nb"><span class="m">n</span>,</span> so it shares a nonzero vector with <span class="nb"><span class="m">U</span>,</span> and there <span class="m">R(x)</span> is an average of <span class="nb"><span class="m">\lambda_k, \dots, \lambda_n</span>,</span> at most <span class="nb"><span class="m">\lambda_k</span>.</span> The second formula is the first one for <span class="nb"><span class="m">-S</span>.</span><span class="end"></span></p>
+<div class="statement">
+  <p><b>Corollary (Weyl).</b> If <span class="m">S</span> and <span class="m">E</span> are symmetric and no eigenvalue of <span class="m">E</span> is larger than <span class="m">\varepsilon</span> in size, then every eigenvalue of <span class="m">S + E</span> is within <span class="m">\varepsilon</span> of the corresponding eigenvalue of <span class="nb"><span class="m">S</span>.</span></p>
+</div>
+<p><b>Proof.</b> Adding <span class="m">E</span> changes <span class="m">R(x)</span> by at most <span class="m">\varepsilon</span> for every <span class="nb"><span class="m">x</span>.</span> So it changes every minimum, and every maximum of minima, by at most <span class="nb"><span class="m">\varepsilon</span>.</span><span class="end"></span></p>
+<p>Compare this with the Jordan block, where <span class="m">10^{-16}</span> moved the eigenvalues by a tenth. For symmetric matrices the eigenvalues can’t move further than the matrix did.</p>
+
+<h3 id="symmetric-matrices-complex-matrices-and-normal-ones">Complex matrices, and normal ones</h3>
+<p>For complex vectors the inner product is <span class="nb"><span class="m">\langle x, y\rangle = x^*y = \sum_i \bar x_iy_i</span>,</span> with a conjugate, so that <span class="m">\langle x, x\rangle</span> is never negative. The transpose is replaced by the conjugate transpose <span class="nb"><span class="m">A^*</span>.</span> Symmetric matrices become <b>Hermitian</b> ones, <span class="nb"><span class="m">H^* = H</span>,</span> and orthogonal matrices become <b>unitary</b> ones, <span class="nb"><span class="m">U^*U = I</span>.</span> The spectral theorem and its proof carry over word for word. For general matrices, one step of that proof still works:</p>
+<div class="statement">
+  <p><b>Theorem (Schur).</b> Every complex square matrix is <span class="m">A = UTU^*</span> with <span class="m">U</span> unitary and <span class="m">T</span> upper triangular.</p>
+</div>
+<p><b>Proof.</b> Take a unit eigenvector <span class="m">u_1</span> and complete it to an orthonormal basis, the columns of <span class="nb"><span class="m">U_1</span>.</span> Then <span class="nb"><span class="m">U_1^*AU_1 = \left(\begin{smallmatrix}\lambda_1 &amp; * \\ 0 &amp; A_1\end{smallmatrix}\right)</span>.</span> Do the same with the smaller matrix <span class="nb"><span class="m">A_1</span>,</span> and so on.<span class="end"></span></p>
+<p>When is <span class="m">T</span> diagonal? In other words, which matrices have an orthonormal basis of eigenvectors? Exactly the <b>normal</b> ones, those with <span class="nb"><span class="m">A^*A = AA^*</span>.</span></p>
+<div class="statement">
+  <p><b>Theorem.</b> A complex square matrix is normal exactly when <span class="m">A = U\Lambda U^*</span> with <span class="m">U</span> unitary and <span class="m">\Lambda</span> diagonal.</p>
+</div>
+<p><b>Proof.</b> If <span class="nb"><span class="m">A = U\Lambda U^*</span>,</span> both products are <span class="nb"><span class="m">U|\Lambda|^2U^*</span>.</span> Now let <span class="m">A</span> be normal. Then so is <span class="nb"><span class="m">T = U^*AU</span>.</span> Compare the top left entries of <span class="m">T^*T</span> and <span class="nb"><span class="m">TT^*</span>:</span> the first is <span class="m">|t_{11}|^2</span> and the second is <span class="nb"><span class="m">|t_{11}|^2 + |t_{12}|^2 + \dots + |t_{1n}|^2</span>.</span> So the rest of the first row is zero. Go on with the second row, and so on.<span class="end"></span></p>
+<div class="table words">
+  <table>
+    <caption>The familiar kinds of matrices are the normal ones, sorted by where their eigenvalues are.</caption>
+    <thead><tr><th scope="col">Kind</th><th scope="col">Condition</th><th scope="col">Eigenvalues</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Symmetric, Hermitian</th><td><span class="m">A^* = A</span></td><td>real</td></tr>
+      <tr><th scope="row">Positive definite</th><td><span class="nb"><span class="m">A^* = A</span>,</span> <span class="m">x^*Ax &gt; 0</span></td><td>real and positive</td></tr>
+      <tr><th scope="row">Skew-symmetric</th><td><span class="m">A^* = -A</span></td><td>imaginary</td></tr>
+      <tr><th scope="row">Orthogonal, unitary</th><td><span class="m">A^*A = I</span></td><td>on the unit circle</td></tr>
+      <tr><th scope="row">Normal</th><td><span class="m">A^*A = AA^*</span></td><td>anywhere</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>For a normal matrix the hump of Figure 3 can’t happen. Its powers are <span class="nb"><span class="m">U\Lambda^kU^*</span>,</span> and unitary matrices change no lengths, so the most that <span class="m">A^k</span> can stretch is exactly <span class="nb"><span class="m">\rho(A)^k</span>.</span> Trouble starts where eigenvectors lean on each other. Most matrices are like that, and the weight matrices of a network are among them.</p>
+
+<h2 id="norms">Norms</h2>
+<p>Several times now we have said that a matrix is small, or close to another one, or stretches a lot. That needs a way of measuring size.</p>
+
+<h3 id="norms-norms-of-vectors">Norms of vectors</h3>
+<p>A <b>norm</b> gives every vector a size <span class="nb"><span class="m">\norm{x}</span>,</span> with three rules. Only zero has size zero. Scaling by <span class="m">c</span> scales the size by <span class="nb"><span class="m">|c|</span>.</span> And a detour is never shorter: <span class="nb"><span class="m">\norm{x + y} \le \norm{x} + \norm{y}</span>.</span> The usual ones are</p>
+<div class="eq">\norm{x}_1 = \sum_i |x_i|, \qquad \norm{x}_2 = \Big(\sum_i x_i^2\Big)^{1/2}, \qquad \norm{x}_\infty = \max_i |x_i|.</div>
+<div class="statement">
+  <p><b>Theorem.</b> On <span class="m">\R^n</span> all norms are equivalent. For any two of them there are constants <span class="m">c, C &gt; 0</span> with <span class="m">c\,\norm{x}_a \le \norm{x}_b \le C\,\norm{x}_a</span> for every <span class="nb"><span class="m">x</span>.</span></p>
+</div>
+<p><b>Proof.</b> It is enough to compare any norm with <span class="nb"><span class="m">\norm{\cdot}_2</span>.</span> From <span class="m">x = \sum x_ie_i</span> we get <span class="m">\norm{x} \le \sum |x_i|\,\norm{e_i} \le C\norm{x}_2</span> with <span class="nb"><span class="m">C^2 = \sum\norm{e_i}^2</span>,</span> by Cauchy–Schwarz. So nearby points have nearly the same norm, which makes <span class="m">\norm{\cdot}</span> continuous. The unit sphere is closed and bounded, so the norm has a smallest value <span class="m">c</span> on it, and <span class="m">c &gt; 0</span> because only zero has size zero. Scaling gives <span class="m">\norm{x} \ge c\norm{x}_2</span> for every <span class="nb"><span class="m">x</span>.</span><span class="end"></span></p>
+<p>So whether something converges doesn’t depend on the norm. How large it is can depend on it a lot. The sharp constants are <span class="nb"><span class="m">\norm{x}_\infty \le \norm{x}_2 \le \norm{x}_1 \le \sqrt n\,\norm{x}_2 \le n\,\norm{x}_\infty</span>,</span> and they grow with the dimension. For a model with a billion parameters <span class="m">\sqrt n</span> is about 32,000, so two people can disagree by that factor about how big a gradient is, and both be right.</p>
+
+<h3 id="norms-the-largest-stretch">The largest stretch</h3>
+<p>Every norm of vectors gives a norm of matrices, the <b>induced norm</b>. It is the most that the matrix can stretch anything:</p>
+<div class="eq">\norm{A} = \max_{x \neq 0}\frac{\norm{Ax}}{\norm{x}}.</div>
+<p>From the definition, <span class="nb"><span class="m">\norm{Ax} \le \norm{A}\,\norm{x}</span>.</span> Using this twice, <span class="nb"><span class="m">\norm{ABx} \le \norm{A}\,\norm{Bx} \le \norm{A}\,\norm{B}\,\norm{x}</span>,</span> so</p>
+<div class="eq">\norm{AB} \le \norm{A}\,\norm{B}.</div>
+<p>This one line is behind most bounds in deep learning. If the activations of a network never stretch, then the whole network stretches by at most the product of the norms of its weight matrices. And with an eigenvector in place of <span class="m">x</span> it shows that <span class="m">\rho(A) \le \norm{A}</span> in every induced norm.</p>
+<div class="statement">
+  <p><b>Theorem.</b> <span class="m">\norm{A}_1</span> is the largest column sum of absolute values, <span class="m">\norm{A}_\infty</span> is the largest row sum of absolute values, and <span class="nb"><span class="m">\norm{A}_2 = \sqrt{\lambda_{\max}(A\T A)}</span>.</span></p>
+</div>
+<p><b>Proof.</b> Let <span class="m">a_j</span> be the columns. Then <span class="nb"><span class="m">\norm{Ax}_1 \le \sum_j |x_j|\,\norm{a_j}_1 \le \max_j\norm{a_j}_1 \cdot \norm{x}_1</span>,</span> and <span class="m">x = e_j</span> with the largest column gives equality. In the maximum norm, entry <span class="m">i</span> of <span class="m">Ax</span> is at most <span class="nb"><span class="m">\sum_j|a_{ij}| \cdot \norm{x}_\infty</span>,</span> and the signs of the largest row, taken as <span class="nb"><span class="m">x</span>,</span> give equality. For the last one, <span class="m">\norm{Ax}_2^2 / \norm{x}_2^2 = x\T(A\T A)x / x\T x</span> is a Rayleigh quotient.<span class="end"></span></p>
+
+<figure class="fig" data-figure="balls">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Norm"><button type="button" data-value="one">1-norm</button><button type="button" data-value="two">2-norm</button><button type="button" data-value="max">∞-norm</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="The unit ball of a norm, its image under a matrix, and the smallest ball of the same shape that contains the image."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> Drag the columns of the matrix. On the left are all vectors of size 1, and what counts as size 1 depends on the norm. On the right are their images. The dashed outline is the smallest ball of the same shape that holds them, and its size is the norm of the matrix.</figcaption>
+</figure>
+
+<p>For our matrix, <span class="nb"><span class="m">\norm{A}_1 = 5</span>,</span> <span class="m">\norm{A}_\infty = 4</span> and <span class="nb"><span class="m">\norm{A}_2 = \sqrt{18} \approx 4.24</span>.</span> None of them is below <span class="nb"><span class="m">\rho(A) = 4</span>.</span></p>
+
+<h3 id="norms-three-norms-from-one-list">Three norms from one list</h3>
+<p>The matrix <span class="m">A\T A</span> is positive semidefinite, so its eigenvalues have square roots. These roots are called the <b>singular values</b> of <span class="nb"><span class="m">A</span>,</span> in order <span class="nb"><span class="m">\sigma_1 \ge \sigma_2 \ge \dots \ge 0</span>.</span> The next section is about what they mean. For now, they are a list of numbers from which three important norms can be read off:</p>
+<div class="eq">\norm{A}_2 = \sigma_1, \qquad \norm{A}_F = \Big(\sum_{i,j}a_{ij}^2\Big)^{1/2} = \Big(\sum_i\sigma_i^2\Big)^{1/2}, \qquad \norm{A}_* = \sum_i\sigma_i.</div>
+<p>They are the <b>spectral norm</b>, the <b>Frobenius norm</b> and the <b>nuclear norm</b>: the maximum, the length and the sum of the same list. The middle formula holds because the sum of all <span class="m">a_{ij}^2</span> is the trace of <span class="nb"><span class="m">A\T A</span>,</span> which is the sum of its eigenvalues. If <span class="m">r</span> of the singular values are not zero, then</p>
+<div class="eq">\norm{A}_2 \le \norm{A}_F \le \norm{A}_* \le \sqrt r\,\norm{A}_F \le r\,\norm{A}_2.</div>
+<p>Multiplying by an orthogonal matrix on either side changes none of them, because <span class="nb"><span class="m">(QA)\T(QA) = A\T A</span>.</span></p>
+<ul>
+  <li>The spectral norm is the worst case, the largest stretch over all inputs.</li>
+  <li>The Frobenius norm is the average case. For a random unit vector <span class="nb"><span class="m">x</span>,</span> the expected value of <span class="m">\norm{Ax}^2</span> is <span class="nb"><span class="m">\norm{A}_F^2/n</span>.</span> It is not an induced norm, since the identity has Frobenius norm <span class="nb"><span class="m">\sqrt n</span>,</span> but it still satisfies <span class="nb"><span class="m">\norm{AB}_F \le \norm{A}_2\,\norm{B}_F</span>.</span></li>
+  <li>The nuclear norm is a stand-in for the rank. The rank counts the singular values that aren’t zero and the nuclear norm adds them up, just as the 1-norm of a vector stands in for the number of its nonzero entries. Among the matrices with <span class="m">\norm{A}_2 \le 1</span> it is the largest convex function that stays below the rank.<a class="cite" href="#ref-2">[2]</a> This is why it appears whenever someone wants a matrix of low rank and needs a problem that can be solved.</li>
+</ul>
+
+<h2 id="the-singular-value-decomposition">The singular value decomposition</h2>
+<p>An eigenvector asks a matrix to send a line to itself. That is asking a lot. It needs a square matrix, it can need complex numbers, and sometimes there aren’t enough of them. Here is an easier question. Can you find perpendicular directions whose images are perpendicular too?</p>
+
+<figure class="fig" data-figure="hunt" data-look="angles">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Matrix"><button type="button" data-value="example">The example</button><button type="button" data-value="shear">A shear</button><button type="button" data-value="turn">A turn</button><button type="button" data-value="symmetric">Symmetric</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two perpendicular vectors, their images under a matrix, and a curve of the dot product of the two images."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Drag the pair around. The curve shows the dot product of the two images, so it is zero when they are at right angles. These are the four matrices of Figure 1. This time every one of them has an answer.</figcaption>
+</figure>
+
+<p>In the plane the answer is always yes, for a reason that fits in one line. Let <span class="m">f(\theta)</span> be the dot product of the two images. A quarter turn swaps the two vectors and flips one of them, so <span class="nb"><span class="m">f(\theta + 90^\circ) = -f(\theta)</span>.</span> A continuous function that changes its sign passes through zero.</p>
+<p>Compare the two curves. The one in Figure 1 could float above the axis, and then there were no eigenvectors. This one can’t float, because it has to be as often above the axis as below it. That is the whole difference between the two theories, seen in two dimensions.</p>
+<p>In any dimension, the reason is the spectral theorem. Let <span class="m">v_1, \dots, v_n</span> be orthonormal eigenvectors of <span class="nb"><span class="m">A\T A</span>.</span> Then</p>
+<div class="eq">(Av_i)\T(Av_j) = v_i\T(A\T A)v_j = \lambda_j\,v_i\T v_j = 0 \quad\text{for } i \neq j.</div>
+<p>The images are perpendicular. The rest is bookkeeping.</p>
+<div class="statement">
+  <p><b>Theorem (singular value decomposition).</b> Let <span class="m">A</span> be an <span class="m">m \times n</span> matrix of rank <span class="nb"><span class="m">r</span>.</span> There are orthonormal bases <span class="m">v_1, \dots, v_n</span> of <span class="m">\R^n</span> and <span class="m">u_1, \dots, u_m</span> of <span class="m">\R^m</span> and numbers <span class="m">\sigma_1 \ge \dots \ge \sigma_r &gt; 0</span> with</p>
+  <div class="eq">Av_i = \sigma_iu_i \;\text{ for } i \le r, \qquad Av_i = 0 \;\text{ for } i &gt; r.</div>
+  <p>With these vectors as columns, and the <span class="m">\sigma_i</span> on the diagonal of an <span class="m">m \times n</span> matrix <span class="nb"><span class="m">\Sigma</span>,</span></p>
+  <div class="eq">A = U\Sigma V\T = \sigma_1u_1v_1\T + \dots + \sigma_ru_rv_r\T.</div>
+</div>
+<p><b>Proof.</b> The matrix <span class="m">A\T A</span> is symmetric and positive semidefinite. Take orthonormal eigenvectors <span class="m">v_i</span> with eigenvalues <span class="nb"><span class="m">\lambda_1 \ge \dots \ge \lambda_n \ge 0</span>.</span> If <span class="nb"><span class="m">A\T Ax = 0</span>,</span> then <span class="nb"><span class="m">\norm{Ax}^2 = x\T A\T Ax = 0</span>.</span> So <span class="m">A\T A</span> has the same null space as <span class="m">A</span> and the same rank <span class="nb"><span class="m">r</span>,</span> and exactly <span class="m">r</span> of the <span class="m">\lambda_i</span> are positive. For those, let <span class="m">\sigma_i = \sqrt{\lambda_i}</span> and <span class="nb"><span class="m">u_i = Av_i/\sigma_i</span>.</span> The <span class="m">u_i</span> are perpendicular by the line above, and they have length 1 because <span class="nb"><span class="m">\norm{Av_i}^2 = \lambda_i</span>.</span> Complete them to an orthonormal basis of <span class="nb"><span class="m">\R^m</span>.</span> For <span class="m">i &gt; r</span> we have <span class="nb"><span class="m">\norm{Av_i}^2 = 0</span>.</span> All these equations together are the columns of <span class="nb"><span class="m">AV = U\Sigma</span>,</span> and <span class="m">V</span> is orthogonal, so <span class="nb"><span class="m">A = U\Sigma V\T</span>.</span><span class="end"></span></p>
+<p>The <span class="m">\sigma_i</span> are the <b>singular values</b>, the <span class="m">v_i</span> the <b>right singular vectors</b> and the <span class="m">u_i</span> the <b>left singular vectors</b>. The singular values are determined by <span class="nb"><span class="m">A</span>.</span> The vectors are determined up to a common sign of <span class="m">u_i</span> and <span class="m">v_i</span> wherever <span class="m">\sigma_i</span> occurs only once.<span class="side">Eugenio Beltrami found the decomposition in 1873 and Camille Jordan, independently, in 1874. Its history is told by Stewart.<a class="cite" href="#ref-3">[3]</a></span></p>
+
+<h3 id="the-singular-value-decomposition-by-hand-once">By hand, once</h3>
+<p>For our matrix we already know the eigenvectors of <span class="nb"><span class="m">A\T A</span>.</span> The eigenvalues were 18 and 8, so <span class="m">\sigma_1 = 3\sqrt2</span> and <span class="nb"><span class="m">\sigma_2 = 2\sqrt2</span>,</span> with <span class="m">v_1 = \frac{1}{\sqrt{10}}(3, 1)</span> and <span class="nb"><span class="m">v_2 = \frac{1}{\sqrt{10}}(1, -3)</span>.</span> Their images give the other side:</p>
+<div class="eq">u_1 = \frac{Av_1}{\sigma_1} = \frac{1}{\sqrt5}\bm{1 \\ 2}, \qquad u_2 = \frac{Av_2}{\sigma_2} = \frac{1}{\sqrt5}\bm{-2 \\ 1}.</div>
+<p>They are perpendicular, as promised. The matrix is now a sum of two pieces of rank one, and the first is the more important one:</p>
+<div class="eq">\bm{1 &amp; 3 \\ 4 &amp; 0} = \underbrace{\bm{1.8 &amp; 0.6 \\ 3.6 &amp; 1.2}}_{\sigma_1u_1v_1\T} + \underbrace{\bm{-0.8 &amp; 2.4 \\ 0.4 &amp; -1.2}}_{\sigma_2u_2v_2\T}.</div>
+
+<h3 id="the-singular-value-decomposition-turn-stretch-turn">Turn, stretch, turn</h3>
+<p>Read <span class="m">U\Sigma V\T x</span> from right to left. <span class="m">V\T</span> turns the <span class="m">v_i</span> onto the coordinate axes. <span class="m">\Sigma</span> stretches along the axes. <span class="m">U</span> turns the axes onto the <span class="nb"><span class="m">u_i</span>.</span> Every matrix does this, however complicated it looks. So the image of a ball is always an ellipsoid, and its half-axes are the vectors <span class="nb"><span class="m">\sigma_iu_i</span>.</span></p>
+
+<figure class="fig" data-figure="steps">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Matrix"><button type="button" data-value="example">The example</button><button type="button" data-value="shear">A shear</button><button type="button" data-value="flat">Rank one</button><button type="button" data-value="symmetric">Symmetric</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four pictures of a circle with a house in it: as it is, turned, stretched along the axes, and turned again."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> The three factors, one after the other. The example is once more <span class="m">A</span> divided by 3, so both stretches are a third of those above. In the last picture you can drag the columns of the matrix, and the other pictures follow. A turn can include a mirror image: watch the chimney.</figcaption>
+</figure>
+
+<h3 id="the-singular-value-decomposition-where-everything-goes">Where everything goes</h3>
+<p>The two bases do more than give an ellipsoid. They split both spaces into what matters to <span class="m">A</span> and what doesn’t.</p>
+
+<figure class="fig" data-figure="wires">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Matrix"><button type="button" data-value="forward">A</button><button type="button" data-value="back">Aᵀ</button><button type="button" data-value="undo">A⁺</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A wiring diagram. Three input directions are joined to three output directions, two more input directions lead to zero, and one output direction is never reached."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> A <span class="m">4 \times 5</span> matrix of rank 3 as a wiring diagram. The first <span class="m">r</span> of the <span class="m">v_i</span> span the row space and the others the null space. The first <span class="m">r</span> of the <span class="m">u_i</span> span the column space and the others the null space of <span class="nb"><span class="m">A\T</span>.</span> The third button is explained below.</figcaption>
+</figure>
+
+<p>Along each wire there is a single number. This is why the SVD answers so many questions about a matrix almost by inspection. The rank is the number of wires. The norm is the largest number on them. For an invertible matrix the product of the numbers is <span class="nb"><span class="m">|\det A|</span>.</span> And <span class="nb"><span class="m">AA\T u_i = \sigma_i^2u_i</span>,</span> so the left singular vectors are the eigenvectors of <span class="nb"><span class="m">AA\T</span>.</span></p>
+
+<h3 id="the-singular-value-decomposition-eigenvalues-or-singular-values">Eigenvalues or singular values?</h3>
+<div class="table words">
+  <table>
+    <caption>Two ways of taking a matrix apart. They agree for symmetric positive semidefinite matrices.</caption>
+    <thead><tr><th scope="col"></th><th scope="col">Eigenvalues</th><th scope="col">Singular values</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">What stays</th><td>lines</td><td>right angles</td></tr>
+      <tr><th scope="row">Equation</th><td><span class="m">Av = \lambda v</span></td><td><span class="m">Av = \sigma u</span></td></tr>
+      <tr><th scope="row">Exists for</th><td>square, not always enough</td><td>every matrix</td></tr>
+      <tr><th scope="row">Values</th><td>complex</td><td>real, never negative</td></tr>
+      <tr><th scope="row">Vectors</th><td>any angles</td><td>two orthonormal bases</td></tr>
+      <tr><th scope="row">Under tiny changes</th><td>can jump</td><td>move no further than the matrix</td></tr>
+      <tr><th scope="row">Tells you about</th><td><span class="m">A^k</span> for large <span class="m">k</span></td><td><span class="m">A</span> itself</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>For a symmetric matrix <span class="nb"><span class="m">\sigma_i = |\lambda_i|</span>,</span> and the same holds for every normal matrix. In general the eigenvalues are squeezed in between. A unit eigenvector <span class="m">v</span> gives <span class="nb"><span class="m">|\lambda| = \norm{Av}</span>,</span> and no unit vector is stretched by more than <span class="m">\sigma_1</span> or by less than <span class="nb"><span class="m">\sigma_n</span>,</span> so</p>
+<div class="eq">\sigma_n \le |\lambda_i| \le \sigma_1.</div>
+<p>The gap can be enormous. The matrix <span class="m">\left(\begin{smallmatrix}0 &amp; 1000 \\ 0 &amp; 0\end{smallmatrix}\right)</span> has the eigenvalue 0 twice, and it stretches one direction a thousandfold. If you want to know what a matrix does when it is applied once, eigenvalues are the wrong thing to look at.</p>
+
+<h3 id="the-singular-value-decomposition-full-reduced-compact">Full, reduced, compact</h3>
+<p>The theorem gives complete bases, but the <span class="m">u_i</span> beyond the first <span class="m">n</span> only ever meet zeros. If <span class="m">A</span> is <span class="m">m \times n</span> with <span class="nb"><span class="m">m \ge n</span>,</span> there are three sizes to choose from:</p>
+<div class="table">
+  <table>
+    <caption>Shapes for <span class="m">m \ge n</span> and rank <span class="nb"><span class="m">r</span>.</span> All three multiply out to exactly <span class="nb"><span class="m">A</span>.</span></caption>
+    <thead><tr><th scope="col">Name</th><th scope="col"><span class="m">U</span></th><th scope="col"><span class="m">\Sigma</span></th><th scope="col"><span class="m">V\T</span></th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Full</th><td><span class="m">m \times m</span></td><td><span class="m">m \times n</span></td><td><span class="m">n \times n</span></td></tr>
+      <tr><th scope="row">Reduced</th><td><span class="m">m \times n</span></td><td><span class="m">n \times n</span></td><td><span class="m">n \times n</span></td></tr>
+      <tr><th scope="row">Compact</th><td><span class="m">m \times r</span></td><td><span class="m">r \times r</span></td><td><span class="m">r \times n</span></td></tr>
+    </tbody>
+  </table>
+</div>
+<p>The choice matters. For a million data points with a hundred features, the full <span class="m">U</span> has <span class="m">10^{12}</span> entries and takes 8 terabytes. The reduced one takes 800 megabytes and contains the same information. NumPy and PyTorch both compute the full one unless you say <code>full_matrices=False</code>.</p>
+
+<h3 id="the-singular-value-decomposition-in-twenty-lines">In twenty lines</h3>
+<p>In Figure 6 you turned two directions until their images were perpendicular. Do the same to every pair of columns, over and over, and you have an algorithm. It is called <b>one-sided Jacobi</b> and goes back to Hestenes.<a class="cite" href="#ref-4">[4]</a> When all columns are perpendicular, their lengths are the singular values, and all the turns together are <span class="nb"><span class="m">V</span>.</span> The figures on this page compute their SVDs this way.</p>
+<pre class="code"><code>def svd(A, sweeps=30):
+    """One-sided Jacobi, for a matrix with independent columns."""
+    W, V = A.astype(float), np.eye(A.shape[1])
+    for _ in range(sweeps):
+        turned = False
+        for p in range(W.shape[1] - 1):
+            for q in range(p + 1, W.shape[1]):
+                a, b, c = W[:, p] @ W[:, p], W[:, q] @ W[:, q], W[:, p] @ W[:, q]
+                if abs(c) &lt;= 1e-15 * np.sqrt(a * b):
+                    continue                     # already perpendicular
+                t = 0.5 * np.arctan2(2 * c, a - b)
+                turn = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+                W[:, [p, q]] = W[:, [p, q]] @ turn
+                V[:, [p, q]] = V[:, [p, q]] @ turn
+                turned = True
+        if not turned:
+            break
+    s = np.linalg.norm(W, axis=0)
+    order = np.argsort(-s)
+    return W[:, order] / s[order], s[order], V[:, order].T
+
+U, s, Vt = svd(A)
+s.round(4)                             # [4.2426, 2.8284]
+np.allclose(U * s @ Vt, A)             # True
+
+B = np.random.default_rng(0).normal(size=(50, 20))
+np.allclose(svd(B)[1], np.linalg.svd(B)[1])     # True</code></pre>
+<p>The proof went through <span class="nb"><span class="m">A\T A</span>.</span> Your code should not. Forming <span class="m">A\T A</span> squares the singular values, and anything below about <span class="m">10^{-8}</span> of the largest one is then lost in the rounding of 64-bit numbers. Here is a matrix with a singular value of <span class="nb"><span class="m">10^{-8}</span>,</span> computed both ways:</p>
+<pre class="code"><code>e = 1e-8
+M = np.array([[1, 1], [e, 0], [0, e]])
+
+np.linalg.svd(M)[1][1]             # 1e-08, correct
+np.linalg.eigvalsh(M.T @ M)[0]     # 0.0, so the singular value is gone</code></pre>
+
+<h3 id="the-singular-value-decomposition-how-fast-they-decay">How fast they decay</h3>
+<p>In exact arithmetic, the rank is the number of singular values that are not zero. In a computer, or with noisy data, none of them is exactly zero, and that count is useless. The <b>numerical rank</b> counts the singular values above a tolerance. NumPy uses <span class="m">\sigma_1 \cdot \max(m, n) \cdot \varepsilon</span> with <span class="nb"><span class="m">\varepsilon \approx 2.2 \cdot 10^{-16}</span>,</span> which is about the size of the rounding errors in the computation. This is more than a convention. As the next section shows, <span class="m">\sigma_{k+1}</span> is exactly how far <span class="m">A</span> is from the nearest matrix of rank <span class="nb"><span class="m">k</span>.</span></p>
+<p>Often there is no gap to cut at. The values just get smaller, and the question becomes how many dimensions a matrix really uses. There are several answers, called <b>effective ranks</b>, and they don’t agree:</p>
+<ul>
+  <li>The <b>stable rank</b> <span class="m">\norm{A}_F^2/\norm{A}_2^2</span> compares all the energy with the largest value.</li>
+  <li>The <b>entropy rank</b> is <span class="m">\exp\!\big(-\sum p_i\log p_i\big)</span> with <span class="nb"><span class="m">p_i = \sigma_i/\sum_j\sigma_j</span>.</span> It is the exponential of the entropy of the list.<a class="cite" href="#ref-5">[5]</a></li>
+  <li>The <b>rank for 90% of the energy</b> is the smallest <span class="m">k</span> for which <span class="m">\sigma_1^2 + \dots + \sigma_k^2</span> is 90% of the total.</li>
+</ul>
+<div class="table">
+  <table>
+    <caption>Four spectra with 512 values each. All of these matrices have rank 512.</caption>
+    <thead><tr><th scope="col">Singular values</th><th scope="col">Stable rank</th><th scope="col">Entropy rank</th><th scope="col">90% of the energy</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">all equal</th><td>512</td><td>512</td><td>461</td></tr>
+      <tr><th scope="row"><span class="m">\sigma_i = 1/\sqrt i</span></th><td>6.8</td><td>410</td><td>259</td></tr>
+      <tr><th scope="row"><span class="m">\sigma_i = 1/i</span></th><td>1.6</td><td>117</td><td>6</td></tr>
+      <tr><th scope="row"><span class="m">\sigma_i = e^{-i/10}</span></th><td>5.5</td><td>27</td><td>12</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>So when a paper reports that the effective rank of some features has collapsed, find out which one it means. The second row could be reported as 7 or as 410.</p>
+
+<h3 id="the-singular-value-decomposition-signal-or-noise">Signal or noise?</h3>
+<p>Random matrices have singular values too, and they are far from random. Fill an <span class="m">m \times n</span> matrix with independent noise of mean 0 and variance <span class="nb"><span class="m">1/n</span>,</span> and let <span class="nb"><span class="m">c = m/n \le 1</span>.</span> For large matrices, all the singular values fall between <span class="m">1 - \sqrt c</span> and <span class="nb"><span class="m">1 + \sqrt c</span>,</span> and their histogram takes a fixed shape, the Marchenko–Pastur law. The weights of a network look like this before training. Training adds something, and the question is what you can see of it.</p>
+<p>Hide one direction in the noise, a matrix <span class="m">\theta uv\T</span> with unit vectors <span class="m">u</span> and <span class="m">v</span> and strength <span class="nb"><span class="m">\theta</span>.</span> Then there is a threshold.<a class="cite" href="#ref-6">[6]</a></p>
+<div class="statement">
+  <p><b>Theorem (Benaych-Georges and Nadakuditi).</b> As the matrix grows with <span class="nb"><span class="m">m/n \to c</span>,</span> the largest singular value of noise plus signal tends to</p>
+  <div class="eq">\frac{\sqrt{(1 + \theta^2)(c + \theta^2)}}{\theta} \;\text{ if } \theta &gt; c^{1/4}, \qquad\text{and to}\quad 1 + \sqrt c \;\text{ if not.}</div>
+  <p>Above the threshold, the squared cosine between the top right singular vector and <span class="m">v</span> tends to <span class="nb"><span class="m">1 - \dfrac{c + \theta^2}{\theta^2(\theta^2 + 1)}</span>.</span> Below it, it tends to 0.</p>
+</div>
+
+<figure class="fig" data-figure="spike">
+  <div class="fig-controls"><label class="slider"><span>Signal <span class="m">\theta</span></span> <input type="range" min="0" max="60" value="30"> <output></output></label><button type="button" class="button">New noise</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A histogram of the singular values of a noisy matrix, the curve that pure noise follows, and one singular value outside it."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> The singular values of a <span class="m">90 \times 180</span> matrix of noise with one hidden direction. The smooth curve is what pure noise does. Lower the signal slowly and watch it sink into the noise at <span class="nb"><span class="m">\theta \approx 0.84</span>,</span> long before it is zero.</figcaption>
+</figure>
+
+<p>I give this theorem without proof, the only one in the chapter, because its consequences are worth knowing by heart. A weak signal leaves no trace in the singular values at all. A visible one looks stronger than it is, since the largest singular value is always above <span class="nb"><span class="m">\theta</span>.</span> And its singular vectors are still tilted by the noise. For a square matrix with noise of this size, the best place to cut is known: keep the singular values above <span class="nb"><span class="m">4/\sqrt3 \approx 2.31</span>,</span> although the noise ends at 2.<a class="cite" href="#ref-7">[7]</a></p>
+
+<h2 id="what-the-svd-solves">What the SVD solves</h2>
+<p>Four problems that look nothing like each other: compress a matrix, solve equations that have no solution, find the nearest rotation, and line up two sets of points. The SVD solves all of them, each in a line or two.</p>
+
+<h3 id="what-the-svd-solves-the-best-approximation-of-low-rank">The best approximation of low rank</h3>
+<p>Cut the sum <span class="m">\sigma_1u_1v_1\T + \dots + \sigma_ru_rv_r\T</span> after <span class="m">k</span> pieces and call the result <span class="nb"><span class="m">A_k</span>.</span> It has rank <span class="nb"><span class="m">k</span>,</span> and storing it takes <span class="m">k(m + n + 1)</span> numbers instead of <span class="nb"><span class="m">mn</span>.</span> What makes it special is that nothing else of rank <span class="m">k</span> is closer to <span class="nb"><span class="m">A</span>.</span></p>
+<div class="statement">
+  <p><b>Theorem (Eckart–Young–Mirsky).</b> For every matrix <span class="m">B</span> of rank at most <span class="nb"><span class="m">k</span>,</span></p>
+  <div class="eq">\norm{A - B}_2 \ge \norm{A - A_k}_2 = \sigma_{k+1}, \qquad \norm{A - B}_F \ge \norm{A - A_k}_F = \sqrt{\sigma_{k+1}^2 + \dots + \sigma_r^2}.</div>
+</div>
+<p><b>Proof for the spectral norm.</b> The null space of <span class="m">B</span> has dimension at least <span class="nb"><span class="m">n - k</span>.</span> The span of <span class="m">v_1, \dots, v_{k+1}</span> has dimension <span class="nb"><span class="m">k + 1</span>.</span> Together that is more than <span class="nb"><span class="m">n</span>,</span> so there is a unit vector <span class="m">z</span> in both. Then <span class="nb"><span class="m">Bz = 0</span>,</span> and</p>
+<div class="eq">\norm{A - B}_2^2 \ge \norm{(A - B)z}^2 = \norm{Az}^2 = \sum_{i=1}^{k+1}\sigma_i^2\,(v_i\T z)^2 \ge \sigma_{k+1}^2.</div>
+<p><b>Proof for the Frobenius norm.</b> We just saw that <span class="m">\sigma_{k+1}(X)</span> is the distance from <span class="m">X</span> to the matrices of rank <span class="nb"><span class="m">k</span>.</span> This gives a rule for sums. If <span class="m">X'</span> and <span class="m">Y'</span> are the best approximations of <span class="m">X</span> and <span class="m">Y</span> with ranks <span class="m">i - 1</span> and <span class="nb"><span class="m">j - 1</span>,</span> then <span class="m">X' + Y'</span> has rank at most <span class="nb"><span class="m">i + j - 2</span>,</span> so</p>
+<div class="eq">\sigma_{i+j-1}(X + Y) \le \norm{X + Y - X' - Y'}_2 \le \sigma_i(X) + \sigma_j(Y).</div>
+<p>Use it with <span class="nb"><span class="m">X = A - B</span>,</span> <span class="m">Y = B</span> and <span class="nb"><span class="m">j = k + 1</span>.</span> Since <span class="m">B</span> has rank at most <span class="nb"><span class="m">k</span>,</span> its singular value <span class="m">\sigma_{k+1}(B)</span> is zero, and what remains is <span class="m">\sigma_{i+k}(A) \le \sigma_i(A - B)</span> for every <span class="nb"><span class="m">i</span>.</span> Square these and add them up.<span class="end"></span></p>
+<p>The last step works for every norm that depends only on the singular values and grows with them, so <span class="m">A_k</span> is the best approximation in all of these at once. That is Mirsky’s part of the theorem.<a class="cite" href="#ref-8">[8]</a></p>
+
+<figure class="fig" data-figure="lowrank">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Picture"><button type="button" data-value="lighthouse">The lighthouse</button><button type="button" data-value="tree">The tree</button><button type="button" data-value="plaid">A plaid</button><button type="button" data-value="drawing">Your drawing</button></div><label class="slider"><span>Rank</span> <input type="range" min="1" max="60" value="3"> <output></output></label><button type="button" class="button">Clear</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A picture, its best approximation of low rank, the first few pieces of rank one, and the singular values."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> A picture is a matrix of brightness. Each piece of rank one is a column times a row, so it looks like a woven cloth: blue adds ink and rose takes it away. The lighthouse is made of upright and level lines, and a few pieces are enough. The tree is not, and needs more. Draw something yourself, and compare a cross with the same cross turned by 45°.</figcaption>
+</figure>
+
+<p>This theorem is at work wherever large tables are replaced by small ones. Principal component analysis is the SVD of a data matrix whose columns have mean zero: the <span class="m">v_i</span> are the principal directions, and <span class="m">A_k</span> is the best summary of the data with <span class="m">k</span> of them (more in <a href="../../learning/unsupervised-learning/">Unsupervised learning</a>). LoRA fine-tunes a weight matrix by adding a product of two thin matrices, so the change has rank at most <span class="nb"><span class="m">k</span>.</span><a class="cite" href="#ref-9">[9]</a> The theorem says what this can cost. Even the best such change misses an ideal update <span class="m">\Delta W</span> by what is left of its singular values after the <span class="m">k</span>-th. Problem 12 puts numbers on this.</p>
+
+<h3 id="what-the-svd-solves-the-pseudoinverse">The pseudoinverse</h3>
+<p>Most systems <span class="m">Ax = b</span> have no solution, or many. The third button in Figure 8 shows what to do. Run every wire backwards and divide by its number. Where there is no wire, answer zero. That matrix is the <b>pseudoinverse</b>, or Moore–Penrose inverse:</p>
+<div class="eq">A^+ = V\Sigma^+U\T = \sum_{i=1}^{r}\frac{1}{\sigma_i}\,v_iu_i\T.</div>
+<div class="statement">
+  <p><b>Theorem.</b> Among all <span class="m">x</span> that make <span class="m">\norm{Ax - b}</span> as small as possible, <span class="m">x^+ = A^+b</span> is the shortest one.</p>
+</div>
+<p><b>Proof.</b> Write <span class="m">y = V\T x</span> and <span class="nb"><span class="m">c = U\T b</span>.</span> Orthogonal matrices keep lengths, so <span class="m">\norm{x} = \norm{y}</span> and</p>
+<div class="eq">\norm{Ax - b}^2 = \norm{\Sigma y - c}^2 = \sum_{i \le r}(\sigma_iy_i - c_i)^2 + \sum_{i &gt; r}c_i^2.</div>
+<p>The second sum can’t be helped. The first is zero for <span class="nb"><span class="m">y_i = c_i/\sigma_i</span>.</span> The other <span class="m">y_i</span> have no influence, and the shortest choice is zero. That is <span class="nb"><span class="m">y = \Sigma^+c</span>,</span> or <span class="nb"><span class="m">x = V\Sigma^+U\T b</span>.</span><span class="end"></span></p>
+<p>If <span class="m">A</span> is invertible, <span class="nb"><span class="m">A^+ = A^{-1}</span>.</span> In general, <span class="m">AA^+</span> is the projection onto the column space and <span class="m">A^+A</span> the projection onto the row space. This gives a description of <span class="m">A^+</span> that doesn’t mention the SVD at all.</p>
+<div class="statement">
+  <p><b>Theorem (Penrose).</b> <span class="m">X = A^+</span> is the only matrix with <span class="m">AXA = A</span> and <span class="m">XAX = X</span> for which <span class="m">AX</span> and <span class="m">XA</span> are both symmetric.<a class="cite" href="#ref-10">[10]</a></p>
+  <details>
+    <summary>Proof</summary>
+    <p>With <span class="m">A^+ = V\Sigma^+U\T</span> all four are quickly checked, because <span class="m">\Sigma\Sigma^+</span> and <span class="m">\Sigma^+\Sigma</span> are diagonal, with ones and zeros. Now let <span class="m">X</span> and <span class="m">Y</span> both satisfy them. Then</p>
+    <div class="eq">AX = (AYA)X = (AY)(AX) = (AY)\T(AX)\T = (AXAY)\T = (AY)\T = AY.</div>
+    <p>In the same way <span class="nb"><span class="m">XA = YA</span>.</span> So <span class="nb"><span class="m">X = XAX = XAY = YAY = Y</span>.</span><span class="end"></span></p>
+  </details>
+</div>
+<p>The shortest solution is also the one that training finds. Gradient descent on <span class="m">\norm{Ax - b}^2</span> from <span class="m">x = 0</span> only ever adds multiples of <span class="nb"><span class="m">A\T(b - Ax)</span>,</span> so it never leaves the row space, and the only minimiser there is <span class="nb"><span class="m">x^+</span>.</span></p>
+<p>There is a catch, and it is the factor <span class="nb"><span class="m">1/\sigma_i</span>.</span> A singular value of <span class="m">10^{-6}</span> turns an error of <span class="m">10^{-3}</span> in <span class="m">b</span> into an error of 1000 in <span class="nb"><span class="m">x</span>.</span> If it is replaced by exactly zero, its share of the answer is zero. So <span class="m">A^+</span> jumps when a singular value vanishes, and tiny ones do the most damage. There are two cures. Drop the small ones, or damp them: <b>ridge regression</b> replaces <span class="m">1/\sigma_i</span> by <span class="nb"><span class="m">\sigma_i/(\sigma_i^2 + \lambda)</span>,</span> which hardly changes the large ones and sends the small ones to zero. Problem 13 shows that stopping gradient descent early does nearly the same.</p>
+
+<h3 id="what-the-svd-solves-the-polar-decomposition">The polar decomposition</h3>
+<p>A complex number is a direction times a size, <span class="nb"><span class="m">z = e^{i\theta}r</span>.</span> So is a matrix. Put <span class="m">V\T V = I</span> into the middle of the SVD:</p>
+<div class="eq">A = U\Sigma V\T = \underbrace{UV\T}_{Q}\;\underbrace{V\Sigma V\T}_{P}.</div>
+<p>For a square <span class="nb"><span class="m">A</span>,</span> the factor <span class="m">Q</span> is orthogonal, the pure turn. <span class="m">P = (A\T A)^{1/2}</span> is symmetric and positive semidefinite, the pure stretch. This is the <b>polar decomposition</b>. For our matrix,</p>
+<div class="eq">Q = \frac{1}{5\sqrt2}\bm{1 &amp; 7 \\ 7 &amp; -1}, \qquad P = \frac{\sqrt2}{10}\bm{29 &amp; 3 \\ 3 &amp; 21}.</div>
+<p><span class="m">Q</span> is the orthogonal matrix closest to <span class="nb"><span class="m">A</span>,</span> as the next part will show. This answers a practical question: what should you do with a rotation matrix that has drifted, after a million multiplications, and is no longer quite orthogonal? Replace it by its <span class="nb"><span class="m">Q</span>.</span></p>
+<p>The optimiser Muon does this to its updates on purpose.<a class="cite" href="#ref-11">[11]</a> It replaces an update matrix <span class="m">G = U\Sigma V\T</span> by something close to <span class="nb"><span class="m">UV\T</span>,</span> so that every direction in the update gets about the same size, however small its singular value was. It does so without computing an SVD, thanks to a simple fact: a product like <span class="m">GG\T G = U\Sigma^3V\T</span> changes the singular values and leaves <span class="m">U</span> and <span class="m">V</span> alone. So an odd polynomial in <span class="m">G</span> can push all singular values towards 1. Problem 22 works this out.</p>
+
+<h3 id="what-the-svd-solves-procrustes">Procrustes</h3>
+<p>Two sets of points, in the rows of <span class="m">A</span> and <span class="nb"><span class="m">B</span>.</span> Row <span class="m">i</span> of one belongs to row <span class="m">i</span> of the other. Which orthogonal matrix turns the first set onto the second as closely as possible?<a class="cite" href="#ref-12">[12]</a><span class="side">In the Greek myth, Procrustes was a bandit who made his guests fit his bed, by stretching them or by cutting off their feet.</span></p>
+<div class="statement">
+  <p><b>Theorem (Schönemann).</b> Let <span class="m">U\Sigma V\T</span> be the SVD of <span class="nb"><span class="m">A\T B</span>.</span> Then <span class="m">\norm{AQ - B}_F</span> is smallest among all orthogonal <span class="m">Q</span> for <span class="nb"><span class="m">Q = UV\T</span>.</span></p>
+</div>
+<p><b>Proof.</b> Since <span class="m">\norm{X}_F^2 = \tr(X\T X)</span> and <span class="nb"><span class="m">\norm{AQ}_F = \norm{A}_F</span>,</span></p>
+<div class="eq">\norm{AQ - B}_F^2 = \norm{A}_F^2 + \norm{B}_F^2 - 2\tr(Q\T A\T B).</div>
+<p>So the trace on the right should be as large as possible. It equals <span class="m">\tr(Q\T U\Sigma V\T) = \tr(Z\Sigma) = \sum z_{ii}\sigma_i</span> with the matrix <span class="nb"><span class="m">Z = V\T Q\T U</span>.</span> This <span class="m">Z</span> is orthogonal, so none of its entries is above 1, and the trace is at most <span class="nb"><span class="m">\sum\sigma_i</span>.</span> It gets there when <span class="nb"><span class="m">Z = I</span>,</span> which is <span class="nb"><span class="m">Q = UV\T</span>.</span><span class="end"></span></p>
+
+<figure class="fig" data-figure="align">
+  <div class="fig-controls"><button type="button" class="button">Let the SVD do it</button><button type="button" class="button">Flip it</button><button type="button" class="button">Another night</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A constellation of nine stars and a turned, blurred copy of it, with lines between stars that belong together."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> The temple of Foundations, seen on two nights. Drag the ring to turn the blue one onto the other, and try to beat the SVD. Some nights it takes a mirror image, and then no turn will do.</figcaption>
+</figure>
+
+<p>Take the identity as the first set and a square matrix <span class="m">M = U\Sigma V\T</span> as the second. Then the theorem says that <span class="m">\norm{Q - M}_F</span> is smallest for <span class="nb"><span class="m">Q = UV\T</span>.</span> That is the claim about the polar factor. And if only true rotations are allowed, but <span class="m">UV\T</span> turns out to be a mirror image, flip the sign of the last column of <span class="nb"><span class="m">U</span>.</span> It belongs to the smallest singular value, so this costs the least.<a class="cite" href="#ref-13">[13]</a> The recipe lines up protein structures, camera poses, and the word vectors of two languages.</p>
+
+<h2 id="matrices-with-structure">Matrices with structure</h2>
+<p>The SVD of an <span class="m">n \times n</span> matrix takes on the order of <span class="m">n^3</span> operations, and so does an inverse. For <span class="m">n = 10^6</span> that is out of reach. But matrices that come from somewhere usually have structure, and then the same questions can be thousands of times cheaper. Three kinds of structure come up again and again.</p>
+
+<h3 id="matrices-with-structure-a-small-change-to-a-known-matrix">A small change to a known matrix</h3>
+<p>You have solved equations with <span class="nb"><span class="m">A</span>,</span> and now <span class="m">A</span> changes a little: one more data point, or one more direction. The change <span class="m">UCV</span> has rank <span class="nb"><span class="m">k</span>,</span> with <span class="m">U</span> of size <span class="nb"><span class="m">n \times k</span>,</span> <span class="m">C</span> of size <span class="m">k \times k</span> and <span class="m">V</span> of size <span class="nb"><span class="m">k \times n</span>.</span> There is no need to start again.</p>
+<div class="statement">
+  <p><b>Theorem (Woodbury).</b> If the inverses on the right exist, then</p>
+  <div class="eq">(A + UCV)^{-1} = A^{-1} - A^{-1}U\big(C^{-1} + VA^{-1}U\big)^{-1}VA^{-1}.</div>
+  <p>For a change of rank one this is the <b>Sherman–Morrison formula</b>,</p>
+  <div class="eq">(A + uv\T)^{-1} = A^{-1} - \frac{A^{-1}uv\T A^{-1}}{1 + v\T A^{-1}u}.</div>
+</div>
+<p><b>Proof.</b> Solve <span class="nb"><span class="m">(A + UCV)x = b</span>.</span> Give the small vector <span class="m">CVx</span> a name, <span class="nb"><span class="m">z</span>.</span> Then <span class="nb"><span class="m">Ax + Uz = b</span>,</span> so <span class="nb"><span class="m">x = A^{-1}(b - Uz)</span>.</span> Put this into <span class="m">C^{-1}z = Vx</span> and collect <span class="nb"><span class="m">z</span>:</span></p>
+<div class="eq">\big(C^{-1} + VA^{-1}U\big)z = VA^{-1}b.</div>
+<p>That is a system with only <span class="m">k</span> unknowns. Solve it, put <span class="m">z</span> back into <span class="nb"><span class="m">x = A^{-1}b - A^{-1}Uz</span>,</span> and the formula is there.<span class="end"></span></p>
+<p>The most useful special case fits on one line. From <span class="m">X\T(XX\T + \lambda I) = (X\T X + \lambda I)X\T</span> follows</p>
+<div class="eq">(X\T X + \lambda I)^{-1}X\T = X\T(XX\T + \lambda I)^{-1}.</div>
+<p>Both sides compute a ridge regression. For <span class="m">n</span> examples with <span class="m">d</span> features, the left side solves a <span class="m">d \times d</span> system and the right side an <span class="m">n \times n</span> one. You may pick the smaller. If <span class="m">d</span> is huge, or infinite, only the right side is possible, and it needs nothing but the dot products between examples in <span class="nb"><span class="m">XX\T</span>.</span> That is where kernel methods come from.</p>
+
+<h3 id="matrices-with-structure-kronecker-products">Kronecker products</h3>
+<p>The <b>Kronecker product</b> <span class="m">A \otimes B</span> replaces every entry <span class="m">a_{ij}</span> of <span class="m">A</span> by the block <span class="nb"><span class="m">a_{ij}B</span>.</span> It appears whenever a matrix acts on another matrix. Let <span class="m">\vc(X)</span> stack the columns of <span class="m">X</span> into one long vector.</p>
+<div class="statement">
+  <p><b>Theorem.</b> <span class="nb"><span class="m">(A \otimes B)(C \otimes D) = AC \otimes BD</span>,</span> and <span class="nb"><span class="m">\vc(AXB) = (B\T \otimes A)\vc(X)</span>,</span> whenever the products make sense.</p>
+</div>
+<p><b>Proof.</b> Block <span class="m">(i, j)</span> of the first product is <span class="nb"><span class="m">\sum_k a_{ik}B\,c_{kj}D = (AC)_{ij}BD</span>.</span> For the second, let <span class="m">x_i</span> be the columns of <span class="nb"><span class="m">X</span>.</span> Column <span class="m">j</span> of <span class="m">AXB</span> is <span class="nb"><span class="m">\sum_i b_{ij}Ax_i</span>,</span> and that is block row <span class="m">j</span> of <span class="m">B\T \otimes A</span> applied to <span class="nb"><span class="m">\vc(X)</span>.</span><span class="end"></span></p>
+<p>The first rule says that a Kronecker product can be treated one factor at a time:</p>
+<ul>
+  <li><span class="nb"><span class="m">(A \otimes B)^{-1} = A^{-1} \otimes B^{-1}</span>,</span> and the transpose works the same way.</li>
+  <li>If <span class="m">Ax = \lambda x</span> and <span class="nb"><span class="m">By = \mu y</span>,</span> then <span class="nb"><span class="m">(A \otimes B)(x \otimes y) = \lambda\mu\,(x \otimes y)</span>.</span> The eigenvalues are all the products <span class="nb"><span class="m">\lambda_i\mu_j</span>.</span></li>
+  <li>The SVD of <span class="m">A \otimes B</span> is made from the two small ones, and the singular values are all the products <span class="nb"><span class="m">\sigma_i\tau_j</span>.</span></li>
+</ul>
+<p>So everything about a gigantic matrix can be known from two small ones. Second-order optimisers live on this. K-FAC approximates the curvature of a layer by <span class="nb"><span class="m">S \otimes G</span>,</span> where <span class="m">S</span> comes from the inputs of the layer and <span class="m">G</span> from the gradients at its output, and inverts it factor by factor.<a class="cite" href="#ref-14">[14]</a> Problem 16 is about this.</p>
+<p>One warning before you type any of it. Mathematics stacks columns, while NumPy and PyTorch flatten by rows. For <code>X.flatten()</code> the rule is <span class="m">(A \otimes B\T)</span> in place of <span class="nb"><span class="m">(B\T \otimes A)</span>:</span></p>
+<pre class="code"><code>rng = np.random.default_rng(1)
+P, X, R = rng.normal(size=(3, 4)), rng.normal(size=(4, 5)), rng.normal(size=(5, 2))
+
+np.allclose(np.kron(P, R.T) @ X.flatten(), (P @ X @ R).flatten())                 # True
+np.allclose(np.kron(R.T, P) @ X.flatten("F"), (P @ X @ R).flatten("F"))           # True
+np.allclose(np.kron(R.T, P) @ X.flatten(), (P @ X @ R).flatten())                 # False</code></pre>
+
+<h3 id="matrices-with-structure-circulant-matrices">Circulant matrices</h3>
+<p>A convolution slides one small filter along a signal. If the signal is closed to a ring, this is a matrix in which every column is the one before it, shifted down by one:</p>
+<div class="eq">C = \bm{c_0 &amp; c_3 &amp; c_2 &amp; c_1 \\ c_1 &amp; c_0 &amp; c_3 &amp; c_2 \\ c_2 &amp; c_1 &amp; c_0 &amp; c_3 \\ c_3 &amp; c_2 &amp; c_1 &amp; c_0} = c_0I + c_1P + c_2P^2 + c_3P^3, \qquad Pe_j = e_{j+1}.</div>
+<p>This is a <b>circulant matrix</b>. Everything in it is made from the shift <span class="nb"><span class="m">P</span>,</span> so it is enough to know the eigenvectors of <span class="nb"><span class="m">P</span>.</span> What does not change when you shift it around the ring, apart from a factor? A wave.</p>
+<div class="statement">
+  <p><b>Theorem.</b> Let <span class="nb"><span class="m">\omega = e^{2\pi i/n}</span>.</span> Every <span class="m">n \times n</span> circulant matrix has the eigenvectors <span class="m">f_k = (1, \omega^k, \omega^{2k}, \dots, \omega^{(n-1)k})</span> for <span class="nb"><span class="m">k = 0, \dots, n - 1</span>.</span> The eigenvalue of <span class="m">f_k</span> is</p>
+  <div class="eq">\hat c_k = \sum_{j=0}^{n-1}c_j\,\omega^{-jk},</div>
+  <p>the discrete Fourier transform of the first column.</p>
+</div>
+<p><b>Proof.</b> Shifting <span class="m">f_k</span> by one place gives entries <span class="nb"><span class="m">\omega^{(t-1)k} = \omega^{-k}\omega^{tk}</span>,</span> so <span class="nb"><span class="m">Pf_k = \omega^{-k}f_k</span>.</span> Therefore <span class="nb"><span class="m">Cf_k = \sum_j c_jP^jf_k = \sum_j c_j\omega^{-jk}f_k</span>.</span><span class="end"></span></p>
+
+<figure class="fig" data-figure="waves">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Filter"><button type="button" data-value="blur">Blur</button><button type="button" data-value="edge">Edge</button><button type="button" data-value="sharpen">Sharpen</button><button type="button" data-value="shift">Shift</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="The five weights of a filter, how much it lets through of each wave, and one wave before and after."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> Drag the weights of the filter, or pick a wave on the curve. Whatever the filter is, a wave comes out as the same wave, only taller or lower, and shifted. A blur keeps the slow waves, an edge filter removes them, and a shift lets everything through at full size.</figcaption>
+</figure>
+
+<p>A whole family of matrices shares one basis, and the basis is known in advance. The vectors <span class="m">f_k/\sqrt n</span> are orthonormal, so with them in the columns of a unitary matrix <span class="m">F</span> we have <span class="nb"><span class="m">C = F\diag(\hat c)F^*</span>.</span> This has three consequences. Circulant matrices commute with each other. They are normal, so their singular values are simply <span class="nb"><span class="m">|\hat c_k|</span>.</span> And with the fast Fourier transform, multiplying by <span class="m">C</span> or solving <span class="m">Cx = b</span> takes on the order of <span class="m">n\log n</span> operations instead of <span class="m">n^2</span> or <span class="nb"><span class="m">n^3</span>.</span></p>
+<p>It also works the other way. If a linear map commutes with shifts, <span class="nb"><span class="m">CP = PC</span>,</span> then column <span class="m">j</span> is <span class="nb"><span class="m">CP^je_0 = P^jCe_0</span>,</span> the first column shifted <span class="m">j</span> times, so the matrix is circulant. To share weights across positions is to ask for a map that commutes with shifts, and such a map has no choice but to work wave by wave. This is how the singular values of a convolutional layer with circular padding can be computed without ever writing down its matrix.<a class="cite" href="#ref-15">[15]</a></p>
+
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="eigenvalues">
+    <summary>What do the trace and the determinant tell you about the eigenvalues?</summary>
+    <p>The trace is their sum and the determinant is their product, with every eigenvalue counted as often as it is a root.</p>
+  </details>
+  <details data-about="eigenvalues">
+    <summary>When can a matrix be diagonalised?</summary>
+    <p>Exactly when it has <span class="m">n</span> independent eigenvectors, which means that every eigenvalue has as many of them as its multiplicity as a root. With <span class="m">n</span> different eigenvalues this is always so.</p>
+  </details>
+  <details data-about="eigenvalues">
+    <summary>All eigenvalues of <span class="m">A</span> are smaller than 1 in size. What does this say about <span class="nb"><span class="m">\norm{A^k}</span>,</span> and what does it not say?</summary>
+    <p>It goes to zero in the end. It says nothing about the first steps, where <span class="m">\norm{A^k}</span> can grow a lot if the eigenvectors lean on each other.</p>
+  </details>
+  <details data-about="symmetric-matrices">
+    <summary>State the spectral theorem, and give the idea of its proof.</summary>
+    <p>Every real symmetric matrix is <span class="m">Q\Lambda Q\T</span> with real eigenvalues and orthonormal eigenvectors. Take one eigenvector <span class="nb"><span class="m">q</span>.</span> The matrix keeps the space perpendicular to <span class="nb"><span class="m">q</span>,</span> because <span class="nb"><span class="m">q\T Sx = \lambda q\T x = 0</span>.</span> It is still symmetric there, so repeat.</p>
+  </details>
+  <details data-about="symmetric-matrices">
+    <summary>Name four ways to check that a symmetric matrix is positive definite.</summary>
+    <p><span class="m">x\T Sx &gt; 0</span> for all <span class="nb"><span class="m">x \neq 0</span>.</span> All eigenvalues are positive. <span class="m">S = B\T B</span> with independent columns in <span class="nb"><span class="m">B</span>.</span> Cholesky succeeds. All upper left determinants are positive. (That makes five.)</p>
+  </details>
+  <details data-about="symmetric-matrices">
+    <summary>What is the Rayleigh quotient, and what is it at most?</summary>
+    <p><span class="nb"><span class="m">x\T Sx / x\T x</span>,</span> an average of the eigenvalues, weighted by how much of <span class="m">x</span> lies along each eigenvector. So it is at most <span class="nb"><span class="m">\lambda_1</span>,</span> and it reaches it at <span class="nb"><span class="m">q_1</span>.</span></p>
+  </details>
+  <details data-about="norms">
+    <summary>How do you get the spectral, the Frobenius and the nuclear norm from the singular values?</summary>
+    <p>The largest one, the square root of the sum of their squares, and their sum.</p>
+  </details>
+  <details data-about="norms">
+    <summary>Why is <span class="m">\rho(A) \le \norm{A}</span> for every induced norm?</summary>
+    <p>For an eigenvector, <span class="nb"><span class="m">|\lambda|\,\norm{v} = \norm{Av} \le \norm{A}\,\norm{v}</span>.</span></p>
+  </details>
+  <details data-about="the-singular-value-decomposition">
+    <summary>State the SVD and prove it from the spectral theorem.</summary>
+    <p><span class="m">A = U\Sigma V\T</span> with orthogonal <span class="m">U</span> and <span class="nb"><span class="m">V</span>.</span> Take orthonormal eigenvectors <span class="m">v_i</span> of <span class="nb"><span class="m">A\T A</span>.</span> Their images are perpendicular, since <span class="nb"><span class="m">(Av_i)\T(Av_j) = \lambda_jv_i\T v_j</span>,</span> and have lengths <span class="nb"><span class="m">\sigma_i = \sqrt{\lambda_i}</span>.</span> Let <span class="m">u_i = Av_i/\sigma_i</span> where <span class="nb"><span class="m">\sigma_i &gt; 0</span>,</span> and complete the basis.</p>
+  </details>
+  <details data-about="the-singular-value-decomposition">
+    <summary>What does an SVD have that a diagonalisation may not?</summary>
+    <p>It exists for every matrix, of any shape. Its values are real and not negative, and it has two orthonormal bases in place of one crooked one.</p>
+  </details>
+  <details data-about="the-singular-value-decomposition">
+    <summary>What is the stable rank, and why is it useful?</summary>
+    <p><span class="nb"><span class="m">\norm{A}_F^2/\norm{A}_2^2</span>.</span> It is never above the rank, and tiny singular values hardly change it.</p>
+  </details>
+  <details data-about="what-the-svd-solves">
+    <summary>What is the best approximation of rank <span class="nb"><span class="m">k</span>,</span> and how far off is it?</summary>
+    <p>The first <span class="m">k</span> pieces of the SVD. The error is <span class="m">\sigma_{k+1}</span> in the spectral norm and <span class="m">\sqrt{\sigma_{k+1}^2 + \dots + \sigma_r^2}</span> in the Frobenius norm.</p>
+  </details>
+  <details data-about="what-the-svd-solves">
+    <summary>Which of all least squares solutions does <span class="m">A^+b</span> give?</summary>
+    <p>The shortest one, the only one that lies in the row space. Gradient descent from zero finds the same one.</p>
+  </details>
+  <details data-about="what-the-svd-solves">
+    <summary>Which orthogonal <span class="m">Q</span> makes <span class="m">\norm{AQ - B}_F</span> smallest?</summary>
+    <p><span class="nb"><span class="m">Q = UV\T</span>,</span> from the SVD <span class="nb"><span class="m">A\T B = U\Sigma V\T</span>.</span></p>
+  </details>
+  <details data-about="matrices-with-structure">
+    <summary>What does the Woodbury formula save?</summary>
+    <p>If you can already solve with <span class="nb"><span class="m">A</span>,</span> a change of rank <span class="m">k</span> only costs a <span class="m">k \times k</span> system.</p>
+  </details>
+  <details data-about="matrices-with-structure">
+    <summary>What are the eigenvectors and eigenvalues of a circulant matrix?</summary>
+    <p>The waves <span class="m">f_k</span> of the Fourier basis, the same for all of them. The eigenvalues are the discrete Fourier transform of the first column.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Work with paper first, and with a computer where the problem asks for it. The ones marked “in practice” come from situations you can run into.</p>
+
+<h3 id="problems-easy">Easy</h3>
+<p>You can do these in your head, or nearly.</p>
+
+<div class="problem">
+  <h4>1. Read it off</h4>
+  <p>A <span class="m">3 \times 3</span> matrix has the eigenvalues 2, −1 and 0. Find its trace, its determinant, its rank, and the eigenvalues of <span class="nb"><span class="m">A^2 + I</span>.</span> Could it be defective?</p>
+  <details><summary>Solution</summary>
+    <p>The trace is 1 and the determinant is 0. Three different eigenvalues mean three independent eigenvectors, so it can’t be defective. The eigenspace of 0 is the null space. It has dimension 1, so the rank is 2. The matrix <span class="m">A^2 + I</span> has the same eigenvectors, with eigenvalues <span class="nb"><span class="m">\lambda^2 + 1</span>,</span> which are 5, 2 and 1.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. Shadows, mirrors and turns</h4>
+  <p>Without computing anything, give the eigenvalues and the singular values of</p>
+  <ol><li>the projection of <span class="m">\R^3</span> onto a plane,</li><li>the reflection of <span class="m">\R^3</span> in that plane,</li><li>the rotation of <span class="m">\R^2</span> by 90°.</li></ol>
+  <details><summary>Solution</summary>
+    <p>The projection keeps the plane and erases the direction perpendicular to it: eigenvalues 1, 1, 0 and singular values 1, 1, 0. The reflection keeps the plane and flips the perpendicular direction: eigenvalues 1, 1, −1 and singular values 1, 1, 1. The rotation keeps no real line. Its eigenvalues are <span class="m">\pm i</span> and its singular values are 1, 1.</p>
+    <p>In all three cases <span class="nb"><span class="m">\sigma_i = |\lambda_i|</span>,</span> because all three matrices are normal.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. True or false?</h4>
+  <ol>
+    <li>If all eigenvalues of <span class="m">A</span> are 0, then <span class="nb"><span class="m">A = 0</span>.</span></li>
+    <li><span class="m">A</span> and <span class="m">A\T</span> have the same eigenvalues.</li>
+    <li><span class="m">A</span> and <span class="m">A\T</span> have the same singular values.</li>
+    <li>If <span class="nb"><span class="m">\rho(A) &lt; 1</span>,</span> then <span class="nb"><span class="m">\norm{A}_2 &lt; 1</span>.</span></li>
+    <li>A symmetric matrix whose entries are all positive is positive definite.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>False. <span class="nb"><span class="m">\left(\begin{smallmatrix}0 &amp; 1 \\ 0 &amp; 0\end{smallmatrix}\right)</span>.</span> For symmetric matrices it is true.</li>
+      <li>True. <span class="nb"><span class="m">\det(tI - A\T) = \det\big((tI - A)\T\big) = \det(tI - A)</span>.</span> The eigenvectors are usually different.</li>
+      <li>True. Transposing <span class="m">A = U\Sigma V\T</span> gives <span class="nb"><span class="m">A\T = V\Sigma\T U\T</span>.</span></li>
+      <li>False. <span class="m">\left(\begin{smallmatrix}0.5 &amp; 10 \\ 0 &amp; 0.5\end{smallmatrix}\right)</span> has spectral radius 0.5 and norm above 10. The converse is true.</li>
+      <li>False. <span class="m">\left(\begin{smallmatrix}1 &amp; 2 \\ 2 &amp; 1\end{smallmatrix}\right)</span> has the eigenvalues 3 and −1.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. One column times one row</h4>
+  <p>Let <span class="m">x = (3, 4)</span> and <span class="nb"><span class="m">y = (1, 2, 2)</span>.</span> Find the compact SVD of the <span class="m">2 \times 3</span> matrix <span class="nb"><span class="m">xy\T</span>,</span> and its spectral, Frobenius and nuclear norms.</p>
+  <details><summary>Solution</summary>
+    <p>The lengths are 5 and 3, so <span class="nb"><span class="m">xy\T = 15 \cdot (0.6, 0.8) \cdot \frac13(1, 2, 2)\T</span>.</span> This already is the SVD: <span class="nb"><span class="m">\sigma_1 = 15</span>,</span> <span class="nb"><span class="m">u_1 = (0.6, 0.8)</span>,</span> <span class="nb"><span class="m">v_1 = \frac13(1, 2, 2)</span>.</span> With a single singular value all three norms are 15.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. What rank two leaves behind</h4>
+  <p>A matrix has the singular values 10, 5, 1 and 0.1. How close can a matrix of rank 2 come to it, in the spectral and in the Frobenius norm? What share of the energy does it capture? What is the stable rank?</p>
+  <details><summary>Solution</summary>
+    <p>In the spectral norm the error is <span class="nb"><span class="m">\sigma_3 = 1</span>,</span> and in the Frobenius norm <span class="nb"><span class="m">\sqrt{1 + 0.01} \approx 1.005</span>.</span> The energy is <span class="nb"><span class="m">100 + 25 + 1 + 0.01 = 126.01</span>,</span> and rank 2 captures <span class="nb"><span class="m">125/126.01 \approx 99.2\%</span>.</span> The stable rank is <span class="nb"><span class="m">126.01/100 \approx 1.26</span>,</span> although the rank is 4.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. The missing 20 gigabytes <span>in practice</span></h4>
+  <p>The array below takes 307 megabytes. The second line takes the machine down. What happened, and what should it say?</p>
+  <pre class="code"><code>X = np.load("features.npy")     # 50,000 x 768, 64-bit numbers
+U, s, Vt = np.linalg.svd(X)</code></pre>
+  <details><summary>Solution</summary>
+    <p>By default NumPy computes the full SVD, with a <span class="m">50{,}000 \times 50{,}000</span> matrix <span class="nb"><span class="m">U</span>.</span> That is <span class="m">2.5 \cdot 10^9</span> numbers of 8 bytes, 20 gigabytes, and all but the first 768 columns only ever meet zeros. Write <code>np.linalg.svd(X, full_matrices=False)</code>, and <span class="m">U</span> is as large as <span class="nb"><span class="m">X</span>.</span> If you only need the singular values, add <code>compute_uv=False</code>.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. Can these be correlations? <span>in practice</span></h4>
+  <p>A colleague reports three correlations: 0.9 between <span class="m">a</span> and <span class="nb"><span class="m">b</span>,</span> 0.9 between <span class="m">b</span> and <span class="nb"><span class="m">c</span>,</span> and 0.1 between <span class="m">a</span> and <span class="nb"><span class="m">c</span>.</span> Show that there must be a mistake. How low could the last one be?</p>
+  <details><summary>Hint</summary><p>What do you know about every correlation matrix?</p></details>
+  <details><summary>Solution</summary>
+    <p>A correlation matrix is made of dot products, so it is positive semidefinite, and its determinant can’t be negative. With <span class="m">r</span> for the unknown entry,</p>
+    <div class="eq">\det\bm{1 &amp; 0.9 &amp; r \\ 0.9 &amp; 1 &amp; 0.9 \\ r &amp; 0.9 &amp; 1} = -r^2 + 1.62\,r - 0.62 = (1 - r)(r - 0.62).</div>
+    <p>For <span class="m">r = 0.1</span> this is <span class="nb"><span class="m">-0.468</span>.</span> The determinant is not negative only for <span class="nb"><span class="m">0.62 \le r \le 1</span>.</span> If two things are both strongly correlated with a third, they have to be correlated with each other.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. Worst case and typical case</h4>
+  <p>A <span class="m">10{,}000 \times 10{,}000</span> matrix has <span class="m">\norm{A}_2 = 10</span> and also <span class="nb"><span class="m">\norm{A}_F = 10</span>.</span> How long is <span class="m">Ax</span> for a typical unit vector <span class="nb"><span class="m">x</span>?</span> What do you know about <span class="nb"><span class="m">A</span>?</span></p>
+  <details><summary>Solution</summary>
+    <p>For a random unit vector the expected value of <span class="m">\norm{Ax}^2</span> is <span class="nb"><span class="m">\norm{A}_F^2/n = 100/10{,}000 = 0.01</span>.</span> So <span class="m">Ax</span> typically has length around 0.1, a hundred times less than the worst case.</p>
+    <p>If <span class="m">\sigma_1^2</span> is already the sum of all <span class="nb"><span class="m">\sigma_i^2</span>,</span> there is only one singular value. So <span class="m">A = 10\,uv\T</span> has rank one. Bounds that multiply spectral norms assume that every input points along <span class="nb"><span class="m">v</span>,</span> which is one reason why they are so pessimistic for deep networks.</p>
+  </details>
+</div>
+
+<h3 id="problems-medium">Medium</h3>
+<p>A few lines each, and one real idea.</p>
+
+<div class="problem">
+  <h4>9. The other side <span>in practice</span></h4>
+  <ol>
+    <li>Let <span class="m">A</span> be <span class="m">m \times n</span> and <span class="m">B</span> be <span class="nb"><span class="m">n \times m</span>.</span> Show that <span class="m">AB</span> and <span class="m">BA</span> have the same nonzero eigenvalues.</li>
+    <li>You have 200 images with a million pixels each, with mean zero, in the rows of <span class="nb"><span class="m">X</span>.</span> How do you find their principal directions without ever forming the covariance matrix?</li>
+  </ol>
+  <details><summary>Hint</summary><p>Apply <span class="m">B</span> to both sides of <span class="nb"><span class="m">ABx = \lambda x</span>.</span></p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> If <span class="m">ABx = \lambda x</span> with <span class="nb"><span class="m">\lambda \neq 0</span>,</span> then <span class="nb"><span class="m">BA(Bx) = \lambda(Bx)</span>.</span> And <span class="m">Bx</span> is not zero, because <span class="m">A(Bx) = \lambda x</span> is not. So <span class="m">\lambda</span> is an eigenvalue of <span class="nb"><span class="m">BA</span>,</span> with eigenvector <span class="nb"><span class="m">Bx</span>.</span> Exchange the roles for the other direction.</p>
+    <p><b>b.</b> The covariance matrix is <span class="m">X\T X</span> up to a factor. It is a million by a million and would take 8 terabytes. But <span class="m">XX\T</span> is only <span class="nb"><span class="m">200 \times 200</span>.</span> If <span class="m">u</span> is a unit eigenvector of it for <span class="nb"><span class="m">\lambda &gt; 0</span>,</span> then <span class="m">X\T u/\sqrt\lambda</span> is a unit eigenvector of <span class="nb"><span class="m">X\T X</span>.</span> This is the reduced SVD of <span class="nb"><span class="m">X</span>,</span> and in practice you would call that directly.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. The curvature of softmax</h4>
+  <p>Let <span class="nb"><span class="m">p = \operatorname{softmax}(z)</span>.</span> The Hessian of the cross-entropy loss with respect to the logits <span class="m">z</span> is <span class="nb"><span class="m">H = \diag(p) - pp\T</span>.</span> Show that <span class="m">H</span> is positive semidefinite, find a vector with <span class="nb"><span class="m">Hv = 0</span>,</span> and show that no eigenvalue of <span class="m">H</span> is above <span class="nb"><span class="m">\frac12</span>.</span></p>
+  <details><summary>Hint</summary><p>Recognise <span class="m">v\T Hv</span> as a variance. For the upper bound, use Gershgorin’s discs.</p></details>
+  <details><summary>Solution</summary>
+    <p>We have <span class="nb"><span class="m">v\T Hv = \sum p_iv_i^2 - \big(\sum p_iv_i\big)^2</span>.</span> This is the variance of a random number that takes the value <span class="m">v_i</span> with probability <span class="nb"><span class="m">p_i</span>.</span> So it is never negative, and zero only if all <span class="m">v_i</span> are equal. Indeed <span class="nb"><span class="m">H(1, \dots, 1) = 0</span>:</span> adding the same number to all logits changes nothing.</p>
+    <p>Row <span class="m">i</span> of <span class="m">H</span> has the diagonal entry <span class="nb"><span class="m">p_i(1 - p_i)</span>,</span> and the rest of the row adds up to <span class="m">\sum_{j \neq i}p_ip_j = p_i(1 - p_i)</span> in absolute value. So every eigenvalue is at most <span class="m">2p_i(1 - p_i) \le \frac12</span> for some <span class="nb"><span class="m">i</span>.</span> Two classes with <span class="m">p = (\frac12, \frac12)</span> reach the bound. Whatever the network is, the loss never curves faster than this in its logits.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. The network that passed the check <span>in practice</span></h4>
+  <p>A linear recurrent network computes <span class="m">h_{t+1} = Wh_t</span> with <span class="nb"><span class="m">W = \left(\begin{smallmatrix}0.9 &amp; 5 \\ 0 &amp; 0.9\end{smallmatrix}\right)</span>.</span> “All eigenvalues are 0.9, so the state can only decay,” says the report. Training diverges.</p>
+  <ol><li>How much can the state grow, and after how many steps?</li><li>From which step on is every state smaller than it was at the start?</li><li>What should have been checked?</li></ol>
+  <details><summary>Solution</summary>
+    <p><b>a and b.</b> The corner of <span class="m">W^t</span> is <span class="nb"><span class="m">5t \cdot 0.9^{t-1}</span>.</span> From one step to the next it is multiplied by <span class="nb"><span class="m">0.9\,(t + 1)/t</span>,</span> which is above 1 until <span class="nb"><span class="m">t = 9</span>.</span> There it is <span class="nb"><span class="m">45 \cdot 0.9^8 \approx 19.4</span>.</span> The exact norms confirm this, and they show that it takes until step 55 to get back below 1:</p>
+    <pre class="code"><code>W = np.array([[0.9, 5], [0, 0.9]])
+norms = [np.linalg.norm(np.linalg.matrix_power(W, t), 2) for t in range(100)]
+int(np.argmax(norms)), max(norms)                  # (9, 19.3788)
+next(t for t in range(9, 100) if norms[t] &lt; 1)     # 55</code></pre>
+    <p><b>c.</b> Singular values. The gradient, which goes backwards through <span class="nb"><span class="m">W\T</span>,</span> grows in the same way, and <span class="m">\norm{W}_2 \approx 5.2</span> gives the first step away. Better still, keep <span class="m">W</span> close to a normal matrix. If <span class="m">W</span> is 0.9 times an orthogonal matrix, then <span class="m">\norm{W^t}_2</span> is exactly <span class="nb"><span class="m">0.9^t</span>.</span></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Which rank for LoRA? <span>in practice</span></h4>
+  <p>Suppose the ideal update <span class="m">\Delta W</span> of a <span class="m">4096 \times 4096</span> weight matrix were known. What share of <span class="m">\norm{\Delta W}_F^2</span> can an update of rank 16 capture, and which rank is needed for 90%, if its singular values fall like (a) <span class="nb"><span class="m">\sigma_i = 1/i</span>,</span> or (b) <span class="nb"><span class="m">\sigma_i = 1/\sqrt i</span>?</span></p>
+  <details><summary>Solution</summary>
+    <p>By Eckart–Young, rank <span class="m">k</span> captures at most <span class="nb"><span class="m">\sum_{i \le k}\sigma_i^2 \big/ \sum_i\sigma_i^2</span>.</span></p>
+    <pre class="code"><code>i = np.arange(1, 4097)
+for s in (1 / i, 1 / np.sqrt(i)):
+    share = np.cumsum(s**2) / np.sum(s**2)
+    print(share[15].round(3), np.argmax(share >= 0.9) + 1)
+# 0.963 6
+# 0.38 1683</code></pre>
+    <p>In the first case <span class="m">\sum 1/i^2</span> converges quickly, and rank 6 is enough. In the second <span class="m">\sum 1/i</span> grows like a logarithm. Rank 16 captures 38%, and 90% takes rank 1,683. The size of the matrix is the same. What decides is how fast its singular values fall, so look at the spectrum of a full update, if you have one, before you choose a rank.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Three ways to tame a small singular value</h4>
+  <p>You want to solve <span class="nb"><span class="m">Ax \approx b</span>,</span> but <span class="m">A</span> has tiny singular values. Compare (a) dropping them, (b) ridge regression, <span class="nb"><span class="m">x = (A\T A + \lambda I)^{-1}A\T b</span>,</span> and (c) <span class="m">k</span> steps of gradient descent on <span class="nb"><span class="m">\frac12\norm{Ax - b}^2</span>,</span> from <span class="m">x = 0</span> with step size <span class="nb"><span class="m">\eta</span>.</span> Show that all three give</p>
+  <div class="eq">x = \sum_i \varphi_i\,\frac{u_i\T b}{\sigma_i}\,v_i</div>
+  <p>with different factors <span class="nb"><span class="m">\varphi_i</span>.</span> When are (b) and (c) nearly the same?</p>
+  <details><summary>Hint</summary><p>In the coordinates <span class="nb"><span class="m">y_i = v_i\T x</span>,</span> gradient descent treats every direction by itself.</p></details>
+  <details><summary>Solution</summary>
+    <p>(a) <span class="m">\varphi_i</span> is 1 for the singular values that are kept and 0 for the others. (b) Along <span class="m">v_i</span> the matrix <span class="m">(A\T A + \lambda I)^{-1}A\T</span> gives <span class="nb"><span class="m">\sigma_i/(\sigma_i^2 + \lambda)</span>,</span> so <span class="nb"><span class="m">\varphi_i = \sigma_i^2/(\sigma_i^2 + \lambda)</span>.</span></p>
+    <p>(c) One step is <span class="nb"><span class="m">x \leftarrow x - \eta A\T(Ax - b)</span>.</span> With <span class="m">c_i = u_i\T b</span> this reads <span class="nb"><span class="m">y_i \leftarrow (1 - \eta\sigma_i^2)y_i + \eta\sigma_ic_i</span>.</span> Starting from 0, the geometric sum after <span class="m">k</span> steps is <span class="nb"><span class="m">y_i = \big(1 - (1 - \eta\sigma_i^2)^k\big)c_i/\sigma_i</span>,</span> so <span class="nb"><span class="m">\varphi_i = 1 - (1 - \eta\sigma_i^2)^k</span>.</span></p>
+    <p>Both are close to 1 for large <span class="nb"><span class="m">\sigma_i</span>.</span> For small ones, (b) is about <span class="m">\sigma_i^2/\lambda</span> and (c) about <span class="nb"><span class="m">k\eta\sigma_i^2</span>.</span> They agree when <span class="nb"><span class="m">\lambda \approx 1/(\eta k)</span>.</span> Stopping early is a form of ridge regression, and training longer means regularising less.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. Repairing a covariance matrix <span>in practice</span></h4>
+  <p>An estimated covariance matrix <span class="m">S</span> has a slightly negative eigenvalue, and Cholesky fails. Show that replacing the negative eigenvalues by 0 gives the positive semidefinite matrix closest to <span class="m">S</span> in the Frobenius norm. What should you watch out for if <span class="m">S</span> is a correlation matrix?</p>
+  <details><summary>Hint</summary><p>Turn everything into the eigenbasis of <span class="nb"><span class="m">S</span>.</span> What do you know about the diagonal of a positive semidefinite matrix?</p></details>
+  <details><summary>Solution</summary>
+    <p>Let <span class="nb"><span class="m">S = Q\Lambda Q\T</span>,</span> let <span class="m">X</span> be positive semidefinite, and let <span class="nb"><span class="m">Y = Q\T XQ</span>.</span> Then <span class="m">Y</span> is positive semidefinite too, so <span class="nb"><span class="m">y_{ii} \ge 0</span>.</span> The Frobenius norm doesn’t see <span class="nb"><span class="m">Q</span>,</span> so</p>
+    <div class="eq">\norm{S - X}_F^2 = \norm{\Lambda - Y}_F^2 \ge \sum_i(\lambda_i - y_{ii})^2 \ge \sum_{\lambda_i &lt; 0}\lambda_i^2.</div>
+    <p>There is equality for the diagonal <span class="m">Y</span> with the entries <span class="nb"><span class="m">\max(\lambda_i, 0)</span>.</span><a class="cite" href="#ref-16">[16]</a></p>
+    <p>The repaired matrix is singular now, so add a small multiple of <span class="m">I</span> before you try Cholesky again. And the ones on the diagonal of a correlation matrix are gone. Dividing row and column <span class="m">i</span> by <span class="m">\sqrt{x_{ii}}</span> brings them back. The result is a correlation matrix, but no longer the closest one.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. What spectral normalisation normalises <span>in practice</span></h4>
+  <p>Take a one-dimensional convolution with one channel, circular padding, and the filter <span class="nb"><span class="m">c = (1, 1, 1)/\sqrt3</span>.</span></p>
+  <ol>
+    <li>What is the spectral norm of this layer?</li>
+    <li>PyTorch’s <code>spectral_norm</code> reshapes the weight into a matrix, here <span class="nb"><span class="m">1 \times 3</span>,</span> and divides by the spectral norm of that. How much does the layer stretch afterwards?</li>
+    <li>How far apart can the two norms be, for a filter of length <span class="nb"><span class="m">L</span>?</span></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The layer is a circulant matrix, so its singular values are <span class="nb"><span class="m">|\hat c_k|</span>.</span> None is larger than <span class="nb"><span class="m">\sum|c_j| = \sqrt3</span>,</span> and <span class="m">\hat c_0</span> is equal to it. So the norm is <span class="nb"><span class="m">\sqrt3 \approx 1.73</span>.</span></p>
+    <p><b>b.</b> The <span class="m">1 \times 3</span> matrix has the norm <span class="nb"><span class="m">\norm{c}_2 = 1</span>.</span> So nothing is changed, and the “normalised” layer still stretches constant signals by 1.73.</p>
+    <p><b>c.</b> In general <span class="nb"><span class="m">\max_k|\hat c_k| \le \norm{c}_1 \le \sqrt L\,\norm{c}_2</span>,</span> with equality when all weights are the same. So the factor can be as large as <span class="nb"><span class="m">\sqrt L</span>,</span> and <span class="m">k</span> for a <span class="m">k \times k</span> filter on images.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. A matrix with a trillion entries <span>in practice</span></h4>
+  <p>A linear layer has 1024 inputs and 1024 outputs. K-FAC approximates its curvature by <span class="nb"><span class="m">F = S \otimes G</span>,</span> where <span class="m">S</span> and <span class="m">G</span> are positive definite and <span class="nb"><span class="m">1024 \times 1024</span>.</span> An optimiser needs <span class="m">F^{-1}\vc(D)</span> for the gradient <span class="nb"><span class="m">D</span>.</span> How much memory would <span class="m">F</span> take in 32-bit numbers? Find a way that never forms it, and write it in NumPy.</p>
+  <details><summary>Hint</summary><p>Use <span class="m">\vc(AXB) = (B\T \otimes A)\vc(X)</span> from right to left.</p></details>
+  <details><summary>Solution</summary>
+    <p><span class="m">F</span> has <span class="m">(1024^2)^2 \approx 1.1 \cdot 10^{12}</span> entries, 4.4 terabytes. But <span class="nb"><span class="m">F^{-1} = S^{-1} \otimes G^{-1}</span>,</span> and with <span class="m">A = G^{-1}</span> and <span class="nb"><span class="m">B = S^{-1}</span>,</span> which is symmetric, the rule gives</p>
+    <div class="eq">F^{-1}\vc(D) = \vc(G^{-1}DS^{-1}).</div>
+    <p>Two solves with matrices of size 1024 are enough:</p>
+    <pre class="code"><code>def precondition(D, S, G):
+    """G^-1 D S^-1, without computing an inverse."""
+    return np.linalg.solve(S, np.linalg.solve(G, D).T).T
+
+def random_definite(n):
+    M = rng.normal(size=(n, n))
+    return M @ M.T + np.eye(n)
+
+S, G, D = random_definite(4), random_definite(3), rng.normal(size=(3, 4))
+X = precondition(D, S, G)
+np.allclose(np.kron(S, G) @ X.flatten("F"), D.flatten("F"))     # True</code></pre>
+  </details>
+</div>
+
+<h3 id="problems-tough">Tough</h3>
+<p>Take your time with these. Several are small versions of results from research papers.</p>
+
+<div class="problem">
+  <h4>17. Why momentum needs only the square root</h4>
+  <p>Minimise <span class="nb"><span class="m">f(x) = \frac12x\T Hx</span>,</span> where the eigenvalues of the symmetric matrix <span class="m">H</span> fill the range from <span class="m">\mu &gt; 0</span> to <span class="nb"><span class="m">L</span>.</span> Let <span class="nb"><span class="m">\kappa = L/\mu</span>.</span> Gradient descent with momentum is <span class="nb"><span class="m">x_{t+1} = x_t - \eta Hx_t + \beta(x_t - x_{t-1})</span>.</span></p>
+  <ol>
+    <li>Reduce it to a <span class="m">2 \times 2</span> matrix for each eigenvalue <span class="m">h</span> of <span class="nb"><span class="m">H</span>.</span></li>
+    <li>Show that if this matrix has complex eigenvalues, both have size <span class="nb"><span class="m">\sqrt\beta</span>.</span></li>
+    <li>Find <span class="m">\eta</span> and <span class="m">\beta</span> that make the worst spectral radius as small as possible.</li>
+    <li>For <span class="nb"><span class="m">\kappa = 10{,}000</span>,</span> how many steps make the error ten times smaller, with momentum and without?</li>
+    <li>Where is there a Jordan block in this, and what would you see of it?</li>
+  </ol>
+  <details><summary>Hint</summary><p>The product of the two eigenvalues is a determinant. For part c, both roots of <span class="m">\lambda^2 - T\lambda + \beta</span> lie in the disc of radius <span class="m">r</span> exactly when <span class="m">|\beta| \le r^2</span> and <span class="nb"><span class="m">|T| \le r + \beta/r</span>.</span> Use this for <span class="m">h = \mu</span> and for <span class="nb"><span class="m">h = L</span>.</span></p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Along an eigenvector of <span class="nb"><span class="m">H</span>,</span> the iteration is <span class="nb"><span class="m">y_{t+1} = (1 + \beta - \eta h)y_t - \beta y_{t-1}</span>.</span> The pair <span class="m">(y_t, y_{t-1})</span> is multiplied by <span class="nb"><span class="m">M = \left(\begin{smallmatrix}1 + \beta - \eta h &amp; -\beta \\ 1 &amp; 0\end{smallmatrix}\right)</span>,</span> which has trace <span class="m">T = 1 + \beta - \eta h</span> and determinant <span class="nb"><span class="m">\beta</span>.</span></p>
+    <p><b>b.</b> A complex pair <span class="m">\lambda, \bar\lambda</span> has the product <span class="nb"><span class="m">|\lambda|^2 = \beta</span>.</span></p>
+    <p><b>c.</b> Suppose the spectral radius is at most <span class="m">r &lt; 1</span> for every <span class="nb"><span class="m">h</span>.</span> The condition in the hint gives <span class="m">1 + \beta - \eta\mu \le r + \beta/r</span> and <span class="nb"><span class="m">\eta L - 1 - \beta \le r + \beta/r</span>,</span> in other words</p>
+    <div class="eq">\eta\mu \ge (1 - r)(1 - \beta/r), \qquad \eta L \le (1 + r)(1 + \beta/r).</div>
+    <p>Divide the second by the first and use <span class="nb"><span class="m">\beta/r \le r</span>:</span></p>
+    <div class="eq">\kappa \le \frac{(1 + r)(1 + \beta/r)}{(1 - r)(1 - \beta/r)} \le \left(\frac{1 + r}{1 - r}\right)^2, \qquad\text{so}\quad r \ge \frac{\sqrt\kappa - 1}{\sqrt\kappa + 1}.</div>
+    <p>Equality everywhere means <span class="m">\beta = r^2</span> and <span class="nb"><span class="m">\eta\mu = (1 - r)^2</span>,</span> <span class="nb"><span class="m">\eta L = (1 + r)^2</span>.</span> Adding the roots of the last two gives <span class="nb"><span class="m">\sqrt\eta\,(\sqrt\mu + \sqrt L) = 2</span>.</span> So the best choice is <span class="m">\sqrt\beta = \frac{\sqrt\kappa - 1}{\sqrt\kappa + 1}</span> and <span class="nb"><span class="m">\eta = 4/(\sqrt L + \sqrt\mu)^2</span>.</span><a class="cite" href="#ref-17">[17]</a></p>
+    <p><b>d.</b> The best rate without momentum is <span class="nb"><span class="m">\frac{\kappa - 1}{\kappa + 1}</span>.</span> The number of steps for a factor of 10 is <span class="m">\ln 10</span> divided by <span class="m">-\ln</span> of the rate: about 11,500 without momentum and 115 with it.</p>
+    <p><b>e.</b> For <span class="m">h = \mu</span> and <span class="nb"><span class="m">h = L</span>,</span> the two eigenvalues of <span class="m">M</span> coincide. Since <span class="m">M</span> is not a multiple of the identity, it is defective, and <span class="m">M^t</span> contains a term <span class="nb"><span class="m">t\,r^{t-1}</span>.</span> So with the best settings the error can grow for a while before it falls. It is the hump of Figure 3, in a training curve.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. Deleting a row and a column</h4>
+  <ol>
+    <li>Let <span class="m">S</span> be symmetric with eigenvalues <span class="nb"><span class="m">\lambda_1 \ge \dots \ge \lambda_n</span>.</span> Delete row <span class="m">i</span> and column <span class="nb"><span class="m">i</span>,</span> and call the eigenvalues of what is left <span class="nb"><span class="m">\mu_1 \ge \dots \ge \mu_{n-1}</span>.</span> Show that the two lists interlace: <span class="nb"><span class="m">\lambda_k \ge \mu_k \ge \lambda_{k+1}</span>.</span></li>
+    <li>Show that if a graph has <span class="m">q</span> vertices that are all joined to each other, then the largest eigenvalue of its adjacency matrix is at least <span class="nb"><span class="m">q - 1</span>.</span></li>
+  </ol>
+  <details><summary>Hint</summary><p>The smaller matrix is the same quadratic form, on the vectors with a zero in place <span class="nb"><span class="m">i</span>.</span> Use both formulas of Courant–Fischer.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let <span class="m">Z</span> be the space of vectors with a zero in place <span class="nb"><span class="m">i</span>.</span> It has dimension <span class="nb"><span class="m">n - 1</span>,</span> and <span class="m">\mu_k</span> belongs to the Rayleigh quotient of <span class="m">S</span> on <span class="nb"><span class="m">Z</span>.</span> In the first formula, <span class="m">\mu_k</span> is a maximum over the <span class="m">k</span>-dimensional subspaces of <span class="nb"><span class="m">Z</span>,</span> and <span class="m">\lambda_k</span> is the same maximum over all <span class="m">k</span>-dimensional subspaces. More choice can only give more, so <span class="nb"><span class="m">\mu_k \le \lambda_k</span>.</span> In the second formula, <span class="m">\mu_k</span> is a minimum over subspaces of <span class="m">Z</span> with dimension <span class="nb"><span class="m">(n - 1) - k + 1 = n - k</span>,</span> and <span class="m">\lambda_{k+1}</span> is the same minimum over all subspaces with dimension <span class="nb"><span class="m">n - (k + 1) + 1 = n - k</span>.</span> More choice can only give less, so <span class="nb"><span class="m">\lambda_{k+1} \le \mu_k</span>.</span></p>
+    <p><b>b.</b> Delete all the other vertices of the graph, one at a time. The largest eigenvalue never goes up. What remains is the <span class="m">q \times q</span> matrix with zeros on the diagonal and ones everywhere else. The vector of ones is an eigenvector with eigenvalue <span class="nb"><span class="m">q - 1</span>.</span></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. Is the best approximation unique?</h4>
+  <ol>
+    <li>Find all <span class="m">t</span> for which <span class="m">\diag(t, 0)</span> is a best approximation of rank 1 to <span class="m">\diag(2, 1)</span> in the spectral norm.</li>
+    <li>Prove that in the Frobenius norm, <span class="m">A_k</span> is the only best approximation of rank <span class="m">k</span> if <span class="nb"><span class="m">\sigma_k &gt; \sigma_{k+1}</span>.</span> What happens if they are equal?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part b, let <span class="m">P</span> be the projection onto a <span class="m">k</span>-dimensional space that contains the columns of <span class="nb"><span class="m">B</span>.</span> Compare <span class="m">B</span> with <span class="nb"><span class="m">PA</span>,</span> and write <span class="m">\norm{PA}_F^2</span> as a weighted sum of the <span class="nb"><span class="m">\sigma_i^2</span>.</span></p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The error is <span class="nb"><span class="m">\max(|2 - t|, 1)</span>.</span> The best possible is <span class="nb"><span class="m">\sigma_2 = 1</span>,</span> and every <span class="m">t</span> from 1 to 3 achieves it. The spectral norm only sees the worst direction, and it doesn’t mind waste in the others.</p>
+    <p><b>b.</b> Split <span class="nb"><span class="m">A - B = (A - PA) + (PA - B)</span>.</span> The columns of the first part are perpendicular to the range of <span class="m">P</span> and those of the second lie in it, so</p>
+    <div class="eq">\norm{A - B}_F^2 = \norm{A - PA}_F^2 + \norm{PA - B}_F^2 \ge \norm{A}_F^2 - \norm{PA}_F^2.</div>
+    <p>Now <span class="nb"><span class="m">\norm{PA}_F^2 = \sum_i\sigma_i^2\,\norm{Pu_i}^2 = \sum_i\sigma_i^2w_i</span>.</span> The weights <span class="m">w_i = \norm{Pu_i}^2</span> lie between 0 and 1, and over the whole basis <span class="m">u_1, \dots, u_m</span> they add up to <span class="nb"><span class="m">\tr P = k</span>.</span> So the sum is at most <span class="nb"><span class="m">\sigma_1^2 + \dots + \sigma_k^2</span>,</span> which proves the theorem once more. If <span class="nb"><span class="m">\sigma_k &gt; \sigma_{k+1}</span>,</span> it reaches this only with <span class="m">w_1 = \dots = w_k = 1</span> and zeros after that. Then <span class="m">Pu_i = u_i</span> for <span class="nb"><span class="m">i \le k</span>,</span> so <span class="m">P</span> is the projection onto <span class="nb"><span class="m">\spn(u_1, \dots, u_k)</span>.</span> Equality also needs <span class="nb"><span class="m">B = PA</span>,</span> and that is <span class="nb"><span class="m">A_k</span>.</span></p>
+    <p>If <span class="nb"><span class="m">\sigma_k = \sigma_{k+1}</span>,</span> exchange piece <span class="m">k</span> for piece <span class="nb"><span class="m">k + 1</span>.</span> The result is a different matrix with the same error.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Big things first</h4>
+  <p>A network with two linear layers learns a square matrix <span class="m">M = U\Sigma V\T</span> by gradient flow, <span class="nb"><span class="m">\dot W_i = -\partial\mathcal L/\partial W_i</span>,</span> on the loss <span class="nb"><span class="m">\mathcal L = \frac12\norm{W_2W_1 - M}_F^2</span>.</span> It starts from <span class="m">W_1 = \sqrt{s_0}\,V\T</span> and <span class="m">W_2 = \sqrt{s_0}\,U</span> with a small <span class="nb"><span class="m">s_0 &gt; 0</span>.</span></p>
+  <ol>
+    <li>Show that at all times <span class="nb"><span class="m">W_2W_1 = U\diag(s_1, \dots, s_n)V\T</span>,</span> where each <span class="m">s_i</span> follows <span class="nb"><span class="m">\dot s = 2s(\sigma_i - s)</span>.</span></li>
+    <li>Solve this. When does a mode reach half of its <span class="nb"><span class="m">\sigma</span>?</span> Compare <span class="m">\sigma = 10</span> and <span class="m">\sigma = 1</span> for <span class="nb"><span class="m">s_0 = 0.001</span>.</span></li>
+    <li>What does a network with a single layer do, starting from zero? What does this say about stopping early?</li>
+  </ol>
+  <details><summary>Hint</summary><p>Try <span class="m">W_1 = D_1V\T</span> and <span class="m">W_2 = UD_2</span> with diagonal <span class="m">D_1</span> and <span class="nb"><span class="m">D_2</span>,</span> and check that the gradients have the same form.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The gradients are <span class="m">W_2\T(W_2W_1 - M) = D_2(D_2D_1 - \Sigma)V\T</span> and <span class="nb"><span class="m">(W_2W_1 - M)W_1\T = U(D_2D_1 - \Sigma)D_1</span>.</span> So the form is kept. For each mode, with entries <span class="m">a</span> of <span class="m">D_1</span> and <span class="m">b</span> of <span class="nb"><span class="m">D_2</span>,</span> we get <span class="m">\dot a = b(\sigma - ab)</span> and <span class="nb"><span class="m">\dot b = a(\sigma - ab)</span>.</span> They start equal and stay equal. For <span class="m">s = ab = a^2</span> this gives <span class="nb"><span class="m">\dot s = 2a\dot a = 2s(\sigma - s)</span>.</span></p>
+    <p><b>b.</b> This is the logistic equation, with the solution</p>
+    <div class="eq">s(t) = \frac{\sigma}{1 + (\sigma/s_0 - 1)\,e^{-2\sigma t}}, \qquad t_{1/2} = \frac{\ln(\sigma/s_0 - 1)}{2\sigma}.</div>
+    <p>For <span class="m">\sigma = 10</span> the time is 0.46 and for <span class="m">\sigma = 1</span> it is 3.45. By the time the strong mode is practically learned, the weak one has hardly started.</p>
+    <p><b>c.</b> A single layer follows <span class="nb"><span class="m">\dot W = -(W - M)</span>.</span> Every mode grows as <span class="nb"><span class="m">\sigma(1 - e^{-t})</span>,</span> all at the same pace. With two layers they arrive one after the other, the large ones first. Stop early and you have something close to <span class="nb"><span class="m">M_k</span>,</span> the best approximation of low rank. Depth alone, without any penalty, prefers simple solutions first.<a class="cite" href="#ref-18">[18]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Compress a layer with the data in mind <span>in practice</span></h4>
+  <p>A layer computes <span class="nb"><span class="m">Wx</span>,</span> and you want to replace <span class="m">W</span> by a matrix <span class="m">B</span> of rank <span class="nb"><span class="m">k</span>.</span> The inputs have the second moments <span class="nb"><span class="m">C = \E[xx\T]</span>,</span> a positive definite matrix.</p>
+  <ol>
+    <li>Show that <span class="m">\E\norm{Wx - Bx}^2</span> is smallest for <span class="nb"><span class="m">B = [WL]_k\,L^{-1}</span>,</span> where <span class="m">C = LL\T</span> is the Cholesky factorisation and <span class="m">[\,\cdot\,]_k</span> keeps the first <span class="m">k</span> pieces of the SVD.</li>
+    <li>Compare this with plain truncation for <span class="nb"><span class="m">W = \diag(3, 1)</span>,</span> <span class="m">C = \diag(0.01, 1)</span> and <span class="nb"><span class="m">k = 1</span>.</span></li>
+    <li>What would you have to measure to use it on a real network?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For <span class="nb"><span class="m">R = W - B</span>,</span> the expected error is <span class="nb"><span class="m">\E\,x\T R\T Rx = \tr(RCR\T) = \norm{RL}_F^2 = \norm{WL - BL}_F^2</span>.</span> Since <span class="m">L</span> is invertible, <span class="m">BL</span> runs through all matrices of rank at most <span class="m">k</span> when <span class="m">B</span> does. By Eckart–Young the best choice is <span class="nb"><span class="m">BL = [WL]_k</span>.</span></p>
+    <p><b>b.</b> Plain truncation keeps the 3 and loses the 1, with the error <span class="nb"><span class="m">1^2 \cdot 1 = 1</span>.</span> But <span class="nb"><span class="m">WL = \diag(0.3, 1)</span>,</span> so with the data in mind the second direction is the one to keep. The error is <span class="nb"><span class="m">0.3^2 = 0.09</span>,</span> eleven times smaller.</p>
+    <pre class="code"><code>def compress(W, C, k):
+    """Two thin factors whose product is the best B of rank k."""
+    L = np.linalg.cholesky(C)
+    U, s, Vt = np.linalg.svd(W @ L, full_matrices=False)
+    return U[:, :k] * s[:k], np.linalg.solve(L.T, Vt[:k].T).T
+
+W, C = np.diag([3.0, 1]), np.diag([0.01, 1])
+first, second = compress(W, C, 1)
+error = lambda B: np.trace((W - B) @ C @ (W - B).T)
+round(error(first @ second), 4), error(np.diag([3.0, 0]))     # (0.09, 1.0)</code></pre>
+    <p><b>c.</b> You need <span class="nb"><span class="m">C</span>,</span> the average of <span class="m">xx\T</span> over the inputs of this layer on a sample of real data, plus a small multiple of the identity so that Cholesky works. This is the idea behind SVD-LLM.<a class="cite" href="#ref-19">[19]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Straightening a gradient <span>in practice</span></h4>
+  <p>To move the singular values of a square matrix <span class="m">G</span> towards 1 without an SVD, scale it so that none is above 1, and then repeat <span class="nb"><span class="m">X \leftarrow \frac12X(3I - X\T X)</span>.</span></p>
+  <ol>
+    <li>Show that the singular vectors never change, and that every singular value follows <span class="nb"><span class="m">\sigma \leftarrow \frac12\sigma(3 - \sigma^2)</span>.</span></li>
+    <li>Show that every <span class="m">\sigma</span> with <span class="m">0 &lt; \sigma \le 1</span> converges to 1, and that near 1 the error is roughly squared in each step.</li>
+    <li>How many steps does <span class="m">\sigma = 0.01</span> need to come within 0.001 of 1?</li>
+    <li>Muon uses five steps of <span class="m">\sigma \leftarrow 3.4445\,\sigma - 4.7750\,\sigma^3 + 2.0315\,\sigma^5</span> instead.<a class="cite" href="#ref-11">[11]</a> What does it gain, and what does it give up?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> With <span class="nb"><span class="m">X = U\Sigma V\T</span>,</span> the product is <span class="nb"><span class="m">U\Sigma V\T\,V(3I - \Sigma^2)V\T = U\,\Sigma(3I - \Sigma^2)\,V\T</span>.</span></p>
+    <p><b>b.</b> Let <span class="nb"><span class="m">f(\sigma) = \frac12\sigma(3 - \sigma^2)</span>.</span> For <span class="m">0 &lt; \sigma &lt; 1</span> we have <span class="nb"><span class="m">f(\sigma) - \sigma = \frac12\sigma(1 - \sigma^2) &gt; 0</span>,</span> and since <span class="m">f' = \frac32(1 - \sigma^2) &gt; 0</span> there, <span class="nb"><span class="m">f(\sigma) &lt; f(1) = 1</span>.</span> So the sequence rises and stays below 1. It has a limit, which must satisfy <span class="nb"><span class="m">f(\sigma) = \sigma</span>,</span> and that leaves only 1. With <span class="nb"><span class="m">e = 1 - \sigma</span>,</span> the new error is <span class="nb"><span class="m">\frac32e^2 - \frac12e^3</span>.</span></p>
+    <p><b>c.</b> As long as <span class="m">\sigma</span> is small, a step multiplies it by 1.5. From 0.01 it takes about ten steps to get to one half, and then four more: 14 in all.</p>
+    <p><b>d.</b> Near zero a step now multiplies by 3.44 and not by 1.5. After five steps that is a factor of 485 in place of 7.6, so even very small singular values are lifted. What is given up is the limit. At <span class="m">\sigma = 1</span> the polynomial gives 0.70, so the values never settle at 1. They end up spread around it:</p>
+    <pre class="code"><code>s = np.linspace(0.002, 1, 10_000)
+for _ in range(5):
+    s = 3.4445 * s - 4.7750 * s**3 + 2.0315 * s**5
+s.min().round(2), s.max().round(2)     # (0.68, 1.2)</code></pre>
+    <p>For an optimiser that is good enough. It wants all directions to get about the same size, not exactly the same.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. How far can an eigenvector turn?</h4>
+  <p>Let <span class="m">q</span> be a unit eigenvector for the largest eigenvalue <span class="m">\lambda_1</span> of a symmetric matrix <span class="nb"><span class="m">S</span>,</span> with a gap <span class="m">\delta = \lambda_1 - \lambda_2 &gt; 0</span> to the next. Let <span class="m">\hat q</span> be one for the largest eigenvalue of <span class="nb"><span class="m">S + E</span>,</span> where <span class="m">E</span> is symmetric, and let <span class="m">\theta \le 90^\circ</span> be the angle between the two lines.</p>
+  <ol>
+    <li>Show that <span class="nb"><span class="m">\sin\theta \le 2\norm{E}_2/\delta</span>.</span></li>
+    <li>How far does the eigenvector of <span class="m">\diag(1.01, 1)</span> turn if you add 0.01 to both corners off the diagonal?</li>
+    <li>You run PCA on two random halves of a data set. The first components agree, but the second and third look completely different. Is something broken?</li>
+  </ol>
+  <details><summary>Hint</summary><p><span class="m">\hat q</span> is the best vector for the Rayleigh quotient of <span class="nb"><span class="m">S + E</span>,</span> so there it does at least as well as <span class="nb"><span class="m">q</span>.</span></p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> From <span class="m">\hat q\T(S + E)\hat q \ge q\T(S + E)q</span> we get <span class="nb"><span class="m">q\T Sq - \hat q\T S\hat q \le \hat q\T E\hat q - q\T Eq</span>.</span></p>
+    <p>On the left, write <span class="m">\hat q = \cos\theta\,q + \sin\theta\,w</span> with a unit vector <span class="m">w</span> perpendicular to <span class="nb"><span class="m">q</span>.</span> Then <span class="nb"><span class="m">\hat q\T S\hat q \le \lambda_1\cos^2\theta + \lambda_2\sin^2\theta</span>,</span> so the left side is at least <span class="nb"><span class="m">\delta\sin^2\theta</span>.</span></p>
+    <p>The right side is <span class="m">\tr(ED)</span> with <span class="nb"><span class="m">D = \hat q\hat q\T - qq\T</span>.</span> This <span class="m">D</span> is symmetric, has rank at most 2 and trace 0, and <span class="nb"><span class="m">\tr D^2 = 2 - 2\cos^2\theta</span>.</span> So its eigenvalues are <span class="m">\sin\theta</span> and <span class="nb"><span class="m">-\sin\theta</span>,</span> and with their unit eigenvectors <span class="m">a</span> and <span class="m">b</span> the right side is <span class="nb"><span class="m">\sin\theta\,(a\T Ea - b\T Eb) \le 2\sin\theta\,\norm{E}_2</span>.</span> Divide by <span class="nb"><span class="m">\sin\theta</span>.</span><a class="cite" href="#ref-20">[20]</a></p>
+    <p><b>b.</b> For <span class="m">\left(\begin{smallmatrix}1.01 &amp; 0.01 \\ 0.01 &amp; 1\end{smallmatrix}\right)</span> the angle satisfies <span class="nb"><span class="m">\tan 2\theta = 2 \cdot 0.01/0.01 = 2</span>,</span> so <span class="nb"><span class="m">\theta \approx 31.7^\circ</span>.</span> A change of one percent turns the eigenvector by a third of a right angle, because the gap was no larger than the change.</p>
+    <p><b>c.</b> Probably not. If the second and third eigenvalues are close, every direction in their plane is almost equally good, and the noise picks one. The plane itself is stable, since it is protected by the gap to the fourth eigenvalue. Don’t read a meaning into single components whose eigenvalues are nearly equal.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. Signal or noise? <span>in practice</span></h4>
+  <p>A <span class="m">1000 \times 1000</span> weight matrix was initialised with independent entries of mean 0 and variance <span class="nb"><span class="m">1/1000</span>.</span> After some training its largest singular value is 2.2, and the others end just below 2.0. Suppose training has added one direction, <span class="nb"><span class="m">\theta uv\T</span>.</span></p>
+  <ol>
+    <li>Is the 2.2 noise?</li>
+    <li>How strong is the signal <span class="nb"><span class="m">\theta</span>?</span></li>
+    <li>How well does the top right singular vector <span class="m">\hat v</span> match <span class="nb"><span class="m">v</span>?</span> (For a square matrix, <span class="m">\hat u</span> matches <span class="m">u</span> equally well.)</li>
+    <li>You want to estimate the signal by <span class="nb"><span class="m">s\,\hat u\hat v\T</span>.</span> Which <span class="m">s</span> is best?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> No. Here <span class="nb"><span class="m">c = 1</span>,</span> so noise alone ends at <span class="nb"><span class="m">1 + \sqrt c = 2</span>,</span> and for a matrix of this size the edge hardly moves.</p>
+    <p><b>b.</b> For <span class="m">c = 1</span> the formula becomes <span class="nb"><span class="m">(1 + \theta^2)/\theta = 2.2</span>.</span> The solution above the threshold is <span class="nb"><span class="m">\theta \approx 1.56</span>.</span></p>
+    <p><b>c.</b> The squared cosine is <span class="nb"><span class="m">1 - 1/\theta^2 \approx 0.59</span>,</span> so the cosine is 0.77 and the angle 40°. A singular value can stand out clearly while its vectors are still far off.</p>
+    <p><b>d.</b> The error is <span class="nb"><span class="m">\norm{s\,\hat u\hat v\T - \theta uv\T}_F^2 = s^2 - 2s\theta\,(\hat u\T u)(\hat v\T v) + \theta^2</span>.</span> It is smallest for <span class="nb"><span class="m">s = \theta \cdot 0.59 \approx 0.92</span>.</span> So the honest estimate of a 2.2 is 0.92. Keeping it at 2.2 would even be worse than dropping it: the squared error is 3.2 against <span class="nb"><span class="m">\theta^2 \approx 2.4</span>.</span> That is why the best threshold, 2.31, lies above it.</p>
+    <pre class="code"><code>n, theta = 1000, 1.558
+u, v = (x / np.linalg.norm(x) for x in rng.normal(size=(2, n)))
+noisy = rng.normal(size=(n, n)) / n**0.5 + theta * np.outer(u, v)
+top = np.linalg.svd(noisy)
+top[1][:2], abs(top[2][0] @ v)     # close to 2.2 and 2.0, and to 0.77</code></pre>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<p>For the geometric view, watch and read Strang.<a class="cite" href="#ref-21">[21]</a> Horn and Johnson have all of the theory,<a class="cite" href="#ref-22">[22]</a> and Golub and Van Loan all of the algorithms.<a class="cite" href="#ref-23">[23]</a></p>
+<ol class="references">
+  <li id="ref-1">L. N. Trefethen and D. Bau. Numerical Linear Algebra. SIAM, 1997.</li>
+  <li id="ref-2">M. Fazel. Matrix Rank Minimization with Applications. PhD thesis, Stanford University, 2002.</li>
+  <li id="ref-3">G. W. Stewart. On the Early History of the Singular Value Decomposition. SIAM Review 35(4), 1993.</li>
+  <li id="ref-4">M. R. Hestenes. Inversion of Matrices by Biorthogonalization and Related Results. Journal of SIAM 6(1), 1958.</li>
+  <li id="ref-5">O. Roy and M. Vetterli. The Effective Rank: A Measure of Effective Dimensionality. EUSIPCO, 2007.</li>
+  <li id="ref-6">F. Benaych-Georges and R. R. Nadakuditi. The Singular Values and Vectors of Low Rank Perturbations of Large Rectangular Random Matrices. Journal of Multivariate Analysis 111, 2012. <a href="https://arxiv.org/abs/1103.2221">arXiv:1103.2221</a></li>
+  <li id="ref-7">M. Gavish and D. L. Donoho. The Optimal Hard Threshold for Singular Values is 4/√3. IEEE Transactions on Information Theory 60(8), 2014. <a href="https://arxiv.org/abs/1305.5870">arXiv:1305.5870</a></li>
+  <li id="ref-8">C. Eckart and G. Young. The Approximation of One Matrix by Another of Lower Rank. Psychometrika 1(3), 1936. L. Mirsky. Symmetric Gauge Functions and Unitarily Invariant Norms. Quarterly Journal of Mathematics 11(1), 1960.</li>
+  <li id="ref-9">E. J. Hu, Y. Shen, P. Wallis, et al. LoRA: Low-Rank Adaptation of Large Language Models. ICLR 2022. <a href="https://arxiv.org/abs/2106.09685">arXiv:2106.09685</a></li>
+  <li id="ref-10">R. Penrose. A Generalized Inverse for Matrices. Mathematical Proceedings of the Cambridge Philosophical Society 51(3), 1955.</li>
+  <li id="ref-11">K. Jordan, Y. Jin, V. Boza, et al. <a href="https://kellerjordan.github.io/posts/muon/">Muon: An Optimizer for Hidden Layers in Neural Networks</a>. 2024.</li>
+  <li id="ref-12">P. H. Schönemann. A Generalized Solution of the Orthogonal Procrustes Problem. Psychometrika 31(1), 1966.</li>
+  <li id="ref-13">W. Kabsch. A Solution for the Best Rotation to Relate Two Sets of Vectors. Acta Crystallographica A32(5), 1976.</li>
+  <li id="ref-14">J. Martens and R. Grosse. Optimizing Neural Networks with Kronecker-Factored Approximate Curvature. ICML 2015. <a href="https://arxiv.org/abs/1503.05671">arXiv:1503.05671</a></li>
+  <li id="ref-15">H. Sedghi, V. Gupta and P. M. Long. The Singular Values of Convolutional Layers. ICLR 2019. <a href="https://arxiv.org/abs/1805.10408">arXiv:1805.10408</a></li>
+  <li id="ref-16">N. J. Higham. Computing a Nearest Symmetric Positive Semidefinite Matrix. Linear Algebra and its Applications 103, 1988.</li>
+  <li id="ref-17">B. T. Polyak. Some Methods of Speeding Up the Convergence of Iteration Methods. USSR Computational Mathematics and Mathematical Physics 4(5), 1964.</li>
+  <li id="ref-18">A. M. Saxe, J. L. McClelland and S. Ganguli. Exact Solutions to the Nonlinear Dynamics of Learning in Deep Linear Neural Networks. ICLR 2014. <a href="https://arxiv.org/abs/1312.6120">arXiv:1312.6120</a></li>
+  <li id="ref-19">X. Wang, Y. Zheng, Z. Wan and M. Zhang. SVD-LLM: Truncation-Aware Singular Value Decomposition for Large Language Model Compression. 2024. <a href="https://arxiv.org/abs/2403.07378">arXiv:2403.07378</a></li>
+  <li id="ref-20">Y. Yu, T. Wang and R. J. Samworth. A Useful Variant of the Davis–Kahan Theorem for Statisticians. Biometrika 102(2), 2015. <a href="https://arxiv.org/abs/1405.0680">arXiv:1405.0680</a></li>
+  <li id="ref-21">G. Strang. Introduction to Linear Algebra. Wellesley–Cambridge Press. His lectures are on <a href="https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/">MIT OpenCourseWare</a>.</li>
+  <li id="ref-22">R. A. Horn and C. R. Johnson. Matrix Analysis. Second edition, Cambridge University Press, 2012.</li>
+  <li id="ref-23">G. H. Golub and C. F. Van Loan. Matrix Computations. Fourth edition, Johns Hopkins University Press, 2013.</li>
+</ol>
 <section class="known" data-chapter="foundations/eigenvalues-and-svd">
-<p class="unwritten">This chapter isn’t written yet. It will cover the sections below. Tick the ones you already know by heart.</p>
+<h2>What do you know by heart?</h2>
 <ul class="outline">
-  <li id="eigenvalues"><input type="checkbox" class="tick" id="known-1" data-part="foundations/eigenvalues-and-svd/eigenvalues"><div><label for="known-1">Eigenvalues.</label> Eigenvalues and eigenvectors; Characteristic polynomials and eigenspaces; Algebraic and geometric multiplicity; Diagonalisation and matrix powers; Similarity transformations and invariant subspaces; Trace and determinant in terms of eigenvalues; Spectral radius and convergence of matrix powers; Defective matrices and Jordan chains; The Cayley–Hamilton theorem</div></li>
-  <li id="symmetric-matrices"><input type="checkbox" class="tick" id="known-2" data-part="foundations/eigenvalues-and-svd/symmetric-matrices"><div><label for="known-2">Symmetric matrices.</label> The spectral theorem for real symmetric matrices; Quadratic forms and ellipsoid geometry; Positive definite and positive semidefinite matrices; Cholesky factorisation; The Rayleigh quotient and the Courant–Fischer theorem; Complex inner products and unitary matrices; Hermitian and normal matrices</div></li>
-  <li id="norms"><input type="checkbox" class="tick" id="known-3" data-part="foundations/eigenvalues-and-svd/norms"><div><label for="known-3">Norms.</label> Normed vector spaces and equivalent norms; Induced matrix norms and submultiplicativity; Spectral, Frobenius and nuclear matrix norms</div></li>
-  <li id="the-singular-value-decomposition"><input type="checkbox" class="tick" id="known-4" data-part="foundations/eigenvalues-and-svd/the-singular-value-decomposition"><div><label for="known-4">The singular value decomposition.</label> Singular values from the Gram matrices AᵀA and AAᵀ; Singular value decomposition and its geometry; Compact, reduced and full SVD; Singular value decay, numerical rank and effective rank</div></li>
-  <li id="what-the-svd-solves"><input type="checkbox" class="tick" id="known-5" data-part="foundations/eigenvalues-and-svd/what-the-svd-solves"><div><label for="known-5">What the SVD solves.</label> The Eckart–Young–Mirsky theorem for low-rank approximation; The Moore–Penrose pseudoinverse via SVD; The polar decomposition of a matrix; The orthogonal Procrustes problem via SVD</div></li>
-  <li id="matrices-with-structure"><input type="checkbox" class="tick" id="known-6" data-part="foundations/eigenvalues-and-svd/matrices-with-structure"><div><label for="known-6">Matrices with structure.</label> The Sherman–Morrison and Woodbury identities; Kronecker products and vectorisation identities; Circulant matrices and the Fourier basis</div></li>
+  <li><input type="checkbox" class="tick" id="known-1" data-part="foundations/eigenvalues-and-svd/eigenvalues"><div><label for="known-1">Eigenvalues.</label> Eigenvalues and eigenvectors; Characteristic polynomials and eigenspaces; Algebraic and geometric multiplicity; Diagonalisation and matrix powers; Similarity transformations and invariant subspaces; Trace and determinant in terms of eigenvalues; Spectral radius and convergence of matrix powers; Defective matrices and Jordan chains; The Cayley–Hamilton theorem</div></li>
+  <li><input type="checkbox" class="tick" id="known-2" data-part="foundations/eigenvalues-and-svd/symmetric-matrices"><div><label for="known-2">Symmetric matrices.</label> The spectral theorem for real symmetric matrices; Quadratic forms and ellipsoid geometry; Positive definite and positive semidefinite matrices; Cholesky factorisation; The Rayleigh quotient and the Courant–Fischer theorem; Complex inner products and unitary matrices; Hermitian and normal matrices</div></li>
+  <li><input type="checkbox" class="tick" id="known-3" data-part="foundations/eigenvalues-and-svd/norms"><div><label for="known-3">Norms.</label> Normed vector spaces and equivalent norms; Induced matrix norms and submultiplicativity; Spectral, Frobenius and nuclear matrix norms</div></li>
+  <li><input type="checkbox" class="tick" id="known-4" data-part="foundations/eigenvalues-and-svd/the-singular-value-decomposition"><div><label for="known-4">The singular value decomposition.</label> Singular values from the Gram matrices AᵀA and AAᵀ; Singular value decomposition and its geometry; Compact, reduced and full SVD; Singular value decay, numerical rank and effective rank</div></li>
+  <li><input type="checkbox" class="tick" id="known-5" data-part="foundations/eigenvalues-and-svd/what-the-svd-solves"><div><label for="known-5">What the SVD solves.</label> The Eckart–Young–Mirsky theorem for low-rank approximation; The Moore–Penrose pseudoinverse via SVD; The polar decomposition of a matrix; The orthogonal Procrustes problem via SVD</div></li>
+  <li><input type="checkbox" class="tick" id="known-6" data-part="foundations/eigenvalues-and-svd/matrices-with-structure"><div><label for="known-6">Matrices with structure.</label> The Sherman–Morrison and Woodbury identities; Kronecker products and vectorisation identities; Circulant matrices and the Fourier basis</div></li>
 </ul>
 <p class="tally" aria-live="polite"></p>
 </section>
@@ -82,7 +1176,7 @@
       <li><a href="https://scholar.google.com/citations?hl=en&user=58uDMx8AAAAJ">Google Scholar</a></li>
       <li><a href="https://x.com/blindlamp">X</a></li>
     </ul>
-    <p class="foot-state">50 chapters planned, none written yet. Last updated December 2026.</p>
+    <p class="foot-state">1 of 50 chapters written. Last updated December 2026.</p>
   </div>
 </footer>
 </body>

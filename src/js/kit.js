@@ -12,7 +12,7 @@ export const lerp = (a, b, t) => a + (b - a) * t;
 export const num = (v, digits = 2) => v.toFixed(digits).replace('-', '\u2212');
 export const still = matchMedia('(prefers-reduced-motion: reduce)');
 
-/** The page's own colors, by name: color('indigo'), color('saffron'), color('ink-3')... */
+/** The page's own colors, by name: color('one') to color('four') for figures, color('ink-3'), color('panel')... */
 export const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
 
 /** Text on a canvas, edged in the panel color so that no line behind it runs through the letters. */
@@ -24,10 +24,78 @@ export function label(c, text, x, y, align = 'left') {
   c.restore();
 }
 
-/** Calls draw(ctx, width, height) now, on resize and when the theme changes. Returns a redraw function. */
-export function onCanvas(canvas, draw) {
+/** An arrow from one point to another. */
+export function arrow(c, [x0, y0], [x1, y1], ink, { width = 2.25, head = 9 } = {}) {
+  const long = Math.hypot(x1 - x0, y1 - y0), a = Math.atan2(y1 - y0, x1 - x0), h = Math.min(head, long * 0.6);
+  c.save(); c.strokeStyle = c.fillStyle = ink; c.lineWidth = width; c.lineCap = 'round'; c.setLineDash([]);
+  if (long > 1) {
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1 - h * 0.7 * Math.cos(a), y1 - h * 0.7 * Math.sin(a)); c.stroke();
+    c.beginPath(); c.moveTo(x1, y1); c.lineTo(x1 - h * Math.cos(a - 0.42), y1 - h * Math.sin(a - 0.42)); c.lineTo(x1 - h * Math.cos(a + 0.42), y1 - h * Math.sin(a + 0.42)); c.fill();
+  } else { c.beginPath(); c.arc(x1, y1, 3, 0, 7); c.fill(); }
+  c.restore();
+}
+
+/** The ring that says "drag me", at the end of an arrow. */
+export function grip(c, [x, y], ink, focused = false) {
+  c.save(); c.beginPath(); c.arc(x, y, focused ? 9 : 7, 0, 7); c.fillStyle = color('panel'); c.fill(); c.strokeStyle = ink; c.lineWidth = 2.25; c.stroke(); c.restore();
+}
+
+const LEAN = { V: 0.22, U: 0.11 }; // how far these letters lean over what is raised behind them
+
+/**
+ * Math on a canvas, in the fonts of the equations around it: math(c, 'σ_1 u_1 = 1.41', x, y). Letters are
+ * italic, _ and ^ lower and raise what follows (one sign, or a group in braces). `on` is the color behind it, and
+ * `patch` puts a whole piece of that color there, for a label in the middle of a line.
+ */
+export function math(c, text, x, y, { align = 'left', ink = color('ink-strong'), size = 17, on = color('panel'), patch = false } = {}) {
+  const runs = []; let up = 0;
+  for (const [, mark, group, one] of text.matchAll(/([_^])?(?:\{([^}]*)\}|([\s\S]))/gu)) {
+    const s = group ?? one; if (!s) continue;
+    up = mark === '_' ? -1 : mark === '^' ? 1 : 0;
+    const px = up ? size * 0.7 : size;
+    for (const ch of s) runs.push({ ch: ch === 'ℝ' ? 'R' : ch, up, font: `${ch === 'ℝ' ? `${px}px KaTeX_AMS` : ch === 'T' && up > 0 ? `${px}px KaTeX_SansSerif` : /[a-zA-Zα-ω]/u.test(ch) ? `italic ${px}px KaTeX_Math` : `${px}px KaTeX_Main`}, "Times New Roman", serif` });
+  }
+  c.save(); c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
+  let wide = 0; for (const [i, r] of runs.entries()) { if (r.up > 0 && !runs[i - 1]?.up) wide += size * (LEAN[runs[i - 1]?.ch] ?? 0); c.font = r.font; r.at = wide; wide += c.measureText(r.ch).width + (r.up ? 0.4 : 0); }
+  const left = x - (align === 'right' ? wide : align === 'center' ? wide / 2 : 0), base = y + size * 0.3;
+  if (patch) { c.fillStyle = on; c.fillRect(left - 7, y - size * 0.7, wide + 14, size * 1.4); }
+  for (const pass of on ? ['stroke', 'fill'] : ['fill']) for (const r of runs) {
+    c.font = r.font; c.lineWidth = 5; c.strokeStyle = on; c.fillStyle = ink;
+    c[`${pass}Text`](r.ch, left + r.at, base - r.up * size * (r.up > 0 ? 0.36 : 0.17));
+  }
+  c.restore();
+  return wide;
+}
+/** Draws again once the fonts of math() are there. */
+export const withMath = (redraw) => Promise.all([document.fonts.load('italic 17px KaTeX_Math', 'σ'), document.fonts.load('17px KaTeX_Main', '1'), document.fonts.load('17px KaTeX_AMS', 'R'), document.fonts.load('17px KaTeX_SansSerif', 'T')]).then(redraw, () => {});
+
+/** The numbers behind one of the page's colors: rgb('one') is [58, 77, 181] by day. */
+export const rgb = (name) => { const h = color(name).replace('#', ''); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)); };
+
+/**
+ * Prints a field in dots, like the landscapes. at(u, v), with u and v from 0 to 1, gives how much of the paper to
+ * cover, from 0 to 1, and optionally which of the `inks` to use. `thresholds` comes from grain.js.
+ */
+export function printDots(c, thresholds, [x, y, w, h], at, inks, size = 1.5) {
+  const dpr = c.getTransform().a, cell = Math.max(1, Math.round(size * dpr)) / dpr, W = Math.max(1, Math.round(w / cell)), H = Math.max(1, Math.round(h / cell));
+  const small = document.createElement('canvas'), s = small.getContext('2d'), img = s.createImageData(small.width = W, small.height = H), out = img.data;
+  for (let j = 0, k = 0; j < H; j++) for (let i = 0; i < W; i++, k += 4) {
+    const [cover, ink = 0] = at((i + 0.5) / W, (j + 0.5) / H);
+    if (thresholds[(j % 64) * 64 + (i % 64)] >= cover) continue;
+    out[k] = inks[ink][0]; out[k + 1] = inks[ink][1]; out[k + 2] = inks[ink][2]; out[k + 3] = 255;
+  }
+  s.putImageData(img, 0, 0);
+  c.save(); c.imageSmoothingEnabled = false; c.drawImage(small, x, y, W * cell, H * cell); c.restore();
+}
+
+/**
+ * Calls draw(ctx, width, height) now, on resize and when the theme changes. Returns a redraw function.
+ * `tall`, if given, sets the height from the width, for figures that stack their parts on a phone.
+ */
+export function onCanvas(canvas, draw, tall) {
   const ctx = canvas.getContext('2d');
   const run = () => {
+    if (tall && canvas.clientWidth) canvas.style.height = `${Math.round(tall(canvas.clientWidth))}px`;
     const w = canvas.clientWidth, h = canvas.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2.5);
     if (!w || !h) return;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
@@ -71,16 +139,21 @@ export function slider(root, onInput, format = String) {
   return input;
 }
 
-/** Points that can be dragged, or moved with the arrow keys. at() gives [x, y] in px; move(x, y) receives them. */
+/**
+ * Points that can be dragged, or moved with the arrow keys. at() gives [x, y] in px; move(x, y) receives them.
+ * A `silent` point is a second way to move something that already has one, so the keyboard skips it.
+ */
 export function handles(canvas, points) {
   let held = null;
   const where = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const near = ([x, y]) => points.map((p) => [Math.hypot(p.at()[0] - x, p.at()[1] - y), p]).sort((a, b) => a[0] - b[0])[0];
+  // On a touch screen the page still scrolls, unless the finger lands on a point.
+  canvas.addEventListener('touchstart', (e) => { const t = e.touches[0], r = canvas.getBoundingClientRect(); if (near([t.clientX - r.left, t.clientY - r.top])[0] <= 34) e.preventDefault(); }, { passive: false });
   canvas.addEventListener('pointerdown', (e) => { const [d, p] = near(where(e)); if (d > 34) return; held = p; canvas.setPointerCapture(e.pointerId); e.preventDefault(); });
   canvas.addEventListener('pointermove', (e) => { const at = where(e); if (held) held.move(...at); else canvas.style.cursor = near(at)[0] < 24 ? 'grab' : ''; });
   for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => { held = null; });
   // A focusable stand-in for each point, so that the keyboard can do everything the mouse can.
-  for (const p of points) {
+  for (const p of points.filter((q) => !q.silent)) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'grip'; b.setAttribute('aria-label', `${p.name}. Use the arrow keys to move it.`);
     b.addEventListener('keydown', (e) => {

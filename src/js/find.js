@@ -15,8 +15,8 @@ const wordsOf = (name) => [...name.matchAll(/[\p{L}\p{N}]+(?:['’]\p{L}+)?(?:\+
 // Short names that initials alone don't give away.
 const SHORT = { anova: 'analysis of variance', bfs: 'breadth first', ddp: 'data parallelism', em: 'expectation maximisation', gmm: 'gaussian mixtures', llm: 'language models', map: 'maximum a posteriori', rope: 'rotary embedding', vae: 'variational autoencoder', vit: 'vision transformers' };
 
-/** Everything that can be found. `inside` lists the topics of each section, from contents.js. */
-export function listOf(topics, inside) {
+/** Everything that can be found. `inside` lists the topics of each section, and `explained` where a written chapter covers them, from contents.js. */
+export function listOf(topics, inside, explained = {}) {
   const list = [], put = (kind, name, path, hash, around, place, topic, more = {}) => {
     const words = wordsOf(name);
     list.push({ kind, name, path, hash, place, topic, words, letters: words.map((w) => w.word[0]).join(''), around: wordsOf(around).map((w) => w.word), ...more });
@@ -30,7 +30,7 @@ export function listOf(topics, inside) {
         if (c.puzzles) { put('puzzle', name, path, id.replace('/', '-'), `puzzle ${c.name} ${t.name}`, `Puzzle in ${c.name}`, t); continue; }
         const hash = id.split('/').at(-1);
         put('section', name, path, hash, `${c.name} ${t.name}`, `Section of ${c.name}`, t);
-        for (const item of inside[id] ?? []) put('item', item, path, hash, `${name} ${c.name} ${t.name}`, c.name, t, { text: item });
+        for (const item of inside[id] ?? []) { const at = explained[path]?.[item]; put('item', item, path, at ?? hash, `${name} ${c.name} ${t.name}`, c.name, t, at ? {} : { text: item }); }
       }
     }
   }

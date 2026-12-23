@@ -16,6 +16,15 @@ const serving = process.argv.includes('--serve');
 const katex = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
+/** Math can be typed as in LaTeX: $x^2$ in a sentence, and $$x^2$$ on its own line. Code is left alone. */
+function typeset(text) {
+  const tex = (s) => s.trim().replace(/&(?!amp;|lt;|gt;)/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return text.split(/(<pre[\s\S]*?<\/pre>|<code>[\s\S]*?<\/code>)/).map((part, i) => (i % 2 ? part : part
+    .replace(/\$\$([^$]+)\$\$/g, (_, s) => `<div class="eq">${tex(s)}</div>`)
+    // A bracket or a full stop stays on the same line as the formula it belongs to.
+    .replace(/([(“]?)\$([^$]+)\$([.,;:!?)”’]*)/g, (_, open, s, after) => (open || after ? `<span class="nb">${open}<span class="m">${tex(s)}</span>${after}</span>` : `<span class="m">${tex(s)}</span>`)))).join('');
+}
+
 /** Turns the names in `needs` into the chapters themselves, and stops at a wrong name or a circle. */
 function linkNeeds(chapters) {
   const at = new Map(chapters.map((c) => [c.path.slice(0, -1), c]));
@@ -28,13 +37,27 @@ function linkNeeds(chapters) {
   for (const c of chapters) follow(c, []);
 }
 
-/** Finds the puzzles in a written chapter, and the questions it ends with, by the section each one is about. */
+/** Gives every smaller heading an id, made from its section's id and its own name. Returns the page and what each heading says it covers. */
+function nameHeadings(text) {
+  let section = ''; const covers = [];
+  const named = text.replace(/<h([23])((?: [a-z-]+="[^"]*")*)>(.*?)<\/h\1>/g, (_, level, attributes, name) => {
+    const given = attributes.match(/ id="([^"]+)"/)?.[1], id = given ?? (section && `${section}-${slug(name.replace(/<[^>]+>/g, ''))}`); if (level === '2') section = id;
+    for (const topic of attributes.match(/ data-covers="([^"]+)"/)?.[1].split('; ') ?? []) covers.push([topic, id]);
+    return id ? `<h${level} id="${id}">${name}</h${level}>` : `<h${level}>${name}</h${level}>`;
+  });
+  return { named, covers };
+}
+
+/** Finds the puzzles in a written chapter, the topics each heading covers, and the questions it ends with, by the section each one is about. */
 function readChapter(c) {
   c.text = c.text.replace(/<div class="puzzle" data-part="puzzle\/([^"]+)"/g, (tag, id) => `${tag} id="puzzle-${id}"`);
   c.questions = {};
   const note = (what, list) => { if (list.length) console.log(`${c.path} ${what}: ${list.map((x) => x.anchor).join(', ')}`); };
   note(c.puzzles ? 'has no text yet for' : 'has no heading with the id of these sections, so search leads to the list at its end', c.parts.filter((x) => !c.text.includes(`id="${x.anchor}"`)));
   if (c.puzzles) return;
+  const { named, covers } = nameHeadings(c.text), topics = c.parts.flatMap((x) => x.items.map((i) => i.name)); c.text = named; c.explained = {};
+  for (const [topic, id] of covers) { if (!topics.includes(topic)) throw new Error(`${c.path}: a heading covers "${topic}", which is not in the outline of this chapter`); c.explained[topic] = id; }
+  const left = topics.filter((t) => !c.explained[t]); if (left.length) console.log(`${c.path} has no heading that covers: ${left.join('; ')}`);
   for (const [, about, question, answer] of c.text.matchAll(/<details data-about="([^"]+)">\s*<summary>(.*?)<\/summary>(.*?)<\/details>/gs)) {
     const part = c.parts.find((x) => x.anchor === about);
     if (!part) throw new Error(`${c.path}: a question is about "${about}", which is not one of its sections: ${c.parts.map((x) => x.anchor).join(', ')}`);
@@ -64,7 +87,7 @@ async function build() {
         : { name, id: `${t.slug}/${c.slug}/${slug(old ?? name)}`, items: items.map((item) => ({ name: item })) });
       c.parts = c.puzzles ? c.sections.flatMap((x) => x.items) : c.sections;
       for (const x of c.parts) x.anchor = c.puzzles ? x.id.replace('/', '-') : x.id.split('/').at(-1); // its place on the chapter's page
-      c.text = c.written ? await readFile(c.file, 'utf8') : '';
+      c.text = c.written ? typeset(await readFile(c.file, 'utf8')) : '';
     }
   }
   const chapters = topics.flatMap((t) => t.chapters);
@@ -221,10 +244,11 @@ ${footer('../')}`,
 
   /** A contents list made from the chapter's own headings, placed before the first of them. */
   const withContents = (body) => {
-    const heads = [...body.matchAll(/<h2 id="([^"]+)">(.*?)<\/h2>/g)];
+    const heads = [];
+    for (const [tag, level, id, name] of body.matchAll(/<h([23]) id="([^"]+)">(.*?)<\/h\1>/g)) if (level === '2') heads.push({ id, name, tag, under: [] }); else heads.at(-1)?.under.push([id, name]);
     if (heads.length < 3) return body;
-    const list = `<nav class="contents" aria-label="Contents"><ol>\n${heads.map(([, id, name]) => `  <li><a href="#${id}">${name}</a></li>`).join('\n')}\n</ol></nav>\n`;
-    return body.replace(heads[0][0], () => list + heads[0][0]);
+    const list = `<nav class="contents" aria-label="Contents"><ol>\n${heads.map((h) => `  <li><a href="#${h.id}">${h.name}</a>${h.under.length ? `<ol>${h.under.map(([id, name]) => `<li><a href="#${id}">${name}</a></li>`).join('')}</ol>` : ''}</li>`).join('\n')}\n</ol></nav>\n`;
+    return body.replace(heads[0].tag, () => list + heads[0].tag);
   };
 
   /** The page around a chapter: its topic's landscape as a vignette, then the title, then the words. */
@@ -302,7 +326,7 @@ ${known(c)}
     math: true,
     body: chapterShell({
       root: '../', trail: [], scene: 'learning', focus: 0.7, rises: 0.95, name: 'Chapter template', line: 'Every part a chapter can use, on one page.',
-      body: `${await readFile(join(here, 'content/template.html'), 'utf8')}<section class="known" data-demo>
+      body: `${nameHeadings(typeset(await readFile(join(here, 'content/template.html'), 'utf8'))).named}<section class="known" data-demo>
 <h2>What do you know by heart?</h2>
 ${known({ sections: [['Words', 'Side notes, references and links'], ['Equations', 'Symbols tied to the words that explain them'], ['Figures', 'Things to drag, choose and slide']].map(([name, line]) => ({ name, id: `template/${slug(name)}`, items: [{ name: line }] })) })}
 </section>
@@ -385,9 +409,13 @@ ${topics.map((t) => `  { slug: ${JSON.stringify(t.slug)}, name: ${JSON.stringify
 ];
 `;
   const contentsScript = `// Made by build.mjs from content/. What is inside every part, for the search box and for revisiting:
-// the topics of a section, and the questions about it with their answers. Only fetched when needed.
+// the topics of a section, the place where a written chapter explains each of them, and the questions about it
+// with their answers. Only fetched when needed.
 export const inside = {
 ${chapters.filter((c) => !c.puzzles).flatMap((c) => c.parts.map((x) => `  ${js(x.id)}: ${js(x.items.map((i) => i.name))},`)).join('\n')}
+};
+export const explained = {
+${chapters.filter((c) => c.explained).map((c) => `  ${js(c.path)}: ${js(c.explained)},`).join('\n')}
 };
 export const questions = {
 ${chapters.flatMap((c) => Object.entries(c.questions ?? {}).map(([id, list]) => `  ${js(id)}: ${js(list)},`)).join('\n')}

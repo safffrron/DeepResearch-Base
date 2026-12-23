@@ -25,14 +25,14 @@ export default function (fig) {
     c.lineWidth = 1; c.strokeStyle = color('panel-2');
     for (let i = -R; i <= R; i++) { c.beginPath(); c.moveTo(...px(i, -R)); c.lineTo(...px(i, R)); c.moveTo(...px(-R, i)); c.lineTo(...px(R, i)); c.stroke(); }
     if (show === 'grid') {
-      c.strokeStyle = color('indigo'); c.globalAlpha = 0.42;
+      c.strokeStyle = color('one'); c.globalAlpha = 0.42;
       for (let i = -R; i <= R; i++) { line(i, -R, i, R); line(-R, i, R, i); }
-      c.globalAlpha = 0.1; c.fillStyle = color('indigo');
+      c.globalAlpha = 0.1; c.fillStyle = color('one');
       c.beginPath(); c.moveTo(...map(0, 0)); c.lineTo(...map(1, 0)); c.lineTo(...map(1, 1)); c.lineTo(...map(0, 1)); c.fill();
     } else {
-      c.strokeStyle = color('indigo'); c.lineWidth = 2; c.beginPath();
+      c.strokeStyle = color('one'); c.lineWidth = 2; c.beginPath();
       for (let k = 0; k <= 96; k++) { const a = (k / 96) * Math.PI * 2; c[k ? 'lineTo' : 'moveTo'](...map(Math.cos(a), Math.sin(a))); }
-      c.stroke(); c.globalAlpha = 0.1; c.fillStyle = color('indigo'); c.fill();
+      c.stroke(); c.globalAlpha = 0.1; c.fillStyle = color('one'); c.fill();
       c.globalAlpha = 1; c.lineWidth = 1; c.strokeStyle = color('ink-3'); c.setLineDash([4, 4]); c.beginPath(); c.arc(W / 2, H / 2, unit, 0, 7); c.stroke(); c.setLineDash([]);
     }
     c.globalAlpha = 1;
@@ -41,7 +41,7 @@ export default function (fig) {
     if (disc >= 0) for (const l of [tr / 2 + Math.sqrt(disc), tr / 2 - Math.sqrt(disc)]) {
       let v = Math.abs(m[2]) > 1e-6 ? [m[2], l - m[0]] : Math.abs(m[1]) > 1e-6 ? [l - m[3], m[1]] : Math.abs(l - m[0]) < 1e-6 ? [1, 0] : [0, 1];
       const n = Math.hypot(...v) || 1; v = v.map((q) => (q / n) * 20);
-      c.strokeStyle = color('amber'); c.lineWidth = 2; c.beginPath(); c.moveTo(...px(-v[0], -v[1])); c.lineTo(...px(...v)); c.stroke();
+      c.strokeStyle = color('two'); c.lineWidth = 2; c.beginPath(); c.moveTo(...px(-v[0], -v[1])); c.lineTo(...px(...v)); c.stroke();
     }
     c.restore();
     points.forEach((p, k) => { const [x, y] = p.at(), left = x < w / 2; label(c, ['first column', 'second column'][k], x + (left ? -14 : 14), clamp(y, 12, h - 12), left ? 'right' : 'left'); });

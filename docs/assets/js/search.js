@@ -1,12 +1,12 @@
 // The search box: opens over any page, finds as you type, and leads to the exact place on a page.
 
-import { inside } from './contents.js';
+import { explained, inside } from './contents.js';
 import { find, listOf } from './find.js';
 import { topics } from './outline.js';
 
 const root = new URL('../../', import.meta.url).pathname;
 const el = (name, props = {}, ...children) => { const e = Object.assign(document.createElement(name), props); e.append(...children); return e; };
-const list = listOf(topics, inside), count = (kind) => list.filter((x) => x.kind === kind).length;
+const list = listOf(topics, inside, explained), count = (kind) => list.filter((x) => x.kind === kind).length;
 let box = null, input, results, said, now = -1;
 
 /** Where a result leads. Naming the words as well makes the browser scroll to them and highlight them. */

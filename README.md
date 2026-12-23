@@ -23,8 +23,10 @@ Then open http://localhost:4173/DeepResearch-Base/. It rebuilds whenever you sav
    counts as written everywhere.
 4. Give each section of the outline a heading, with its name in small letters and dashes as the id:
    "Open sets and compactness" is `<h2 id="open-sets-and-compactness">`. Search leads there.
-5. End with questions, at least one about every section. They come back when that section fades. The
-   build tells you which sections have no heading or no question yet.
+5. Say which topics of the outline a heading explains, as in
+   `<h3 data-covers="Cholesky factorisation">`, with `; ` between several. Search jumps straight there.
+6. End with questions, at least one about every section. They come back when that section fades. The
+   build tells you which sections and topics have no heading or no question yet.
 
 `content/template.html` shows every part a chapter can use, and
 http://localhost:4173/DeepResearch-Base/template/ shows how each one looks:
@@ -32,12 +34,13 @@ http://localhost:4173/DeepResearch-Base/template/ shows how each one looks:
 | Part | Markup |
 | --- | --- |
 | Section (listed in the contents) | `<h2 id="name">Title</h2>` |
-| Math in a sentence, on its own line | `<span class="m">x^2</span>`, `<div class="eq">x^2</div>` |
+| Math in a sentence, on its own line | `$x^2$`, `$$x^2$$`, with `A\T` for a transpose and `\norm{x}` for a norm (the list is in `src/js/chapter.js`) |
 | Part of an equation tied to a word | `\term{q}{Q}` in the equation, `<span class="term" data-term="q">query</span>` in the text |
 | Side note | `<span class="side">…</span>` inside a paragraph |
 | Definition, theorem, proof | `<div class="statement">`, with the proof in `<details>` |
 | Question to answer from memory | `<details data-about="id-of-its-section">` inside `<div class="recall">` |
 | Interactive figure | `<figure class="fig" data-figure="name">` |
+| Problem | `<div class="problem">`, with a title in `<h4>` and the hint and solution in `<details>` |
 | Puzzle | `<div class="puzzle" data-part="puzzle/14">`, with the hint and answer in `<details>`; 14 is its number on Brainstellar |
 
 A figure's code goes in `src/js/figures/name.js`, which exports one function that receives the
@@ -80,7 +83,8 @@ abbreviations to add to, and `src/js/search.js` is the box.
 
 The puzzle of the day comes from the quant puzzles that can be read somewhere: here if their chapter
 is written, or else on Brainstellar. Everyone gets the same one, each comes round once before any
-comes back, and a reader who has already solved it gets another (`src/js/today.js`).
+comes back, and a reader who has already solved it gets another (`src/js/today.js`). The maze beside it
+is new every day (`src/js/maze.js`), and ticking the puzzle shows the way to its middle.
 
 The sky at the top keeps the reader's own time, with a sunrise, a sunset and a moon in its real
 phase. To see another hour, add it to the address: `?hour=18` is sunset. The colors of each hour are
