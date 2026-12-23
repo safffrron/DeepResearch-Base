@@ -27,3 +27,17 @@ export function gammaLog(random, a) {
 /** How many of the values fall into each of n equal boxes between a and b. */
 export const boxes = (values, a, b, n) => { const out = new Array(n).fill(0); for (const v of values) { const i = Math.floor(((v - a) / (b - a)) * n); if (i >= 0 && i < n) out[i]++; else if (v === b) out[n - 1]++; } return out; };
 export const mean = (list) => list.reduce((s, v) => s + v, 0) / list.length;
+
+/** P(X <= x) for a beta variable, by the continued fraction of the incomplete beta function. */
+export function betaCdf(x, a, b) {
+  if (x <= 0) return 0; if (x >= 1) return 1; if (x > (a + 1) / (a + b + 2)) return 1 - betaCdf(1 - x, b, a);
+  const tiny = 1e-300; let c = 1, d = 1 / (1 - ((a + b) * x) / (a + 1) || tiny), h = d;
+  for (let m = 1; m < 400; m++) for (const t of [(m * (b - m) * x) / ((a + 2 * m - 1) * (a + 2 * m)), (-(a + m) * (a + b + m) * x) / ((a + 2 * m) * (a + 2 * m + 1))]) { d = 1 / (1 + t * d || tiny); c = 1 + t / c || tiny; h *= c * d; if (t < 0 && Math.abs(c * d - 1) < 1e-15) m = 400; }
+  return (Math.exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * Math.log(x) + b * Math.log1p(-x)) * h) / a;
+}
+/** The chance that Student's T is further out than t, on either side, and that an F variable is above f. */
+export const studentTails = (t, v) => betaCdf(v / (v + t * t), v / 2, 0.5);
+export const fTail = (f, m, n) => (f <= 0 ? 1 : betaCdf(n / (n + m * f), n / 2, m / 2));
+export const fPdf = (f, m, n) => (f <= 0 ? 0 : Math.exp(lgamma((m + n) / 2) - lgamma(m / 2) - lgamma(n / 2) + (m / 2) * Math.log(m / n) + (m / 2 - 1) * Math.log(f) - ((m + n) / 2) * Math.log1p((m * f) / n)));
+/** A random standard normal number. */
+export const normal = (random = Math.random) => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());

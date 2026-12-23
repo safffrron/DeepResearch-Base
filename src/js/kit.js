@@ -8,8 +8,8 @@ export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const lerp = (a, b, t) => a + (b - a) * t;
-/** A number for a readout, with a real minus sign. */
-export const num = (v, digits = 2) => v.toFixed(digits).replace('-', '\u2212');
+/** A number for a readout, with a real minus sign, but never a minus zero. */
+export const num = (v, digits = 2) => { const s = v.toFixed(digits); return Number(s) === 0 ? s.replace('-', '') : s.replace('-', '\u2212'); };
 export const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** The page's own colors, by name: color('one') to color('four') for figures, color('ink-3'), color('panel')... */

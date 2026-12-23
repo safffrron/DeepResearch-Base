@@ -1,0 +1,1206 @@
+<p class="lede"><strong>In short</strong> You have one sample, and you want to say something about the world that it came from. All of statistics turns around one question: <b>what if you did it all again?</b> Two pictures help to answer it. <b>The likelihood is a hill.</b> Its peak is your best estimate, and the sharper the peak, the surer you can be. <b>The noise is a round cloud.</b> Cut it along perpendicular directions, and the pieces are independent. This is behind every t-test, every F-test and every table of regression results.</p>
+<p>Every theorem here is proved, and the longer proofs are folded away. One inequality is only quoted, and the text says so. There are twenty figures to try. At the end there are 24 problems, from the number of seeds that you need for a fair comparison to the reason why the best estimate of many things at once is not the obvious one.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../expectation-and-limits/">Expectation, limits and measure</a>: the law of large numbers, the central limit theorem, continuous mapping and Slutsky’s theorem, Jensen’s inequality, conditional expectation and the law of total variance.</li>
+      <li>From <a href="../probability/">Probability</a>: a vector $Z$ of $n$ independent standard normal numbers can be rotated without changing its distribution. $\norm Z^2$ is chi-square with $n$ degrees of freedom. A standard normal number divided by $\sqrt{V/\nu}$, with an independent chi-square $V$ with $\nu$ degrees of freedom, has Student’s t distribution. The quotient of two chi-square variables, each divided by its degrees of freedom, has an F distribution.</li>
+      <li>From <a href="../../foundations/eigenvalues-and-svd/">Eigenvalues and the SVD</a>: orthogonal matrices, eigenvalues of symmetric matrices, and the formula of Sherman and Morrison.</li>
+      <li>From <a href="../../foundations/optimisation/">Optimisation</a>: concave functions and Newton’s method.</li>
+      <li>$z_q$ is the number with $\Phi(z_q) = q$. So $z_{0.975} = 1.96$.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="estimation">Estimation</h2>
+<p>You measure the accuracy of a model on 500 questions and get 81.4%. Somebody else takes 500 other questions and gets 79.8%. Nobody has made a mistake. Both of you have seen a small part of something larger.</p>
+
+<h3 data-covers="Population parameters, samples and sampling distributions">One sample, many worlds</h3>
+<p>The larger thing is the <b>population</b>, or in other words, the distribution $P$ from which the data come. A number that belongs to $P$ is called a <b>parameter</b>, for example the accuracy over all questions that there could be. It is fixed, and you don’t know it. The data $X_1, \dots, X_n$ are a <b>sample</b>, in this chapter nearly always $n$ independent draws from $P$. A number that you compute from the sample is a <b>statistic</b>. If it is meant to hit a parameter $\theta$, it is called an <b>estimator</b> of $\theta$ and written $\hat\theta$.</p>
+<p>The parameter doesn’t depend on chance. The estimator does. With another sample it would have come out differently. How differently is described by its <b>sampling distribution</b>, the distribution of $\hat\theta$ over all samples that you could have had. The standard deviation of this distribution is called the <b>standard error</b>. You only ever see one sample. Statistics is the art of finding out from this one sample what the others would have said.</p>
+<p>For the average of $n$ numbers you know the answer already. The standard error is $\sigma/\sqrt n$, and the sampling distribution is nearly a bell. If the data are normal, one theorem gives nearly everything else. It says what happens if you cut the round cloud.</p>
+<div class="statement">
+  <p><b>Theorem (cutting a round cloud).</b> Let $Z$ be a vector of $n$ independent standard normal numbers. Split $\R^n$ into subspaces $V_1, \dots, V_m$ that are perpendicular to each other, with the dimensions $d_1 + \cdots + d_m = n$. Then the shadows of $Z$ on these subspaces are independent, and the squared length of the shadow on $V_i$ is chi-square with $d_i$ degrees of freedom.</p>
+</div>
+<p><b>Proof.</b> Take an orthonormal basis of every $V_i$. Together they are an orthonormal basis of $\R^n$. In this basis the coordinates of $Z$ are again independent standard normal numbers. The shadow on $V_i$ uses the $d_i$ coordinates that belong to it, and no others.<span class="end"></span></p>
+<p>This is a simple form of Cochran’s theorem.<a class="cite" href="#ref-1">[1]</a> So “degrees of freedom” are nothing mysterious. They are the dimension of a space. For the average, take the line through $(1, \dots, 1)$, with one dimension, and everything perpendicular to it, with $n - 1$. The first shadow gives $\bar X$, the second one the sample variance $S^2$. So the two are independent, and $\frac{\bar X - \mu}{S/\sqrt n}$ has Student’s t distribution with $n - 1$ degrees of freedom.</p>
+
+<figure class="fig" data-figure="worlds">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Statistic"><button type="button" data-value="mean">Mean</button><button type="button" data-value="median">Median</button><button type="button" data-value="max">Largest</button><button type="button" data-value="sd">Spread</button></div><label class="slider"><span>Sample size $n$</span> <input type="range" min="2" max="60" value="10"> <output></output></label><button type="button" class="button">One sample</button><button type="button" class="button">A thousand</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A population with movable bars, one sample from it, and how a statistic is distributed over many samples."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Above is the population. Drag the bars to change it. In the middle is one sample, and that is all you would ever see. Below are the values of the statistic for many samples, each of them another world. Their spread is the standard error. For the mean, the theory gives it without any repetition.</figcaption>
+</figure>
+
+<h3 data-covers="Parametric versus nonparametric models">How much do you assume?</h3>
+<p>A <b>statistical model</b> is a set of distributions, one of which is supposed to be the true one. If finitely many numbers are enough to say which one it is, the model is <b>parametric</b>, like all normal distributions, with $\mu$ and $\sigma$. Otherwise it is <b>nonparametric</b>, like all distributions with a finite mean.</p>
+<p>How rare are values above 3? If you assume a bell, you estimate $\mu$ and $\sigma$, and look up the tail. If you assume nothing, you count how many of your numbers are above 3. With a thousand standard normal numbers, the first answer has a relative error of 24%, and the second one of 86%, because on average only 1.35 numbers are up there. So the assumption is worth a lot, as long as it is true. If it is wrong, the first answer is precise and wrong, and nothing in it tells you so.</p>
+<p>What can you know without assuming anything? The whole distribution, if you wait long enough. Let $F_n(x)$ be the share of your $n$ numbers that are at most $x$, the <b>empirical CDF</b>.</p>
+<div class="statement">
+  <p><b>Theorem (Glivenko and Cantelli).</b> $\sup_x|F_n(x) - F(x)| \to 0$ almost surely.</p>
+</div>
+<p><b>Proof.</b> Let $k$ be a whole number and let $x_j = Q(\frac jk)$ for $0 < j < k$, with the quantile function $Q$, and $x_0 = -\infty$, $x_k = \infty$. For a number $x$ with $x_{j-1} \le x < x_j$, let $F(x_j^-)$ be the limit of $F$ from the left. Then $F_n(x) \le F_n(x_j^-)$, and $F(x) \ge F(x_{j-1}) \ge \frac{j-1}k \ge F(x_j^-) - \frac1k$. So $F_n(x) - F(x) \le F_n(x_j^-) - F(x_j^-) + \frac1k$, and in the same way from the other side. By the strong law, the errors at the finitely many points $x_j$ tend to 0. So in the end the error is at most $\frac2k$ everywhere, and $k$ was arbitrary.<span class="end"></span></p>
+<p>There is even a guarantee for every $n$, and this is the inequality that is only quoted: $P(\sup_x|F_n(x) - F(x)| > \varepsilon) \le 2e^{-2n\varepsilon^2}$, for every distribution.<a class="cite" href="#ref-2">[2]</a> With a thousand numbers you know the complete CDF up to 4.3 percentage points, with a confidence of 95%.</p>
+<p>Is a neural network parametric? It has finitely many weights, so formally yes. But it has more of them than you have data, and you make it larger when you get more data. It behaves like the other kind.</p>
+
+<h3 data-covers="Identifiability of statistical models">Can the data tell at all?</h3>
+<p>Suppose that $y = abx$ plus noise, and you would like to know $a$ and $b$. No amount of data will help you. $a = 2$ and $b = 3$ give exactly the same distribution as $a = 1$ and $b = 6$.</p>
+<div class="statement">
+  <p><b>Definition (identifiable).</b> A model with the distributions $P_\theta$ is <b>identifiable</b> if different values of $\theta$ give different distributions.</p>
+</div>
+<p>If a model isn’t identifiable, you don’t have too little data. You are asking a question that data can’t answer. Then the only thing to do is to ask another one, about $ab$ in this example. In a mixture of two groups you can exchange the names of the groups. In a neural network you can exchange two neurons of a layer. Or you can multiply all weights into a ReLU neuron by 2 and all weights out of it by $\frac12$, and the network still computes the same function. So a single weight of a network means nothing, and comparing two networks weight by weight means nothing either.</p>
+
+<figure class="fig" data-figure="ridge">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Model"><button type="button" data-value="product">y = abx</button><button type="button" data-value="mixture">Two groups</button><button type="button" data-value="line">y = a + bx</button></div><button type="button" class="button">More data</button><button type="button" class="button">Start again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The likelihood of two parameters as a landscape, with a movable point, and the data with the model that belongs to this point."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> On the left, how well each pair of parameters explains the data on the right. Drag the point. With $y = abx$ the best places form a curve, and more data only makes this curve thinner. With two groups there are two peaks, which say the same with exchanged names. Only the straight line has a single peak that becomes a point.</figcaption>
+</figure>
+
+<h3 data-covers="Likelihood versus probability of the data">The same formula, read the other way</h3>
+<p>A coin shows heads with probability $\theta$. The probability of 7 heads in 10 flips is $\binom{10}7\theta^7(1 - \theta)^3$. For a fixed $\theta$ this is a function of the data, and over all possible data it adds up to 1. Now read it the other way. The data have happened, so they are fixed. As a function of $\theta$, the same formula is called the <b>likelihood</b> $L(\theta)$. It says how well each $\theta$ explains what you have seen.</p>
+<p>It is not a distribution of $\theta$. Nothing says that the area under it should be 1. (Here it is $\frac1{11}$.) Only ratios mean something: $\theta = 0.7$ explains the seven heads 2.3 times as well as $\theta = 0.5$. So you may drop every factor that doesn’t contain $\theta$, such as $\binom{10}7$. And you may measure the data in other units. For a density that brings in a factor, but it is the same one for every $\theta$.</p>
+<p>For independent data the likelihood is a product, and its logarithm is a sum, $\ell(\theta) = \sum_i\log p_\theta(x_i)$. This is the <b>log-likelihood</b>. It is a landscape over all possible parameters, and most of this chapter is about its highest point. Why should one look there?</p>
+<div class="statement">
+  <p><b>Theorem (the truth is highest on average).</b> Let $\theta_0$ be the true parameter of an identifiable model. Then $\E[\log p_\theta(X)] < \E[\log p_{\theta_0}(X)]$ for every $\theta \neq \theta_0$, if these averages are finite.</p>
+</div>
+<p><b>Proof.</b> By Jensen, $\E\big[\log\frac{p_\theta(X)}{p_{\theta_0}(X)}\big] \le \log\E\big[\frac{p_\theta(X)}{p_{\theta_0}(X)}\big]$. The average on the right is $\int p_{\theta_0}\frac{p_\theta}{p_{\theta_0}}\,dx \le 1$, so its logarithm is at most 0. The logarithm is strictly concave, so equality needs a constant ratio, and that can only be 1. But then $P_\theta = P_{\theta_0}$, and the model is identifiable.<span class="end"></span></p>
+<p>The gap between the two averages is the Kullback–Leibler divergence. So to climb the log-likelihood is to come closer to the truth in this sense, and every network that is trained with the cross-entropy does it.</p>
+
+<figure class="fig" data-figure="fit">
+  <div class="fig-controls"><button type="button" class="button">Best fit</button><button type="button" class="button">Other data</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Eight numbers on a line under a movable bell, the height of the bell at each of them, and the product of these heights as a landscape over mean and deviation."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Eight numbers, and a bell that should explain them. The likelihood is the product of the eight heights. Drag the top of the bell and its side, or drag the numbers. A wide bell gives nothing to anyone, and a narrow one ruins the product at a single far point. Below is the likelihood for every mean and every deviation, and the best place is where the two agree with the data.</figcaption>
+</figure>
+
+<h3 data-covers="Method of moments estimation">Match the moments</h3>
+<p>How do you find an estimator? Here is the oldest recipe. Write the moments of the model as functions of its parameters. Put in the moments of the sample. Solve.</p>
+<p>In the Second World War the Allies wanted to know how many tanks Germany was building. The captured tanks had serial numbers.<a class="cite" href="#ref-3">[3]</a> Suppose that they run from 1 to $N$, and that you have seen $n$ of them at random. A random number between 1 and $N$ has the mean $\frac{N + 1}2$. So estimate $N$ by $2\bar X - 1$. This is the <b>method of moments</b>.</p>
+<p>It is simple, and by the law of large numbers it is right in the long run. For a gamma distribution with mean $\frac a\lambda$ and variance $\frac a{\lambda^2}$ it gives $\hat a = \bar X^2/S^2$ and $\hat\lambda = \bar X/S^2$ at once, while the maximum of the likelihood has no formula. But it doesn’t look at the data very closely, and it can talk nonsense. If you have seen the numbers 3, 8 and 40, it says that there are 33 tanks.</p>
+
+<h3 data-covers="Maximum likelihood estimation for a Gaussian">Climb to the top</h3>
+<div class="statement">
+  <p><b>Definition (maximum likelihood).</b> The maximum likelihood estimate $\hat\theta$ is the value of $\theta$ for which the likelihood of the data is largest.</p>
+</div>
+<p>The highest point of a landscape doesn’t depend on how the places are named. So if $\hat\theta$ is the best $\theta$, then $g(\hat\theta)$ is the best $g(\theta)$. Unbiased estimators don’t behave like that. The square of an unbiased estimator of $\theta$ is not unbiased for $\theta^2$.</p>
+<div class="statement">
+  <p><b>Theorem (normal data).</b> Let $x_1, \dots, x_n$ be vectors in $\R^d$ with average $\bar x$, and let $S = \frac1n\sum_i(x_i - \bar x)(x_i - \bar x)\T$ be invertible. Among all normal distributions the likelihood is largest for $\hat\mu = \bar x$ and $\hat\Sigma = S$.</p>
+</div>
+<p><b>Proof.</b> Up to a constant, $-\frac2n\ell(\mu, \Sigma) = \log\det\Sigma + \tr(\Sigma^{-1}S) + (\bar x - \mu)\T\Sigma^{-1}(\bar x - \mu)$. The last term is never negative, and it is 0 for $\mu = \bar x$. Let $\lambda_1, \dots, \lambda_d$ be the eigenvalues of $\Sigma^{-1/2}S\,\Sigma^{-1/2}$. The first two terms are $\log\det S + \sum_i(\lambda_i - \log\lambda_i)$. The function $\lambda - \log\lambda$ is smallest at $\lambda = 1$. So all $\lambda_i$ should be 1, and this means $\Sigma = S$.<span class="end"></span></p>
+<p>In one dimension $\hat\sigma^2$ divides by $n$ and not by $n - 1$, so it is a little too small on average. The method doesn’t aim at being right on average. It aims at explaining the data.</p>
+<p>You have used it all along. If the target is a prediction plus a normal error, $-\log p$ is $\frac{(y - f)^2}{2\sigma^2}$ plus a constant, and maximum likelihood is least squares. With errors of the density $\frac1{2b}e^{-|y - f|/b}$, it is the absolute error. With classes, it is the cross-entropy. So the choice of a loss is an assumption about the noise.</p>
+<p>And the tanks? All sets of $n$ different numbers between 1 and $N$ are equally likely. So the likelihood of $N$ is $1/\binom Nn$ if $N$ is at least as large as the largest number $m$ that you have seen, and 0 otherwise. It falls with $N$, so $\hat N = m$. This never talks nonsense. But it is never too large and nearly always too small.</p>
+
+<h3 data-covers="Bias, variance and mean squared error of estimators">Two ways to be off</h3>
+<div class="statement">
+  <p><b>Definition (bias and mean squared error).</b> The bias of $\hat\theta$ is $\E[\hat\theta] - \theta$, and its mean squared error is $\E[(\hat\theta - \theta)^2]$. An estimator is <b>unbiased</b> if its bias is 0 for every $\theta$.</p>
+</div>
+<div class="statement">
+  <p><b>Theorem.</b> The mean squared error is the square of the bias plus the variance.</p>
+</div>
+<p><b>Proof.</b> $\E[(X - c)^2] = \Var(X) + (\E[X] - c)^2$ for every variable $X$ and every number $c$. Take $X = \hat\theta$ and $c = \theta$.<span class="end"></span></p>
+<p>So there are two ways to be off. You can aim at the wrong place, or you can shake. Let us see what this means for the tanks.</p>
+<div class="statement">
+  <p><b>Theorem (serial numbers).</b> Draw $n$ different numbers at random from $1, \dots, N$, and let $m$ be the largest. Then $\E[m] = \frac{n(N + 1)}{n + 1}$. So $m + \frac mn - 1$ is an unbiased estimator of $N$.</p>
+</div>
+<p><b>Proof.</b> The $n$ numbers cut the other $N - n$ into $n + 1$ gaps: below the smallest, between neighbours, and above the largest. By symmetry all gaps are equally long on average. So the last one has $\frac{N - n}{n + 1}$ numbers on average, and $\E[m] = N - \frac{N - n}{n + 1}$. Solve for $N$.<span class="end"></span></p>
+<p>In words: above the largest number that you have seen, there is probably another gap like those below it. So add the average gap. For $N = 250$ and $n = 10$, the method of moments has a standard error of 45. The largest number is 22 too low on average, and its root mean squared error is 30. The corrected one has no bias and a standard error of 22. After the war, the numbers could be compared.<a class="cite" href="#ref-3">[3]</a></p>
+<div class="table">
+  <table>
+    <caption>Tanks built per month: from serial numbers, from spies and other sources, and from the German records.</caption>
+    <thead><tr><th scope="col">Month</th><th scope="col">Statistics</th><th scope="col">Intelligence</th><th scope="col">Records</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">June 1940</th><td>169</td><td>1,000</td><td>122</td></tr>
+      <tr><th scope="row">June 1941</th><td>244</td><td>1,550</td><td>271</td></tr>
+      <tr><th scope="row">August 1942</th><td>327</td><td>1,550</td><td>342</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Don’t conclude that unbiased is always better. A small bias can buy a large reduction of the variance, and then it is a good deal. Every kind of regularisation is this trade. Problems 15 and 17 show how far it goes.</p>
+
+<figure class="fig" data-figure="tanks">
+  <div class="fig-controls"><label class="slider"><span>Tanks $N$</span> <input type="range" min="50" max="500" value="250"> <output></output></label><label class="slider"><span>Seen $n$</span> <input type="range" min="2" max="40" value="10"> <output></output></label><button type="button" class="button">Capture some</button><button type="button" class="button">A thousand times</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Serial numbers on a line with the captured ones marked, and the distributions of three estimators around the true number."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The marks are the serial numbers that you have seen, and the three arrows are three estimates of the total. Repeat it a thousand times, and compare the histograms. The upper one is centred, but wide. The middle one is narrow, but in the wrong place. The last one is both narrow and centred.</figcaption>
+</figure>
+
+<h3 data-covers="Consistency and asymptotic normality of estimators">In the long run</h3>
+<div class="statement">
+  <p><b>Definition.</b> An estimator is <b>consistent</b> if $\hat\theta_n \to \theta$ in probability for $n \to \infty$, whatever the true $\theta$ is. It is <b>asymptotically normal</b> if $\sqrt n\,(\hat\theta_n - \theta) \to N(0, v)$ in distribution, for some $v$ that may depend on $\theta$.</p>
+</div>
+<p>Averages are both, by the law of large numbers and the central limit theorem. Continuous functions of averages are consistent too, by continuous mapping, and this covers the method of moments. For maximum likelihood one has to look at the hill.</p>
+<div class="statement">
+  <p><b>Theorem (maximum likelihood is consistent).</b> Let $\theta$ be a single number, let the model be identifiable, and let $\log p_\theta$ be continuous in $\theta$ and have a finite average. Then for every $\delta > 0$, with a probability that tends to 1, the log-likelihood has a local maximum less than $\delta$ away from the true $\theta_0$. If it has only one local maximum, $\hat\theta$ is consistent.</p>
+</div>
+<p><b>Proof.</b> By the law of large numbers, $\frac1n\big(\ell(\theta_0 \pm \delta) - \ell(\theta_0)\big)$ tends to $\E\big[\log\frac{p_{\theta_0 \pm \delta}(X)}{p_{\theta_0}(X)}\big]$, and this is negative, since the truth is highest on average. So in the end the landscape is lower at $\theta_0 - \delta$ and at $\theta_0 + \delta$ than at $\theta_0$. Then the highest point between the two is not at the ends, so it is a local maximum.<span class="end"></span></p>
+<p>The next section makes this precise. It says how the peak wobbles from sample to sample, and why nothing can wobble much less.</p>
+<h2 id="likelihood-theory">Likelihood theory</h2>
+<p>How much do the data know about $\theta$? This question has an exact answer, and the answer is the curvature of the hill.</p>
+
+<h3 data-covers="Sufficient statistics and the factorisation theorem">What you may throw away</h3>
+<p>You flip a coin a million times to find out its $\theta$. Do you have to keep the whole list? No, the number of heads is enough. Suppose there were 512,034 of them. Then every arrangement of these heads in the list is equally likely, whatever $\theta$ is. So the arrangement can’t tell you anything about $\theta$.</p>
+<div class="statement">
+  <p><b>Definition (sufficient statistic).</b> $T(X)$ is <b>sufficient</b> for $\theta$ if the distribution of the data, given the value of $T(X)$, does not depend on $\theta$.</p>
+</div>
+<div class="statement">
+  <p><b>Theorem (factorisation).</b> For discrete data, $T$ is sufficient exactly if the likelihood can be written as $p_\theta(x) = g_\theta(T(x))\,h(x)$, where $h$ doesn’t contain $\theta$.</p>
+</div>
+<p><b>Proof.</b> If it can, then for $T(x) = t$ the conditional probability of $x$ is $\frac{g_\theta(t)h(x)}{\sum_yg_\theta(t)h(y)}$, where the sum goes over all $y$ with $T(y) = t$. The factor $g_\theta(t)$ cancels. If, on the other hand, $T$ is sufficient, take $g_\theta(t) = P_\theta(T = t)$, and for $h(x)$ the conditional probability of $x$ given $T = T(x)$.<span class="end"></span></p>
+<p>For densities it works in the same way. For normal data, multiply out the squares in the exponent, and you see that $\sum x_i$ and $\sum x_i^2$ are enough. A million numbers shrink to two. This is also a recipe for better estimators.</p>
+<div class="statement">
+  <p><b>Theorem (Rao and Blackwell).</b> Let $\hat\theta$ be an estimator with a finite variance and $T$ a sufficient statistic. Then $\hat\theta^* = \E[\hat\theta \mid T]$ is also an estimator. It has the same bias, and its variance is not larger.</p>
+</div>
+<p><b>Proof.</b> Since $T$ is sufficient, the average given $T$ doesn’t depend on $\theta$. So you can compute it from the data. By the tower property it has the same mean, and by the law of total variance $\Var(\hat\theta) = \Var(\hat\theta^*) + \E[\Var(\hat\theta \mid T)]$.<span class="end"></span></p>
+<p>Take a machine with a Poisson number of failures per day, observed for $n$ days. How likely is a day without a failure? Here is a silly estimator: say 1 if there was none on the first day, and 0 otherwise. It is unbiased, and it ignores nearly all of the data. Now average it, given the total number $S$ of failures. Each of the $S$ failures falls on the first day with probability $\frac1n$, so the result is $(1 - \frac1n)^S$. The silly estimator has become an excellent one.</p>
+<p>But “sufficient” only holds within the model. If you keep the number of heads and throw the list away, you can never check whether the flips were independent at all.</p>
+
+<h3 data-covers="Exponential families and natural parameters">One family for nearly everything</h3>
+<div class="statement">
+  <p><b>Definition (exponential family).</b> An exponential family has the densities or probabilities</p>
+  $$p_\eta(x) = h(x)\,\exp\big(\eta\T T(x) - A(\eta)\big).$$
+  <p>$T(x)$ is a vector of statistics, $\eta$ are the <b>natural parameters</b>, and $A(\eta)$ is the number that makes everything add up to 1.</p>
+</div>
+<p>Most distributions with a name are of this form. You only have to write the parameters in the right way.</p>
+<div class="table">
+  <table>
+    <caption>Some exponential families. For the categorical distribution, $T(x)$ is a vector with a single 1, and the natural parameters are what a classifier calls logits.</caption>
+    <thead><tr><th scope="col">Distribution</th><th scope="col">$T(x)$</th><th scope="col">$\eta$</th><th scope="col">$A(\eta)$</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Coin, $p$</th><td>$x$</td><td>$\log\frac p{1 - p}$</td><td>$\log(1 + e^\eta)$</td></tr>
+      <tr><th scope="row">Poisson, $\lambda$</th><td>$x$</td><td>$\log\lambda$</td><td>$e^\eta$</td></tr>
+      <tr><th scope="row">Exponential, $\lambda$</th><td>$x$</td><td>$-\lambda$</td><td>$-\log(-\eta)$</td></tr>
+      <tr><th scope="row">$N(\mu, 1)$</th><td>$x$</td><td>$\mu$</td><td>$\frac{\eta^2}2$</td></tr>
+      <tr><th scope="row">$N(\mu, \sigma^2)$</th><td>$x$, $x^2$</td><td>$\frac\mu{\sigma^2}$, $-\frac1{2\sigma^2}$</td><td>$\frac{\mu^2}{2\sigma^2} + \log\sigma$</td></tr>
+      <tr><th scope="row">Categorical</th><td>one-hot</td><td>$\log p_k$</td><td>$\log\sum_ke^{\eta_k}$</td></tr>
+    </tbody>
+  </table>
+</div>
+<div class="statement">
+  <p><b>Theorem (exponential families).</b></p>
+  <ol>
+    <li>$\nabla A(\eta) = \E[T(X)]$, and the Hessian of $A$ is the covariance matrix of $T(X)$. So $A$ is convex.</li>
+    <li>For $n$ independent observations, $\sum_iT(x_i)$ is sufficient. The log-likelihood is concave in $\eta$, and it is largest where the model’s average of $T$ is equal to the average in the data, $\nabla A(\hat\eta) = \frac1n\sum_iT(x_i)$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> For 1, $\E[e^{u\T T(X)}] = \int h(x)\,e^{(\eta + u)\T T(x) - A(\eta)}\,dx = e^{A(\eta + u) - A(\eta)}$. So the logarithm of the moment-generating function of $T(X)$ is $A(\eta + u) - A(\eta)$, and its first two derivatives at $u = 0$ are the mean and the covariance. For 2, multiply the $n$ densities. The part with $\eta$ is $\exp\big(\eta\T\sum_iT(x_i) - nA(\eta)\big)$, so the sum is sufficient. The logarithm is a linear function minus a convex one. Set its gradient to 0.<span class="end"></span></p>
+<p>So in these families, maximum likelihood is matching moments after all, with the right moments. There is one hill and no local trap. And the slope of the hill always has the same form: what was observed minus what the model expects. You know this from the last layer of a classifier. The gradient with respect to the logits is the one-hot label minus the softmax probabilities.</p>
+
+<figure class="fig" data-figure="tilt">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Family"><button type="button" data-value="coin">Coin</button><button type="button" data-value="poisson">Poisson</button><button type="button" data-value="wait">Waiting time</button></div><button type="button" class="button">Match the data</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The function A with a movable tangent, the distribution that belongs to the place of the tangent, and the average of the data."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> On the left is $A(\eta)$. Its slope is the mean of the model, and its curvature is the variance. Drag the point along the curve, and the distribution on the right follows. The dashed line has the slope of the data. The best $\eta$ is the place where the tangent is parallel to it. There the dashed line is as high above the curve as it can be, or as little below it. This height, the rose line, is the log-likelihood per observation, up to a term without $\eta$.</figcaption>
+</figure>
+
+<h3 data-covers="Score functions and Fisher information">How sharp is the peak?</h3>
+<p>From here on we assume that the density is a smooth function of $\theta$, that the set of possible data doesn’t depend on $\theta$, and that derivatives may be taken inside of integrals. Let us call such a model <b>regular</b>. The tanks are not regular, because $N$ decides which numbers are possible.</p>
+<div class="statement">
+  <p><b>Definition (score and Fisher information).</b> The <b>score</b> is the slope of the log-likelihood, $s_\theta(x) = \pd{}{\theta}\log p_\theta(x)$. Its variance under $P_\theta$ is the <b>Fisher information</b> $I(\theta)$ in one observation.</p>
+</div>
+<div class="statement">
+  <p><b>Theorem.</b> In a regular model,</p>
+  <ol>
+    <li>$\E_\theta[s_\theta(X)] = 0$: at the true parameter, the slope is 0 on average;</li>
+    <li>$I(\theta) = \E_\theta[s_\theta(X)^2] = -\E_\theta\big[\pd{^2}{\theta^2}\log p_\theta(X)\big]$: the information is the average curvature;</li>
+    <li>$n$ independent observations have the information $n\,I(\theta)$;</li>
+    <li>the Kullback–Leibler divergence from $P_\theta$ to $P_{\theta + \delta}$ is $\frac12I(\theta)\,\delta^2$ for small $\delta$, up to terms of higher order.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> For 1, differentiate $\int p_\theta\,dx = 1$. Since $\pd{}\theta p_\theta = s_\theta p_\theta$, this gives $\int s_\theta p_\theta\,dx = 0$. Differentiate once more: $\int\big(\pd{}\theta s_\theta + s_\theta^2\big)p_\theta\,dx = 0$. That is 2. For 3, the scores of independent observations add up, and so do their variances. For 4, expand $-\E_\theta[\log p_{\theta + \delta}(X) - \log p_\theta(X)]$. The first-order term is $-\delta\,\E_\theta[s_\theta(X)] = 0$, and the second-order term is $\frac12\delta^2I(\theta)$.<span class="end"></span></p>
+<p>For a normal mean with known $\sigma$ the score is $\frac{x - \mu}{\sigma^2}$, and $I = \frac1{\sigma^2}$. Information is precision. For a coin the score is $\frac x\theta - \frac{1 - x}{1 - \theta}$, and $I = \frac{1}{\theta(1 - \theta)}$. If you measure the parameter in other units, $\varphi = g(\theta)$, the information is divided by $g'(\theta)^2$, as slopes are.</p>
+<p>For several parameters the score is a vector, and $I(\theta)$ is its covariance matrix. By part 4 it measures how far apart two distributions are, and not how far apart their parameters are. A step of the same size can change a network’s predictions a lot in one direction and not at all in another. The <b>natural gradient</b> $I(\theta)^{-1}\nabla\ell$ corrects for this, so it doesn’t depend on how you have written the parameters.<a class="cite" href="#ref-4">[4]</a><a class="cite" href="#ref-5">[5]</a></p>
+
+<figure class="fig" data-figure="hill">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Model"><button type="button" data-value="coin">Coin</button><button type="button" data-value="poisson">Poisson</button><button type="button" data-value="wait">Waiting time</button></div><label class="slider"><span>Observations $n$</span> <input type="range" min="0" max="40" value="13"> <output></output></label><button type="button" class="button">Other data</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Log-likelihoods of many samples as hills around the true parameter, one of them with the parabola that touches its peak, and the distribution of the peaks."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Every thin curve is the log-likelihood of one sample, moved so that its peak has the height 0. The thick one is yours, and the dashed line is the parabola with the same curvature. Drag the true parameter. More data makes all hills sharper, and they become parabolas. Below you see where the peaks are, and the bell that the theory predicts from the curvature.</figcaption>
+</figure>
+
+<h3 data-covers="The Cramér–Rao lower bound">Nothing can do better</h3>
+<div class="statement">
+  <p><b>Theorem (Cramér and Rao).</b> Let $\hat\theta$ be an unbiased estimator of $\theta$ from $n$ independent observations in a regular model. Then<a class="cite" href="#ref-6">[6]</a></p>
+  $$\Var(\hat\theta) \ge \frac{1}{n\,I(\theta)}.$$
+  <p>If the estimator has the bias $b(\theta)$, its mean squared error is at least $b(\theta)^2 + \dfrac{(1 + b'(\theta))^2}{n\,I(\theta)}$.</p>
+</div>
+<p><b>Proof.</b> Let $s$ be the score of all $n$ observations together. Its mean is 0 and its variance is $nI(\theta)$. Differentiate $\E_\theta[\hat\theta] = \theta + b(\theta)$ inside the integral. This gives $1 + b'(\theta) = \E_\theta[\hat\theta\,s] = \Cov(\hat\theta, s)$. By Cauchy–Schwarz, $\Cov(\hat\theta, s)^2 \le \Var(\hat\theta) \cdot nI(\theta)$. Add the square of the bias.<span class="end"></span></p>
+<p>The share of heads in $n$ flips has the variance $\frac{\theta(1 - \theta)}n$, which is exactly the bound. So no unbiased estimator can be better than simply counting. The average of normal data is optimal in the same sense. But look at the condition. A biased estimator can go below this floor, at least for some $\theta$, if its $b'$ is negative.</p>
+
+<figure class="fig" data-figure="floor">
+  <div class="fig-controls"><label class="slider"><span>Flips $n$</span> <input type="range" min="3" max="100" value="12"> <output></output></label><label class="slider"><span>Imagined flips</span> <input type="range" min="0" max="40" value="8"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The mean squared error of two estimators for the probability of heads, for every true probability, split into bias and variance, with the bound of Cramér and Rao."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> The mean squared error for every true $\theta$. The dashed line belongs to the share of heads, and it is the Cramér–Rao bound for unbiased estimators. The other estimator acts as if it had seen some flips before, half of them heads. The blue part of its error is variance, the amber part is squared bias. In the middle it is better, at the edges it is worse. Drag the point to compare the two at one place.</figcaption>
+</figure>
+
+<h3 data-covers="Asymptotic normality of maximum likelihood estimators">The shape of the hilltop</h3>
+<div class="statement">
+  <p><b>Theorem.</b> Let a regular model have one parameter and $0 < I(\theta_0) < \infty$, let $\hat\theta$ be consistent, and let the third derivative of $\log p_\theta(x)$ be at most $M(x)$ in size for all $\theta$ near $\theta_0$, with $\E[M(X)] < \infty$. Then</p>
+  $$\sqrt n\,(\hat\theta - \theta_0) \to N\Big(0, \frac{1}{I(\theta_0)}\Big) \quad\text{in distribution.}$$
+</div>
+<p><b>Proof.</b> At the peak the slope is 0. Expand it around $\theta_0$: $0 = \ell'(\hat\theta) = \ell'(\theta_0) + (\hat\theta - \theta_0)\big(\ell''(\theta_0) + \frac12(\hat\theta - \theta_0)\,\ell'''(\tilde\theta)\big)$ for some $\tilde\theta$ in between. Solve for the difference:</p>
+$$\sqrt n\,(\hat\theta - \theta_0) = \frac{\frac{1}{\sqrt n}\ell'(\theta_0)}{-\frac1n\ell''(\theta_0) - \frac12(\hat\theta - \theta_0)\,\frac1n\ell'''(\tilde\theta)}.$$
+<p>The numerator is a sum of $n$ independent scores divided by $\sqrt n$, so it tends to $N(0, I(\theta_0))$. In the denominator, $-\frac1n\ell''(\theta_0) \to I(\theta_0)$ by the law of large numbers. The other term tends to 0, because $\frac1n|\ell'''(\tilde\theta)|$ is at most the average of the $M(x_i)$, which stays bounded, and $\hat\theta - \theta_0 \to 0$. By Slutsky’s theorem the quotient tends to $N(0, I(\theta_0))$ divided by $I(\theta_0)$.<span class="end"></span></p>
+<p>So a computer that finds the peak can also give you the standard error. It is $1/\sqrt{nI(\hat\theta)}$, or with the curvature that you actually see, $1/\sqrt{-\ell''(\hat\theta)}$. With several parameters, the covariance matrix of $\hat\theta$ is nearly the inverse of the Hessian of $-\ell$. And compare this with the last section. In the long run, maximum likelihood reaches the floor of Cramér and Rao. It is called <b>efficient</b> for that.</p>
+<p>The conditions matter. If the possible data depend on $\theta$, the error can shrink like $\frac1n$ (Problem 11). If the true parameter lies at the edge of what is allowed, half of the bell is cut off (Problem 19). If the model is wrong, $\hat\theta$ still goes somewhere, but with another variance (Problem 22). And if there are as many parameters as data, none of this is true.</p>
+
+<h3 data-covers="The delta method for approximate sampling distributions">Error bars for functions</h3>
+<p>You know the average loss and its standard error. What is the standard error of the perplexity, $e^{\text{loss}}$? Under a magnifying glass, every smooth function is a straight line.</p>
+<div class="statement">
+  <p><b>Theorem (delta method).</b> Let $\sqrt n\,(T_n - \theta) \to N(0, v)$ in distribution, and let $g$ be differentiable at $\theta$. Then $\sqrt n\,\big(g(T_n) - g(\theta)\big) \to N(0, g'(\theta)^2v)$. If $T_n$ is a vector and $v$ a covariance matrix $V$, the variance is $\nabla g(\theta)\T V\,\nabla g(\theta)$.</p>
+</div>
+<p><b>Proof.</b> Write $g(t) - g(\theta) = q(t)\,(t - \theta)$, with $q(\theta) = g'(\theta)$. That $g$ is differentiable means that $q$ is continuous at $\theta$. Since $T_n \to \theta$ in probability, $q(T_n) \to g'(\theta)$ in probability. Now $\sqrt n\,(g(T_n) - g(\theta)) = q(T_n) \cdot \sqrt n\,(T_n - \theta)$, and Slutsky’s theorem does the rest. For vectors, $q(t)$ is a vector that tends to $\nabla g(\theta)$.<span class="end"></span></p>
+<p>So the standard error of $g(T)$ is $|g'(T)|$ times that of $T$. Three cases are worth knowing by heart.</p>
+<ul>
+  <li><b>Logarithms</b> turn standard errors into relative ones: the standard error of $\log T$ is that of $T$, divided by $T$. For the perplexity it is the other way round. A loss of $3.00 \pm 0.03$ is a perplexity of $20.1 \pm 0.6$.</li>
+  <li><b>Quotients.</b> If $\bar X$ and $\bar Y$ are independent, the squares of the relative errors add up. A speed-up of $\bar X/\bar Y$ with 3% and 4% error in the two times has an error of 5%.</li>
+  <li><b>Proportions.</b> The variance $\frac{p(1 - p)}n$ depends on $p$. For $g(p) = \arcsin\sqrt p$ it is $\frac{1}{4n}$, whatever $p$ is, because $g'(p)^2 = \frac{1}{4p(1 - p)}$. For the log odds, $\log\frac p{1 - p}$, it is $\frac{1}{np(1 - p)}$.</li>
+</ul>
+<p>If $g'(\theta) = 0$, the theorem only says that the limit is 0. Then you have to look one order further, and the limit is not a bell but its square.</p>
+<h2 id="intervals">Intervals</h2>
+<p>An estimate without an error bar is half a sentence.</p>
+
+<h3 data-covers="Confidence intervals and repeated-sampling coverage">A ring that catches the peg</h3>
+<div class="statement">
+  <p><b>Definition (confidence interval).</b> An interval $[L, U]$, computed from the data, is a confidence interval with level $1 - \alpha$ if $P_\theta(L \le \theta \le U) \ge 1 - \alpha$ for every $\theta$. The probability on the left is called its <b>coverage</b>.</p>
+</div>
+<p>Read it slowly. The parameter stands still, and the interval moves. If you throw a ring at a peg, it is the ring that flies. The 95% are a property of the way you throw. Once you have an interval, say from 78.1 to 84.3, it contains $\theta$ or it doesn’t, and no probability is left. What you can say is this: I have used a method that is right in 95% of all cases. If you want a probability for $\theta$ itself, you have to say what you believed before, and that leads to <a href="../bayesian-inference/">Bayesian inference</a>.</p>
+<p>For normal data, $\bar X \pm t\,S/\sqrt n$ has exactly the right coverage, with $t$ from Student’s distribution. In most other cases one takes $\hat\theta \pm 1.96$ standard errors, because $\hat\theta$ is nearly normal. This is called a <b>Wald interval</b>. For the accuracy of a model on $n$ questions it is $\hat p \pm 1.96\sqrt{\hat p(1 - \hat p)/n}$, and you see it everywhere. It is not good. For 100 questions and a true accuracy of 95%, it contains the truth in only 88% of all cases. And if a model answers 50 out of 50 questions correctly, it says 100% ± 0.</p>
+<p>The mistake is to use the standard error at $\hat p$ and not at the truth. Do it the other way round. Ask of every $p$: if this were the truth, would my data be surprising? Keep all $p$ for which they wouldn’t.</p>
+<div class="statement">
+  <p><b>Theorem (Wilson’s interval).</b> The set of all $p$ with $|\hat p - p| \le z\sqrt{p(1 - p)/n}$ is the interval<a class="cite" href="#ref-7">[7]</a></p>
+  $$\frac{1}{1 + z^2/n}\bigg(\hat p + \frac{z^2}{2n} \pm z\sqrt{\frac{\hat p(1 - \hat p)}n + \frac{z^2}{4n^2}}\bigg).$$
+</div>
+<p><b>Proof.</b> Square the condition and sort by powers of $p$. It says $p^2\big(1 + \frac{z^2}n\big) - 2p\big(\hat p + \frac{z^2}{2n}\big) + \hat p^2 \le 0$. The limits are the two roots of this parabola, and what stands under the root is $\big(\hat p + \frac{z^2}{2n}\big)^2 - \big(1 + \frac{z^2}n\big)\hat p^2 = \frac{z^2}n\big(\hat p(1 - \hat p) + \frac{z^2}{4n}\big)$.<span class="end"></span></p>
+<p>Its centre is pulled a little towards one half, about as if you had seen two more successes and two more failures. For 50 out of 50 it goes from 92.9% to 100%, which is a sensible thing to say.</p>
+<div class="table">
+  <table>
+    <caption>How often the two intervals contain the true proportion, if they should do it in 95% of all cases.<a class="cite" href="#ref-8">[8]</a></caption>
+    <thead><tr><th scope="col">Questions</th><th scope="col">True accuracy</th><th scope="col">Wald</th><th scope="col">Wilson</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">50</th><td>90%</td><td>88%</td><td>97%</td></tr>
+      <tr><th scope="row">100</th><td>80%</td><td>93%</td><td>94%</td></tr>
+      <tr><th scope="row">100</th><td>95%</td><td>88%</td><td>97%</td></tr>
+      <tr><th scope="row">1,000</th><td>80%</td><td>95%</td><td>95%</td></tr>
+      <tr><th scope="row">1,000</th><td>99%</td><td>93%</td><td>96%</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<figure class="fig" data-figure="cover">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Interval"><button type="button" data-value="wald">Wald</button><button type="button" data-value="wilson">Wilson</button></div><label class="slider"><span>Questions $n$</span> <input type="range" min="10" max="300" value="50"> <output></output></label><button type="button" class="button">Fifty more</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Fifty confidence intervals for the same true proportion, with those that miss it marked, and the exact coverage for every true proportion."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> Fifty people have done the same experiment, and each line is the interval of one of them. Those in amber miss the truth. Drag the true proportion. Below is the exact coverage for every $p$. It jumps up and down, because the number of successes is a whole number. Wald’s interval sinks far below 95% at the edges.</figcaption>
+</figure>
+
+<h3 data-covers="Bootstrap sampling and percentile intervals">The sample as a world</h3>
+<p>What if there is no formula? For a median, for a correlation, for the difference of two scores that are themselves complicated? You would need more samples from the population, and you can’t have them. But you have a picture of the population, and it is your sample. So draw from that.<a class="cite" href="#ref-9">[9]</a></p>
+<ol>
+  <li>Draw $n$ values from your $n$ data, <b>with</b> replacement. This is a bootstrap sample.</li>
+  <li>Compute the statistic for it.</li>
+  <li>Repeat this a few thousand times. The standard deviation of the results is an estimate of the standard error. The interval from the 2.5% quantile to the 97.5% quantile is the <b>percentile interval</b>.</li>
+</ol>
+<pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+x = rng.lognormal(0, 1, size=200)                       # 200 response times
+stars = rng.choice(x, size=(10_000, 200))               # samples from the sample
+medians = np.median(stars, axis=1)
+np.quantile(medians, [0.025, 0.975]).round(2)           # [0.87, 1.26]</code></pre>
+<p>It looks like pulling yourself out of a swamp by your own hair. It works because the way in which the bootstrap samples scatter around your sample is nearly the way in which samples scatter around the population. For averages one can prove it.</p>
+<div class="statement">
+  <p><b>Theorem (the bootstrap works for averages).</b> Let the data be independent with the same distribution, with a positive variance and $\E|X|^3 < \infty$. Let $\bar X^*$ be the average of a bootstrap sample, and let $P^*$ be the probability given the data. Then almost surely</p>
+  $$\sup_x\Big|P^*\big(\sqrt n\,(\bar X^* - \bar X) \le x\big) - P\big(\sqrt n\,(\bar X - \mu) \le x\big)\Big| \to 0.$$
+</div>
+<p><b>Proof.</b> Given the data, $\bar X^*$ is an average of $n$ independent draws from a distribution with mean $\bar X$. Let $\hat\sigma$ be its standard deviation and $\hat\rho$ its third absolute moment around the mean. By the theorem of Berry and Esseen, the first probability differs from $\Phi(x/\hat\sigma)$ by at most $\frac{\hat\rho}{\hat\sigma^3\sqrt n}$. By the strong law $\hat\sigma \to \sigma$, and $\hat\rho$ stays bounded, so this tends to 0. In the same way, the second probability is close to $\Phi(x/\sigma)$. And $\Phi(x/\hat\sigma)$ tends to $\Phi(x/\sigma)$, uniformly in $x$.<span class="end"></span></p>
+<p>Why take the quantiles of the bootstrap values themselves as an interval? Because this repairs a skewed scale without knowing it.</p>
+<div class="statement">
+  <p><b>Theorem (percentile intervals).</b> Suppose that for some increasing function $g$ the error $g(\hat\theta) - g(\theta)$ has a continuous distribution that is symmetric around 0, and that $g(\hat\theta^*) - g(\hat\theta)$ has the same distribution, given the data. Then the percentile interval has exactly the right coverage.</p>
+</div>
+<p><b>Proof.</b> Let $c$ be the 97.5% quantile of this distribution. Then the two quantiles of $g(\hat\theta^*)$ are $g(\hat\theta) \pm c$. Since $g$ is increasing, the interval for $\theta$ consists of all $\theta$ with $|g(\hat\theta) - g(\theta)| \le c$. This happens with probability 95%.<span class="end"></span></p>
+<p>You never have to find $g$. It is enough that it exists. For a correlation or a ratio, such a $g$ exists at least approximately.</p>
+<p>The bootstrap is not magic. It can’t repair a sample that is too small. With three seeds the interval is far too short. It fails for the maximum, because 63% of all bootstrap samples have exactly the same maximum as the data (Problem 11). And it takes your draws for independent. If ten questions belong to the same text, then draw texts and not questions.</p>
+
+<figure class="fig" data-figure="resample">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Statistic"><button type="button" data-value="mean">Mean</button><button type="button" data-value="median">Median</button><button type="button" data-value="max">Maximum</button></div><button type="button" class="button">One draw</button><button type="button" class="button">A thousand</button><button type="button" class="button">Other data</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Twenty data on a line, a bootstrap sample drawn from them, the histogram of the statistic over many bootstrap samples, and the true sampling distribution."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Above are the data, which you can drag. Below them is a bootstrap sample. Some points have been drawn twice or more, others not at all. The histogram collects the statistic. The thin curve is what you would like to know, the spread of the statistic over fresh samples from the population, moved to your estimate. For the mean the two agree well, and for the maximum they have nothing in common.</figcaption>
+</figure>
+
+<h2 id="testing">Testing</h2>
+<p>A new model scores one point higher than the old one. Is it better, or was it lucky?</p>
+
+<h3 data-covers="Null hypotheses, test statistics and p-values">Would chance do this too?</h3>
+<p>Take the side of the spoilsport. Suppose that there is no difference at all. This is the <b>null hypothesis</b> $H_0$. Choose a <b>test statistic</b> $T$, a number that is large if the data speak against $H_0$. Then ask how often $T$ would be at least as large as it is now, if $H_0$ were true.</p>
+<div class="statement">
+  <p><b>Definition (p-value).</b> For data $x$, the p-value is $p(x) = P_{H_0}\big(T(X) \ge T(x)\big)$. A test with <b>level</b> $\alpha$ rejects $H_0$ if $p \le \alpha$.</p>
+</div>
+<div class="statement">
+  <p><b>Theorem.</b> If $H_0$ is true, then $P(p \le u) \le u$ for every $u$ between 0 and 1. If $T$ has a continuous distribution, the two are equal, so $p$ is uniform.</p>
+</div>
+<p><b>Proof.</b> Let $F$ be the CDF of $-T$ under $H_0$. Then $p = F(-T)$. Write $-T = Q(U)$ with the quantile function $Q$ and a uniform $U$. Since $F(Q(U)) \ge U$, $p \le u$ is only possible if $U \le u$. For a continuous $F$ this is the probability integral transform.<span class="end"></span></p>
+<p>So a test with level 5% raises a false alarm in at most 5% of all cases. That is all that it promises. A p-value is misunderstood more often than any other number in science, so here is what it is not.<a class="cite" href="#ref-10">[10]</a></p>
+<ul>
+  <li><b>It is not the probability that $H_0$ is true.</b> Suppose that one in ten of your ideas works, and that your test finds those that work in 80% of all cases. Then out of a hundred ideas, 8 are found and 4.5 are false alarms. So 36% of all significant results are wrong, although $\alpha$ is 5%.</li>
+  <li><b>It is not the size of the effect.</b> With enough data, every difference becomes significant, however small. Give the interval, and not only the p-value.</li>
+  <li><b>A large p-value doesn’t show that there is no difference.</b> Perhaps you haven’t looked closely enough.</li>
+</ul>
+<p>Tests and intervals are two sides of the same thing.</p>
+<div class="statement">
+  <p><b>Theorem (tests and intervals).</b> For every $\theta_0$ take a test with level $\alpha$ for the hypothesis $\theta = \theta_0$. The set of all $\theta_0$ that are not rejected contains the true parameter with probability at least $1 - \alpha$.</p>
+</div>
+<p><b>Proof.</b> The true $\theta$ is missing from the set exactly if its own test rejects it, and that happens with probability at most $\alpha$.<span class="end"></span></p>
+<p>Wilson’s interval is made like this. And if the interval for a difference doesn’t contain 0, then the difference is significant.</p>
+
+<figure class="fig" data-figure="pval">
+  <div class="fig-controls"><label class="slider"><span>True effect</span> <input type="range" min="0" max="40" value="0"> <output></output></label><button type="button" class="button">One experiment</button><button type="button" class="button">A thousand</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The distribution of a test statistic under the null hypothesis with the observed value and the area beyond it, and a histogram of p-values over many experiments."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Above, the distribution of the test statistic if there is no effect, and the value that has come out. Drag it. The p-value is the amber area in the two tails. Below are the p-values of many experiments. Without an effect they are spread evenly, and one in twenty is below 0.05. With an effect they crowd on the left.</figcaption>
+</figure>
+
+<h3 data-covers="Type I and Type II errors, power and sample size">Two ways to be wrong</h3>
+<p>You can see something that isn’t there, or miss something that is. The first is called a <b>Type I error</b>, and its probability is at most $\alpha$. The second is a <b>Type II error</b>, with the probability $\beta$. The <b>power</b> $1 - \beta$ is the probability to find an effect that is really there. A smaller $\alpha$ makes the power smaller. Only more data, or less noise, helps against both.</p>
+<div class="statement">
+  <p><b>Theorem (sample size).</b> Two groups of $n$ normal numbers each have the standard deviation $\sigma$, and their true means differ by $\delta$. The two-sided test with level $\alpha$ has a power of at least $1 - \beta$ if</p>
+  $$n \ge \frac{2\sigma^2}{\delta^2}\,\big(z_{1-\alpha/2} + z_{1-\beta}\big)^2.$$
+  <p>For $\alpha = 5\%$ and a power of 80% this is about $16\,\sigma^2/\delta^2$.</p>
+</div>
+<p><b>Proof.</b> The difference $D$ of the two averages is $N(\delta, s^2)$ with $s^2 = \frac{2\sigma^2}n$. The test rejects if $|D| > z_{1-\alpha/2}\,s$. The probability of $D > z_{1-\alpha/2}\,s$ is $\Phi\big(\frac\delta s - z_{1-\alpha/2}\big)$, and this is at least $1 - \beta$ if $\frac\delta s \ge z_{1-\alpha/2} + z_{1-\beta}$. For the last claim, $2\,(1.96 + 0.84)^2 = 15.7$.<span class="end"></span></p>
+<p>Suppose that the accuracy of a model varies by 1.5 points from seed to seed, and you want to detect an improvement of 1 point. You need 36 seeds for each of the two models. With three seeds each, the power is 10%. In nine out of ten cases you miss the improvement, although it is there. And in the tenth case you overestimate it badly, as Problem 20 shows. In language processing, many published comparisons have been of this kind.<a class="cite" href="#ref-11">[11]</a></p>
+
+<figure class="fig" data-figure="power">
+  <div class="fig-controls"><label class="slider"><span>Effect $\delta/\sigma$</span> <input type="range" min="5" max="200" value="67"> <output></output></label><label class="slider"><span>Per group $n$</span> <input type="range" min="2" max="100" value="12"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two bells for the difference of two averages, without and with an effect, a movable threshold, and the power for every sample size."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> The left bell is what the difference looks like if there is no effect, and the right one if there is. Drag the threshold. The rose areas are false alarms, and the blue area is what the test finds. More data makes both bells narrower and pulls them apart. The curve below shows the power for every sample size, with the threshold at 5%. (Here $\sigma$ is known. If you have to estimate it from a few numbers, the power is a little lower.)</figcaption>
+</figure>
+
+<h3 data-covers="One-sample, two-sample and paired t-tests">The t-tests</h3>
+<p>To test whether the mean of normal data is $\mu_0$, take $T = \frac{\bar X - \mu_0}{S/\sqrt n}$. Under $H_0$ it has Student’s t distribution with $n - 1$ degrees of freedom. This is the <b>one-sample</b> test. For two groups, cut the round cloud into three pieces.</p>
+<div class="statement">
+  <p><b>Theorem (two samples).</b> Let $X_1, \dots, X_m$ be $N(\mu, \sigma^2)$ and $Y_1, \dots, Y_n$ be $N(\nu, \sigma^2)$, all independent. Let $S_p^2 = \frac{1}{m + n - 2}\big(\sum_i(X_i - \bar X)^2 + \sum_j(Y_j - \bar Y)^2\big)$. If $\mu = \nu$, then</p>
+  $$T = \frac{\bar X - \bar Y}{S_p\sqrt{\frac1m + \frac1n}}$$
+  <p>has Student’s t distribution with $m + n - 2$ degrees of freedom.</p>
+</div>
+<p><b>Proof.</b> Put all $m + n$ errors, divided by $\sigma$, into one vector. Split the space into the line of vectors that are constant on the first group and 0 on the second, the same line for the second group, and the rest, with $m + n - 2$ dimensions. The three shadows are independent. $\bar X - \bar Y$ depends only on the first two, and it is normal with variance $\sigma^2(\frac1m + \frac1n)$. $S_p^2$ depends only on the third, and $(m + n - 2)\,S_p^2/\sigma^2$ is chi-square.<span class="end"></span></p>
+<p>If the two groups have different variances, use $\sqrt{S_X^2/m + S_Y^2/n}$ in the denominator. The result is close to a t distribution with a somewhat smaller number of degrees of freedom. This is <b>Welch’s test</b>, and it is a good habit to use it always.<a class="cite" href="#ref-12">[12]</a></p>
+<p>But often there is something much better. If both models have been trained with the same seeds, or tested on the same questions, then the results come in pairs. Compute the difference in each pair, and do a one-sample test with the differences. Their variance is $2\sigma^2(1 - \rho)$. If the pairs are strongly correlated, nearly all of the noise is gone.</p>
+<pre class="code"><code>from scipy import stats
+
+A = [71.3, 72.6, 70.4, 73.1, 71.8]                # accuracy with the seeds 0 to 4
+B = [72.1, 73.2, 71.3, 73.6, 72.9]                # another model, the same seeds
+round(stats.ttest_ind(B, A).pvalue, 3)            # 0.25, as if nothing were shared
+round(stats.ttest_rel(B, A).pvalue, 3)            # 0.002, pair by pair</code></pre>
+<p>These are the same ten numbers. The seed decides whether both models have a good day or a bad one. The <b>paired</b> test removes that. Whenever you can, compare in pairs.</p>
+
+<h3 data-covers="The Neyman–Pearson lemma">The best test</h3>
+<p>Which test statistic should you take? If there are only two possible worlds, this question has a perfect answer.</p>
+<div class="statement">
+  <p><b>Theorem (Neyman and Pearson, 1933).</b> Under $H_0$ the data have the density $p$, and under $H_1$ the density $q$. Take the test that rejects $H_0$ if $q(x) > c\,p(x)$, and let $\alpha$ be its level. No other test with a level of at most $\alpha$ has a larger power.<a class="cite" href="#ref-13">[13]</a></p>
+</div>
+<p><b>Proof.</b> Let $r(x)$ be 1 where this test rejects and 0 elsewhere, and let $r'(x)$ be the same for another test. Then $(r - r')(q - cp) \ge 0$ everywhere. For where $q > cp$, $r = 1$ is at least $r'$, and elsewhere $r = 0$ is at most $r'$. Integrate. The difference of the two powers is at least $c$ times the difference of the two levels, and that is not negative.<span class="end"></span></p>
+<p>So the evidence between two worlds is the likelihood ratio, and nothing else. A classifier for two classes is the same thing: sort by $\frac{q(x)}{p(x)}$, and choose a threshold. If you draw the power against the level for all thresholds, you get the <b>ROC curve</b>. The likelihood ratio has the highest one that is possible, and its slope at each point is the $c$ that belongs to it. Note that the best region is not always a tail. If the data under $H_1$ have the same mean but a larger spread, you should reject for very small values and for very large ones.</p>
+
+<figure class="fig" data-figure="roc">
+  <div class="fig-controls"><label class="slider"><span>Distance</span> <input type="range" min="0" max="30" value="10"> <output></output></label><label class="slider"><span>Spread of $H_1$</span> <input type="range" min="5" max="30" value="18"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two densities with the region in which a test rejects, and the ROC curves of the best test and of a simple threshold."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> Two worlds, $H_0$ in blue and $H_1$ in amber. The bar below shows where the best test rejects $H_0$. Drag the point along the ROC curve to change the threshold $c$. The dashed curve belongs to a test that only asks whether $x$ is large. It is as good only if both spreads are equal.</figcaption>
+</figure>
+
+<h3 data-covers="Likelihood ratio tests and Wilks’ theorem; Wald tests and score tests">Three ways to measure a hill</h3>
+<p>In general $H_1$ is not a single distribution. $H_0$ says $\theta = \theta_0$, and the alternative is everything else. Is $\theta_0$ compatible with the data? Look at the hill of the log-likelihood. There are three ways to say how far $\theta_0$ is from the peak.</p>
+<ul>
+  <li>The <b>likelihood ratio test</b> measures the height: $\Lambda = 2\,\big(\ell(\hat\theta) - \ell(\theta_0)\big)$.</li>
+  <li>The <b>Wald test</b> measures the way on the ground: $W = n\,I(\hat\theta)\,(\hat\theta - \theta_0)^2$.</li>
+  <li>The <b>score test</b> measures the slope at $\theta_0$: $R = \ell'(\theta_0)^2/\big(n\,I(\theta_0)\big)$.</li>
+</ul>
+<div class="statement">
+  <p><b>Theorem (Wilks, 1938).</b> Let $\theta_0$ be true, under the conditions of the theorem on the hilltop. Then $\Lambda$, $W$ and $R$ all tend to a chi-square distribution with 1 degree of freedom, and the differences between them tend to 0. If there are several parameters and $H_0$ fixes $k$ of them, the limit of $\Lambda$ is chi-square with $k$ degrees of freedom, where the others are estimated in both cases.<a class="cite" href="#ref-14">[14]</a></p>
+  <details>
+    <summary>Proof</summary>
+    <p>First let there be one parameter. Let $u = \frac{1}{\sqrt n}\ell'(\theta_0)$, which tends to $N(0, I)$ with $I = I(\theta_0)$. We know that $\sqrt n\,(\hat\theta - \theta_0)$ differs from $\frac uI$ by something that tends to 0. So $W$ and $\frac{u^2}I$ differ by something that tends to 0. And $R$ is equal to $\frac{u^2}I$. For $\Lambda$, expand $\ell$ around its peak, where the slope is 0. This gives $\Lambda = -\frac1n\ell''(\tilde\theta) \cdot n(\hat\theta - \theta_0)^2$ for some $\tilde\theta$ in between, and $-\frac1n\ell''(\tilde\theta) \to I$. So all three have the limit of $\frac{u^2}I$, which is the square of a standard normal number.</p>
+    <p>Now let there be $d$ parameters. Choose coordinates in which the information matrix at $\theta_0$ is the identity. Let $h = \sqrt n\,(\theta - \theta_0)$, and let $u$ be the score of all data, divided by $\sqrt n$. It tends to a round cloud in $d$ dimensions. Around the top the landscape is a paraboloid, $2(\ell(\theta) - \ell(\theta_0)) = 2u\T h - \norm h^2 = \norm u^2 - \norm{h - u}^2$, up to something that tends to 0 for bounded $h$. Without a restriction its highest value is $\norm u^2$. Under $H_0$, $h$ has to stay in a subspace $V$ with $d - k$ dimensions. The point of $V$ closest to $u$ is its shadow $u_V$, so the highest value is $\norm{u_V}^2$. The difference of the two is the squared length of the shadow of $u$ on the space perpendicular to $V$. This space has $k$ dimensions.<span class="end"></span></p>
+  </details>
+</div>
+<p>For large samples it makes no difference which one you take. For small ones it does. The likelihood ratio doesn’t depend on how the parameters are written, and it is usually the most reliable. The Wald test only needs the fit of the large model, and it is what programs print next to every coefficient. But for an effect that is very large, it can become small again. The score test only needs the fit of the small model. So you can ask whether another feature would help, without ever fitting the model that contains it.</p>
+
+<figure class="fig" data-figure="three">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Data"><button type="button" data-value="some">14 of 20</button><button type="button" data-value="few">9 of 10</button><button type="button" data-value="many">280 of 400</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A log-likelihood with its peak and a movable hypothesis, and the three distances between them: the height, the way on the ground, and the slope."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> The log-likelihood for the probability of heads. Drag the hypothesis $\theta_0$. The blue line is the difference in height, the green one the way on the ground, and the amber one the slope at $\theta_0$. The dashed curve is the parabola that touches the peak. If the hill were this parabola, all three tests would say the same. With 400 flips it nearly is one.</figcaption>
+</figure>
+
+<h3 data-covers="Chi-square tests of independence and goodness of fit">Counts in boxes</h3>
+<div class="statement">
+  <p><b>Theorem (Pearson, 1900).</b> Let $n$ independent observations fall into $k$ boxes with the probabilities $p_1, \dots, p_k$, and let $N_i$ be the counts. Then<a class="cite" href="#ref-15">[15]</a></p>
+  $$X^2 = \sum_{i=1}^k\frac{(N_i - np_i)^2}{np_i}$$
+  <p>tends to a chi-square distribution with $k - 1$ degrees of freedom.</p>
+</div>
+<p><b>Proof.</b> Let $W$ be the vector with the entries $\frac{N_i - np_i}{\sqrt{np_i}}$. It is a sum of $n$ independent vectors divided by $\sqrt n$. The covariance matrix has the entries $1 - p_i$ on the diagonal and $-\sqrt{p_ip_j}$ elsewhere, so it is $I - vv\T$ with $v = (\sqrt{p_1}, \dots, \sqrt{p_k})$. This is a vector of length 1. So by the central limit theorem $W$ tends to the shadow of a round cloud on the space perpendicular to $v$, which has $k - 1$ dimensions. And $X^2 = \norm W^2$.<span class="end"></span></p>
+<p>One dimension is missing because the counts must add up to $n$. The approximation is good if all $np_i$ are at least about 5. In the same way you can ask whether two properties have anything to do with each other.</p>
+<div class="statement">
+  <p><b>Theorem (test of independence).</b> Let $n$ observations be sorted into a table with $r$ rows and $c$ columns. Let $N_{ij}$ be the counts, and $R_i$ and $C_j$ the sums of the rows and the columns. If the row and the column are independent, then</p>
+  $$X^2 = \sum_{i,j}\frac{(N_{ij} - R_iC_j/n)^2}{R_iC_j/n}$$
+  <p>tends to a chi-square distribution with $(r - 1)(c - 1)$ degrees of freedom.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>Let the rows have the probabilities $a_i$ and the columns $b_j$, and let $u = (\sqrt{a_i})$ and $v = (\sqrt{b_j})$, two vectors of length 1. As before, the matrix $W$ with the entries $\frac{N_{ij} - na_ib_j}{\sqrt{na_ib_j}}$ tends to a matrix $G$, which is a round cloud $Z$ in $rc$ dimensions without its part along $uv\T$. Now $\frac{R_iC_j}n - na_ib_j$ is $b_j(R_i - na_i) + a_i(C_j - nb_j)$ plus $\frac1n(R_i - na_i)(C_j - nb_j)$, and the last term, divided by $\sqrt n$, tends to 0. Divide by $\sqrt{na_ib_j}$, and the first two terms become the entries of $(Wv)v\T$ and $u(u\T W)$. So the matrix with the entries $\frac{N_{ij} - R_iC_j/n}{\sqrt{na_ib_j}}$ has the same limit as $W - Wvv\T - uu\T W$. Since $u\T Wv = 0$, this is $(I - uu\T)\,W\,(I - vv\T)$, and its limit is $(I - uu\T)\,Z\,(I - vv\T)$. This is a shadow of the round cloud. The space on which it falls consists of all matrices $M$ with $u\T M = 0$ and $Mv = 0$, and it has $(r - 1)(c - 1)$ dimensions. In the denominators $R_iC_j/n$ may take the place of $na_ib_j$, because their quotient tends to 1.<span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="guessing">
+  <div class="fig-controls"><button type="button" class="button">Heads</button><button type="button" class="button">Tails</button><button type="button" class="button">Let the computer flip</button><button type="button" class="button">Start again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A row of flips that you have made up, a table that counts what follows what, and the chi-square test for it."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Can you be random? Click heads and tails in any order that looks random to you, at least fifty times. (After the first click, the keys H and T work too.) The table counts how often each side is followed by each side. If the next flip has nothing to do with the last one, all four numbers are nearly proportional. Most people change sides too often, and the test finds out. The computer passes it in 95% of all cases.</figcaption>
+</figure>
+
+<h3 data-covers="Permutation tests under exchangeability">Shuffle the labels</h3>
+<p>Do you need a distribution at all? If the two groups don’t differ, then the labels on the data mean nothing. So shuffle them, and see what happens.</p>
+<div class="statement">
+  <p><b>Theorem (permutation test).</b> Suppose that under $H_0$ the data are <b>exchangeable</b>, that is, any reordering of them has the same distribution. Let $T_0$ be a statistic of your data, and let $T_1, \dots, T_B$ be its values after $B$ independent random reorderings. Then</p>
+  $$p = \frac{1 + (\text{number of } b \ge 1 \text{ with } T_b \ge T_0)}{B + 1}$$
+  <p>satisfies $P(p \le u) \le u$ under $H_0$, for every sample size and every statistic.</p>
+</div>
+<p><b>Proof.</b> Let $\sigma$ be one more random reordering. The data $X$ have the same distribution as $\sigma X$. So $X, \pi_1X, \dots, \pi_BX$ have together the same distribution as $\sigma X, \pi_1\sigma X, \dots, \pi_B\sigma X$, and $\sigma, \pi_1\sigma, \dots, \pi_B\sigma$ are $B + 1$ independent random reorderings. So $T_0$ is one of $B + 1$ values that are all on the same footing, and it is among the $j$ largest with probability at most $\frac{j}{B + 1}$.<span class="end"></span></p>
+<p>There is nothing approximate about this, and you may use any statistic that you like, a difference of medians or the accuracy of a classifier that tries to tell the groups apart. The only assumption is that the labels are arbitrary under $H_0$. If the data come in pairs, only shuffle inside the pairs. And you should count your own data as one of the shuffles. A p-value of exactly 0 is never right (Problem 14).</p>
+
+<figure class="fig" data-figure="shuffle">
+  <div class="fig-controls"><button type="button" class="button">Shuffle once</button><button type="button" class="button">A thousand times</button><button type="button" class="button">The true labels</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two groups of movable points on a line with their averages, and a histogram of the difference of the averages over many shuffles of the labels."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> Two groups of eight. Drag the points. Each shuffle deals out the labels anew and leaves the numbers where they are. The histogram shows the difference of the two averages for all shuffles so far. The line is the difference with the true labels, and the p-value is the share of the shuffles that are at least as far out.</figcaption>
+</figure>
+
+<h3 data-covers="Multiple testing and false discovery rate control">A hundred tests</h3>
+<p>If you do 20 tests and there is nothing to find in any of them, then with probability 64% at least one is significant at 5%. The more you look, the more you find. The simplest cure is that of <b>Bonferroni</b>: with $m$ tests, use the level $\frac\alpha m$ for each. By the union bound, the probability of any false alarm at all is then at most $\alpha$, however the tests depend on each other.</p>
+<p>That is very strict. If you look for a hundred real effects among a thousand candidates, you may not mind a few false ones, as long as they are few compared with the real ones. So let $R$ be the number of rejections and $V$ the number of those that are wrong. The <b>false discovery rate</b> is $\E[V/\max(R, 1)]$.</p>
+<div class="statement">
+  <p><b>Theorem (Benjamini and Hochberg, 1995).</b> Sort the $m$ p-values. Find the largest $k$ for which the $k$-th smallest is at most $\frac{qk}m$, and reject the hypotheses that belong to the $k$ smallest. If the p-values are independent and $m_0$ of the hypotheses are true, the false discovery rate is at most $\frac{m_0}mq$.<a class="cite" href="#ref-16">[16]</a></p>
+</div>
+<p><b>Proof.</b> Let hypothesis $i$ be true. Let $R_i$ be the number of rejections that you would have if $p_i$ were replaced by 0. Then $R \le R_i$. If $p_i \le \frac{q}mR_i$, then putting $p_i$ back doesn’t change how many p-values lie below $\frac qmR_i$. So $R = R_i$, and $i$ is rejected. If, on the other hand, $i$ is rejected, then $p_i \le \frac qmR \le \frac qmR_i$. So the contribution of $i$ to $\frac VR$ is $\frac{1}{R_i}$ if $p_i \le \frac qmR_i$, and 0 otherwise. Now $R_i$ depends only on the other p-values. Given those, the average is at most $\frac1{R_i} \cdot \frac qmR_i = \frac qm$. Add this up over the $m_0$ true hypotheses.<span class="end"></span></p>
+<p>Take 1,000 tests with 100 real effects that lie three standard errors away from 0. Without a correction, you also get 45 false alarms. Bonferroni avoids them all, but finds only 15 of the 100. Benjamini and Hochberg’s method with $q = 10\%$ finds 62, and 9% of what it reports is wrong. The result still holds if the p-values depend on each other in a positive way.<a class="cite" href="#ref-17">[17]</a></p>
+<p>No correction helps if you don’t count honestly. The settings that you have tried and not mentioned, the metrics that didn’t look good, the datasets that were left out: all of these are tests.</p>
+
+<figure class="fig" data-figure="discover">
+  <div class="fig-controls"><label class="slider"><span>Real effects</span> <input type="range" min="0" max="60" value="20"> <output></output></label><label class="slider"><span>Their size</span> <input type="range" min="10" max="50" value="30"> <output></output></label><label class="slider"><span>Rate $q$</span> <input type="range" min="1" max="40" value="10"> <output></output></label><button type="button" class="button">Other data</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two hundred sorted p-values, those of real effects in another colour, with the line of Benjamini and Hochberg, the limit of Bonferroni, and the level of five percent."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> The smallest of 200 p-values, sorted. Amber ones belong to real effects, blue ones to nothing. The slanted line is $\frac{qk}m$. Everything up to the last point below it is reported. The two flat lines are the limits without a correction and with that of Bonferroni.</figcaption>
+</figure>
+
+<h3 data-covers="Analysis of variance and the F-test">More than two groups</h3>
+<p>Do five optimisers differ at all? You could compare every pair, but these are ten tests. One test for the whole question compares the scatter between the groups with the scatter inside them.</p>
+<div class="statement">
+  <p><b>Theorem (analysis of variance).</b> Let $X_{ij}$, the $j$-th value in group $i$, be independent and $N(\mu_i, \sigma^2)$, with $k$ groups of the sizes $n_i$ and $n$ values altogether. Let $\bar X_i$ be the averages of the groups and $\bar X$ that of all values. Then</p>
+  $$\sum_{i,j}(X_{ij} - \bar X)^2 = \underbrace{\sum_in_i(\bar X_i - \bar X)^2}_{\text{between}} + \underbrace{\sum_{i,j}(X_{ij} - \bar X_i)^2}_{\text{within}}.$$
+  <p>If all $\mu_i$ are equal, then $F = \dfrac{\text{between}/(k - 1)}{\text{within}/(n - k)}$ has an F distribution with $k - 1$ and $n - k$ degrees of freedom.</p>
+</div>
+<p><b>Proof.</b> Cut $\R^n$ into three pieces that are perpendicular to each other: the constant vectors, with 1 dimension; the vectors that are constant on every group and have the average 0, with $k - 1$; and the vectors that have the average 0 in every group, with $n - k$. The shadows of the data on them have the entries $\bar X$, $\bar X_i - \bar X$ and $X_{ij} - \bar X_i$. The first claim is the theorem of Pythagoras. If all means are equal, then the last two shadows are those of a round cloud with radius $\sigma$. So they are independent, and their squared lengths are $\sigma^2$ times chi-square variables.<span class="end"></span></p>
+<p>For two groups, $F$ is the square of the statistic of the two-sample t-test. If $F$ is large, you know that something differs, but not what. The first equation is useful even without a test. It tells you which part of the variation in your results is due to the data split, to the seed, or to the thing that you wanted to measure.<a class="cite" href="#ref-18">[18]</a></p>
+
+<figure class="fig" data-figure="anova">
+  <div class="fig-controls"><button type="button" class="button">No difference</button><button type="button" class="button">Other data</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four groups of points with movable averages, the scatter between and within the groups as squares, and the F distribution with the observed value."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> Four groups of six values. Drag their averages up and down. The amber lines show how far each group is from the common average, and the blue ones how far each value is from its group. Below is the distribution that $F$ has if there is no difference, with your value.</figcaption>
+</figure>
+<h2 id="regression">Regression</h2>
+<p>How does $y$ depend on $x$? Nearly every table of results in science is an answer to this question, and nearly all of them come from the same few lines of linear algebra.</p>
+
+<h3 data-covers="Frequentist linear regression and the Gauss–Markov theorem">Least squares, with error bars</h3>
+<p>The model is $y = X\beta + \varepsilon$. The matrix $X$ has $n$ rows, one for each observation, and $p$ independent columns, one for each feature. (A column of ones gives the constant term.) The errors $\varepsilon$ have the mean 0, the same variance $\sigma^2$, and are uncorrelated. The least squares estimate is $\hat\beta = (X\T X)^{-1}X\T y$. The prediction $\hat y = X\hat\beta = Hy$ is the shadow of $y$ on the space of the columns, where $H = X(X\T X)^{-1}X\T$.</p>
+<div class="statement">
+  <p><b>Theorem (Gauss and Markov).</b> $\hat\beta$ is unbiased, with the covariance matrix $\sigma^2(X\T X)^{-1}$. Let $\tilde\beta$ be any other estimator that is linear in $y$ and unbiased. Then for every vector $a$, $\Var(a\T\hat\beta) \le \Var(a\T\tilde\beta)$.</p>
+</div>
+<p><b>Proof.</b> Since $\hat\beta = \beta + (X\T X)^{-1}X\T\varepsilon$, it has the mean $\beta$ and the covariance $(X\T X)^{-1}X\T \cdot \sigma^2I \cdot X(X\T X)^{-1}$. Now let $\tilde\beta = Cy$. It is unbiased for every $\beta$ only if $CX = I$. Write $C = (X\T X)^{-1}X\T + D$. Then $DX = 0$. So in $CC\T$ the mixed terms vanish, and $CC\T = (X\T X)^{-1} + DD\T$. The covariance of $\tilde\beta$ is $\sigma^2$ times this, and $a\T DD\T a \ge 0$.<span class="end"></span></p>
+<p>No bell is needed for this. If the errors are normal, you get the complete sampling distribution, once again by cutting the round cloud.</p>
+<div class="statement">
+  <p><b>Theorem (regression with normal errors).</b> Let the errors also be normal, and let $\hat\sigma^2 = \frac{1}{n - p}\norm{y - \hat y}^2$.</p>
+  <ol>
+    <li>$\hat\beta$ is $N(\beta, \sigma^2(X\T X)^{-1})$, and it is independent of $\hat\sigma^2$. $(n - p)\,\hat\sigma^2/\sigma^2$ is chi-square with $n - p$ degrees of freedom.</li>
+    <li>Let $s_j = \hat\sigma\sqrt{(X\T X)^{-1}_{jj}}$ be the standard error of $\hat\beta_j$. Then $(\hat\beta_j - \beta_j)/s_j$ has Student’s t distribution with $n - p$ degrees of freedom.</li>
+    <li>Leave out $q$ of the columns, and let $\text{RSS}_0$ and $\text{RSS}$ be the sums of the squared residuals without and with them. If their coefficients are all 0, then $F = \dfrac{(\text{RSS}_0 - \text{RSS})/q}{\text{RSS}/(n - p)}$ has an F distribution with $q$ and $n - p$ degrees of freedom.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> Cut $\R^n$ into the space of the columns, with $p$ dimensions, and what is perpendicular to it, with $n - p$. $\hat\beta$ depends only on the shadow of $\varepsilon$ on the first, and $y - \hat y$ is the shadow of $\varepsilon$ on the second. That is 1, and 2 follows from it. For 3, cut the first space once more, into the space of the columns that are kept, with $p - q$ dimensions, and the rest, with $q$. If the $q$ coefficients are 0, then $\text{RSS}_0 - \text{RSS}$ is the squared length of the shadow of $\varepsilon$ on this rest.<span class="end"></span></p>
+<p>The two-sample t-test and the analysis of variance are special cases. Their columns consist of zeros and ones. What do the numbers mean? $\hat\beta_j$ says by how much $y$ changes if $x_j$ grows by 1 and all other features stay the same. If $x_j$ hardly ever changes while the others stay the same, the data can’t say much about it. One can see this in a formula. The variance of $\hat\beta_j$ is $\sigma^2$ divided by the squared length of that part of column $j$ that is perpendicular to all other columns. If two features are nearly the same, this part is tiny, and both of them get huge error bars, although their sum may be known very well.</p>
+<p>And the share of the variance that is explained, $R^2 = 1 - \frac{\text{RSS}}{\sum(y_i - \bar y)^2}$, never falls when you add a column. With 50 columns of pure noise and 100 observations it is 0.5 on average (Problem 21).</p>
+
+<h3 data-covers="Regression diagnostics, leverage and influential observations">One point can pull the line</h3>
+<p>Which observations decide where the line goes? The diagonal of $H$ tells you. The number $h_i = H_{ii}$ is called the <b>leverage</b> of observation $i$.</p>
+<div class="statement">
+  <p><b>Theorem (leverage).</b> Let $e_i = y_i - \hat y_i$ be the residuals.</p>
+  <ol>
+    <li>If $y_i$ changes by 1, then $\hat y_i$ changes by $h_i$. All $h_i$ lie between 0 and 1, and they add up to $p$.</li>
+    <li>The variance of $e_i$ is $\sigma^2(1 - h_i)$.</li>
+    <li>Fit the model once more without observation $i$. This model misses $y_i$ by $\dfrac{e_i}{1 - h_i}$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> The first claim in 1 is $\hat y = Hy$. Since $H = H\T = H^2$, $h_i = \sum_jH_{ij}^2 \ge h_i^2$, so $0 \le h_i \le 1$. The sum is the trace of $H$, and the trace of $(X\T X)^{-1}X\T X$ is $p$. For 2, $e = (I - H)\varepsilon$ has the covariance matrix $\sigma^2(I - H)$. For 3, let $\hat y_{(i)}$ be the prediction of the model without observation $i$. If you put observation $i$ back, but with the value $\hat y_{(i)}$, it lies exactly on this model, so the fit doesn’t change. Compare this with the original data: only $y_i$ is different. By 1, $\hat y_{(i)} - \hat y_i = h_i(\hat y_{(i)} - y_i)$. Solve for $y_i - \hat y_{(i)}$.<span class="end"></span></p>
+<p>The third part is a gift. You can compute how well the model predicts each point that it hasn’t seen, and you only have to fit it once (Problem 23). For a straight line, $h_i = \frac1n + \frac{(x_i - \bar x)^2}{\sum_j(x_j - \bar x)^2}$. So points far out in $x$ have the power. Whether they use it depends on $y$. The influence of a point is its leverage times its surprise. <b>Cook’s distance</b> puts the two together: $D_i = \frac{e_i^2}{p\,\hat\sigma^2} \cdot \frac{h_i}{(1 - h_i)^2}$, which measures how far all predictions move if you leave out the point.<a class="cite" href="#ref-19">[19]</a></p>
+<p>Always look at a picture of the residuals. A numerical summary can’t show you that a straight line is the wrong model. Anscombe has made up four data sets with the same averages, the same variances, the same line and the same $R^2$. One is a cloud, one a curve, one a line with an outlier, and in the last one a single point decides everything.<a class="cite" href="#ref-20">[20]</a></p>
+
+<figure class="fig" data-figure="pull">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Data"><button type="button" data-value="own">Cloud</button><button type="button" data-value="a2">Curve</button><button type="button" data-value="a3">Outlier</button><button type="button" data-value="a4">Lever</button></div><button type="button" class="button">Leave out the marked one</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Eleven movable points with the least squares line, the line without the marked point, and the leverage and influence of every point as bars."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> Eleven points and the least squares line. Drag them. The dashed line is the fit without the point that you touched last. The bars show the leverage and Cook’s distance of every point. Take the point on the far right and move it up and down, then do the same with one in the middle. The last three data sets are Anscombe’s, and they all have the same line.</figcaption>
+</figure>
+
+<h3 data-covers="Heteroscedasticity and robust standard errors">When the noise isn’t even</h3>
+<p>The formulas for the error bars assume that every observation has the same variance. Often that is wrong. Large values scatter more than small ones, and long texts have less noise in their average loss than short ones. This is called <b>heteroscedasticity</b>.</p>
+<div class="statement">
+  <p><b>Theorem (robust standard errors).</b> Let the errors be independent with mean 0, but with different variances $\sigma_i^2$, and let $G = (X\T X)^{-1}$.</p>
+  <ol>
+    <li>$\hat\beta$ is still unbiased, and its covariance matrix is $G\,\big(\sum_i\sigma_i^2x_ix_i\T\big)\,G$, where $x_i\T$ are the rows of $X$.</li>
+    <li>Let $\frac1nX\T X$ tend to an invertible matrix, and let the $x_i$ and the fourth moments of the errors be bounded. Then in this formula you may put $e_i^2$ in place of $\sigma_i^2$: $n$ times the difference tends to 0 in probability.<a class="cite" href="#ref-21">[21]</a></li>
+    <li>If you know the $\sigma_i^2$, then least squares with the weights $1/\sigma_i^2$ is the best linear unbiased estimator.</li>
+  </ol>
+  <details>
+    <summary>Proof</summary>
+    <p>For 1, $\hat\beta - \beta = GX\T\varepsilon$, and the covariance matrix of $X\T\varepsilon$ is $\sum_i\sigma_i^2x_ix_i\T$. For 3, divide row $i$ of $X$ and $y_i$ by $\sigma_i$. Then all errors have the variance 1, and the theorem of Gauss and Markov applies.</p>
+    <p>For 2, note that $nG$ tends to a matrix. So it is enough to show that $\frac1n\sum_i(e_i^2 - \sigma_i^2)\,x_ix_i\T \to 0$. First, $\frac1n\sum_i(\varepsilon_i^2 - \sigma_i^2)\,x_ix_i\T$ has the mean 0, and the variance of each entry is at most a constant divided by $n$. So it tends to 0 by Chebyshev. Second, $e_i = \varepsilon_i - x_i\T(\hat\beta - \beta)$. So $e_i^2 - \varepsilon_i^2$ is at most $2|\varepsilon_i|\,\norm{x_i}\,\norm{\hat\beta - \beta} + \norm{x_i}^2\norm{\hat\beta - \beta}^2$ in size. The average of this tends to 0, because $\hat\beta - \beta \to 0$ in probability, and everything else stays bounded on average.<span class="end"></span></p>
+  </details>
+</div>
+<p>The estimate in part 2 is called the <b>sandwich</b>, for obvious reasons. It costs nothing, and it is right whether the noise is even or not, if $n$ isn’t small. In the figure below, the usual 95% interval for the slope contains the truth in only 86% of all cases, and the robust one in 94%. (With $\frac{e_i}{1 - h_i}$ in place of $e_i$ it is 95%.)</p>
+<p>The same idea helps if observations belong together. Ten questions about the same text have errors that depend on each other. Then add up $x_ie_i$ within each text first, to a vector $u_g$, and take $\sum_gu_gu_g\T$ as the filling of the sandwich. These are <b>clustered</b> standard errors. On three popular benchmarks they turned out to be 1.1, 1.9 and 3 times as large as the naive ones.<a class="cite" href="#ref-22">[22]</a></p>
+
+<figure class="fig" data-figure="fan">
+  <div class="fig-controls"><label class="slider"><span>Unevenness</span> <input type="range" min="0" max="100" value="80"> <output></output></label><button type="button" class="button">Other data</button><button type="button" class="button">A thousand times</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A regression with noise that is larger at the edges, its residuals, and how far the slope scatters over many repetitions, compared with the two kinds of standard errors."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> The noise is small in the middle and large at the edges, where the points have the most leverage. Below you see how the slope really scatters if you repeat the experiment, with the bell that the usual formula promises, and with the bell of the robust one. If the noise is even, the two are the same.</figcaption>
+</figure>
+
+<h3 data-covers="Generalised linear models and link functions">Beyond the bell</h3>
+<p>What if $y$ is a yes or no, or a count? A straight line would predict probabilities above 1 and negative counts. The cure is simple. Let the line predict the natural parameter.</p>
+<div class="statement">
+  <p><b>Definition (generalised linear model).</b> The $y_i$ are independent and belong to an exponential family with $T(y) = y$. Their means $\mu_i$ satisfy $g(\mu_i) = x_i\T\beta$ for a function $g$, which is called the <b>link</b>. If $g(\mu)$ is the natural parameter, the link is called canonical.</p>
+</div>
+<p>For normal data the canonical link is $g(\mu) = \mu$, and you have linear regression. For yes or no it is the log odds. So $\mu = \sigma(x\T\beta)$ with the sigmoid, and this is <b>logistic regression</b>. For counts it is the logarithm, so $\mu = e^{x\T\beta}$, and this is <b>Poisson regression</b>. For several classes it is softmax. So the last layer of a classifier is a generalised linear model, with features that have been learned.</p>
+<div class="statement">
+  <p><b>Theorem.</b> With the canonical link, let $\mu$ be the vector of the means and $W$ the diagonal matrix with the variances of the $y_i$. Then</p>
+  $$\nabla\ell(\beta) = X\T(y - \mu) \qquad \nabla^2\ell(\beta) = -X\T WX.$$
+  <p>So $\ell$ is concave. For many data the covariance matrix of $\hat\beta$ is nearly $(X\T WX)^{-1}$. And one step of Newton’s method is a weighted least squares problem, with the weights $W$ and the targets $X\beta + W^{-1}(y - \mu)$.</p>
+</div>
+<p><b>Proof.</b> $\ell(\beta) = \sum_i\big(y_i\,x_i\T\beta - A(x_i\T\beta)\big)$ up to a constant. The derivatives of $A$ are the mean and the variance, and the chain rule brings in the $x_i$. The Hessian doesn’t contain $y$, so the information is $X\T WX$. Newton’s step is $\beta + (X\T WX)^{-1}X\T(y - \mu)$. Write $\beta$ as $(X\T WX)^{-1}X\T WX\beta$, and you have the solution of the weighted problem.<span class="end"></span></p>
+<p>At the peak $X\T(y - \mu) = 0$. The residuals are perpendicular to every feature, as in least squares. With a constant term this says that the predicted probabilities add up to the number of successes. So logistic regression is calibrated on average on its training data. The coefficients act on another scale, though. If $x_j$ grows by 1, the odds are multiplied by $e^{\beta_j}$, and in a Poisson regression the rate is.</p>
+<p>To compare two models where one contains the other, take twice the difference of their log-likelihoods, and use the theorem of Wilks. It plays the part of the F-test.</p>
+
+<figure class="fig" data-figure="logit">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Kind of data"><button type="button" data-value="yes">Yes or no</button><button type="button" data-value="count">Counts</button></div><button type="button" class="button">One Newton step</button><button type="button" class="button">To the peak</button><button type="button" class="button">Start again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Data that are yes or no, or counts, with the curve of a generalised linear model, and the landscape of its log-likelihood over intercept and slope with the steps of Newton’s method."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 20.</b> On the left are the data and the present curve. Click a point to change its answer, or drag it. On the right is the log-likelihood for every intercept and slope, a hill with a single peak. You can also drag the point there and start Newton’s method from another place. It needs only a few steps, although the first one may go too far. If you sort the answers so that all “no” lie left of all “yes”, the peak runs away to infinity (Problem 16).</figcaption>
+</figure>
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="estimation">
+    <summary>What is a sampling distribution, and what is a standard error?</summary>
+    <p>The distribution of an estimator over all samples that you could have had, and the standard deviation of this distribution.</p>
+  </details>
+  <details data-about="estimation">
+    <summary>What happens if you cut a round normal cloud along perpendicular directions?</summary>
+    <p>The pieces are independent, and their squared lengths are chi-square, with as many degrees of freedom as they have dimensions. The t-test, the F-test and regression follow from this.</p>
+  </details>
+  <details data-about="estimation">
+    <summary>What does it mean that a model is not identifiable? Give an example.</summary>
+    <p>Different parameters give the same distribution, so no amount of data can tell them apart. For example $a$ and $b$ in $y = abx$, or the single weights of a neural network.</p>
+  </details>
+  <details data-about="estimation">
+    <summary>What is the difference between a likelihood and a probability?</summary>
+    <p>It is the same formula. As a function of the data it is a probability, and as a function of the parameter, for fixed data, it is a likelihood. It doesn’t add up to 1 over the parameters, and only ratios mean something.</p>
+  </details>
+  <details data-about="estimation">
+    <summary>Which loss belongs to which noise?</summary>
+    <p>Least squares to normal errors, the absolute error to errors with the density $\frac{1}{2b}e^{-|x|/b}$, and the cross-entropy to classes. Each is minus a log-likelihood.</p>
+  </details>
+  <details data-about="estimation">
+    <summary>Split the mean squared error of an estimator.</summary>
+    <p>The square of the bias plus the variance. A little bias can be worth it, if it buys a lot of variance.</p>
+  </details>
+  <details data-about="likelihood-theory">
+    <summary>When is a statistic sufficient, and how do you see it?</summary>
+    <p>If the data, given the statistic, no longer depend on the parameter. You see it from the likelihood: it is $g_\theta(T(x))\,h(x)$.</p>
+  </details>
+  <details data-about="likelihood-theory">
+    <summary>What do the first two derivatives of $A(\eta)$ give you in an exponential family? What does the maximum likelihood estimate do?</summary>
+    <p>The mean and the covariance of $T(X)$. The estimate makes the model’s average of $T$ equal to the average in the data.</p>
+  </details>
+  <details data-about="likelihood-theory">
+    <summary>Give three meanings of the Fisher information.</summary>
+    <p>The variance of the score, the average curvature of the log-likelihood at the truth, and twice the Kullback–Leibler divergence of a small step, divided by the square of the step.</p>
+  </details>
+  <details data-about="likelihood-theory">
+    <summary>State the Cramér–Rao bound. Who reaches it?</summary>
+    <p>An unbiased estimator has at least the variance $\frac{1}{nI(\theta)}$. The maximum likelihood estimate reaches it for large $n$, in a regular model.</p>
+  </details>
+  <details data-about="likelihood-theory">
+    <summary>How do you get the standard error of $g(\hat\theta)$?</summary>
+    <p>Multiply that of $\hat\theta$ by $|g'(\hat\theta)|$. This is the delta method.</p>
+  </details>
+  <details data-about="intervals">
+    <summary>What does “95% confidence” mean?</summary>
+    <p>The method produces an interval that contains the true value in 95% of all repetitions. It says nothing about the probability of the interval that you have.</p>
+  </details>
+  <details data-about="intervals">
+    <summary>What is wrong with $\hat p \pm 1.96\sqrt{\hat p(1 - \hat p)/n}$, and what is better?</summary>
+    <p>It uses the standard error at the estimate and not at the truth. Close to 0 and 1 it contains the truth far too rarely, and for 50 out of 50 it has the width 0. Wilson’s interval keeps every $p$ that the data don’t contradict.</p>
+  </details>
+  <details data-about="intervals">
+    <summary>How does the bootstrap work, and when does it fail?</summary>
+    <p>Draw samples from your sample, with replacement, and look at how the statistic scatters. It fails for extremes, for very small samples, and if you draw single observations although they come in groups.</p>
+  </details>
+  <details data-about="testing">
+    <summary>What is a p-value? Name something that it is not.</summary>
+    <p>The probability of a result at least as extreme as yours, if the null hypothesis is true. It is not the probability that the null hypothesis is true, and it says nothing about the size of the effect.</p>
+  </details>
+  <details data-about="testing">
+    <summary>How many observations per group do you need to find a difference $\delta$?</summary>
+    <p>About $16\,\sigma^2/\delta^2$, for a level of 5% and a power of 80%.</p>
+  </details>
+  <details data-about="testing">
+    <summary>Why should you compare two models in pairs?</summary>
+    <p>With the same seeds or questions, the noise that both share disappears from the difference. Its variance is $2\sigma^2(1 - \rho)$.</p>
+  </details>
+  <details data-about="testing">
+    <summary>What does the lemma of Neyman and Pearson say?</summary>
+    <p>Between two given distributions, no test is more powerful than the one that rejects if the likelihood ratio is above a threshold.</p>
+  </details>
+  <details data-about="testing">
+    <summary>Which three tests measure the hill, and how?</summary>
+    <p>The likelihood ratio test takes the height, the Wald test the way on the ground, and the score test the slope at the hypothesis. For large samples all three are chi-square, and they agree.</p>
+  </details>
+  <details data-about="testing">
+    <summary>What does a permutation test assume?</summary>
+    <p>Only that the labels are arbitrary if the null hypothesis is true. It is exact for every sample size and every statistic.</p>
+  </details>
+  <details data-about="testing">
+    <summary>What is the false discovery rate, and how do you control it?</summary>
+    <p>The average share of false ones among all reported effects. Sort the p-values, and report everything up to the last one with $p_{(k)} \le \frac{qk}m$.</p>
+  </details>
+  <details data-about="regression">
+    <summary>What does the theorem of Gauss and Markov say, and what not?</summary>
+    <p>Least squares has the smallest variance among all linear unbiased estimators, if the errors are uncorrelated and have the same variance. A biased one, like ridge regression, can be better.</p>
+  </details>
+  <details data-about="regression">
+    <summary>What is leverage? How large is the error for a point that was left out?</summary>
+    <p>$h_i$ says how much the prediction for a point follows its own $y_i$. Without the point, the model misses it by $\frac{e_i}{1 - h_i}$.</p>
+  </details>
+  <details data-about="regression">
+    <summary>The noise has a different variance for each observation. What is still right, and what do you have to change?</summary>
+    <p>The estimates are still unbiased. The usual standard errors are wrong. Use the sandwich, $G\,(\sum e_i^2x_ix_i\T)\,G$, or weights if you know the variances.</p>
+  </details>
+  <details data-about="regression">
+    <summary>What is a generalised linear model? What is its gradient?</summary>
+    <p>A line that predicts the natural parameter of an exponential family. The gradient of the log-likelihood is $X\T(y - \mu)$, observed minus expected, collected by the features.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Work with paper first, and with a computer where the problem asks for it. The ones marked “in practice” come from situations you can run into.</p>
+
+<h3>Easy</h3>
+<p>You can do these in your head, or nearly.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>A 95% interval goes from 78.1 to 84.3. So the true value lies between these numbers with probability 95%.</li>
+    <li>$p = 0.03$ means that the null hypothesis is true with probability 3%.</li>
+    <li>If the 95% intervals of two results overlap, the difference is not significant at 5%.</li>
+    <li>With twice as many data, the interval is half as long.</li>
+    <li>If you test the same true null hypothesis again and again with new data, the p-values accumulate at large values.</li>
+    <li>The maximum likelihood estimate of $\sigma^2$ is unbiased.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>False. The method is right in 95% of all cases. This one interval is right or wrong.</li>
+      <li>False. It is computed under the assumption that the hypothesis is true.</li>
+      <li>False. See Problem 3.</li>
+      <li>False. It is shorter by a factor $\sqrt2$. For half the length you need four times the data.</li>
+      <li>False. They are spread evenly, and one in twenty is below 0.05.</li>
+      <li>False. For normal data its mean is $\frac{n-1}n\sigma^2$.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. How large is the competitor? <span>in practice</span></h4>
+  <p>A shop numbers its orders from 1 each month. You have 14 of its receipts from last month, and the largest number is 8,412.</p>
+  <ol>
+    <li>Estimate the number of orders.</li>
+    <li>Give an upper limit with 95% confidence.</li>
+    <li>What would you do if the numbering didn’t start at 1?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $m + \frac mn - 1 = 8{,}412 + 601 - 1 = 9{,}012$.</p>
+    <p><b>b.</b> If there were $N$ orders, the largest of 14 would be at most $m$ with probability $(\frac mN)^{14}$, or nearly so. This is below 5% if $N > m/0.05^{1/14} = 10{,}419$. So with 95% confidence there were at most about 10,400 orders.</p>
+    <p><b>c.</b> Use the gap between the smallest and the largest number as well. The $n$ numbers leave $n + 1$ gaps of equal average length, and the range covers $n - 1$ of them. So multiply the range by $\frac{n+1}{n-1}$ and subtract 1.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Two error bars <span>in practice</span></h4>
+  <p>A paper reports an accuracy of 82.1 ± 1.2 for an old model and 83.5 ± 1.1 for a new one. The numbers after ± are standard errors, and the two were measured independently.</p>
+  <ol>
+    <li>Is the difference significant?</li>
+    <li>A reviewer says: “As long as the 95% intervals overlap, there is no significant difference.” Is this a good rule?</li>
+    <li>What if both models were tested on the same questions?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The standard error of the difference is $\sqrt{1.2^2 + 1.1^2} = 1.63$. So the difference is $1.4 \pm 1.63$, which is 0.86 standard errors, and $p = 0.39$. No.</p>
+    <p><b>b.</b> It is too strict. For equal standard errors $s$, the intervals stop overlapping at a difference of $2 \cdot 1.96\,s = 3.9\,s$. But the difference is significant from $1.96\sqrt2\,s = 2.8\,s$ on. In between, the intervals overlap and the difference is significant.</p>
+    <p><b>c.</b> Then the two errors are correlated, and the standard error of the difference is smaller. The two numbers in the paper aren’t enough to compute it. You need the results for each question (Problem 10).</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. A hill by hand</h4>
+  <p>The waiting times $x_1, \dots, x_n$ are exponential with an unknown rate $\lambda$.</p>
+  <ol>
+    <li>Find the maximum likelihood estimate of $\lambda$.</li>
+    <li>Find the Fisher information and the standard error of $\hat\lambda$.</li>
+    <li>What are the estimates of the mean, of the median, and of the probability to wait longer than $t$?</li>
+    <li>Is $\hat\lambda$ on average too large or too small?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\ell(\lambda) = n\log\lambda - \lambda\sum x_i$. The slope $\frac n\lambda - \sum x_i$ is 0 at $\hat\lambda = 1/\bar x$.</p>
+    <p><b>b.</b> The second derivative for one observation is $-\frac{1}{\lambda^2}$, so $I = \frac{1}{\lambda^2}$, and the standard error is $\hat\lambda/\sqrt n$. The relative error is $\frac{1}{\sqrt n}$, whatever the rate is.</p>
+    <p><b>c.</b> Put $\hat\lambda$ into the formulas: $\bar x$, $\bar x\log2$ and $e^{-t/\bar x}$.</p>
+    <p><b>d.</b> Too large, by Jensen: $\E[1/\bar X] > 1/\E[\bar X] = \lambda$. With the gamma distribution of the sum, the mean is exactly $\frac{n}{n-1}\lambda$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. How many seeds? <span>in practice</span></h4>
+  <p>The score of a model varies from seed to seed with a standard deviation of 0.5 points. You hope that your change brings 0.3 points.</p>
+  <ol>
+    <li>How many seeds do you need for each model, for a power of 80% at a level of 5%?</li>
+    <li>If both models use the same seeds and the same order of the data, their scores have the correlation 0.9. How many seeds now?</li>
+    <li>Someone proposes three seeds for each model, without pairs. What is the power?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $16 \cdot (0.5/0.3)^2 = 45$ for each model.</p>
+    <p><b>b.</b> The differences have the variance $2 \cdot 0.25 \cdot 0.1 = 0.05$. A one-sample test needs $(1.96 + 0.84)^2 \cdot 0.05/0.3^2 = 4.4$ pairs, if the variance is known. Because it has to be estimated from so few numbers, it takes 7 pairs. That is still a sixth of the work.</p>
+    <p><b>c.</b> 9%. Such an experiment is hardly better than none.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Twenty benchmarks <span>in practice</span></h4>
+  <p>You compare two models on 20 benchmarks.</p>
+  <ol>
+    <li>On one of them the new model is significantly better at 5%. How surprising is that, if the two are equally good everywhere?</li>
+    <li>These are the five smallest p-values: 0.001, 0.004, 0.012, 0.019 and 0.030. The others are above 0.2. What do you report with Bonferroni’s method at 5%, and with that of Benjamini and Hochberg at $q = 10\%$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Not at all. At least one false alarm comes up with probability $1 - 0.95^{20} = 64\%$.</p>
+    <p><b>b.</b> Bonferroni’s limit is 0.0025, so only the first one. For the other method, compare the $k$-th value with $0.005k$. The first four are below 0.005, 0.010, 0.015 and 0.020. The fifth is above 0.025, and all others are above their limits too. So report four, and expect that at most about 10% of such reports are wrong.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. The lady and the tea</h4>
+  <p>A lady claims that she can taste whether the milk or the tea was poured first. Fisher gives her eight cups in random order, four of each kind, and she knows that. She has to pick the four with milk first.<a class="cite" href="#ref-23">[23]</a></p>
+  <ol>
+    <li>She gets all of them right. What is the p-value?</li>
+    <li>What would it be if she had got three of the four right?</li>
+    <li>What is the smallest number of cups with which the experiment can be significant at 5% at all?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> If she only guesses, all $\binom84 = 70$ choices are equally likely. So $p = \frac1{70} = 1.4\%$. This is a permutation test. No distribution was assumed, only the random order that Fisher made himself.</p>
+    <p><b>b.</b> $4 \cdot 4 = 16$ choices have three right and one has four. So $p = \frac{17}{70} = 24\%$.</p>
+    <p><b>c.</b> With four cups $p$ can’t be smaller than $\frac16$. With six cups the smallest value is $\frac{1}{20} = 5\%$, which is just enough. An experiment can be too small to prove anything, whatever comes out.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. Which test?</h4>
+  <ol>
+    <li>Two models have answered the same 500 questions, right or wrong.</li>
+    <li>Five optimisers, four seeds each. Do they differ?</li>
+    <li>Is a random number generator for the digits 0 to 9 fair?</li>
+    <li>Does the kind of failure depend on the hardware?</li>
+    <li>Two groups of seven response times, with a few very large values.</li>
+    <li>Do three more features improve a logistic regression?</li>
+    <li>Is the average response time below 200 milliseconds?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>A paired test. Only the questions count on which the two differ (Problem 10).</li>
+      <li>Analysis of variance.</li>
+      <li>Chi-square for goodness of fit, with 9 degrees of freedom. (Better look at pairs of digits as well.)</li>
+      <li>Chi-square for independence.</li>
+      <li>A permutation test, for example with the difference of the medians.</li>
+      <li>A likelihood ratio test with 3 degrees of freedom.</li>
+      <li>A one-sample t-test, one-sided. Or better an interval.</li>
+    </ol>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>A few lines each, and one real idea.</p>
+
+<div class="problem">
+  <h4>9. A small benchmark <span>in practice</span></h4>
+  <p>A model solves 18 of 20 hard problems.</p>
+  <ol>
+    <li>Give the Wald interval and Wilson’s interval for its true success rate.</li>
+    <li>Another model solves 14 of 20 other problems. Is it worse?</li>
+    <li>How many problems would you need to know the rate up to ±2 points?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Wald gives $0.9 \pm 0.131$, from 77% to 103%. Wilson gives 70% to 97%. The first one is impossible at the top, and too optimistic at the bottom.</p>
+    <p><b>b.</b> You can’t tell. Under the hypothesis of a common rate of 0.8, the difference of 0.2 has the standard error $\sqrt{0.8 \cdot 0.2 \cdot \frac2{20}} = 0.126$. That is 1.6 standard errors, and $p = 0.11$.</p>
+    <p><b>c.</b> $1.96^2 \cdot 0.09/0.02^2 \approx 860$. Benchmarks with a few dozen problems can tell a good model from a bad one, but not two good ones from each other.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. The same questions <span>in practice</span></h4>
+  <p>Two models answer the same 1,000 questions. Both are right on 760 and both wrong on 135. Only A is right on 40, and only B on 65.</p>
+  <ol>
+    <li>Compute a p-value for the difference as if the two had answered different questions.</li>
+    <li>Show that under the hypothesis of equal accuracy, given that 105 questions have different results, the number of those that only B gets right is binomial with $n = 105$ and $p = \frac12$. What is the p-value now?</li>
+    <li>Give a 95% interval for the difference in accuracy.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The accuracies are 80.0% and 82.5%. The standard error of the difference would be $\sqrt{2 \cdot 0.2 \cdot 0.8/1000}$, or 1.8 points. So $z = 1.4$ and $p = 0.16$.</p>
+    <p><b>b.</b> The accuracies are equal exactly if “only A” and “only B” have the same probability. Then, given that one of the two has happened, each has the probability $\frac12$. So $z = \frac{65 - 40}{\sqrt{105}} = 2.44$ and $p = 0.015$. This is <b>McNemar’s test</b>.<a class="cite" href="#ref-24">[24]</a> The questions on which both agree say nothing about the difference. They only made the noise in part a look larger.</p>
+    <p><b>c.</b> The difference for one question is 1, −1 or 0. Its mean is 0.025 and its variance is $\frac{105}{1000} - 0.025^2 = 0.104$. So the interval is $2.5 \pm 1.96 \cdot 100\sqrt{0.104/1000} = 2.5 \pm 2.0$ points.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. When the edge depends on $\theta$</h4>
+  <p>$X_1, \dots, X_n$ are uniform on $[0, \theta]$, and $m$ is the largest.</p>
+  <ol>
+    <li>Find the maximum likelihood estimate.</li>
+    <li>Show that $n(\theta - m)/\theta$ tends in distribution to an exponential variable with mean 1. How fast does the error shrink?</li>
+    <li>Find an interval that contains $\theta$ with probability exactly 95%.</li>
+    <li>Why does the bootstrap fail here? Which condition of the theory is violated?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The likelihood is $\theta^{-n}$ for $\theta \ge m$ and 0 below. It is largest at $\hat\theta = m$.</p>
+    <p><b>b.</b> $P\big(n(\theta - m)/\theta > x\big) = P\big(m < \theta(1 - \frac xn)\big) = (1 - \frac xn)^n \to e^{-x}$. So the error is of the size $\frac\theta n$, much smaller than the usual $\frac1{\sqrt n}$.</p>
+    <p><b>c.</b> $P(m < c\,\theta) = c^n$. For $c = 0.05^{1/n}$ this is 5%. So $\theta$ lies between $m$ and $m/0.05^{1/n}$ with probability 95%.</p>
+    <p><b>d.</b> A bootstrap sample contains $m$ itself with probability $1 - (1 - \frac1n)^n \to 63\%$. So the bootstrap says that the error is exactly 0 in 63% of all cases, while in truth it is never 0. The model isn’t regular. The set of possible data depends on $\theta$, and the hill has no smooth top but a cliff.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Where to measure <span>in practice</span></h4>
+  <p>You want to find the exponent in a scaling law, $L = c\,N^{-a}$. So $\log_{10}L$ is a straight line in $x = \log_{10}N$ with slope $-a$, plus noise with standard deviation $\sigma$. You can afford five training runs.<a class="cite" href="#ref-25">[25]</a></p>
+  <ol>
+    <li>What is the standard error of the slope?</li>
+    <li>Compare five sizes that are spread evenly over one decade with five that are spread evenly over three.</li>
+    <li>Which choice of sizes within three decades makes it as small as possible? Why would you not do that?</li>
+    <li>With five sizes from $x = 0$ to $x = 3$, how uncertain is the prediction for the line at $x = 4$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\sigma/\sqrt{S}$ with $S = \sum_i(x_i - \bar x)^2$.</p>
+    <p><b>b.</b> Over one decade $S = 0.625$ and the error is $1.26\,\sigma$. Over three decades $S$ is nine times larger, and the error is $0.42\,\sigma$. A wide range is worth as much as nine times the number of runs.</p>
+    <p><b>c.</b> All runs at the two ends, three at one and two at the other. This gives $0.30\,\sigma$. But then you can never see whether the line is a line. A run in the middle is the price for being able to notice that you are wrong.</p>
+    <p><b>d.</b> The predicted value is $\bar y + \hat b(x - \bar x)$, and the two parts are uncorrelated. So the variance is $\sigma^2\big(\frac15 + \frac{(4 - 1.5)^2}{5.625}\big) = 1.31\,\sigma^2$, and the standard error is $1.15\,\sigma$. This assumes that the line goes on, and that is the larger risk.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Perplexities <span>in practice</span></h4>
+  <p>A language model is tested on 200 documents. The average loss per token has the mean 3.00 over the documents, and the standard deviation 0.40.</p>
+  <ol>
+    <li>Give a 95% interval for the perplexity.</li>
+    <li>A second model is tested on the same documents. The difference of the two losses has the mean −0.03 and the standard deviation 0.10. How do the perplexities compare?</li>
+    <li>What would you have concluded from the two averages alone?</li>
+    <li>Why shouldn’t you compute the standard error from the 200,000 single tokens?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The loss is $3.00 \pm 1.96 \cdot \frac{0.40}{\sqrt{200}} = 3.00 \pm 0.055$. Put the two ends into $e^x$: the perplexity lies between 19.0 and 21.2. (With the delta method, $20.1 \pm 1.1$, which is nearly the same.)</p>
+    <p><b>b.</b> The quotient of the perplexities is $e^{-0.03} = 0.970$. The difference of the losses has the standard error $\frac{0.10}{\sqrt{200}} = 0.0071$, so the quotient lies between 0.957 and 0.984. The second model is better by 1.6% to 4.3%, and this is significant.</p>
+    <p><b>c.</b> The standard error of the difference would have been about $0.04$. A difference of 0.03 would have looked like nothing.</p>
+    <p><b>d.</b> Tokens of the same document aren’t independent. The model finds some texts easy and others hard, and this part of the noise doesn’t average out within a document.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. A p-value is never 0 <span>in practice</span></h4>
+  <ol>
+    <li>You shuffle the labels 999 times, and no shuffle gives a difference as large as the true one. What do you report?</li>
+    <li>Show that “the share of the shuffles that are at least as large” is not a valid p-value.</li>
+    <li>Two models have been trained with the same five seeds. You test the difference by flipping the signs of the five differences. What is the smallest two-sided p-value that you can get? How many seeds do you need to reach 5%?</li>
+    <li>The true p-value of a permutation test is 0.01. How many shuffles do you need to find it with a relative error of 10%?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $p = \frac{1 + 0}{999 + 1} = 0.001$.</p>
+    <p><b>b.</b> Under the null hypothesis your value is the largest of all $B + 1$ with probability $\frac{1}{B + 1}$. Then the share is 0. But a valid p-value is at most 0 only with probability 0. With many tests this matters. Among a million tests with 999 shuffles each, a thousand would get $p = 0$ by chance.</p>
+    <p><b>c.</b> There are $2^5 = 32$ sign patterns. If all five differences have the same sign, two patterns are as extreme, so $p = \frac1{16}$. With six seeds it is $\frac{2}{64} = 0.031$. A t-test can give a much smaller value for five seeds, as in the text. The price is that you have to believe in the bell.</p>
+    <p><b>d.</b> The standard error is $\sqrt{p(1 - p)/B}$. It should be $0.1p$, so $B = \frac{1 - p}{0.01\,p} \approx 9{,}900$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. A little bias is a good thing</h4>
+  <p>Let the $p$ columns of $X$ be orthonormal, so that $\hat\beta$ has the covariance matrix $\sigma^2I$. Ridge regression with the penalty $\lambda\norm\beta^2$ gives $\hat\beta/(1 + \lambda)$.</p>
+  <ol>
+    <li>Show that its total mean squared error is $\dfrac{\lambda^2\norm\beta^2 + p\sigma^2}{(1 + \lambda)^2}$.</li>
+    <li>Show that for every $\beta$ there is a $\lambda > 0$ with which it is better than least squares.</li>
+    <li>Find the best $\lambda$ and the smallest error. What does it tell you about when to regularise strongly?</li>
+    <li>Does this contradict the theorem of Gauss and Markov?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The bias is $\frac{\beta}{1 + \lambda} - \beta = -\frac{\lambda\beta}{1 + \lambda}$, and the variances add up to $\frac{p\sigma^2}{(1 + \lambda)^2}$.</p>
+    <p><b>b.</b> The derivative at $\lambda = 0$ is $-2p\sigma^2 < 0$. The first bit of shrinking reduces the variance at once, while the squared bias starts with $\lambda^2$.</p>
+    <p><b>c.</b> The derivative is 0 where $\lambda\norm\beta^2 = p\sigma^2$, so $\lambda = \frac{p\sigma^2}{\norm\beta^2}$. The error is then $\frac{\norm\beta^2 \cdot p\sigma^2}{\norm\beta^2 + p\sigma^2}$, smaller than both the error of least squares and the error of saying 0. Regularise strongly if there are many parameters, much noise, and a weak signal.</p>
+    <p><b>d.</b> No. That theorem only compares unbiased estimators. But the best $\lambda$ depends on $\norm\beta$, which you don’t know. Problem 17 shows how to get around this.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. The peak that runs away <span>in practice</span></h4>
+  <p>In a logistic regression there is a vector $b$ with $x_i\T b > 0$ for all $i$ with $y_i = 1$, and $x_i\T b < 0$ for all $i$ with $y_i = 0$. The data are <b>separable</b>.</p>
+  <ol>
+    <li>Show that $\ell(tb)$ grows to 0 for $t \to \infty$, and that there is no maximum likelihood estimate.</li>
+    <li>A program stops after some steps, and reports a coefficient of 25 with a standard error of 4,000. So Wald’s test gives $p \approx 1$. How can a feature that separates the classes perfectly be so insignificant? What should you do?</li>
+    <li>A deep network can separate its training data nearly always. What does this mean for its probabilities?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The probability of the true answer is $\sigma(t|x_i\T b|)$ for every $i$. It tends to 1, so its logarithm grows to 0. For every finite $\beta$ the log-likelihood is below 0, so the supremum is never reached.</p>
+    <p><b>b.</b> Far out, the landscape is flat. The curvature $X\T WX$ is nearly 0, because all variances $\mu(1 - \mu)$ are nearly 0. So the standard error is huge, and the way on the ground, measured in standard errors, is short. The height is not. Compare the log-likelihoods of the models with and without the feature. For a usable estimate, add a small penalty, as in Problem 15.</p>
+    <p><b>c.</b> The loss can always be made smaller by multiplying the logits by a constant. So the network becomes more and more certain, also where it is wrong. This is one reason why modern networks are badly calibrated. A cure is to divide the logits by a single number, the temperature, which is chosen by maximum likelihood on data that were not used for training.<a class="cite" href="#ref-26">[26]</a></p>
+  </details>
+</div>
+<h3>Tough</h3>
+<p>Take your time with these. Several are small versions of results from research papers.</p>
+
+<div class="problem">
+  <h4>17. Better than the obvious estimate</h4>
+  <p>You observe a vector $X$ that is $N(\theta, I)$ in $d \ge 3$ dimensions, so each entry $X_i$ is a measurement of its own $\theta_i$. The obvious estimate of $\theta$ is $X$. James and Stein proposed $\hat\theta = \big(1 - \frac{d - 2}{\norm X^2}\big)X$.<a class="cite" href="#ref-27">[27]</a></p>
+  <ol>
+    <li>Use Stein’s identity (Problem 14 of the last chapter) to show that $\E\Big[\frac{(X - \theta)\T X}{\norm X^2}\Big] = (d - 2)\,\E\Big[\frac{1}{\norm X^2}\Big]$.</li>
+    <li>Show that $\E\norm{\hat\theta - \theta}^2 = d - (d - 2)^2\,\E\big[\frac{1}{\norm X^2}\big]$. So it is better than $X$ for every $\theta$.</li>
+    <li>The entries may be the price of tea, the weight of a star and the height of a neighbour. How can the measurement of one help with the others?</li>
+    <li>You have small samples from fifty hospitals, or scores on fifty small benchmarks. How do you use this?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part a, take $g(x) = x/\norm x^2$. The sum of the derivatives $\pd{g_i}{x_i}$ is $\frac{d}{\norm x^2} - \frac{2\norm x^2}{\norm x^4}$.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Write $X = \theta + Z$. Stein’s identity for each coordinate gives $\E[Z_i\,g_i(\theta + Z)] = \E[\pd{g_i}{x_i}(X)]$. Add up over $i$. The sum of the derivatives is $\frac{d - 2}{\norm x^2}$. (The singularity at 0 does no harm for $d \ge 3$, because $\E[1/\norm X^2]$ is finite.)</p>
+    <p><b>b.</b> $\norm{\hat\theta - \theta}^2 = \norm{X - \theta}^2 - 2(d - 2)\frac{(X - \theta)\T X}{\norm X^2} + \frac{(d - 2)^2}{\norm X^2}$. Take averages. The first term gives $d$, the second one $-2(d - 2)^2\,\E[1/\norm X^2]$, and the third one adds one of these back.</p>
+    <p><b>c.</b> It doesn’t help with any particular one. Only the total error is smaller, for every $\theta$. For a single entry the estimate can be worse. What helps is a geometric fact. $\E\norm X^2 = \norm\theta^2 + d$, so in many dimensions $X$ is nearly always too long, and it pays to shorten it. It is ridge regression with a $\lambda$ that is estimated from the data.</p>
+    <p><b>d.</b> Shrink all averages towards their common mean, the more, the noisier they are compared with the scatter between them. (With an estimated centre, $d - 2$ becomes $d - 3$.) The top of the list is there partly by luck, and the shrunken values predict the next measurement better.<a class="cite" href="#ref-28">[28]</a> This is the beginning of hierarchical models.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. Where Elo ratings come from <span>in practice</span></h4>
+  <p>Every player $i$ has a strength $\theta_i$, and $i$ beats $j$ with probability $\sigma(\theta_i - \theta_j)$, where $\sigma$ is the sigmoid.<a class="cite" href="#ref-29">[29]</a> The players can also be language models that are compared by voters.<a class="cite" href="#ref-30">[30]</a></p>
+  <ol>
+    <li>Show that this is a logistic regression. What is the derivative of the log-likelihood with respect to $\theta_i$?</li>
+    <li>Is the model identifiable?</li>
+    <li>Suppose that the players can be split into two groups such that nobody in the first group has ever lost to somebody in the second. Show that there is no maximum likelihood estimate.</li>
+    <li>The Elo scale is $\frac{400}{\log10}\theta = 173.7\,\theta$. What does a lead of 100 points mean? Two equally good players have played $n$ games against each other. What is the standard error of the difference, for $n = 1{,}000$ and for $n = 10{,}000$?</li>
+    <li>After each game, chess federations add $K \cdot (\text{result} - \text{expected result})$ to a rating. What are they doing?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For each game take the features $x$ with 1 at $i$, −1 at $j$ and 0 elsewhere. Then the log odds are $x\T\theta$. The derivative is $\sum(y - \mu)$ over the games of player $i$: the wins minus the expected wins. At the peak, everybody has won exactly as often as the model expects.</p>
+    <p><b>b.</b> No. If you add the same constant to all $\theta_i$, nothing changes. Only differences mean something, so fix one of them or let the sum be 0.</p>
+    <p><b>c.</b> Raise all strengths in the first group by $t$. Games inside the groups don’t notice. In games between the groups the winner, always from the first group, becomes more likely. So the likelihood grows for ever with $t$. It is Problem 16 again. This happens in practice with a new model that has won all of its few games.</p>
+    <p><b>d.</b> $\sigma(100/173.7) = 64\%$ of the games. The Fisher information about the difference is $n\mu(1 - \mu) = \frac n4$. So the standard error of $\theta_i - \theta_j$ is $\frac{2}{\sqrt n}$, which is $\frac{347}{\sqrt n}$ Elo points: 11 for a thousand games, and 3.5 for ten thousand. A lead of five points on a leaderboard often means nothing.</p>
+    <p><b>e.</b> One step of stochastic gradient ascent on this log-likelihood, with the learning rate $K$. So the ratings never settle. They follow the players, with noise.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. At the edge</h4>
+  <p>You have $n$ independent observations from $N(\theta, 1)$, and you know that $\theta \ge 0$. You want to test $\theta = 0$.</p>
+  <ol>
+    <li>Find $\hat\theta$ and the statistic $\Lambda = 2\big(\ell(\hat\theta) - \ell(0)\big)$.</li>
+    <li>What is the distribution of $\Lambda$ if $\theta = 0$? Why doesn’t the theorem of Wilks apply?</li>
+    <li>Somebody rejects if $\Lambda > 3.84$, as usual for a level of 5%. What is the true level? What is the right threshold?</li>
+    <li>Where do you meet this in practice?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\ell(\theta) = -\frac n2(\bar x - \theta)^2$ plus a constant. So $\hat\theta = \max(0, \bar x)$ and $\Lambda = n\max(0, \bar x)^2$.</p>
+    <p><b>b.</b> $\sqrt n\,\bar x$ is a standard normal $Z$, and $\Lambda = \max(0, Z)^2$. With probability $\frac12$ it is exactly 0, and otherwise it is distributed like $Z^2$. So it is a mixture of a chi-square distribution with 1 degree of freedom and a point at 0, half and half. The proof of Wilks’ theorem needs a hill whose top can lie on every side of $\theta_0$. Here one side is forbidden.<a class="cite" href="#ref-31">[31]</a></p>
+    <p><b>c.</b> $P(\Lambda > 3.84) = P(Z > 1.96) = 2.5\%$. For 5% take $1.645^2 = 2.71$.</p>
+    <p><b>d.</b> Whenever the hypothesis lies at the edge of what is possible. Is there any variation between the groups at all, that is, is a variance 0? Is there a second component in a mixture? In the second case things are worse, because under the hypothesis the place of the second component isn’t even identifiable.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Significant, and exaggerated <span>in practice</span></h4>
+  <p>The true effect is $\delta > 0$. An experiment measures $D$, which is $N(\delta, s^2)$, and the result gets published if $|D| > 1.96\,s$. Let $r = \delta/s$.</p>
+  <ol>
+    <li>Show that $\E[D \mid D > 1.96\,s] = \delta + s\,\dfrac{\varphi(1.96 - r)}{\Phi(r - 1.96)}$.</li>
+    <li>Ignore the other side. By which factor are published effects too large on average, if the power is 80%, 50% and 10%?</li>
+    <li>In the example with three seeds from the text, the true improvement was 1 point. How large must the measured one be to become significant, if the estimated deviation is right?</li>
+    <li>What do you do as a reader, and as an author?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let $D = \delta + sZ$. The condition is $Z > 1.96 - r = a$. Now $\E[Z\,\mathbf 1_{Z > a}] = \int_a^\infty z\varphi(z)\,dz = \varphi(a)$, and $P(Z > a) = \Phi(-a)$.</p>
+    <p><b>b.</b> The power is $\Phi(r - 1.96)$. For 80%, $r = 2.8$ and the factor is $1 + \frac1r\frac{\varphi(a)}{\Phi(-a)} = 1.13$. For 50%, $r = 1.96$ and the factor is 1.4. For 10%, $r = 0.68$ and it is 3.6. The weaker the experiment, the greater the exaggeration. And with a very weak one, a part of the significant results even has the wrong sign.<a class="cite" href="#ref-32">[32]</a></p>
+    <p><b>c.</b> The threshold of the t distribution with 4 degrees of freedom is 2.78, and the standard error is $1.5\sqrt{2/3} = 1.22$. So it must be 3.4 points. If this experiment gives a significant result, it is wrong by a factor of three. In a simulation, the average significant improvement is 2.7 points.</p>
+    <p><b>d.</b> As a reader, distrust large effects from small experiments, exactly because they are significant. As an author, plan the sample size before, report the interval, and repeat the experiment. The second result isn’t selected, so on average it is right.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Noise that looks like signal <span>in practice</span></h4>
+  <p>You have 100 observations and 50 features. In truth, $y$ and all features are independent standard normal numbers. There is nothing to find.<a class="cite" href="#ref-33">[33]</a></p>
+  <ol>
+    <li>Show that a regression with a constant term and $p$ such features has $R^2 = \frac{p}{n - 1}$ on average. How much is that here?</li>
+    <li>How many features will be significant at 5%?</li>
+    <li>Now do what many people do. Keep only the features with a p-value below 0.25, fit again, and look at the new p-values. Simulate it.</li>
+    <li>What went wrong, and what should one do?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Take out the constant. What is left of $y$ is a round cloud in $n - 1$ dimensions. The regression takes its shadow on a space with $p$ dimensions, which has nothing to do with $y$. So $R^2$ is the share of the squared length that falls on $p$ of $n - 1$ equal directions, and by symmetry this is $\frac{p}{n-1}$ on average. Here it is 0.51.</p>
+    <p><b>b.</b> On average 5% of 50, that is 2.5.</p>
+    <p><b>c.</b></p>
+    <pre class="code"><code>rng = np.random.default_rng(0)
+
+def p_values(X, y):
+    X = np.column_stack([np.ones(len(y)), X])
+    G = np.linalg.inv(X.T @ X)
+    beta = G @ X.T @ y
+    rest = y - X @ beta
+    df = len(y) - X.shape[1]
+    return 2 * stats.t.sf(abs(beta) / np.sqrt(rest @ rest / df * np.diag(G)), df)[1:]
+
+kept, significant = [], []
+for _ in range(500):
+    X, y = rng.normal(size=(100, 50)), rng.normal(size=100)
+    X = X[:, p_values(X, y) < 0.25]
+    kept.append(X.shape[1])
+    significant.append(np.sum(p_values(X, y) < 0.05))
+np.mean(kept).round(1), np.mean(significant).round(1)      # (12.5, 5.6)</code></pre>
+    <p>Of the dozen features that are left, nearly half are now significant. The model looks excellent, and it is made of nothing.</p>
+    <p><b>d.</b> The p-values of the second fit don’t know that there was a first one. They would be right for features that had been chosen in advance. Select on one half of the data and test on the other. The same happens if you try out architectures on a test set, and then report the score of the winner on the same test set.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. When the model is wrong <span>in practice</span></h4>
+  <p>All models are wrong. The data come from a distribution $P$ that is not in your model $p_\theta$, and you maximise the likelihood anyway. Assume that everything is smooth, and that there is a single best $\theta$.</p>
+  <ol>
+    <li>To which $\theta^*$ does $\hat\theta$ converge?</li>
+    <li>Let $J = -\E\big[\pd{^2}{\theta^2}\log p_{\theta^*}(X)\big]$ and $K = \Var\big(\pd{}{\theta}\log p_{\theta^*}(X)\big)$, both under $P$. Show that $\sqrt n\,(\hat\theta - \theta^*) \to N(0, \frac{K}{J^2})$. What happens if the model is right?</li>
+    <li>You count events and fit a Poisson distribution. But the variance of the counts is three times their mean. Is the estimate of the mean still good? How wrong is its standard error?</li>
+    <li>What does this have to do with robust standard errors, and with networks that are trained with the cross-entropy?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\frac1n\ell(\theta) \to \E[\log p_\theta(X)]$, so $\hat\theta$ goes to the $\theta^*$ for which this is largest. That is the $p_\theta$ with the smallest Kullback–Leibler divergence from $P$, the best approximation that the model has to offer.</p>
+    <p><b>b.</b> Repeat the proof for the hilltop. At $\theta^*$ the average slope is 0, because $\theta^*$ is the highest point. So the numerator tends to $N(0, K)$, and the denominator to $J$. If the model is right, then $K = J = I$ by the theorem on the score, and you get $\frac1I$ again. In several dimensions the covariance is $J^{-1}KJ^{-1}$.<a class="cite" href="#ref-34">[34]</a></p>
+    <p><b>c.</b> The estimate is $\bar x$, which is fine for every distribution with a mean. The score is $\frac x\lambda - 1$. So $J = \frac1\lambda$ and $K = \frac{3\lambda}{\lambda^2} = \frac3\lambda$, and the true variance $\frac{3\lambda}n$ is three times what the Poisson model promises. The standard error is too small by a factor $\sqrt3 = 1.7$. Counts of clicks, failures and visits are nearly always like that.</p>
+    <p><b>d.</b> $J^{-1}KJ^{-1}$ is the sandwich. For least squares it is the formula in the text. A network never contains the truth, so its cross-entropy converges to the entropy of the data plus a divergence that doesn’t go away. And the inverse Hessian of the loss alone is not the covariance of the weights.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. Leave one out, for free <span>in practice</span></h4>
+  <p>Ridge regression with the penalty $\lambda\norm\beta^2$ predicts $\hat y = H_\lambda y$ with $H_\lambda = X(X\T X + \lambda I)^{-1}X\T$.</p>
+  <ol>
+    <li>Show that the formula $y_i - \hat y_{(i)} = \frac{e_i}{1 - h_i}$ for a left out observation is also true here, where $h_i$ is the diagonal of $H_\lambda$.</li>
+    <li>For which other methods does the same argument work?</li>
+    <li>With the SVD of $X$ you can compute the error of leaving one out for a hundred values of $\lambda$ at hardly any cost. How? Try it for 50 observations and 200 features.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let $\hat\beta_{(i)}$ minimise the sum of the squared errors without observation $i$, plus the penalty. Add observation $i$ with the value $\hat y_{(i)} = x_i\T\hat\beta_{(i)}$. The new term is 0 at $\hat\beta_{(i)}$ and never negative, so $\hat\beta_{(i)}$ is still the minimum. So $\hat y_{(i)}$ is what $H_\lambda$ predicts at place $i$ for these changed data. The rest is as in the text: $\hat y_{(i)} - \hat y_i = h_i(\hat y_{(i)} - y_i)$.</p>
+    <p><b>b.</b> For everything with $\hat y = Hy$ that minimises a sum of squared errors plus a penalty: smoothing splines, kernel ridge regression, the mean of a Gaussian process.</p>
+    <p><b>c.</b> With $X = U\Sigma V\T$, $H_\lambda = U\,\diag\big(\frac{s_k^2}{s_k^2 + \lambda}\big)U\T$. One SVD is enough for all $\lambda$.</p>
+    <pre class="code"><code>rng = np.random.default_rng(1)
+X = rng.normal(size=(50, 200))
+beta = np.zeros(200)
+beta[:10] = 1.0                                         # only ten features count
+y = X @ beta + rng.normal(size=50)
+U, s, Vt = np.linalg.svd(X, full_matrices=False)
+
+def left_out(lam):
+    d = s**2 / (s**2 + lam)
+    e = y - U @ (d * (U.T @ y))
+    h = np.sum(U**2 * d, axis=1)
+    return np.mean((e / (1 - h))**2)
+
+lams = np.logspace(-1, 4, 100)
+best = min(lams, key=left_out)
+i, rest = 7, np.arange(50) != 7                         # check it by hand once
+G = X[rest].T @ X[rest] + best * np.eye(200)
+by_hand = y[i] - X[i] @ np.linalg.solve(G, X[rest].T @ y[rest])
+d = s**2 / (s**2 + best)
+formula = (y[i] - U[i] @ (d * (U.T @ y))) / (1 - U[i]**2 @ d)
+round(best, 1), round(by_hand, 6) == round(formula, 6)  # (53.4, True)</code></pre>
+    <p>If you replace every $h_i$ by the average of all, you get <b>generalised cross-validation</b>, which needs only the singular values and $U\T y$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. What a single example has done <span>in practice</span></h4>
+  <p>A model with the parameters $\hat\theta$ minimises the total loss $\sum_j\ell_j(\theta)$ over the training examples. What would have changed without example $i$? Training again for every example is too expensive.<a class="cite" href="#ref-35">[35]</a></p>
+  <ol>
+    <li>Give example $i$ the weight $1 + \varepsilon$. Show that $\frac{d\hat\theta}{d\varepsilon} = -H^{-1}\nabla\ell_i(\hat\theta)$ at $\varepsilon = 0$, where $H$ is the Hessian of the total loss.</li>
+    <li>By how much does the loss on a test example change, roughly, if you leave out example $i$?</li>
+    <li>Compare this with the exact answer for least squares.</li>
+    <li>What can go wrong for a deep network? What is it good for all the same?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\hat\theta(\varepsilon)$ satisfies $\sum_j\nabla\ell_j(\hat\theta) + \varepsilon\nabla\ell_i(\hat\theta) = 0$ for every $\varepsilon$. Differentiate with respect to $\varepsilon$ and set $\varepsilon = 0$: $H\frac{d\hat\theta}{d\varepsilon} + \nabla\ell_i(\hat\theta) = 0$. This is the implicit function theorem.</p>
+    <p><b>b.</b> Leaving it out means $\varepsilon = -1$. So $\hat\theta$ moves by about $H^{-1}\nabla\ell_i$, and the test loss by about $\nabla\ell_{\text{test}}\T H^{-1}\nabla\ell_i$. An example has helped if its gradient and that of the test example point in the same direction, as measured by $H^{-1}$.</p>
+    <p><b>c.</b> For $\ell_i = \frac12(y_i - x_i\T\beta)^2$ the gradient is $-e_ix_i$, so the approximation is $-(X\T X)^{-1}x_ie_i$. The formula of Sherman and Morrison gives exactly $-\frac{1}{1 - h_i}(X\T X)^{-1}x_ie_i$. So the approximation is good unless the example has a large leverage.</p>
+    <p><b>d.</b> The training may not have reached a minimum, $H$ may have eigenvalues that are 0 or negative, and it is far too large to write down. In practice one adds a multiple of the identity, and solves $Hv = \nabla\ell_{\text{test}}$ with products of $H$ and vectors only. The numbers are then rough. But the ranking is often useful, for example to find wrong labels, or to find out from which training texts a model has an answer.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<p>To read on, take Casella and Berger for the full course,<a class="cite" href="#ref-36">[36]</a> or Wasserman if you want everything in four hundred pages.<a class="cite" href="#ref-37">[37]</a> The proofs for large samples are done best by van der Vaart.<a class="cite" href="#ref-38">[38]</a> Efron and Hastie tell how the computer has changed the subject, and their book is free online.<a class="cite" href="#ref-39">[39]</a></p>
+<ol class="references">
+  <li id="ref-1">W. G. Cochran. The Distribution of Quadratic Forms in a Normal System, with Applications to the Analysis of Covariance. Mathematical Proceedings of the Cambridge Philosophical Society 30(2), 1934.</li>
+  <li id="ref-2">P. Massart. The Tight Constant in the Dvoretzky–Kiefer–Wolfowitz Inequality. The Annals of Probability 18(3), 1990.</li>
+  <li id="ref-3">R. Ruggles and H. Brodie. An Empirical Approach to Economic Intelligence in World War II. Journal of the American Statistical Association 42, 1947.</li>
+  <li id="ref-4">S. Amari. Natural Gradient Works Efficiently in Learning. Neural Computation 10(2), 1998.</li>
+  <li id="ref-5">J. Martens. New Insights and Perspectives on the Natural Gradient Method. Journal of Machine Learning Research 21, 2020. <a href="https://arxiv.org/abs/1412.1193">arXiv:1412.1193</a></li>
+  <li id="ref-6">C. R. Rao. Information and the Accuracy Attainable in the Estimation of Statistical Parameters. Bulletin of the Calcutta Mathematical Society 37, 1945. Cramér found it independently and published it in 1946.</li>
+  <li id="ref-7">E. B. Wilson. Probable Inference, the Law of Succession, and Statistical Inference. Journal of the American Statistical Association 22, 1927.</li>
+  <li id="ref-8">L. D. Brown, T. T. Cai and A. DasGupta. Interval Estimation for a Binomial Proportion. Statistical Science 16(2), 2001.</li>
+  <li id="ref-9">B. Efron. Bootstrap Methods: Another Look at the Jackknife. The Annals of Statistics 7(1), 1979.</li>
+  <li id="ref-10">R. L. Wasserstein and N. A. Lazar. The ASA Statement on p-Values: Context, Process, and Purpose. The American Statistician 70(2), 2016.</li>
+  <li id="ref-11">D. Card, P. Henderson, U. Khandelwal, R. Jia, K. Mahowald and D. Jurafsky. With Little Power Comes Great Responsibility. EMNLP 2020. <a href="https://arxiv.org/abs/2010.06595">arXiv:2010.06595</a></li>
+  <li id="ref-12">B. L. Welch. The Generalization of ‘Student’s’ Problem When Several Different Population Variances Are Involved. Biometrika 34(1–2), 1947.</li>
+  <li id="ref-13">J. Neyman and E. S. Pearson. On the Problem of the Most Efficient Tests of Statistical Hypotheses. Philosophical Transactions of the Royal Society A 231, 1933.</li>
+  <li id="ref-14">S. S. Wilks. The Large-Sample Distribution of the Likelihood Ratio for Testing Composite Hypotheses. The Annals of Mathematical Statistics 9(1), 1938.</li>
+  <li id="ref-15">K. Pearson. On the Criterion that a Given System of Deviations from the Probable in the Case of a Correlated System of Variables is Such that it Can be Reasonably Supposed to have Arisen from Random Sampling. Philosophical Magazine 50, 1900.</li>
+  <li id="ref-16">Y. Benjamini and Y. Hochberg. Controlling the False Discovery Rate: A Practical and Powerful Approach to Multiple Testing. Journal of the Royal Statistical Society, Series B 57(1), 1995.</li>
+  <li id="ref-17">Y. Benjamini and D. Yekutieli. The Control of the False Discovery Rate in Multiple Testing Under Dependency. The Annals of Statistics 29(4), 2001.</li>
+  <li id="ref-18">X. Bouthillier, P. Delaunay, M. Bronzi, et al. Accounting for Variance in Machine Learning Benchmarks. MLSys 2021. <a href="https://arxiv.org/abs/2103.03098">arXiv:2103.03098</a></li>
+  <li id="ref-19">R. D. Cook. Detection of Influential Observation in Linear Regression. Technometrics 19(1), 1977.</li>
+  <li id="ref-20">F. J. Anscombe. Graphs in Statistical Analysis. The American Statistician 27(1), 1973.</li>
+  <li id="ref-21">H. White. A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct Test for Heteroskedasticity. Econometrica 48(4), 1980.</li>
+  <li id="ref-22">E. Miller. Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations. 2024. <a href="https://arxiv.org/abs/2411.00640">arXiv:2411.00640</a></li>
+  <li id="ref-23">R. A. Fisher. The Design of Experiments. Oliver and Boyd, Edinburgh, 1935.</li>
+  <li id="ref-24">Q. McNemar. Note on the Sampling Error of the Difference Between Correlated Proportions or Percentages. Psychometrika 12(2), 1947.</li>
+  <li id="ref-25">J. Kaplan, S. McCandlish, T. Henighan, et al. Scaling Laws for Neural Language Models. 2020. <a href="https://arxiv.org/abs/2001.08361">arXiv:2001.08361</a></li>
+  <li id="ref-26">C. Guo, G. Pleiss, Y. Sun and K. Q. Weinberger. On Calibration of Modern Neural Networks. ICML 2017. <a href="https://arxiv.org/abs/1706.04599">arXiv:1706.04599</a></li>
+  <li id="ref-27">W. James and C. Stein. Estimation with Quadratic Loss. Proceedings of the Fourth Berkeley Symposium on Mathematical Statistics and Probability, 1961.</li>
+  <li id="ref-28">B. Efron and C. Morris. Stein’s Paradox in Statistics. Scientific American 236(5), 1977.</li>
+  <li id="ref-29">R. A. Bradley and M. E. Terry. Rank Analysis of Incomplete Block Designs: I. The Method of Paired Comparisons. Biometrika 39(3–4), 1952.</li>
+  <li id="ref-30">W.-L. Chiang, L. Zheng, Y. Sheng, et al. Chatbot Arena: An Open Platform for Evaluating LLMs by Human Preference. ICML 2024. <a href="https://arxiv.org/abs/2403.04132">arXiv:2403.04132</a></li>
+  <li id="ref-31">H. Chernoff. On the Distribution of the Likelihood Ratio. The Annals of Mathematical Statistics 25(3), 1954.</li>
+  <li id="ref-32">A. Gelman and J. Carlin. Beyond Power Calculations: Assessing Type S (Sign) and Type M (Magnitude) Errors. Perspectives on Psychological Science 9(6), 2014.</li>
+  <li id="ref-33">D. A. Freedman. A Note on Screening Regression Equations. The American Statistician 37(2), 1983.</li>
+  <li id="ref-34">H. White. Maximum Likelihood Estimation of Misspecified Models. Econometrica 50(1), 1982.</li>
+  <li id="ref-35">P. W. Koh and P. Liang. Understanding Black-box Predictions via Influence Functions. ICML 2017. <a href="https://arxiv.org/abs/1703.04730">arXiv:1703.04730</a></li>
+  <li id="ref-36">G. Casella and R. L. Berger. Statistical Inference. Second edition, Duxbury, 2002.</li>
+  <li id="ref-37">L. Wasserman. All of Statistics. Springer, 2004.</li>
+  <li id="ref-38">A. W. van der Vaart. Asymptotic Statistics. Cambridge University Press, 1998.</li>
+  <li id="ref-39">B. Efron and T. Hastie. <a href="https://hastie.su.domains/CASI/">Computer Age Statistical Inference</a>. Cambridge University Press, 2016.</li>
+</ol>
