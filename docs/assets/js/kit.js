@@ -52,16 +52,17 @@ const LEAN = { V: 0.22, U: 0.11 }; // how far these letters lean over what is ra
 
 /**
  * Math on a canvas, in the fonts of the equations around it: math(c, 'σ_1 u_1 = 1.41', x, y). Letters are
- * italic, _ and ^ lower and raise what follows (one sign, or a group in braces). `on` is the color behind it, and
+ * italic, _ and ^ lower and raise what follows (one sign, or a group in braces), and words in double quotes stand
+ * upright, as in '"sin" x'. `on` is the color behind it, and
  * `patch` puts a whole piece of that color there, for a label in the middle of a line.
  */
 export function math(c, text, x, y, { align = 'left', ink = color('ink-strong'), size = 17, on = color('panel'), patch = false } = {}) {
   const runs = []; let up = 0;
-  for (const [, mark, group, one] of text.matchAll(/([_^])?(?:\{([^}]*)\}|([\s\S]))/gu)) {
-    const s = group ?? one; if (!s) continue;
+  for (const [, mark, group, roman, one] of text.matchAll(/([_^])?(?:\{([^}]*)\}|"([^"]*)"|([\s\S]))/gu)) {
+    const s = group ?? roman ?? one; if (!s) continue;
     up = mark === '_' ? -1 : mark === '^' ? 1 : 0;
     const px = up ? size * 0.7 : size;
-    for (const ch of s) runs.push({ ch: ch === 'ℝ' ? 'R' : ch, up, font: `${ch === 'ℝ' ? `${px}px KaTeX_AMS` : ch === 'T' && up > 0 ? `${px}px KaTeX_SansSerif` : /[a-zA-Zα-ω]/u.test(ch) ? `italic ${px}px KaTeX_Math` : `${px}px KaTeX_Main`}, "Times New Roman", serif` });
+    for (const ch of s) runs.push({ ch: ch === 'ℝ' ? 'R' : ch, up, font: `${ch === 'ℝ' ? `${px}px KaTeX_AMS` : ch === 'T' && up > 0 ? `${px}px KaTeX_SansSerif` : roman === undefined && /[a-zA-Zα-ω]/u.test(ch) ? `italic ${px}px KaTeX_Math` : `${px}px KaTeX_Main`}, "Times New Roman", serif` });
   }
   c.save(); c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
   let wide = 0; for (const [i, r] of runs.entries()) { if (r.up > 0 && !runs[i - 1]?.up) wide += size * (LEAN[runs[i - 1]?.ch] ?? 0); c.font = r.font; r.at = wide; wide += c.measureText(r.ch).width + (r.up ? 0.4 : 0); }
