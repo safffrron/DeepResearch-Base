@@ -1,0 +1,29 @@
+// Eliminating unknowns of a sparse system connects their neighbours. The order matters.
+
+import { $, choices, color, line, onCanvas, say, still } from '../kit.js';
+
+const round = (n, r = 1, turn = -Math.PI / 2) => [...Array(n).keys()].map((i) => [r * Math.cos(turn + (2 * Math.PI * i) / n), r * Math.sin(turn + (2 * Math.PI * i) / n)]), ids = (n) => [...Array(n).keys()];
+export const NETS = {
+  star: { at: [[0, 0], ...round(7)], edges: ids(7).map((i) => [0, i + 1]) },
+  ring: { at: round(8), edges: ids(8).map((i) => [Math.min(i, (i + 1) % 8), Math.max(i, (i + 1) % 8)]) },
+  grid: { at: ids(16).map((i) => [((i % 4) - 1.5) / 1.55, (Math.floor(i / 4) - 1.5) / 1.55]), edges: ids(16).flatMap((i) => [...(i % 4 < 3 ? [[i, i + 1]] : []), ...(i < 12 ? [[i, i + 4]] : [])]) },
+};
+/** Eliminates the points of `order`, one after the other. Gives who is still joined to whom, and all new edges. */
+export function eliminate({ at, edges }, order) { const N = at.map(() => new Set()), fill = [], gone = new Set(); for (const [i, j] of edges) { N[i].add(j); N[j].add(i); } for (const v of order) { const near = [...N[v]].filter((u) => !gone.has(u)); for (const i of near) for (const j of near) if (i < j && !N[i].has(j)) { N[i].add(j); N[j].add(i); fill.push([i, j]); } gone.add(v); } return { N, fill, gone }; }
+/** The point with the fewest neighbours among those that are left. */
+export function fewest(net, order) { const { N, gone } = eliminate(net, order); let best = -1, few = 1e9; net.at.forEach((_, i) => { const d = [...N[i]].filter((u) => !gone.has(u)).length; if (!gone.has(i) && d < few) { few = d; best = i; } }); return best; }
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), [auto, undo] = fig.querySelectorAll('.fig-controls > .button'); let kind = 'star', order = [], timer = 0, places = [], focus = -1, at = 0; const n = () => NETS[kind].at.length, stop = () => { clearTimeout(timer); timer = 0; };
+
+  let redraw = () => {};
+  redraw = onCanvas(canvas, (c, w, h) => {
+    const net = NETS[kind], { N, fill, gone } = eliminate(net, order), wide = w >= 560, S = wide ? h : 236, r = 13, blue = color('one'), amber = color('two'), soft = color('panel-2'), grey = color('ink-3'), cx = wide ? S / 2 + 20 : w / 2; places = net.at.map(([x, y]) => [cx + x * (S / 2 - r - 6), S / 2 + y * (S / 2 - r - 6)]);
+    const isNew = new Set(fill.map(([i, j]) => `${i},${j}`)); N.forEach((set, i) => set.forEach((j) => { if (i > j) return; const old = gone.has(i) || gone.has(j), fresh = isNew.has(`${i},${j}`); c.strokeStyle = fresh ? amber : grey; c.globalAlpha = old ? 0.18 : 1; c.lineWidth = fresh ? 2.25 : 1.75; line(c, places[i], places[j]); c.globalAlpha = 1; })); places.forEach(([x, y], i) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = gone.has(i) ? soft : blue; c.fill(); if (focus === i) { c.strokeStyle = color('ink-strong'); c.lineWidth = 3; c.stroke(); } say(c, String(i + 1), x, y + 0.5, { align: 'center', ink: gone.has(i) ? 'ink-3' : 'panel', size: 12, weight: 600 }); });
+    const all = [...order, ...ids(n()).filter((i) => !gone.has(i))], M = wide ? Math.min(h - 18, w - S - 80) : Math.min(210, w - 30), cell = Math.floor(M / n()), X = wide ? w - cell * n() - 20 : (w - cell * n()) / 2, Y = wide ? (h - cell * n()) / 2 + 8 : S + 38; all.forEach((i, p) => { say(c, String(i + 1), X + (p + 0.5) * cell, Y - 8, { align: 'center', size: n() > 9 ? 9 : 11, ink: gone.has(i) ? 'ink-3' : 'ink-2' }); all.forEach((j, q) => { const a = Math.min(i, j), b = Math.max(i, j); c.fillStyle = i === j ? grey : N[a].has(b) ? (isNew.has(`${a},${b}`) ? amber : blue) : soft; c.fillRect(X + q * cell, Y + p * cell, cell - 1.5, cell - 1.5); }); });
+    const count = 2 * fill.length, plain = 2 * eliminate(net, ids(n())).fill.length; out.innerHTML = !order.length ? `The matrix has ${n()} rows and ${n() ** 2 - n() - 2 * net.edges.length} zeros. Click a point to eliminate it.` : order.length < n() ? `Eliminated: ${order.length} of ${n()}. <b>${count}</b> ${count === 1 ? 'zero' : 'zeros'} of the matrix filled so far.` : `All eliminated, and <b>${count}</b> zeros were filled. In the order 1, 2, 3, … there are ${plain}.`;
+  }, (w) => (w >= 560 ? 290 : 236 + 38 + Math.min(210, w - 30) + 4));
+  const drop = (i) => { if (order.includes(i)) return; order = [...order, i]; redraw(); }, find = (e) => { const b = canvas.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; return places.findIndex((p) => Math.hypot(p[0] - x, p[1] - y) < 20); }; canvas.addEventListener('pointermove', (e) => { const i = find(e); canvas.style.cursor = i >= 0 && !order.includes(i) ? 'pointer' : ''; }); canvas.addEventListener('click', (e) => { const i = find(e); if (i >= 0) { stop(); drop(i); } });
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'grip'; b.setAttribute('aria-label', 'A point of the network. Use the arrow keys to choose one, and Enter to eliminate it.'); b.addEventListener('focus', () => { focus = at; redraw(); }); b.addEventListener('blur', () => { focus = -1; redraw(); }); b.addEventListener('click', () => { stop(); drop(at); }); b.addEventListener('keydown', (e) => { const d = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d) return; e.preventDefault(); at = (at + d + n()) % n(); focus = at; redraw(); }); canvas.after(b);
+  const go = () => { if (order.length >= n()) return stop(); drop(fewest(NETS[kind], order)); if (order.length < n()) timer = setTimeout(go, 260); }; auto.addEventListener('click', () => { stop(); if (order.length >= n()) order = []; if (still.matches) { while (order.length < n()) order = [...order, fewest(NETS[kind], order)]; redraw(); } else go(); }); undo.addEventListener('click', () => { stop(); order = []; redraw(); }); choices($('.seg', fig), kind, (v) => { stop(); kind = v; order = []; at = 0; redraw(); }); redraw();
+}

@@ -1,0 +1,1068 @@
+<p class="lede"><strong>In short</strong> A matrix is a machine that mixes. $Ax$ is a combination of the columns of $A$, and the numbers in $x$ say how much of each. Two questions carry this chapter. <b>What can be reached, and what is lost?</b> Whatever goes into a matrix either comes out or is lost, and the dimensions add up. From this follow solutions, rank and inverses. <b>What is nearest?</b> If you can’t reach a target, go to the point from which the rest is perpendicular to everything you have. From this follow projections and least squares, which are behind most of data analysis.</p>
+<p>Everything here is proved. There are twenty-two figures to drag. At the end there are 24 problems, from the cost of a low-rank adapter to the question how one can read off the width of a secret language model from its answers.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>Nothing but numbers, sums with the sign $\sum$, and a little patience. If proofs are new to you, look at <a href="../proofs-and-counting/">Proofs and counting</a> first.</li>
+      <li>A <b>vector</b> is a list of $n$ numbers, written as a column. The set of all of them is $\R^n$. In the plane and in space one can also draw it as an arrow from the origin.</li>
+      <li>$e_1, \dots, e_n$ are the unit vectors, with a single 1 and zeros elsewhere. An $m \times n$ matrix has $m$ rows and $n$ columns.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="vectors-and-matrices">Vectors and matrices</h2>
+<p>A picture is a list of a million brightnesses. A word in a language model is a list of a few thousand numbers. Both are vectors, and nearly everything that is done with them is adding and scaling.</p>
+
+<h3 data-covers="Linear combinations, span and linear independence">Mixing</h3>
+<p>Vectors are added entry by entry, and multiplied by a number entry by entry. If one does both, one gets a <b>linear combination</b> $c_1v_1 + c_2v_2 + \dots + c_kv_k$. All combinations of $v_1, \dots, v_k$ together are called their <b>span</b>. In space, the span of one vector is a line through the origin, and that of two is a plane, unless both lie on one line. Then the second one was of no use.</p>
+<div class="statement">
+  <p><b>Definition (independent).</b> $v_1, \dots, v_k$ are <b>linearly independent</b> if $c_1v_1 + \dots + c_kv_k = 0$ is only true for $c_1 = \dots = c_k = 0$. Otherwise they are <b>dependent</b>.</p>
+</div>
+<div class="statement">
+  <p><b>Theorem (independence).</b></p>
+  <ol>
+    <li>$v_1, \dots, v_k$ are dependent exactly if one of them is a combination of the others.</li>
+    <li>They are independent exactly if every vector of their span can be written as a combination of them in only one way.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. If $\sum c_iv_i = 0$ with $c_1 \neq 0$, then $v_1 = -\sum_{i \ge 2}\frac{c_i}{c_1}v_i$. If $v_1 = \sum_{i \ge 2}c_iv_i$, then $v_1 - \sum_{i \ge 2}c_iv_i = 0$. 2. If $\sum c_iv_i = \sum d_iv_i$, then $\sum(c_i - d_i)v_i = 0$, and for independent vectors all differences are 0. If they are dependent, 0 can be written in two ways.<span class="end"></span></p>
+<p>So a dependent list contains something superfluous, and an independent one doesn’t. In data this happens more often than one thinks. If one column of a table is the total of three others, it brings nothing new, and the weight that a model gives to it isn’t determined (Problem 4).</p>
+
+<figure class="fig" data-figure="mix">
+  <div class="fig-controls"><label class="slider"><span>$c_1$</span> <input type="range" min="-300" max="300" value="150"> <output></output></label><label class="slider"><span>$c_2$</span> <input type="range" min="-300" max="300" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two movable arrows, their multiples, and the point that they reach together, on the grid of all whole-number combinations."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Drag the two arrows, and mix them with the sliders. Can you reach the target? As long as the arrows point in different directions, there is always exactly one mixture. If they lie on one line, the grid collapses, and nearly every target is out of reach.</figcaption>
+</figure>
+
+<h3 data-covers="Row and column interpretations of Ax = b">Two pictures of the same equation</h3>
+<p>Let $a_1, \dots, a_n$ be the columns of $A$. Then</p>
+$$Ax = x_1a_1 + x_2a_2 + \dots + x_na_n.$$
+<p>So $Ax = b$ asks for a recipe: how much of each column does one need to get $b$? This is the <b>column picture</b>. One can also calculate entry by entry. The $i$-th entry of $Ax$ is $\sum_jA_{ij}x_j$, the $i$-th row times $x$. So each row is a condition on $x$, and in the plane it describes a line. $x$ is the point where all lines meet. This is the <b>row picture</b>. They are two views of the same numbers, and it pays to be able to change between them.</p>
+
+<figure class="fig" data-figure="views">
+  <div class="fig-controls"><button type="button" class="button">Nearly parallel</button><button type="button" class="button">Another one</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two pictures of a system of two equations: two lines that cross, and two column vectors that are combined to reach a target."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> The same system twice. In the first picture each equation is a line, and the solution is where they cross. In the second one, two columns are mixed to reach $b$. Drag $b$, and watch the lines move. If the lines are nearly parallel, so are the columns, and a tiny change of $b$ throws the solution far away.</figcaption>
+</figure>
+
+<div class="statement">
+  <p><b>Theorem (matrices are the linear maps).</b> A map $T \colon \R^n \to \R^m$ is called <b>linear</b> if $T(x + y) = T(x) + T(y)$ and $T(cx) = cT(x)$. For every matrix, $x \mapsto Ax$ is linear. And for every linear map there is exactly one matrix with $T(x) = Ax$. Its columns are $T(e_1), \dots, T(e_n)$.</p>
+</div>
+<p><b>Proof.</b> The first part can be read off the formula. For the second, $x = x_1e_1 + \dots + x_ne_n$, so $T(x) = x_1T(e_1) + \dots + x_nT(e_n)$. And since $Ae_j$ is the $j$-th column, the columns must be the $T(e_j)$.<span class="end"></span></p>
+<p>So a linear map is known completely once you know what it does to $n$ vectors. To write down the matrix of a rotation or a reflection, only ask where the unit vectors go. For a turn by the angle $\theta$, $e_1$ goes to $(\cos\theta, \sin\theta)$ and $e_2$ to $(-\sin\theta, \cos\theta)$.</p>
+
+<figure class="fig" data-figure="deform">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Matrix"><button type="button" data-value="free">Free</button><button type="button" data-value="turn">Turn</button><button type="button" data-value="shear">Shear</button><button type="button" data-value="mirror">Mirror</button><button type="button" data-value="flat">Flatten</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A letter on a grid, and its image under a matrix whose two columns can be dragged."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Drag the two columns, the images of $e_1$ and $e_2$. The whole plane follows. Straight lines stay straight, parallel ones stay parallel, and the origin stays where it is. Those three things are what “linear” looks like.</figcaption>
+</figure>
+
+<h3 data-covers="Matrix multiplication as a sum of outer products">One after the other</h3>
+<p>If one first applies $B$ and then $A$, the result is linear again, so it has a matrix. This matrix is called $AB$. Its $j$-th column is where $e_j$ ends up, $A(Be_j) = Ab_j$. That is the whole definition of the product. From it come all the rules, and there are four ways to look at it.</p>
+<div class="statement">
+  <p><b>Theorem (four views of a product).</b> Let $A$ be an $m \times n$ matrix with the columns $a_1, \dots, a_n$, and $B$ an $n \times p$ matrix with the rows $\beta_1, \dots, \beta_n$.</p>
+  <ol>
+    <li>The entry of $AB$ in row $i$ and column $j$ is row $i$ of $A$ times column $j$ of $B$, $\sum_kA_{ik}B_{kj}$.</li>
+    <li>Each column of $AB$ is a combination of the columns of $A$.</li>
+    <li>Each row of $AB$ is a combination of the rows of $B$.</li>
+    <li>$AB = a_1\beta_1 + a_2\beta_2 + \dots + a_n\beta_n$, a sum of $n$ matrices, each one a column times a row.</li>
+  </ol>
+  <p>Moreover $(AB)C = A(BC)$ and $A(B + C) = AB + AC$. But in general $AB \neq BA$.</p>
+</div>
+<p><b>Proof.</b> 1 and 2: the $j$-th column of $AB$ is $Ab_j = \sum_kB_{kj}a_k$, and its $i$-th entry is $\sum_kB_{kj}A_{ik}$. 3. For a fixed $i$, row $i$ of $AB$ is $\sum_kA_{ik}\beta_k$. 4. The entry $(i, j)$ of $a_k\beta_k$ is $A_{ik}B_{kj}$. Add up over $k$. $(AB)C$ and $A(BC)$ both do the same to every vector: first $C$, then $B$, then $A$. For the last claim, a turn followed by a reflection is something else than the reflection followed by the turn.<span class="end"></span></p>
+<p>The matrix $I$ with the columns $e_1, \dots, e_n$ changes nothing. A square matrix $A$ is <b>invertible</b> if there is a matrix $A^{-1}$ that undoes it, so $A^{-1}A = AA^{-1} = I$. There is at most one: if $BA = I$ and $AC = I$, then $B = B(AC) = (BA)C = C$. And $(AB)^{-1} = B^{-1}A^{-1}$, since the last thing done has to be undone first.</p>
+<p>The first view is how one calculates by hand, and the fourth is how one should think. A column times a row, $uv\T$, is called an <b>outer product</b>. It is the simplest kind of matrix: every column is a multiple of $u$. The product $AB$ is a stack of $n$ such sheets. For example, the gradient of the weights of a layer is a sum of outer products, one for each example (Problem 6).</p>
+<p>That $(AB)C = A(BC)$ is more than a formality. The results are the same, but the work isn’t. The product of an $m \times n$ and an $n \times p$ matrix takes $mnp$ multiplications. For $n \times n$ matrices and a vector, $(AB)x$ takes $n^3 + n^2$, and $A(Bx)$ only $2n^2$. For $n = 4096$ that is a factor of 2,000, just for setting the brackets right (Problem 2).</p>
+
+<figure class="fig" data-figure="sheets">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Picture"><button type="button" data-value="face">Smile</button><button type="button" data-value="stripes">Stripes</button><button type="button" data-value="own">Your own</button></div><label class="slider"><span>Sheets</span> <input type="range" min="0" max="8" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A small picture as a product of two matrices, built up sheet by sheet, each sheet a column times a row."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The picture is a matrix, written as a sum of sheets. Each sheet is a column times a row, so all its rows look alike. Add them one by one. In “Your own” you can click the squares, and the program finds as few sheets as possible.</figcaption>
+</figure>
+
+<h3 data-covers="Matrix transposes and adjoints">Turn it over</h3>
+<p>The <b>transpose</b> $A\T$ has the rows of $A$ as its columns. For two vectors, $x\T y = \sum x_iy_i$ is the <b>dot product</b>. Why should one ever exchange rows and columns? Because of the following rule.</p>
+<div class="statement">
+  <p><b>Theorem (transpose).</b> For all $x$ and $y$, $(Ax)\T y = x\T(A\T y)$, and $A\T$ is the only matrix with this property. Moreover $(AB)\T = B\T A\T$, and $(A^{-1})\T = (A\T)^{-1}$ if $A$ has an inverse.</p>
+</div>
+<p><b>Proof.</b> Both sides of the first formula are $\sum_{i,j}A_{ij}x_jy_i$. If also $(Ax)\T y = x\T(Cy)$ for all $x$ and $y$, take $x = e_j$ and $y = e_i$: $C_{ji} = A_{ij}$. For the product, $(ABx)\T y = (Bx)\T(A\T y) = x\T(B\T A\T y)$, and there is only one such matrix. Finally $A\T(A^{-1})\T = (A^{-1}A)\T = I$.<span class="end"></span></p>
+<p>So $A\T$ is what one gets if one moves $A$ to the other side of a dot product. In this role it is also called the <b>adjoint</b>. It goes in the opposite direction, from $\R^m$ to $\R^n$. But it doesn’t undo $A$. If $A$ sends signals forward, $A\T$ sends <b>blame</b> back: if the output should change in the direction $y$, then the input should change in the direction $A\T y$. This is what every linear layer does in backpropagation (<a href="../multivariable-calculus/">Multivariable and matrix calculus</a>). $(AB)\T = B\T A\T$ says that on the way back the layers come in the opposite order.</p>
+
+<h2 id="solving-ax-b">Solving Ax = b</h2>
+<p>The oldest method is still the best one. It was used in China two thousand years ago, and computers do it today.</p>
+
+<h3 data-covers="Gaussian elimination and elementary matrices">Clear the columns</h3>
+<p>Take the equations $x + 2y + z = 2$, $3x + 8y + z = 12$ and $4y + z = 2$. Subtract three times the first one from the second. Now $x$ is gone from there: $2y - 2z = 6$. Subtract twice this one from the third, and $y$ is gone, too: $5z = -10$. So $z = -2$, and backwards $y = 1$ and $x = 2$. This is <b>Gaussian elimination</b>. In a matrix, one makes everything below the diagonal zero, column by column.</p>
+<div class="statement">
+  <p><b>Theorem (row operations).</b> There are three <b>row operations</b>: subtract a multiple of one row from another one, exchange two rows, and multiply a row by a number $c \neq 0$. If one applies them to $A$ and $b$ at the same time, the solutions of $Ax = b$ stay the same. Each operation is a multiplication from the left by an invertible matrix $E$, an <b>elementary matrix</b>.</p>
+</div>
+<p><b>Proof.</b> Do to the unit matrix $I$ what you want to do to $A$, and call the result $E$. By the third view of a product, the rows of $EA$ are the combinations of the rows of $A$ that $E$ prescribes, so $EA$ is $A$ after the operation. Each operation can be undone by one of the same kind, so $E$ is invertible. And $Ax = b$ is true exactly if $EAx = Eb$ is.<span class="end"></span></p>
+<p>The first non-zero number of a row, which one uses to clear the column below, is called a <b>pivot</b>. If there is a zero at this place, exchange the row with one further down. If the whole column is zero from there on, go on to the next column. In the end each pivot is further to the right than the one above, and rows of zeros are at the bottom. This is called <b>echelon form</b>.</p>
+
+<figure class="fig" data-figure="clearing">
+  <div class="fig-controls"><button type="button" class="button">Next step</button><button type="button" class="button">Again</button><button type="button" class="button">Another matrix</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A matrix that is brought to triangular form step by step, while a second matrix collects the multipliers."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> In each step a multiple of a pivot row (blue) is subtracted from a row below (amber). The multiplier goes to its place in the second matrix, $L$. At every moment, the product of the two is the matrix from the beginning, up to exchanged rows.</figcaption>
+</figure>
+
+<h3 data-covers="LU factorisation and triangular solves">Keep the receipts</h3>
+<div class="statement">
+  <p><b>Theorem (LU).</b> Let $A$ be an $n \times n$ matrix for which elimination never finds a zero in the place of a pivot. Then $A = LU$, where $U$ is the upper triangular matrix that elimination ends with, and $L$ is lower triangular with ones on the diagonal and the multipliers $\ell_{ik}$ below. There is only one such pair.</p>
+</div>
+<p><b>Proof.</b> Row $i$ of $U$ is row $i$ of $A$, minus $\ell_{ik}$ times row $k$ of $U$ for every $k < i$. (When row $k$ is used, it is already finished.) So row $i$ of $A$ is row $i$ of $U$ plus $\sum_{k<i}\ell_{ik}$ times row $k$ of $U$. That is row $i$ of $LU$. If $LU = L'U'$, all with non-zero pivots, then $L'^{-1}L = U'U^{-1}$. The left side is lower triangular with ones on the diagonal, and the right side is upper triangular. So both are $I$.<span class="end"></span></p>
+<p>Why keep $L$? Because $Ax = b$ becomes two easy problems: first $Ly = b$ from top to bottom, then $Ux = y$ from bottom to top. Each takes about $n^2$ operations, one for each entry of $A$. The elimination itself takes about $\frac23n^3$. So the expensive work is done once, and then every further $b$ is cheap. That is why nobody computes $A^{-1}$ to solve equations (Problem 9). The inverse is a notation, not a method.</p>
+
+<h3 data-covers="Permutation matrices and row exchanges">Change places</h3>
+<p>For $\begin{pmatrix}0 & 1\\1 & 0\end{pmatrix}$ the elimination fails at once, although the matrix is harmless. One only has to exchange the rows. A <b>permutation matrix</b> $P$ is $I$ with its rows in another order. $PA$ is $A$ with its rows in this order, and $AP\T$ does the same to the columns. Since each row and each column contains a single 1, $P\T P = I$, so $P^{-1} = P\T$.</p>
+<div class="statement">
+  <p><b>Theorem (PA = LU).</b> For every invertible matrix $A$ there is a permutation matrix $P$ such that $PA = LU$.</p>
+</div>
+<p><b>Proof.</b> By induction on the size. The first column of $A$ isn’t zero, otherwise $Ae_1 = 0$, and $A$ would not be invertible. Bring a row with a non-zero first entry to the top, by a $P_1$, and clear the first column: $P_1A = \begin{pmatrix}1 & 0\\\ell & I\end{pmatrix}\begin{pmatrix}u & w\T\\0 & S\end{pmatrix}$. The last factor is a product of invertible matrices, so it is invertible. In its inverse the lower left block must be 0, since $u \neq 0$, and then the lower right block is an inverse of $S$. So by induction $P_2S = L_2U_2$. Now exchange the lower rows from the beginning in this order:</p>
+$$\begin{pmatrix}1 & 0\\0 & P_2\end{pmatrix}P_1A = \begin{pmatrix}1 & 0\\P_2\ell & L_2\end{pmatrix}\begin{pmatrix}u & w\T\\0 & U_2\end{pmatrix}. \qquad$$
+<p>This is a unit lower triangular matrix times an upper triangular one.<span class="end"></span></p>
+<p>In practice one always exchanges, and takes the largest entry of the column as the pivot. With tiny pivots the multipliers become huge, and the rounding errors with them (<a href="../numerical-methods/">Numerical methods</a>).</p>
+
+<h3 data-covers="Reduced row echelon form and nullspace bases">Down to the bones</h3>
+<p>One can go on. Divide each row by its pivot, and clear the columns above the pivots as well. The result is the <b>reduced row echelon form</b> $R$: each pivot is 1 and the only non-zero number in its column. For example,</p>
+$$A = \begin{pmatrix}1 & 2 & 1 & 4\\2 & 4 & 3 & 9\\3 & 6 & 1 & 10\end{pmatrix} \;\longrightarrow\; R = \begin{pmatrix}1 & 2 & 0 & 3\\0 & 0 & 1 & 1\\0 & 0 & 0 & 0\end{pmatrix}.$$
+<p>The columns 1 and 3 have pivots. The others are <b>free</b>: one may choose $x_2$ and $x_4$ as one likes, and then $x_1$ and $x_3$ are determined. All $x$ with $Ax = 0$ form the <b>null space</b> $N(A)$. Set one free number to 1 and the others to 0, and get the <b>special solutions</b> $(-2, 1, 0, 0)$ and $(-3, 0, -1, 1)$.</p>
+<div class="statement">
+  <p><b>Theorem (reduced form).</b></p>
+  <ol>
+    <li>Every solution of $Ax = 0$ is a combination of the special solutions, in exactly one way.</li>
+    <li>If $A$ has more columns than rows, there is an $x \neq 0$ with $Ax = 0$.</li>
+    <li>Every matrix has exactly one reduced row echelon form.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. A solution is determined by its free entries. The combination of the special solutions with these entries as weights has the same free entries, and it is a solution, so it is the same. 2. There is at most one pivot in each row, so some column is free. 3. Row operations don’t change the null space, and so they don’t change which combinations of the columns are 0. So the relations between the columns are the same in $A$ and in $R$. In $R$, a column has a pivot exactly if it isn’t a combination of the columns before it. So the places of the pivots are determined by $A$. The pivot columns are $e_1, e_2, \dots$ And a free column of $R$ lists the weights with which it is a combination of the pivot columns before it. These weights are determined by $A$ as well, since the pivot columns are independent.<span class="end"></span></p>
+<p>The second part looks modest, but the notion of dimension rests on it. If there are more unknowns than equations, something is left undetermined.</p>
+<p>Elimination only uses that one can add, subtract, multiply and divide. So it also works with other numbers, for example with only 0 and 1, where $1 + 1 = 0$. This is the arithmetic of light switches: pressing a switch twice is the same as not pressing it at all. In the following puzzle each lamp gives an equation, and each switch is an unknown.</p>
+
+<figure class="fig" data-figure="lights">
+  <div class="fig-controls"><button type="button" class="button">New puzzle</button><button type="button" class="button">Show a solution</button><button type="button" class="button">The quiet pattern</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Five by five lamps. Pressing one of them switches it and its neighbours. The aim is to switch all of them off."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Pressing a lamp switches it and its neighbours. Switch all of them off. The program solves 25 equations with 25 unknowns, with $1 + 1 = 0$. The matrix has only 23 pivots, so there are two free unknowns. There are “quiet” patterns that change nothing at all, and every puzzle that can be solved has four solutions.</figcaption>
+</figure>
+
+<h3 data-covers="Particular solutions and the full solution set of Ax = b">All solutions</h3>
+<div class="statement">
+  <p><b>Theorem (all solutions).</b> If $Ax_0 = b$, then the solutions of $Ax = b$ are exactly the vectors $x_0 + z$ with $z$ in $N(A)$.</p>
+</div>
+<p><b>Proof.</b> $A(x_0 + z) = b + 0$. And if $Ax = b$, then $A(x - x_0) = 0$, so $x = x_0 + (x - x_0)$ is of this form.<span class="end"></span></p>
+<p>So the solutions form a shifted copy of the null space: a point, a line, a plane, and so on, or nothing at all. There can’t be exactly two solutions, because then all points of the line through them are solutions, too. To see whether there is one, apply elimination to $A$ and $b$ together. If a row says $0 = c$ with $c \neq 0$, there is none.</p>
+
+<figure class="fig" data-figure="leaves">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="System"><button type="button" data-value="point">One point</button><button type="button" data-value="book">A line</button><button type="button" data-value="prism">Nothing</button><button type="button" data-value="stack">Parallel</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three planes in space, one for each equation, which can be turned."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Three equations with three unknowns are three planes. Drag to turn them. They meet in a point, or in a line like the leaves of a book. In the third case any two of them meet, but there is no point on all three. Then a combination of the equations says $0 = 1$.</figcaption>
+</figure>
+
+<figure class="fig" data-figure="shift">
+  <div class="fig-controls"><label class="slider"><span>$b$</span> <input type="range" min="-60" max="60" value="30"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The solutions of one equation with two unknowns as a line, parallel to the line of the solutions for the right side zero."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> The solutions of $a_1x_1 + a_2x_2 = b$. For $b = 0$ they are the null space, a line through the origin (blue). For every other $b$ this line is shifted (amber). Any solution $x_0$ will do as a starting point. Drag it, and drag the vector $a$.</figcaption>
+</figure>
+
+<h3 data-covers="Block elimination and Schur complements">In blocks</h3>
+<p>One can treat blocks of a matrix as if they were numbers, as long as one keeps the order of the factors. Let $M = \begin{pmatrix}A & B\\C & D\end{pmatrix}$ with an invertible block $A$. Subtract $CA^{-1}$ times the first block row from the second. Then $C$ disappears, and in the place of $D$ there is</p>
+$$S = D - CA^{-1}B.$$
+<p>This is called the <b>Schur complement</b> of $A$. It is what is left for the second group of unknowns, after the first group was eliminated.</p>
+<div class="statement">
+  <p><b>Theorem (block elimination).</b> Let $A$ be invertible. Then</p>
+  $$\begin{pmatrix}A & B\\C & D\end{pmatrix} = \begin{pmatrix}I & 0\\CA^{-1} & I\end{pmatrix}\begin{pmatrix}A & 0\\0 & S\end{pmatrix}\begin{pmatrix}I & A^{-1}B\\0 & I\end{pmatrix}.$$
+  <p>$M$ is invertible exactly if $S$ is, and then $S^{-1}$ is the lower right block of $M^{-1}$.</p>
+</div>
+<p><b>Proof.</b> Multiply out. The outer factors are invertible: change the sign of the block outside of the diagonal to get the inverse. So $M$ is invertible exactly if the middle one is, and that means $A$ and $S$. Then $M^{-1}$ is the product of the three inverses in the opposite order, and its lower right block is $S^{-1}$.<span class="end"></span></p>
+<p>This little formula has a long career. If $M$ is the covariance matrix of a normal distribution, $S$ is the covariance of the second group once the first is known (<a href="../multivariable-calculus/">Multivariable and matrix calculus</a>, <a href="../../uncertainty/bayesian-inference/">Bayesian inference</a>). If one has already solved a large system and a single row and column are added, one only needs a number $S$. And it shows that the order of elimination matters. To eliminate an unknown connects all unknowns that occur together with it. In a large matrix that is mostly zeros, a bad order destroys the zeros.</p>
+
+<figure class="fig" data-figure="fillin">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Network"><button type="button" data-value="star">Star</button><button type="button" data-value="ring">Ring</button><button type="button" data-value="grid">Grid</button></div><button type="button" class="button">Few neighbours first</button><button type="button" class="button">Undo all</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A network of unknowns and the matrix that belongs to it. Eliminating an unknown connects all its neighbours and fills zeros of the matrix."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Each point is an unknown, and each line a non-zero entry of the matrix. Click a point to eliminate it. All its neighbours get connected (amber), and zeros of the matrix are filled. Eliminate the middle of the star first, and everything is full. Eliminate it last, and nothing is filled.</figcaption>
+</figure>
+
+<h2 id="subspaces-and-rank">Subspaces and rank</h2>
+<p>How much of a space does a matrix reach? How much does it lose? To answer this one needs a way to measure the size of infinite sets of vectors. The right measure is the number of directions.</p>
+
+<h3 data-covers="Subspace tests and intersections of subspaces">Flat, and through the origin</h3>
+<div class="statement">
+  <p><b>Definition (subspace).</b> A set $U$ of vectors is a <b>subspace</b> if it contains 0, and with $u$ and $v$ also $u + v$ and every multiple $cu$.</p>
+</div>
+<p>In space, the subspaces are the origin, the lines and planes through the origin, and the whole space. Every span is a subspace, and so is the null space $N(A)$, since $A(u + v) = Au + Av = 0$. The intersection of two subspaces is one, too: if $u$ and $v$ are in both, so is $u + v$. The union isn’t, in general. Two different lines through the origin don’t contain the sum of two of their vectors. The right substitute is the <b>sum</b> $U + W$, the set of all $u + w$.</p>
+<p>Nothing in this definition needs lists of numbers. Everything that can be added and scaled in the usual way is called a <b>vector space</b>: matrices of a given size, polynomials, functions, random variables. The solutions of $f'' = -f$ are a subspace of the functions, and the symmetric matrices are one of all matrices. In what follows only this will be used, so everything holds there, too.</p>
+
+<h3 data-covers="Bases, coordinates and dimension">How many do you need?</h3>
+<p>A <b>basis</b> of a space is a list of independent vectors that span it. Then every vector has exactly one description $c_1v_1 + \dots + c_kv_k$. The numbers $c_i$ are its <b>coordinates</b>. Of course there are many bases. But one thing is always the same.</p>
+<div class="statement">
+  <p><b>Theorem (dimension).</b></p>
+  <ol>
+    <li>If $w_1, \dots, w_n$ span a space and $v_1, \dots, v_k$ in it are independent, then $k \le n$.</li>
+    <li>All bases of a space have the same number of vectors. This number is its <b>dimension</b>.</li>
+    <li>In a space of dimension $n$, every independent list can be extended to a basis, and every list that spans it contains one. If $U$ is a subspace of $V$ and $\dim U = \dim V$, then $U = V$.</li>
+    <li>$\dim(U + W) = \dim U + \dim W - \dim(U \cap W)$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Write each $v_j$ as $\sum_iA_{ij}w_i$. If $k > n$, the matrix $A$ has more columns than rows, so there is a $c \neq 0$ with $Ac = 0$. Then $\sum_jc_jv_j = \sum_i\big(\sum_jA_{ij}c_j\big)w_i = 0$, and the $v_j$ are dependent. 2. Apply 1 in both directions. 3. As long as an independent list doesn’t span the space, add a vector outside of its span. It stays independent, and by 1 this ends after at most $n$ vectors. From a list that spans the space, drop superfluous vectors one after the other. A basis of $U$ has $\dim V$ independent vectors, so it can’t be extended any more, and it already spans $V$. 4. Take a basis of $U \cap W$ with $d$ vectors, and extend it to a basis of $U$ by $a$ vectors and to one of $W$ by $b$ vectors. All $d + a + b$ together span $U + W$. They are independent: if a combination is 0, the part with the $b$ vectors lies in $W$ and in $U$. So it is a combination of the first $d$. In the basis of $W$ this is only possible with zeros, and then all other weights are 0 as well.<span class="end"></span></p>
+<p>So two planes through the origin in space always share a line, because $2 + 2 - 3 = 1$. In a space with 4,096 dimensions, two subspaces of dimension 2,000 typically have nothing in common but the origin. High dimensions have a lot of room.</p>
+
+<h3 data-covers="Column space, row space and the two nullspaces">What comes out, and what is lost</h3>
+<p>Four subspaces belong to an $m \times n$ matrix $A$. The <b>column space</b> $C(A)$ is the span of the columns, so the set of all $Ax$, everything that can be reached. The <b>null space</b> $N(A)$ is the set of all $x$ with $Ax = 0$, everything that is lost. The same for the transpose: the <b>row space</b> $C(A\T)$ is the span of the rows, and the <b>left null space</b> $N(A\T)$ consists of all $y$ with $y\T A = 0$, so of the combinations of the rows that give 0.</p>
+
+<h3 data-covers="The rank–nullity theorem">The balance</h3>
+<div class="statement">
+  <p><b>Theorem (rank and nullity).</b> Let $A$ be an $m \times n$ matrix with $r$ pivots.</p>
+  <ol>
+    <li>The columns of $A$ in which the pivots stand are a basis of $C(A)$. The non-zero rows of $R$ are a basis of $C(A\T)$. So both have the dimension $r$. This number is called the <b>rank</b> of $A$.</li>
+    <li>$\dim C(A) + \dim N(A) = n$, and $\dim C(A\T) + \dim N(A\T) = m$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. The relations between the columns are the same in $A$ and in $R$. In $R$, the pivot columns are independent, and all others are combinations of them. So the same is true in $A$. Row operations don’t change the span of the rows, and in $R$ the non-zero rows are independent, since each one has a 1 where all others have a 0. 2. There are $n - r$ free columns, and the $n - r$ special solutions are a basis of $N(A)$. For the second formula use $A\T$, which has the same rank by 1.<span class="end"></span></p>
+<p>This is the balance of a matrix. $n$ dimensions go in, $r$ come out, and $n - r$ are lost. It is astonishing enough that a table always has as many independent rows as independent columns. For a table with a million rows and 50 columns, that is a statement about a million lists of 50 numbers.</p>
+<p>For a network it means that a layer from 4,096 numbers down to 512 forgets at least 3,584 directions of its input. No matter how one trains it, there is a subspace of that dimension in which one can change the input without any effect.</p>
+
+<figure class="fig" data-figure="collapse">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Rank"><button type="button" data-value="3">Rank 3</button><button type="button" data-value="2">Rank 2</button><button type="button" data-value="1">Rank 1</button></div><button type="button" class="button">Collapse</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Points of a cube in space that are moved by a matrix onto a plane or a line, along the directions of the null space."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> A cube of points, and where a matrix sends them. Drag to turn the picture. With rank 2 everything lands on a plane, the column space (blue). All points on one line in the direction of the null space (amber) land on the same point. What comes out and what is lost always have together the dimension 3.</figcaption>
+</figure>
+
+<h3 data-covers="Linear maps, kernels and images">Maps between any spaces</h3>
+<p>A linear map $T \colon V \to W$ between any two vector spaces has a <b>kernel</b>, all $v$ with $T(v) = 0$, and an <b>image</b>, all $T(v)$. If one chooses a basis in each space, $T$ becomes a matrix, the kernel its null space and the image its column space. So for $\dim V = n$ again $\dim\ker T + \dim\operatorname{im}T = n$.</p>
+<div class="statement">
+  <p><b>Theorem (maps and ranks).</b></p>
+  <ol>
+    <li>$T$ sends different vectors to different vectors exactly if $\ker T = \{0\}$.</li>
+    <li>$\operatorname{rank}(AB) \le \min(\operatorname{rank}A, \operatorname{rank}B)$, and $\operatorname{rank}(A + B) \le \operatorname{rank}A + \operatorname{rank}B$.</li>
+    <li>If $P$ and $Q$ are invertible, $\operatorname{rank}(PAQ) = \operatorname{rank}A$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. $T(u) = T(v)$ means $T(u - v) = 0$. 2. The columns of $AB$ are combinations of the columns of $A$, and its rows are combinations of the rows of $B$. The columns of $A + B$ lie in $C(A) + C(B)$. 3. By 2, $\operatorname{rank}(PAQ) \le \operatorname{rank}A$, and $A = P^{-1}(PAQ)Q^{-1}$ gives the other direction.<span class="end"></span></p>
+<p>For example, the derivative is a linear map on the polynomials of degree at most 3. It has dimension 4, the image is the polynomials of degree at most 2, with dimension 3, and the kernel consists of the constants, with dimension 1. The second part explains why depth alone doesn’t help a linear network. A product of many matrices is a single matrix, and the narrowest layer limits the rank of the whole. This is a <b>bottleneck</b>.</p>
+
+<h3 data-covers="Change of basis and coordinate transformations">Another grid</h3>
+<p>Coordinates depend on the basis. Let the columns of an invertible matrix $B$ be the new basis vectors. If a point has the new coordinates $c$, then it is $x = Bc$, and so $c = B^{-1}x$.</p>
+<div class="statement">
+  <p><b>Theorem (change of basis).</b> If a linear map has the matrix $A$ in the old coordinates, it has the matrix $B^{-1}AB$ in the new ones.</p>
+</div>
+<p><b>Proof.</b> Read from right to left: $B$ turns new coordinates into old ones, $A$ does its work, and $B^{-1}$ turns the result back into new coordinates.<span class="end"></span></p>
+<p>The map is the same, only its description has changed. A good basis can make a complicated matrix simple, and the whole search for <a href="../eigenvalues-and-svd/">eigenvalues</a> is the search for a basis in which $B^{-1}AB$ is diagonal. For networks there is a warning in this. The single neurons are one basis of the space of activations, and there is no reason why they should be the right one. A property that looks as if it were spread over a thousand neurons may be a single direction in another basis.</p>
+
+<figure class="fig" data-figure="grids">
+  <div class="fig-controls"><button type="button" class="button">Straight grid</button><button type="button" class="button">Skew grid</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A point in the plane with two grids. Its coordinates are shown for both, and the vectors of the second grid can be dragged."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> One point and two descriptions. Drag the point, or the two vectors of the amber grid. The point doesn’t move when you change the grid, but its coordinates do. If the two vectors come close to each other, the coordinates become huge and nearly cancel.</figcaption>
+</figure>
+
+<h3 data-covers="The invertible matrix theorem">Eight ways to say the same</h3>
+<div class="statement">
+  <p><b>Theorem (invertible matrices).</b> For an $n \times n$ matrix $A$ these are equivalent.</p>
+  <ol>
+    <li>$A$ is invertible.</li>
+    <li>There is a $B$ with $BA = I$.</li>
+    <li>$Ax = 0$ only for $x = 0$.</li>
+    <li>The columns are independent.</li>
+    <li>The rank is $n$, so there are $n$ pivots.</li>
+    <li>The columns span $\R^n$, so $Ax = b$ has a solution for every $b$.</li>
+    <li>There is a $C$ with $AC = I$.</li>
+    <li>$A\T$ is invertible.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> $1 \Rightarrow 2$ is clear. $2 \Rightarrow 3$: if $Ax = 0$, then $x = BAx = 0$. $3 \Leftrightarrow 4$, since $Ax$ is a combination of the columns. $3 \Leftrightarrow 5 \Leftrightarrow 6$ by the balance $r + \dim N(A) = n$: the null space is $\{0\}$ exactly if $r = n$, and this means $C(A) = \R^n$. $6 \Rightarrow 7$: take solutions of $Ac_j = e_j$ as the columns of $C$. $7 \Rightarrow 1$: by the step from 2 to 6, applied to $C$, for which $A$ is a left inverse, $C$ satisfies 6. So there is a $D$ with $CD = I$. Then $D = (AC)D = A(CD) = A$, so $CA = I$ as well. $1 \Leftrightarrow 8$ is the rule $(A^{-1})\T = (A\T)^{-1}$.<span class="end"></span></p>
+<p>The remarkable step is from 3 to 6. For a square matrix, to lose nothing means to reach everything. That is a matter of counting, and it is wrong in infinite dimensions. If one shifts an endless list of numbers by one place to the right, nothing is lost, but the lists that begin with a 1 are never reached.</p>
+
+<h3 data-covers="Left and right inverses of rectangular matrices">Half an inverse</h3>
+<div class="statement">
+  <p><b>Theorem (one-sided inverses).</b> Let $A$ be an $m \times n$ matrix.</p>
+  <ol>
+    <li>$N(A\T A) = N(A)$. So $A\T A$ is invertible exactly if the columns of $A$ are independent.</li>
+    <li>If the columns are independent, $(A\T A)^{-1}A\T$ is a left inverse of $A$.</li>
+    <li>If the rows are independent, $A\T(AA\T)^{-1}$ is a right inverse of $A$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. If $A\T Ax = 0$, then $0 = x\T A\T Ax = (Ax)\T(Ax)$. This is the sum of the squares of the entries of $Ax$, so $Ax = 0$. 2 and 3. Multiply out. For 3 apply 1 to $A\T$.<span class="end"></span></p>
+<p>A tall matrix can lose nothing, but it doesn’t reach everything. Then it has a left inverse, which brings you back from where you were. A wide matrix can reach everything, but it loses something. Then a right inverse finds one of many ways to a target. Unless the matrix is square, there are always many such inverses. The two in the theorem are the best ones, in a sense that will become clear: they belong to the nearest point and to the shortest solution.</p>
+
+<h3 data-covers="Rank-one matrices and rank factorisations">One column, one row</h3>
+<div class="statement">
+  <p><b>Theorem (rank factorisation).</b> A matrix has rank 1 exactly if it is $uv\T$ with $u, v \neq 0$. A matrix of rank $r$ can be written as $A = CR$ with an $m \times r$ matrix $C$ and an $r \times n$ matrix $R$, so as a sum of $r$ matrices of rank 1, and not of fewer.</p>
+</div>
+<p><b>Proof.</b> Let the columns of $C$ be a basis of $C(A)$. Every column of $A$ is a combination of them. Put the weights into the columns of $R$. Then $A = CR = \sum_kc_k\varrho_k$, where $\varrho_k$ is the $k$-th row of $R$. For $r = 1$ this is $uv\T$. If $A$ is a sum of $s$ matrices of rank 1, all its columns are combinations of $s$ vectors, so $r \le s$.<span class="end"></span></p>
+<p>With the pivot columns for $C$, $R$ is just the reduced row echelon form without its zero rows. The factorisation is a way to save. $A$ has $mn$ entries, and $C$ and $R$ together only $r(m + n)$. Fine-tuning with <b>LoRA</b> rests on it: the change of a weight matrix with $4096 \times 4096$ entries is written as $CR$ with $r = 16$.<a class="cite" href="#ref-1">[1]</a> That is 131,072 numbers in place of 17 million. How to find the best approximation of a given rank is a question for the <a href="../eigenvalues-and-svd/">singular value decomposition</a>.</p>
+
+<h3 data-covers="Graph incidence matrices and graph Laplacians">Networks</h3>
+<p>Here is a family of matrices in which all four subspaces have a meaning. Take a network of $n$ points and $m$ edges, and give each edge a direction. The <b>incidence matrix</b> $B$ has a row for each edge, with $-1$ where it begins, 1 where it ends, and zeros elsewhere. If the $x_i$ are heights, or voltages, or ratings of the points, then $Bx$ lists the <b>differences</b> along the edges.</p>
+<div class="statement">
+  <p><b>Theorem (incidence matrix).</b> Let the network fall into $c$ connected pieces.</p>
+  <ol>
+    <li>$Bx = 0$ exactly if $x$ is constant on each piece. So $\dim N(B) = c$ and $\operatorname{rank}B = n - c$.</li>
+    <li>$B\T y = 0$ means that a flow $y$ along the edges piles up nowhere. The dimension of these flows is $m - n + c$, the number of independent loops.</li>
+    <li>For the <b>Laplacian</b> $L = B\T B$, $x\T Lx = \sum_{\text{edges }ij}(x_i - x_j)^2$. $L_{ii}$ is the number of neighbours of $i$, and $L_{ij} = -1$ if $i$ and $j$ are joined.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. $Bx = 0$ says that $x$ has the same value at both ends of every edge, and so along every path. 2. The entry of $B\T y$ for a point is what flows in minus what flows out. The dimension is $m - \operatorname{rank}B$. 3. $x\T Lx = (Bx)\T(Bx)$. The diagonal entry $L_{ii}$ is the sum of the squares in column $i$, and for $i \neq j$ the columns $i$ and $j$ both have an entry only in the row of the edge between them, with the product $-1$.<span class="end"></span></p>
+<p>So the number of independent loops of a network is a dimension. It doesn’t depend on which loops one looks at first. And a set of comparisons “$i$ is better than $j$ by $b_{ij}$” is a system $Bx = b$. The ratings can be determined, up to a common constant, exactly if the network of comparisons is connected. If the comparisons contradict each other round some loop, there is no solution, and one needs the next section (Problem 11).</p>
+
+<figure class="fig" data-figure="currents">
+  <div class="fig-controls"><button type="button" class="button">Another network</button><button type="button" class="button">All edges</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A network with a source and a sink. The current through each edge is shown by its width, and edges can be switched off."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> A current of 1 enters at the blue point and leaves at the amber one. Each edge is a wire with the resistance 1. The heights $x$ solve $Lx = b$, and the current on an edge is the difference of its ends. Click an edge to cut it, or drag the two points to other places.</figcaption>
+</figure>
+
+<h2 id="orthogonality-and-least-squares">Orthogonality and least squares</h2>
+<p>Up to now there were no lengths and no angles, only mixing. With the dot product, geometry comes in, and with it the question of what is nearest.</p>
+
+<h3 data-covers="Inner products and the Cauchy–Schwarz inequality">Lengths and angles</h3>
+<p>The length of a vector is $\norm x = \sqrt{x\T x}$, by Pythagoras. The dot product $x\T y$ compares two vectors. It is positive if they point in similar directions, and 0 if they are perpendicular, or <b>orthogonal</b>. For $\norm{x + y}^2 = \norm x^2 + 2x\T y + \norm y^2$, and this is $\norm x^2 + \norm y^2$ exactly if $x\T y = 0$.</p>
+<p>In other spaces one can use other products $\langle x, y\rangle$, as long as they are symmetric, linear in each argument, and $\langle x, x\rangle > 0$ for $x \neq 0$. Such an <b>inner product</b> is all that is needed below. For functions one takes $\int f(x)g(x)\,dx$, for random variables with the mean 0 the covariance, and for matrices $\operatorname{tr}(A\T B) = \sum A_{ij}B_{ij}$.</p>
+<div class="statement">
+  <p><b>Theorem (Cauchy–Schwarz).</b> $|\langle x, y\rangle| \le \norm x\,\norm y$, with equality only if one of the two is a multiple of the other. So $\norm{x + y} \le \norm x + \norm y$.</p>
+</div>
+<p><b>Proof.</b> Let $y \neq 0$. Take away from $x$ its part along $y$: let $z = x - \frac{\langle x, y\rangle}{\norm y^2}\,y$. Then $\langle z, y\rangle = 0$, and by Pythagoras $\norm x^2 = \norm z^2 + \frac{\langle x, y\rangle^2}{\norm y^2} \ge \frac{\langle x, y\rangle^2}{\norm y^2}$. Equality means $z = 0$. For the second claim, $\norm{x + y}^2 = \norm x^2 + 2\langle x, y\rangle + \norm y^2 \le (\norm x + \norm y)^2$.<span class="end"></span></p>
+<p>Therefore $\frac{\langle x, y\rangle}{\norm x\,\norm y}$ lies between $-1$ and 1, and one can define the angle by $\cos\theta = \frac{\langle x, y\rangle}{\norm x\,\norm y}$. For random variables this is the correlation. For texts, images and words that were turned into vectors, it is the <b>cosine similarity</b>. In high dimensions one has to get used to something: two random directions are nearly always almost perpendicular. In 1,000 dimensions the cosine between them is typically about $\frac1{\sqrt{1000}} \approx 0.03$. So a similarity of 0.3, which looks small, is enormous.</p>
+
+<figure class="fig" data-figure="dots">
+  <div class="fig-controls"><button type="button" class="button">Perpendicular</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two movable vectors, the part of the first along the second, and the dot product as the area of a rectangle."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> The dot product as an area: the length of $y$ times the shadow of $x$ on the line through $y$. The shadow is at most as long as $x$. That is the whole inequality. If the angle is larger than 90 degrees, the area counts negatively (amber).</figcaption>
+</figure>
+
+<h3 data-covers="Orthogonal and orthonormal bases">Right angles make everything easy</h3>
+<p>Vectors $q_1, \dots, q_k$ are <b>orthonormal</b> if each has the length 1 and any two are orthogonal. With them as the columns of a matrix $Q$, this says $Q\T Q = I$.</p>
+<div class="statement">
+  <p><b>Theorem (orthonormal vectors).</b></p>
+  <ol>
+    <li>Orthonormal vectors are independent. If $x = \sum c_iq_i$, then $c_i = q_i\T x$ and $\norm x^2 = \sum c_i^2$.</li>
+    <li>If $Q\T Q = I$, then $\norm{Qx} = \norm x$ and $(Qx)\T(Qy) = x\T y$.</li>
+    <li>If $Q$ is also square, then $QQ\T = I$, so $Q^{-1} = Q\T$, and the rows are orthonormal, too. Such a matrix is called <b>orthogonal</b>.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Multiply $x = \sum c_iq_i$ by $q_j\T$. On the right side only $c_j$ is left. For $x = 0$ this gives independence. And $\norm x^2 = \sum_{i,j}c_ic_jq_i\T q_j = \sum c_i^2$. 2. $(Qx)\T(Qy) = x\T Q\T Qy$. 3. For a square matrix a left inverse is also a right inverse.<span class="end"></span></p>
+<p>In an ordinary basis one has to solve a system of equations to get the coordinates. In an orthonormal one, each coordinate is a single dot product, and it doesn’t care about the others. Orthogonal matrices are turns and reflections. They change neither lengths nor angles, and so they don’t enlarge errors either. This is why good numerical methods are built from them, and why one likes to start networks with orthogonal weights: signals neither die out nor explode.</p>
+
+<h3 data-covers="Projection matrices, symmetry and idempotence">Nearest means perpendicular</h3>
+<div class="statement">
+  <p><b>Theorem (the nearest point).</b> Let $U$ be a subspace of $\R^m$ and $b$ a vector.</p>
+  <ol>
+    <li>There is exactly one point $p$ in $U$ that is nearest to $b$. It is the only point of $U$ for which $b - p$ is orthogonal to all of $U$.</li>
+    <li>If the columns of $A$ are a basis of $U$, then $p = Pb$ with $P = A(A\T A)^{-1}A\T$. If the columns of $Q$ are an orthonormal basis, $P = QQ\T$.</li>
+    <li>These matrices satisfy $P^2 = P$ and $P\T = P$. And every matrix with these two properties is the projection onto its column space.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Suppose $b - p$ is orthogonal to $U$. For any other $u$ in $U$, $b - u = (b - p) + (p - u)$, and the two parts are orthogonal. So $\norm{b - u}^2 = \norm{b - p}^2 + \norm{p - u}^2$, and this is larger than $\norm{b - p}^2$. So $p$ is nearest, and there is only one such point. That it exists follows from 2. 2. $p = Ac$ lies in $U$. $b - Ac$ is orthogonal to all columns if $A\T(b - Ac) = 0$, so $A\T Ac = A\T b$. Since the columns are independent, $A\T A$ is invertible. For $Q$, $Q\T Q = I$. 3. The first claims are checked by multiplying. Now let $P^2 = P = P\T$. $Pb$ lies in $C(P)$, and for any $Px$, $(Px)\T(b - Pb) = x\T(P - P^2)b = 0$. So $b - Pb$ is orthogonal to $C(P)$.<span class="end"></span></p>
+<p>This is the second idea of the chapter, and it is only Pythagoras. $P^2 = P$ says that to project twice is the same as to project once: who is already there stays there. Projections cut a vector into two parts, $b = Pb + (I - P)b$, one in $U$ and one orthogonal to it. $I - P$ is a projection, too.</p>
+
+<figure class="fig" data-figure="nearest">
+  <div class="fig-controls"><button type="button" class="button">Go to the nearest</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A line through the origin, a target beside it, and a movable point on the line with its distance as a curve."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Drag the point along the line, and find the place nearest to $b$. The curve below shows the square of the distance. At its lowest point the way to $b$ leaves the line at a right angle. Everywhere else, the line itself leads closer.</figcaption>
+</figure>
+
+<p>Here is a use of this. In the activations of language models, many properties seem to be directions: whether a sentence is in French, or whether the model is about to refuse an answer.<a class="cite" href="#ref-2">[2]</a> If $v$ is such a direction, with length 1, then $I - vv\T$ removes it. It projects onto everything orthogonal to $v$. After this, nothing can be read from the direction $v$ any more. But if the property also shows in other directions, it is still there. Which direction one has to take is the subject of Problem 12.</p>
+
+<figure class="fig" data-figure="erase">
+  <div class="fig-controls"><label class="slider"><span>Erase by</span> <input type="range" min="0" max="100" value="0"> <output></output></label><button type="button" class="button">Turn the direction</button><button type="button" class="button">New points</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two groups of points in the plane that are moved along a direction onto the line orthogonal to it, and how well they can still be told apart."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> Two groups of points. Erase the direction $v$ (arrow), and everything moves onto the line orthogonal to it. If $v$ points from one centre to the other, the centres fall together, and no threshold tells the groups apart much better than chance. With every other direction something is left.</figcaption>
+</figure>
+
+<h3 data-covers="Orthogonal complements and the four fundamental subspaces">Four rooms</h3>
+<p>The <b>orthogonal complement</b> $U^\perp$ of a subspace consists of all vectors that are orthogonal to every vector of $U$. By the last theorem, each $x$ in $\R^n$ is a sum of a part in $U$ and one in $U^\perp$, in only one way. So $\dim U + \dim U^\perp = n$ and $(U^\perp)^\perp = U$.</p>
+<div class="statement">
+  <p><b>Theorem (four subspaces).</b> For every $m \times n$ matrix $A$ of rank $r$,</p>
+  $$N(A) = C(A\T)^\perp, \qquad N(A\T) = C(A)^\perp.$$
+  <p>$A$ sends the row space onto the column space, without losing anything. And of the following two statements exactly one is true: $Ax = b$ has a solution, or there is a $y$ with $A\T y = 0$ and $y\T b \neq 0$.</p>
+</div>
+<p><b>Proof.</b> $Ax = 0$ says that $x$ is orthogonal to each row, and then to all their combinations. The second formula is the same for $A\T$. Write $x = r + z$ with $r$ in the row space and $z$ in the null space. Then $Ax = Ar$, so everything in the column space comes from the row space. If $Ar = Ar'$, then $r - r'$ lies in the row space and in the null space, so it is orthogonal to itself, and 0. Finally, $Ax = b$ is solvable exactly if $b$ is in $C(A) = N(A\T)^\perp$, so exactly if $y\T b = 0$ for all $y$ with $A\T y = 0$.<span class="end"></span></p>
+<p>So every matrix is an honest one-to-one map between two rooms of dimension $r$, plus a room that is sent to 0, plus a room that is never entered. The last part is useful as a proof. If somebody claims that a system has no solution, they can show you $y$. Then the combination $y\T A x = y\T b$ of the equations says $0 = c$, with $c \neq 0$.</p>
+
+<figure class="fig" data-figure="rooms">
+  <div class="fig-controls"><button type="button" class="button">Another matrix</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two planes for a matrix of rank one. In the first the row space and the null space are orthogonal lines, in the second the column space and the left null space."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> A matrix of rank 1, from the first plane to the second. Drag $x$. Only its part in the row space (blue) counts. The part in the null space (amber) is lost. In the second plane drag $b$. $Ax$ can only reach the blue line. What is left lies in the left null space.</figcaption>
+</figure>
+
+<h3 data-covers="Least-squares residuals and the normal equations">The best wrong answer</h3>
+<p>If there are more equations than unknowns, there is usually no solution. A thousand measurements don’t lie on one line. Then one looks for the $x$ for which $Ax$ is as close to $b$ as possible.</p>
+<div class="statement">
+  <p><b>Theorem (least squares).</b> $\norm{Ax - b}$ is smallest exactly for the solutions of the <b>normal equations</b> $A\T Ax = A\T b$. There is always one, and it is the only one if the columns of $A$ are independent. The <b>residual</b> $e = b - Ax$ is orthogonal to every column of $A$.</p>
+</div>
+<p><b>Proof.</b> The nearest point of the column space is a $p = Ax$ for which $b - p$ is orthogonal to all columns, so $A\T(b - Ax) = 0$. Such a $p$ exists and is unique. If the columns are independent, so is $x$.<span class="end"></span></p>
+<p>To fit a line $c + dt$ to points $(t_i, b_i)$, $A$ has a column of ones and a column with the $t_i$. The normal equations are two equations with two unknowns, however many points there are. That the residual is orthogonal to the columns has a meaning. Its sum is 0, because of the column of ones. And it is uncorrelated with every feature that was used. The model has squeezed out of its features everything that can be had linearly. If you find a pattern in the residuals, it must be a pattern that was not among the columns.</p>
+
+<figure class="fig" data-figure="threepoints">
+  <div class="fig-controls"><button type="button" class="button">On one line</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three data points with the best line, and beside it the same problem in space: a vector b and its projection onto a plane."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> The same problem twice. In the first picture there are three points and the best line, with the residuals (rose). In the second one, the three heights are a single vector $b$ in space. All lines together form the plane of the columns, and the best line is the point of the plane nearest to $b$. Drag the points up and down, and turn the second picture.</figcaption>
+</figure>
+
+<h3 data-covers="Gram–Schmidt orthogonalisation">Straighten up</h3>
+<p>How does one get an orthonormal basis? Take the vectors one after the other, and remove from each what the earlier ones already contain.</p>
+<div class="statement">
+  <p><b>Theorem (Gram–Schmidt).</b> Let $a_1, \dots, a_n$ be independent. For $k = 1, \dots, n$ let</p>
+  $$w_k = a_k - \sum_{i<k}(q_i\T a_k)\,q_i, \qquad q_k = \frac{w_k}{\norm{w_k}}.$$
+  <p>Then for every $k$, $q_1, \dots, q_k$ is an orthonormal basis of the span of $a_1, \dots, a_k$.</p>
+</div>
+<p><b>Proof.</b> By induction. $w_k$ is $a_k$ minus its projection onto the span of the earlier vectors, so it is orthogonal to all $q_i$ with $i < k$. It isn’t 0, since $a_k$ isn’t a combination of the earlier vectors. $a_k$ is a combination of $q_1, \dots, q_k$, and the other way round, so the spans are the same.<span class="end"></span></p>
+<p>The length $\norm{w_k}$ tells how much new the $k$-th vector brings. If it is tiny, the vector was nearly superfluous.</p>
+
+<figure class="fig" data-figure="upright">
+  <div class="fig-controls"><button type="button" class="button">Next step</button><button type="button" class="button">Again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three vectors in space that are made orthonormal one after the other. The picture can be turned."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> Three vectors in space. In each step the part that is already covered is taken away (dashed), and the rest gets the length 1. Drag beside the vectors to turn the picture, or drag the ends of the vectors to change them.</figcaption>
+</figure>
+
+<h3 data-covers="QR factorisation and least-squares solutions">QR</h3>
+<div class="statement">
+  <p><b>Theorem (QR).</b> A matrix $A$ with independent columns can be written as $A = QR$, where $Q$ has orthonormal columns and $R$ is upper triangular with positive numbers on the diagonal. There is only one such pair. The least-squares solution of $Ax = b$ is the solution of $Rx = Q\T b$.</p>
+</div>
+<p><b>Proof.</b> By Gram–Schmidt, $a_k = \norm{w_k}\,q_k + \sum_{i<k}(q_i\T a_k)\,q_i$. These are the columns of $QR$ with $R_{kk} = \norm{w_k}$ and $R_{ik} = q_i\T a_k$ for $i < k$. If $QR$ is any such pair, then $a_k$ minus its projection onto the span of the earlier $q_i$ is $R_{kk}q_k$ with $R_{kk} > 0$, so $q_k$ is what Gram–Schmidt gives. For least squares, $A\T A = R\T Q\T QR = R\T R$, so the normal equations are $R\T Rx = R\T Q\T b$. $R\T$ is invertible and can be dropped.<span class="end"></span></p>
+<p>This is how serious programs solve least squares. The matrix $A\T A$ is avoided, because it squares the difficulties: if the columns are nearly dependent, half of all digits are lost in $A\T A$ (<a href="../numerical-methods/">Numerical methods</a>).</p>
+
+<h3 data-covers="Minimum-norm solutions of underdetermined systems">The shortest of all solutions</h3>
+<p>Now the opposite case, more unknowns than equations. A large network has more weights than training examples, and there are infinitely many ways to fit them all. Which one should one take?</p>
+<div class="statement">
+  <p><b>Theorem (minimum norm).</b> If $Ax = b$ has a solution, exactly one of the solutions lies in the row space of $A$. It is shorter than all the others. If the rows are independent, it is $x^+ = A\T(AA\T)^{-1}b$.</p>
+</div>
+<p><b>Proof.</b> Cut any solution $x$ into $r + z$ with $r$ in the row space and $z$ in the null space. $Ar = b$, too. Two solutions in the row space differ by a vector in the null space that also lies in the row space, so by 0. For every solution, $\norm x^2 = \norm r^2 + \norm z^2 \ge \norm r^2$. The formula gives a solution, and it is of the form $A\T y$, so in the row space.<span class="end"></span></p>
+<p>What makes this important is that gradient descent finds this solution by itself. For the loss $\frac12\norm{Ax - b}^2$ the gradient is $A\T(Ax - b)$, always a combination of the rows. So if one starts at 0, one never leaves the row space. If one starts elsewhere, one arrives at the solution nearest to the start, because the part in the null space never changes (Problem 14). Nobody asked for the shortest solution, but one gets it. This is the simplest example of an <b>implicit bias</b> of a training method.</p>
+
+<figure class="fig" data-figure="shortest">
+  <div class="fig-controls"><label class="slider"><span>Steps</span> <input type="range" min="0" max="40" value="40"> <output></output></label><button type="button" class="button">Start at 0</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The line of all solutions of one equation with two unknowns, the shortest one, and the path of gradient descent from a movable start."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> One equation, two unknowns. All points of the amber line fit perfectly. Drag the start. Gradient descent only moves in the direction of the row $a$, at right angles to the line. So it ends at the solution nearest to its start. From the origin this is the shortest one (blue).</figcaption>
+</figure>
+
+<h2 id="determinants">Determinants</h2>
+<p>A matrix stretches some directions and squeezes others. By which factor does it change areas and volumes? One number answers this. It also tells whether the matrix turns space inside out like a glove, and whether anything is lost.</p>
+
+<h3 data-covers="Determinants as signed volume scaling">How much larger?</h3>
+<p>In the plane, the unit square becomes the parallelogram that is spanned by the two columns $a$ and $b$. Call its area $\det(a, b)$, with a minus sign if one gets from $a$ to $b$ by turning clockwise. What rules does this obey? If $a$ is made $c$ times as long, the area grows by the factor $c$. If both sides are the same, it is 0. And if one side is $b + b'$, the areas add up. That is all one needs.</p>
+<div class="statement">
+  <p><b>Definition (determinant).</b> $\det$ gives a number to every $n \times n$ matrix, such that</p>
+  <ol>
+    <li>it is linear in each column, if the other columns are kept fixed,</li>
+    <li>it is 0 if two columns are equal,</li>
+    <li>$\det I = 1$.</li>
+  </ol>
+</div>
+<p>We have to show that there is one such function and only one, and that its size is really the volume. A few consequences first. If one exchanges two columns, the sign changes: $0 = \det(a + b, a + b) = \det(a, a) + \det(a, b) + \det(b, a) + \det(b, b)$, so $\det(b, a) = -\det(a, b)$, and the other columns only watch. And one may add a multiple of one column to another one, since $\det(a, b + ca) = \det(a, b) + c\det(a, a)$. In the picture this is a shear. The parallelogram slides along its base, and keeps its area.</p>
+
+<figure class="fig" data-figure="signed">
+  <div class="fig-controls"><label class="slider"><span>Shear</span> <input type="range" min="-200" max="200" value="0"> <output></output></label><button type="button" class="button">Exchange</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The parallelogram of two movable vectors, coloured by the sign of its area, and a shear that keeps the area."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 20.</b> Drag the two columns. The area is positive (blue) as long as $b$ lies to the left of $a$, and negative (amber) on the other side. If the two lie on one line, it is 0. The shear adds a multiple of $a$ to $b$. The shape changes, but not the area.</figcaption>
+</figure>
+
+<h3 data-covers="The permutation formula for determinants">One from each row and column</h3>
+<p>A <b>permutation</b> $\sigma$ of $1, \dots, n$ puts these numbers into another order. Its <b>sign</b> $\operatorname{sgn}\sigma$ is 1 if the number of pairs in the wrong order is even, and $-1$ if it is odd. One exchange of two numbers changes the sign (<a href="../proofs-and-counting/">Proofs and counting</a>, where this decided the puzzle with the fifteen tiles).</p>
+<div class="statement">
+  <p><b>Theorem (permutation formula).</b> There is exactly one function with the three rules, and it is</p>
+  $$\det A = \sum_\sigma\operatorname{sgn}(\sigma)\,A_{\sigma(1)1}A_{\sigma(2)2} \cdots A_{\sigma(n)n},$$
+  <p>where the sum runs over all $n!$ permutations. Moreover $\det A\T = \det A$. So everything that is true for columns is also true for rows.</p>
+</div>
+<p><b>Proof.</b> Let $\det$ satisfy the rules. Write each column as $a_j = \sum_iA_{ij}e_i$, and multiply everything out by rule 1. This gives a sum over all choices of a row $i_j$ for each column $j$, of $A_{i_11} \cdots A_{i_nn}\det(e_{i_1}, \dots, e_{i_n})$. If two rows are equal, the last factor is 0. What is left are the permutations. By exchanging columns, $(e_{\sigma(1)}, \dots, e_{\sigma(n)})$ becomes $I$, and each exchange changes the sign. So the factor is $\operatorname{sgn}\sigma$. This shows that there is at most one. Does the formula satisfy the rules? It is linear in each column, since each product contains exactly one factor from it. For $I$ only the trivial permutation counts. And if the columns $j$ and $k$ are equal, the permutations come in pairs: $\sigma$, and $\sigma$ with $\sigma(j)$ and $\sigma(k)$ exchanged. Both have the same product and opposite signs. For the transpose, sort the factors of each product by rows in place of columns. This replaces $\sigma$ by the inverse permutation, which has the same sign.<span class="end"></span></p>
+<p>For $2 \times 2$ matrices this is $ad - bc$, and for $3 \times 3$ there are six products. For $20 \times 20$ there are more than $10^{18}$. So the formula is for thinking, not for calculating. For thinking it is good: it says that the determinant is a polynomial in the entries, so it is continuous and can be differentiated.</p>
+
+<figure class="fig" data-figure="rooks">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Size"><button type="button" data-value="3">3 by 3</button><button type="button" data-value="4">4 by 4</button></div><button type="button" class="button">Next permutation</button><button type="button" class="button">New numbers</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A matrix with rooks on a chessboard, one in each row and column, and all products with their signs as bars that add up to the determinant."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 21.</b> Place rooks on the matrix such that none attacks another one: one in each row and column. Each way gives a product, and the number of crossings of the lines decides the sign. The bars show all products. Their sum is the determinant.</figcaption>
+</figure>
+
+<h3 data-covers="Determinant identities and row operations">The rules of the game</h3>
+<div class="statement">
+  <p><b>Theorem (properties of the determinant).</b></p>
+  <ol>
+    <li>Subtracting a multiple of a row from another one doesn’t change $\det$, exchanging two rows changes the sign, and multiplying a row by $c$ multiplies $\det$ by $c$. So $\det(cA) = c^n\det A$.</li>
+    <li>For a triangular matrix, $\det$ is the product of the diagonal. So elimination gives $\det A = \pm$ the product of the pivots.</li>
+    <li>$\det A \neq 0$ exactly if $A$ is invertible.</li>
+    <li>$\det(AB) = \det A\,\det B$. So $\det A^{-1} = \frac1{\det A}$.</li>
+    <li>$\det\begin{pmatrix}A & B\\C & D\end{pmatrix} = \det A\,\det(D - CA^{-1}B)$ if $A$ is invertible.</li>
+    <li>$|\det A|$ is the volume of the box that is spanned by the columns of $A$. So a matrix multiplies all volumes by $|\det A|$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1 follows from the rules, for rows because of $\det A\T = \det A$. 2. In a triangular matrix, the only permutation without a zero is the trivial one: from the first column one must take the first entry, then from the second the second, and so on. (For the other kind of triangle begin at the end.) 3. Elimination changes $\det$ only by a sign. The triangular result has a zero on the diagonal exactly if there are fewer than $n$ pivots. 4. For a fixed $A$ with $\det A \neq 0$, $B \mapsto \frac{\det(AB)}{\det A}$ satisfies the three rules, because the columns of $AB$ are $Ab_j$. So it is $\det B$. If $\det A = 0$, $AB$ isn’t invertible either, and both sides are 0. 5. This is the block elimination of <a href="#solving-ax-b">the second section</a>. The outer factors are triangular with ones on the diagonal. And $\det\begin{pmatrix}A & 0\\0 & S\end{pmatrix} = \det\begin{pmatrix}A & 0\\0 & I\end{pmatrix}\det\begin{pmatrix}I & 0\\0 & S\end{pmatrix} = \det A\,\det S$.</p>
+<p>6. The volume of a box is the volume of its base times its height over it. The base is spanned by $a_1, \dots, a_{n-1}$, and the height is the distance of $a_n$ from their span. In the language of Gram–Schmidt this distance is $\norm{w_n} = R_{nn}$. So the volume is $R_{11}R_{22} \cdots R_{nn}$. On the other hand $\det A = \det Q\,\det R$, and from $Q\T Q = I$ follows $(\det Q)^2 = 1$. So $|\det A| = \det R$, the same number. (For dependent columns both are 0.) A matrix $M$ turns the box of $B$ into the box of $MB$, with $|\det M|$ times the volume. Every other region can be filled with tiny cubes as closely as one likes.<span class="end"></span></p>
+<p>The second line is how computers do it, with about $\frac23n^3$ operations in place of $n!$. The last line is what one needs for probabilities. If a random vector $z$ has the density $\varrho$ and $x = Az$, then the density of $x$ at $Az$ is $\frac{\varrho(z)}{|\det A|}$: where the space is stretched, the probability is diluted. A <b>normalising flow</b> is a network that turns simple noise into complicated data by many such steps, each of which can be undone.<a class="cite" href="#ref-3">[3]</a> One needs the determinant of each step. Therefore the steps are built in such a way that the matrix is triangular, and the determinant is just a product (Problem 15).</p>
+
+<figure class="fig" data-figure="warp">
+  <div class="fig-controls"><label class="slider"><span>Layers</span> <input type="range" min="0" max="6" value="2"> <output></output></label><button type="button" class="button">Other layers</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A round cloud of points that is bent by several invertible layers, a small square that goes with it, and its area."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 22.</b> A normalising flow. Each layer shifts and scales one coordinate, by amounts that depend on the other one. Its Jacobian is triangular. Drag the small square to see how its area changes. The density changes by the opposite factor. After a few layers, a round cloud can have nearly any shape.</figcaption>
+</figure>
+
+<h3 data-covers="Minors, cofactors and Laplace expansion">Row by row</h3>
+<p>Delete row $i$ and column $j$ of $A$. The determinant $M_{ij}$ of what is left is called a <b>minor</b>, and $C_{ij} = (-1)^{i+j}M_{ij}$ the <b>cofactor</b>.</p>
+<div class="statement">
+  <p><b>Theorem (Laplace and Cramer).</b></p>
+  <ol>
+    <li>For each row $i$, $\det A = \sum_jA_{ij}C_{ij}$. The same holds for each column.</li>
+    <li>If $\operatorname{adj}A$ is the matrix with the entries $C_{ji}$, then $A\operatorname{adj}A = (\det A)\,I$. So $A^{-1} = \frac1{\det A}\operatorname{adj}A$.</li>
+    <li>The solution of $Ax = b$ is $x_j = \frac{\det A_j}{\det A}$, where $A_j$ is $A$ with $b$ in the place of column $j$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. $\det A$ is linear in row $i$, so it is $\sum_jA_{ij}\det A^{(ij)}$, where in $A^{(ij)}$ row $i$ is replaced by $e_j\T$. Move this row to the top and column $j$ to the front. This takes $(i - 1) + (j - 1)$ exchanges of neighbours, so it gives the sign $(-1)^{i+j}$. Now the matrix has the first row $(1, 0, \dots, 0)$, and by the block formula its determinant is $M_{ij}$. 2. On the diagonal of $A\operatorname{adj}A$ stands $\sum_jA_{ij}C_{ij} = \det A$. In row $i$ and column $k \neq i$ stands $\sum_jA_{ij}C_{kj}$. This is the determinant of the matrix in which row $k$ was replaced by row $i$. It has two equal rows, so it is 0. 3. $\det A_j = \det(a_1, \dots, \sum_kx_ka_k, \dots, a_n)$. By linearity, only $x_j\det A$ is left, since all other terms have two equal columns.<span class="end"></span></p>
+<p>These formulas are beautiful and useless for calculating. Their use is in proofs. They show that $A^{-1}$ depends smoothly on $A$. If all entries are whole numbers and $\det A = \pm1$, then the inverse has whole numbers, too. And they give the derivative of the determinant, $\pd{\det A}{A_{ij}} = C_{ij}$, since $C_{ij}$ doesn’t contain $A_{ij}$. This is the root of Jacobi’s formula in <a href="../multivariable-calculus/">Multivariable and matrix calculus</a>.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="vectors-and-matrices">
+    <summary>What is $Ax$, in terms of the columns of $A$? And in terms of its rows?</summary>
+    <p>The combination $x_1a_1 + \dots + x_na_n$ of the columns. Entry $i$ is row $i$ times $x$.</p>
+  </details>
+  <details data-about="vectors-and-matrices">
+    <summary>When are vectors independent?</summary>
+    <p>If only the combination with all weights 0 gives 0. Then each vector of the span has exactly one description.</p>
+  </details>
+  <details data-about="vectors-and-matrices">
+    <summary>Give four views of the product $AB$.</summary>
+    <p>Row times column for each entry. Columns of $AB$ as combinations of the columns of $A$. Rows as combinations of the rows of $B$. The sum of columns of $A$ times rows of $B$.</p>
+  </details>
+  <details data-about="vectors-and-matrices">
+    <summary>What property defines the transpose?</summary>
+    <p>$(Ax)\T y = x\T(A\T y)$. Therefore $(AB)\T = B\T A\T$.</p>
+  </details>
+  <details data-about="solving-ax-b">
+    <summary>What does elimination leave unchanged, and what is $A = LU$?</summary>
+    <p>The solutions. $U$ is the triangular result, and $L$ keeps the multipliers. Then each further right side costs only about $2n^2$ operations.</p>
+  </details>
+  <details data-about="solving-ax-b">
+    <summary>How do you get all solutions of $Ax = b$?</summary>
+    <p>One solution plus the null space. The special solutions, one for each free column, are a basis of the null space.</p>
+  </details>
+  <details data-about="solving-ax-b">
+    <summary>What is the Schur complement?</summary>
+    <p>$S = D - CA^{-1}B$, what is left for the second block after the first was eliminated. $S^{-1}$ is the lower right block of the inverse.</p>
+  </details>
+  <details data-about="subspaces-and-rank">
+    <summary>Why do all bases have the same number of vectors?</summary>
+    <p>If $k$ independent vectors lie in the span of $n$ vectors, then $k \le n$, because $n$ equations with more than $n$ unknowns have a non-zero solution.</p>
+  </details>
+  <details data-about="subspaces-and-rank">
+    <summary>State the theorem on rank and nullity.</summary>
+    <p>For $n$ columns, $\dim C(A) + \dim N(A) = n$. What goes in comes out or is lost. The row space has the same dimension as the column space.</p>
+  </details>
+  <details data-about="subspaces-and-rank">
+    <summary>Name five statements that are equivalent to “$A$ is invertible” for a square matrix.</summary>
+    <p>$Ax = 0$ only for $x = 0$. The columns are independent. The rank is $n$. $Ax = b$ is always solvable. $\det A \neq 0$.</p>
+  </details>
+  <details data-about="subspaces-and-rank">
+    <summary>What does the matrix of a map look like in another basis $B$?</summary>
+    <p>$B^{-1}AB$.</p>
+  </details>
+  <details data-about="subspaces-and-rank">
+    <summary>What is $x\T Lx$ for the Laplacian of a network?</summary>
+    <p>$\sum(x_i - x_j)^2$ over all edges. It is 0 exactly if $x$ is constant on each connected piece.</p>
+  </details>
+  <details data-about="orthogonality-and-least-squares">
+    <summary>State the inequality of Cauchy and Schwarz, and the idea of its proof.</summary>
+    <p>$|x\T y| \le \norm x\norm y$. Take away from $x$ its part along $y$, and use Pythagoras.</p>
+  </details>
+  <details data-about="orthogonality-and-least-squares">
+    <summary>How do you recognise the point of a subspace that is nearest to $b$?</summary>
+    <p>The difference $b - p$ is orthogonal to the subspace. $P = QQ\T$, or $A(A\T A)^{-1}A\T$.</p>
+  </details>
+  <details data-about="orthogonality-and-least-squares">
+    <summary>Which spaces are orthogonal complements of each other?</summary>
+    <p>The null space and the row space. The left null space and the column space.</p>
+  </details>
+  <details data-about="orthogonality-and-least-squares">
+    <summary>What are the normal equations, and what do they say about the residual?</summary>
+    <p>$A\T Ax = A\T b$. The residual is orthogonal to every column that was used.</p>
+  </details>
+  <details data-about="orthogonality-and-least-squares">
+    <summary>Which solution of $Ax = b$ is the shortest, and who finds it by itself?</summary>
+    <p>The one in the row space, $A\T(AA\T)^{-1}b$. Gradient descent from 0.</p>
+  </details>
+  <details data-about="determinants">
+    <summary>Which three rules define the determinant?</summary>
+    <p>Linear in each column, 0 for two equal columns, 1 for $I$.</p>
+  </details>
+  <details data-about="determinants">
+    <summary>What does $|\det A|$ mean, and how does a computer find it?</summary>
+    <p>The factor by which volumes grow. Up to the sign it is the product of the pivots.</p>
+  </details>
+  <details data-about="determinants">
+    <summary>What happens to a probability density under $x = Az$?</summary>
+    <p>It is divided by $|\det A|$.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Work with paper first, and with a computer where the problem asks for it. The ones marked “in practice” come from situations you can run into.</p>
+
+<h3>Easy</h3>
+<p>You can do these in your head, or nearly.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>If $v_1, v_2, v_3$ are dependent, then $v_3$ is a combination of $v_1$ and $v_2$.</li>
+    <li>If $AB = 0$, then $A = 0$ or $B = 0$.</li>
+    <li>A system with fewer equations than unknowns always has infinitely many solutions.</li>
+    <li>$\operatorname{rank}(A) = \operatorname{rank}(A\T A)$.</li>
+    <li>If $P$ is an orthogonal projection onto a proper subspace, then $P$ is an orthogonal matrix.</li>
+    <li>$\det(A + B) = \det A + \det B$.</li>
+    <li>The residual of a least-squares fit is orthogonal to $b$.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>False. $v_1 = v_2$ could be the reason.</li>
+      <li>False. Two projections onto orthogonal lines.</li>
+      <li>False. There may be none: $x + y = 1$ and $x + y = 2$ with a third unknown.</li>
+      <li>True. Both have the same null space and the same number of columns.</li>
+      <li>False. An orthogonal matrix loses nothing. $P$ does.</li>
+      <li>False. For $A = B = I$ of size 2 it says $4 = 2$.</li>
+      <li>False. It is orthogonal to the prediction $Ax$ and to all columns, but $e\T b = \norm e^2$.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. Set the brackets <span>in practice</span></h4>
+  <ol>
+    <li>A layer with a $4096 \times 4096$ matrix $W$ gets a low-rank addition $CR$ with rank 16. How many multiplications does $(CR)x$ take, and how many $C(Rx)$?</li>
+    <li>When is it still a good idea to compute $W + CR$ once?</li>
+    <li>In attention without the softmax, one has to compute $QK\T V$ for $n$ tokens, where all three matrices are $n \times d$. Compare $(QK\T)V$ with $Q(K\T V)$ for $n = 100{,}000$ and $d = 1{,}000$. Why does the usual attention not allow this?<a class="cite" href="#ref-4">[4]</a></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $4096^2 \cdot 16 + 4096^2 = 285$ million, or $2 \cdot 4096 \cdot 16 = 131{,}072$.</p>
+    <p><b>b.</b> If the addition stays the same for many inputs. After $W + CR$ was computed once, the layer costs nothing extra. If each user has their own addition, one keeps them apart.</p>
+    <p><b>c.</b> $2n^2d = 2 \cdot 10^{13}$ or $2nd^2 = 2 \cdot 10^{11}$, a hundred times less, and the work grows only like $n$. The softmax is applied to the entries of $QK\T$, so this product has to be there first. Methods with linear attention replace the softmax by something that allows the other brackets.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. By hand</h4>
+  <p>Solve $x_1 + 2x_2 + 3x_3 = 4$ and $2x_1 + 4x_2 + 7x_3 = 9$. Give all solutions, a basis of each of the four subspaces, and the shortest solution.</p>
+  <details><summary>Solution</summary>
+    <p>Subtract twice the first row from the second: $x_3 = 1$, and then $x_1 + 2x_2 = 1$. The second column is free. All solutions are $(1, 0, 1) + t(-2, 1, 0)$.</p>
+    <p>The null space has the basis $(-2, 1, 0)$. The row space has the basis $(1, 2, 0), (0, 0, 1)$, and the column space is all of $\R^2$, with the basis $(1, 2), (3, 7)$. The left null space is $\{0\}$. The balance is $2 + 1 = 3$ and $2 + 0 = 2$.</p>
+    <p>The shortest solution is orthogonal to $(-2, 1, 0)$: $-2(1 - 2t) + t = 0$, so $t = \frac25$, and $x^+ = (\frac15, \frac25, 1)$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. One column too many <span>in practice</span></h4>
+  <p>A table has a column of ones for the intercept, and the feature “colour” as three columns red, green and blue, with a 1 in the right one.</p>
+  <ol>
+    <li>What is the rank of these four columns? Find a vector in the null space.</li>
+    <li>Two programs fit a linear model to the same data. One says that the weight of red is 0.7, the other one says $-2.1$. Can both be right? What can one ask instead?</li>
+    <li>What happens to $A\T A$? Name two remedies. What does a little weight decay choose?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The three colours add up to the column of ones. The rank is 3, and $(1, -1, -1, -1)$ is in the null space.</p>
+    <p><b>b.</b> Yes. One may add $t$ to the intercept and subtract $t$ from all three colours, and all predictions stay the same. The question for the weight of red has no answer. The difference between red and green has one, because it is the same for all solutions: $(0, 1, -1, 0)$ is orthogonal to the null space.</p>
+    <p><b>c.</b> It isn’t invertible. Drop one of the columns (then its colour is the standard, and the other weights are differences from it). Or take the shortest solution. Weight decay tends to this one when its strength tends to 0. In it, the intercept is the sum of the three weights.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. Subspace or not?</h4>
+  <p>Which of these are subspaces? Give the dimension of those that are.</p>
+  <ol>
+    <li>all $x$ in $\R^n$ with $x_1 + \dots + x_n = 0$, and those with $x_1 + \dots + x_n = 1$</li>
+    <li>all $x$ in $\R^n$ with $x_i \ge 0$</li>
+    <li>the symmetric $n \times n$ matrices, and those with trace 0</li>
+    <li>the $n \times n$ matrices of rank at most 1</li>
+    <li>the polynomials $p$ of degree at most 5 with $p(1) = 0$</li>
+    <li>the solutions of $f'' = -f$</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>Yes, $n - 1$. No, 0 isn’t in it. It is a shifted subspace.</li>
+      <li>No. $-x$ is missing.</li>
+      <li>Yes, $\frac{n(n+1)}2$. Yes, $n^2 - 1$.</li>
+      <li>No, for $n \ge 2$. The sum of two such matrices can have rank 2.</li>
+      <li>Yes, 5: the kernel of the map $p \mapsto p(1)$ from a space of dimension 6 to one of dimension 1.</li>
+      <li>Yes, 2, with the basis $\sin$ and $\cos$.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. The rank of a gradient <span>in practice</span></h4>
+  <p>In a layer $y = Wx$, backpropagation brings the vector $\delta = \pd\ell y$ back to the output.</p>
+  <ol>
+    <li>Show that $\pd\ell W = \delta x\T$ for one input. What is it for a batch of $k$ inputs? How large can its rank be?</li>
+    <li>$W$ has $4096 \times 4096$ entries, and a batch has 100 tokens. How can one store the gradient with less memory?</li>
+    <li>In federated learning, a phone sends only the gradient and not the data. The batch had a single input. What can the receiver find out?<a class="cite" href="#ref-5">[5]</a></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $y_i = \sum_jW_{ij}x_j$, so $\pd\ell{W_{ij}} = \delta_ix_j$. For a batch it is $\sum_{s=1}^k\delta_sx_s\T$, a sum of $k$ outer products, so the rank is at most $k$. This is the fourth view of a product.</p>
+    <p><b>b.</b> Keep the $\delta_s$ and the $x_s$. These are $100 \cdot 8192 = 0.8$ million numbers in place of 17 million.</p>
+    <p><b>c.</b> The gradient is $\delta x\T$, so every row is a multiple of $x$. The receiver knows the input up to a factor. If the layer has a bias, whose gradient is $\delta$, even the factor is known. “We only send gradients” is no protection of privacy.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. A line through three points</h4>
+  <p>Fit $c + dt$ to the points $(0, 1)$, $(1, 3)$ and $(2, 2)$. Compute the projection $p$ and the residual $e$, and check that $e$ is orthogonal to both columns. Then do the same with the QR factorisation.</p>
+  <details><summary>Solution</summary>
+    <p>$A\T A = \begin{pmatrix}3 & 3\\3 & 5\end{pmatrix}$ and $A\T b = \begin{pmatrix}6\\7\end{pmatrix}$, so $d = \frac12$ and $c = \frac32$. The projection is $p = (1.5, 2, 2.5)$ and the residual $e = (-0.5, 1, -0.5)$. Its sum is 0, and $0 \cdot (-0.5) + 1 \cdot 1 + 2 \cdot (-0.5) = 0$.</p>
+    <p>Gram–Schmidt gives $q_1 = \frac1{\sqrt3}(1, 1, 1)$, and from $(0, 1, 2)$ one takes away the mean: $q_2 = \frac1{\sqrt2}(-1, 0, 1)$. So $R = \begin{pmatrix}\sqrt3 & \sqrt3\\0 & \sqrt2\end{pmatrix}$ and $Q\T b = \big(\frac6{\sqrt3}, \frac1{\sqrt2}\big)$. From below: $d = \frac12$, and then $c = 2 - \frac12$. To subtract the mean from a feature is a Gram–Schmidt step.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. Quick determinants</h4>
+  <p>$A$ is a $4 \times 4$ matrix with $\det A = 3$. Find the determinants of $2A$, $-A$, $A^{-1}$, $A\T A$, and of $A$ after exchanging the first two rows. Then use block elimination in two ways to show that $\det(I + uv\T) = 1 + v\T u$.</p>
+  <details><summary>Solution</summary>
+    <p>$16 \cdot 3 = 48$, 3, $\frac13$, 9 and $-3$. For the last part look at $\begin{pmatrix}1 & -v\T\\u & I\end{pmatrix}$. If one eliminates the upper left block first, the determinant is $1 \cdot \det(I + uv\T)$. If one eliminates the lower right block first, it is $\det I \cdot (1 + v\T u)$.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>A few lines each, and one real idea.</p>
+
+<div class="problem">
+  <h4>9. Solve, don’t invert <span>in practice</span></h4>
+  <ol>
+    <li>Show that the substitution with a triangular matrix takes about $n^2$ operations (additions and multiplications), and that elimination takes about $\frac23n^3$.</li>
+    <li>The inverse takes about $2n^3$. Compare the work for one right side and for 1,000 of them, with $n = 10{,}000$.</li>
+    <li>Solve $Hx = b$ for the matrix with the entries $\frac1{i+j-1}$ and $n = 12$ in both ways. Compare the size of $Hx - b$.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The unknown number $k$ needs $k - 1$ multiplications and as many additions, together about $n^2$. To clear column $k$, one changes a block of size $(n - k)^2$, with 2 operations for each entry. $\sum 2(n - k)^2 \approx \frac23n^3$.</p>
+    <p><b>b.</b> $\frac23 \cdot 10^{12}$ against $2 \cdot 10^{12}$. Each further right side costs $2n^2 = 2 \cdot 10^8$ operations in both cases, so 1,000 of them add $2 \cdot 10^{11}$. LU is always ahead.</p>
+    <p><b>c.</b></p>
+    <pre class="code"><code>import numpy as np
+
+n = 12
+H = np.array([[1 / (i + j + 1) for j in range(n)] for i in range(n)])
+b = H @ np.ones(n)
+size = np.linalg.norm
+error = lambda x: round(float(np.log10(size(H @ x - b) / size(b))))
+error(np.linalg.solve(H, b)), error(np.linalg.inv(H) @ b)   # (-16, -1)</code></pre>
+    <p>With LU the equation is fulfilled to 16 digits, with the inverse to a single one. (The $x$ itself is inaccurate in both cases, because this matrix is nearly singular. But LU finds an $x$ that fits.)</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. Seven instead of eight</h4>
+  <p>The product of two $2 \times 2$ matrices $\begin{pmatrix}a & b\\c & d\end{pmatrix}\begin{pmatrix}e & f\\g & h\end{pmatrix}$ takes eight multiplications. Volker Strassen found a way with seven:<a class="cite" href="#ref-6">[6]</a></p>
+  $$m_1 = (a + d)(e + h), \quad m_2 = (c + d)e, \quad m_3 = a(f - h), \quad m_4 = d(g - e),$$
+  $$m_5 = (a + b)h, \quad m_6 = (c - a)(e + f), \quad m_7 = (b - d)(g + h).$$
+  <ol>
+    <li>Check that the product has the entries $m_1 + m_4 - m_5 + m_7$ and $m_3 + m_5$ in the first row, and $m_2 + m_4$ and $m_1 - m_2 + m_3 + m_6$ in the second.</li>
+    <li>Why does this also work if $a, \dots, h$ are matrices? How many multiplications does one need for $n = 2^k$?</li>
+    <li>How much is saved for $n = 4096$, if one goes on down to single numbers? Why does one stop earlier in practice?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For example $m_3 + m_5 = af - ah + ah + bh = af + bh$, and $m_2 + m_4 = ce + de + dg - de = ce + dg$. The other two are longer, but no different.</p>
+    <p><b>b.</b> The factors are never exchanged: the letters from the first matrix always stand on the left. So one can apply the trick to the four blocks of a large matrix, and again to their products. This gives $7^k = n^{\log_27} = n^{2.81}$ in place of $8^k = n^3$.</p>
+    <p><b>c.</b> $8^{12}/7^{12} = 5$ times fewer multiplications. But there are many more additions, the numbers have to be moved around, and the rounding errors are a little larger. For small blocks the ordinary way is faster, because the hardware is made for it. In 2025 a program that is driven by a language model found a way with 48 multiplications for $4 \times 4$ matrices of complex numbers, one fewer than Strassen’s trick used twice.<a class="cite" href="#ref-7">[7]</a> Nobody knows what the smallest exponent is.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. A ranking from comparisons <span>in practice</span></h4>
+  <p>Four models are compared in pairs. A is better than B by 3 points, B better than C by 2, A better than C by 4, and C better than D by 1.</p>
+  <ol>
+    <li>Write this as $Bx = b$ with the incidence matrix. Why is there no solution? Find the $y$ that proves it.</li>
+    <li>Find the ratings with the smallest sum of squared errors. How is the contradiction shared out?<a class="cite" href="#ref-8">[8]</a></li>
+    <li>The comparison of C and D gets lost. What can one still say?</li>
+    <li>If each comparison has an error with the same variance $\sigma^2$, the estimated difference of $i$ and $j$ has the variance $\sigma^2$ times the electrical resistance between $i$ and $j$, if each comparison is a wire with resistance 1. Which additional comparison helps most?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Round the loop A, B, C, A the differences must add up to 0, but $3 + 2 - 4 = 1$. With $y = (1, 1, -1, 0)$ for the four comparisons, $B\T y = 0$ and $y\T b = 1$.</p>
+    <p><b>b.</b> The residual is orthogonal to the column space, so it is a multiple of $y$: the projection of $b$ onto $y$ is $\frac13(1, 1, -1, 0)$. The contradiction is shared equally round the loop. The best differences are $2.67$, $1.67$, $4.33$ and 1, and with the sum 0 the ratings are 3.08, 0.42, $-1.25$ and $-2.25$.</p>
+    <p><b>c.</b> The network falls into two pieces, and the null space has dimension 2. Nothing can be said about D compared with the others.</p>
+    <p><b>d.</b> Between A and B there are two ways, with the resistances 1 and 2, together $\frac{1 \cdot 2}{1 + 2} = \frac23$. To D one more is added, so $\frac53$ for A–D and B–D. One of these two comparisons helps most. A direct comparison lets the current take a second way. Leaderboards of language models are built from millions of such comparisons, in a version for wins and losses.<a class="cite" href="#ref-9">[9]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Remove a direction <span>in practice</span></h4>
+  <p>The activations $h$ of a network in $\R^d$ contain a property that one wants to remove, for example the gender in a representation of applications. Let $\norm v = 1$ and $P = I - vv\T$.</p>
+  <ol>
+    <li>Show that $v\T Ph = 0$ for all $h$. What is the rank of $P$?</li>
+    <li>Instead of the activations one can change the weights, $W \leftarrow PW$, for every matrix that writes into this space. Why is this the same?</li>
+    <li>Two groups have the means $\mu_1$ and $\mu_2$. Show that after erasing $v \propto \mu_1 - \mu_2$ both groups have the same mean, and that then the best linear predictor of the group, in the sense of least squares, is a constant.</li>
+    <li>The direction $w$ of the best linear predictor itself is usually another one. What is left if one erases $w$?<a class="cite" href="#ref-10">[10]</a></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $v\T h - (v\T v)(v\T h) = 0$. The null space is the line through $v$, so the rank is $d - 1$.</p>
+    <p><b>b.</b> If everything that is ever added to $h$ is orthogonal to $v$, then so is $h$. Now the change is part of the model, and no code has to run at each step.</p>
+    <p><b>c.</b> $P\mu_1 - P\mu_2 = P(\mu_1 - \mu_2) = 0$. For least squares with an intercept one may subtract the means from the features and from the label $y$. The right side of the normal equations is then $\sum_ih_i(y_i - \bar y)$, and this is a multiple of the difference of the group means. So it is 0, and the weights are 0 as well.</p>
+    <p><b>d.</b> The difference of the means becomes $\delta - (w\T\delta)w$ with $\norm w = 1$, and this isn’t 0 unless $w$ is parallel to $\delta$. So the groups can still be told apart in the other directions. This is why people who erase one classifier after the other need many rounds. It is the means one has to look at, and not the classifier. (If one wants to change the activations as little as possible, there is a skew projection that is even better.)</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Leave one out, for free <span>in practice</span></h4>
+  <p>To test a linear model honestly, leave out example $i$, fit the others, and predict $b_i$. For $m$ examples this seems to take $m$ fits. Let $H = A(A\T A)^{-1}A\T$ be the projection of the full fit, and $h_i = H_{ii}$.</p>
+  <ol>
+    <li>Suppose one replaces $b_i$ by the prediction $\tilde b_i$ that the model without example $i$ makes for it. Show that the fit to all $m$ examples is then the same as the one without $i$.</li>
+    <li>Conclude that the error for the left-out example is $b_i - \tilde b_i = \frac{e_i}{1 - h_i}$, where $e_i$ is the ordinary residual.</li>
+    <li>Show that $0 \le h_i \le 1$ and $\sum h_i = n$, the number of columns. What does $h_i \approx 1$ mean?</li>
+    <li>Check the formula with random numbers.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The fit without $i$ makes the sum of squares of the other examples as small as possible. With $\tilde b_i$, its error at example $i$ is 0. So it is also best for all of them.</p>
+    <p><b>b.</b> So $\tilde b_i$ is entry $i$ of $H$ times the changed $b$: $\tilde b_i = (Hb)_i - h_ib_i + h_i\tilde b_i$. Therefore $(1 - h_i)(b_i - \tilde b_i) = b_i - (Hb)_i = e_i$.</p>
+    <p><b>c.</b> From $H = H\T H$ follows $h_i = \sum_jH_{ij}^2 \ge h_i^2$. The trace is $\operatorname{tr}\big(A(A\T A)^{-1}A\T\big) = \operatorname{tr}\big((A\T A)^{-1}A\T A\big) = n$. If $h_i \approx 1$, the model follows this example wherever it goes. Its small residual is no sign of a good model.</p>
+    <p><b>d.</b></p>
+    <pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+A, b = rng.normal(size=(30, 4)), rng.normal(size=30)
+H = A @ np.linalg.solve(A.T @ A, A.T)
+fast = (b - H @ b) / (1 - np.diag(H))
+slow = []
+for i in range(30):
+    keep = np.arange(30) != i
+    x = np.linalg.lstsq(A[keep], b[keep], rcond=None)[0]
+    slow.append(b[i] - A[i] @ x)
+bool(np.allclose(fast, slow)), round(float(np.trace(H)), 6)   # (True, 4.0)</code></pre>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. Which solution does training find? <span>in practice</span></h4>
+  <p>A linear model with more weights than examples is trained with gradient descent on $\frac12\norm{Aw - b}^2$, beginning at $w_0$. Suppose it converges to a $w$ with $Aw = b$.</p>
+  <ol>
+    <li>Show that $w - w_0$ lies in the row space, and that $w$ is the solution nearest to $w_0$.</li>
+    <li>There is a single example with the features $(1, 1)$ and the label 2. Then there is one with the features $(3, 1)$ and the label 10. What does training from 0 find in each case?</li>
+    <li>Show that with weight decay the minimum of $\norm{Aw - b}^2 + \lambda\norm w^2$ is $w_\lambda = A\T(AA\T + \lambda I)^{-1}b$. What is the limit for $\lambda \to 0$?</li>
+    <li>Someone measures a feature in centimetres instead of metres. What changes?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Each step is $-\eta A\T(Aw - b)$, a combination of the rows. Any other solution is $w + z$ with $z$ in the null space, and $\norm{w + z - w_0}^2 = \norm{w - w_0}^2 + \norm z^2$.</p>
+    <p><b>b.</b> $(1, 1)$: two features that say the same share the work. And $(3, 1)$: the feature with the larger numbers gets the larger weight, and explains 9 of the 10.</p>
+    <p><b>c.</b> The gradient is 0 if $(A\T A + \lambda I)w = A\T b$. The given $w_\lambda$ satisfies this, since $(A\T A + \lambda I)A\T = A\T(AA\T + \lambda I)$. For $\lambda \to 0$ it tends to the shortest solution, if the rows are independent.</p>
+    <p><b>d.</b> The numbers of this feature become 100 times larger, and training relies on it much more, although nothing has changed in the world. With fewer weights than examples, the predictions would not depend on the units. With more, “shortest” depends on them. That is why one normalises features, and why the parametrisation of a network matters even if the set of functions is the same.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. A layer that can be undone <span>in practice</span></h4>
+  <p>Cut $x$ into two halves. A coupling layer computes $y_1 = x_1$ and $y_2 = x_2 \odot e^{s(x_1)} + t(x_1)$, where $s$ and $t$ are arbitrary networks, and $\odot$ and $\exp$ work entry by entry.</p>
+  <ol>
+    <li>Find the inverse. Do $s$ and $t$ have to be invertible?</li>
+    <li>Show that $\ln|\det J| = \sum_is_i(x_1)$ for the Jacobian $J$ of the layer.</li>
+    <li>For images with 3,072 numbers, compare the cost of this with that of a general determinant.</li>
+    <li>Why must the halves change their roles from layer to layer? What can’t a flow do that only uses $s = 0$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $x_1 = y_1$ and $x_2 = \big(y_2 - t(y_1)\big) \odot e^{-s(y_1)}$. The networks are only evaluated, never inverted.</p>
+    <p><b>b.</b> $J = \begin{pmatrix}I & 0\\ * & \operatorname{diag}(e^{s(x_1)})\end{pmatrix}$ is triangular. The block $*$ contains all the complicated derivatives, and it doesn’t matter.</p>
+    <p><b>c.</b> 1,536 additions against $\frac23 \cdot 3072^3 \approx 2 \cdot 10^{10}$ operations, for each image and each layer.</p>
+    <p><b>d.</b> Otherwise the first half would never change. With $s = 0$ all determinants are 1, so the layers keep volumes. Then the density at $y$ is the same number as the density at $x$. Such a flow can move the noise around and fold it, but the highest density always stays that of the noise.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. How wide is the secret model? <span>in practice</span></h4>
+  <p>The last step of a language model is $\ell = Wh$, where $h$ has $d$ entries, and $\ell$ has one for each of the $V$ tokens. A company offers its model over the internet and shows the whole vector $\ell$ for each question, but not $d$.<a class="cite" href="#ref-11">[11]</a></p>
+  <ol>
+    <li>You collect the answers to $n$ questions in a matrix with $n$ rows. What is its rank if $n > d$? How do you find $d$?</li>
+    <li>What if the company shows the logarithms of the probabilities, after the softmax?</li>
+    <li>Can you find $W$ as well?</li>
+    <li>Try it with random numbers.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The matrix is $HW\T$ with an $n \times d$ matrix $H$, so its rank is at most $d$, and in general it is exactly $d$. Ask more and more questions, until the rank doesn’t grow any more. In 2024 the widths of several commercial models were found in this way, some of them for less than 20 dollars, although the companies did not even show the whole vector.</p>
+    <p><b>b.</b> $\ln\operatorname{softmax}(\ell) = \ell - c(\ell)\,\mathbf 1$, where $\mathbf 1$ is the vector of ones. So the answers lie in the space that is spanned by the columns of $W$ and $\mathbf 1$, and the rank is $d + 1$.</p>
+    <p><b>c.</b> Only up to a change of basis. For every invertible $d \times d$ matrix $G$, $(WG)(G^{-1}h) = Wh$. The column space of $W$ is visible, but not the basis.</p>
+    <p><b>d.</b></p>
+    <pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+W, H = rng.normal(size=(500, 32)), rng.normal(size=(60, 32))  # width 32, 60 questions
+logits = H @ W.T
+logs = logits - np.log(np.exp(logits).sum(axis=1, keepdims=True))
+rank = np.linalg.matrix_rank
+[int(rank(logits[:n])) for n in (10, 30, 60)], int(rank(logs))   # ([10, 30, 32], 33)</code></pre>
+  </details>
+</div>
+
+<h3>Tough</h3>
+<p>Take your time with these. Several are small versions of results from research papers.</p>
+
+<div class="problem">
+  <h4>17. The clubs of Oddtown</h4>
+  <p>In a town with $n$ inhabitants there are clubs. The law says that each club has an odd number of members, and that any two clubs have an even number of members in common.</p>
+  <ol>
+    <li>Show that there are at most $n$ clubs. (Write each club as a vector of zeros and ones, and calculate with $1 + 1 = 0$.)</li>
+    <li>In the next town, all clubs must have an even number of members, any two have an even number in common, and no two are the same. Show that $2^{\lfloor n/2\rfloor}$ clubs are possible.</li>
+    <li>Show that more are not possible there.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The dot product $v_i\T v_j$ is the number of common members, even or odd. So $v_i\T v_i = 1$ and $v_i\T v_j = 0$ for $i \neq j$. If $\sum c_iv_i = 0$, multiply by $v_j\T$: $c_j = 0$. So the vectors are independent, and in a space of dimension $n$ there are at most $n$ of them. The whole theory of dimension only used that one can add, subtract, multiply and divide. It is hard to find a proof without vectors.</p>
+    <p><b>b.</b> Join the inhabitants in pairs, and let the clubs be all unions of pairs (the empty club is allowed, too).</p>
+    <p><b>c.</b> Now all dot products are 0. This stays true if one adds the vectors, so one may take their whole span $U$. Then $U \subseteq U^\perp$. $U^\perp$ is the null space of a matrix whose rows are a basis of $U$, so $\dim U^\perp = n - \dim U$ also in this arithmetic. Therefore $\dim U \le \frac n2$, and $U$ has at most $2^{\lfloor n/2\rfloor}$ elements. Note what is new here: a vector can be orthogonal to itself. Lengths don’t exist in this world, but dimensions do.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. How many features fit? <span>in practice</span></h4>
+  <p>A network has $d$ neurons in a layer, but seems to know many more than $d$ features. One idea is that each feature has its own direction $v_i$ with length 1, and that the directions are only <b>nearly</b> orthogonal, $|v_i\T v_j| \le \varepsilon$.<a class="cite" href="#ref-12">[12]</a></p>
+  <ol>
+    <li>Choose $n$ vectors at random with the entries $\pm\frac1{\sqrt d}$. By Hoeffding’s inequality, $P(|v_i\T v_j| > \varepsilon) \le 2e^{-d\varepsilon^2/2}$. Show that for $n \le e^{d\varepsilon^2/4}$ there are $n$ such directions. How many are these for $d = 4096$ and $\varepsilon = 0.1$ or $0.2$?</li>
+    <li>Now a bound in the other direction. Let $S = \sum_iv_iv_i\T$. Compute its trace, and $\norm S_F^2 = \sum_{i,j}(v_i\T v_j)^2$. Use Cauchy–Schwarz for the inner product $\operatorname{tr}(A\T B)$ of $S$ and $I$ to show that $n^2 \le d\,(n + n(n - 1)\varepsilon^2)$.</li>
+    <li>What does this say for $\varepsilon < \frac1{\sqrt d}$? Compare with a.</li>
+    <li>If $k$ features are active at the same time, each with the strength 1, how well can one read one of them with $v_i\T h$? What does this say about which features can share a layer?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> There are fewer than $\frac{n^2}2$ pairs. The chance that some pair is bad is less than $n^2e^{-d\varepsilon^2/2} \le 1$. So with a positive probability all are good, and such vectors exist. $e^{10.24} \approx 28{,}000$ for $\varepsilon = 0.1$, and $e^{40.96} \approx 6 \cdot 10^{17}$ for $\varepsilon = 0.2$. The dimension counts the directions that are exactly orthogonal. If a little overlap is allowed, there is room for exponentially many.</p>
+    <p><b>b.</b> $\operatorname{tr}S = \sum\norm{v_i}^2 = n$, and $\norm S_F^2 = \operatorname{tr}(SS) = \sum_{i,j}(v_i\T v_j)^2 \le n + n(n - 1)\varepsilon^2$. By Cauchy–Schwarz $n = \langle S, I\rangle \le \norm S_F\sqrt d$. Take the square.</p>
+    <p><b>c.</b> Solve for $n$: $n \le \frac{d(1 - \varepsilon^2)}{1 - d\varepsilon^2}$. For $\varepsilon = \frac1{2\sqrt d}$ these are at most $\frac43d$. So below $\frac1{\sqrt d}$ one can hardly do better than orthogonal vectors, and above it the number explodes. For $d = 4096$ this border is at 0.016.</p>
+    <p><b>d.</b> $v_i\T h$ is 1 plus $k - 1$ overlaps of size up to $\varepsilon$. If their signs are random, they add up to about $\varepsilon\sqrt k$, in the worst case to $\varepsilon k$. So it only works if few features are active at the same time. Rare features can share neurons, and common ones need their own. This is called <b>superposition</b>, and it is one reason why single neurons are hard to understand.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. Counting trees with a determinant</h4>
+  <p>Let $L = B\T B$ be the Laplacian of a connected network with $n$ points. Delete one point, so one column of $B$, and call the rest $B'$, and $L' = B'\T B'$. Gustav Kirchhoff found in 1847 that $\det L'$ is the number of spanning trees.<a class="cite" href="#ref-13">[13]</a></p>
+  <ol>
+    <li>Choose $n - 1$ edges, and let $B'_T$ be the square matrix of their rows. Show that $\det B'_T = \pm1$ if the edges form a tree, and 0 otherwise.</li>
+    <li>For an $n \times m$ matrix $X$ and an $m \times n$ matrix $Y$, show that $\det(XY) = \sum_S\det X_S\det Y_S$. The sum runs over all choices of $n$ columns of $X$ and the same rows of $Y$. (Multiply out, as in the proof of the permutation formula.)</li>
+    <li>Conclude the theorem.</li>
+    <li>Use $\det(I + uv\T) = 1 + v\T u$ to find the number of trees on $n$ points, if all edges are allowed.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> If the edges don’t form a tree, they contain a loop or leave a piece that isn’t connected with the deleted point. In both cases there is a vector in a null space: a flow round the loop in that of $B_T'\T$, or the vector that is 1 on this piece in that of $B'_T$. In a tree, some point other than the deleted one has only one edge. Its column has a single entry $\pm1$. Expand along this column. What is left belongs to a smaller tree.</p>
+    <p><b>b.</b> Column $j$ of $XY$ is $\sum_kY_{kj}x_k$. By linearity in each column, $\det(XY) = \sum_{k_1, \dots, k_n}Y_{k_11} \cdots Y_{k_nn}\det(x_{k_1}, \dots, x_{k_n})$. Only different $k$ count. Collect the terms with the same set $S$. They differ by a permutation, which gives $\det X_S$ times the permutation formula for $\det Y_S$.</p>
+    <p><b>c.</b> $\det(B'\T B') = \sum_T(\det B'_T)^2$, and this is a sum of ones, one for each tree.</p>
+    <p><b>d.</b> $L' = nI - \mathbf 1\mathbf 1\T$ has the size $n - 1$. So $\det L' = n^{n-1}\big(1 - \frac{n-1}n\big) = n^{n-2}$. This is Cayley’s formula, which was proved in <a href="../proofs-and-counting/">Proofs and counting</a> in quite another way.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Repair a flipped bit <span>in practice</span></h4>
+  <p>Seven bits are sent, and one of them may be flipped on the way. Calculate with $1 + 1 = 0$. Let $H$ be the $3 \times 7$ matrix whose columns are the numbers 1 to 7 in binary. A word $x$ is allowed if $Hx = 0$.<a class="cite" href="#ref-14">[14]</a></p>
+  <ol>
+    <li>How many allowed words are there? So how many bits of information do seven bits carry?</li>
+    <li>The bit number $i$ is flipped. What does the receiver get for $Hy$? How do they repair the word?</li>
+    <li>Show that any two allowed words differ in at least three places.</li>
+    <li>Each bit is flipped with probability 1%. Compare the chance that four bits arrive unharmed with and without this code.</li>
+    <li>How many check bits does one need in this way for 64 bits?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The rank of $H$ is 3, since it contains the columns 1, 2 and 4. So the null space has the dimension 4, and there are $2^4 = 16$ words. Seven bits carry four.</p>
+    <p><b>b.</b> $y = x + e_i$, so $Hy = Hx + He_i$ is column $i$, the number $i$ in binary. The receiver reads the place of the error and flips the bit back. If $Hy = 0$, nothing happened.</p>
+    <p><b>c.</b> The difference of two words is in the null space. A word with a single 1 would mean that a column is 0, and one with two that two columns are equal. Neither is the case.</p>
+    <p><b>d.</b> Without: $1 - 0.99^4 = 3.9\%$ go wrong. With the code only two or more errors do harm: $1 - 0.99^7 - 7 \cdot 0.01 \cdot 0.99^6 = 0.2\%$.</p>
+    <p><b>e.</b> With $r$ check bits there are $2^r - 1$ non-zero columns, of which $r$ belong to the check bits. So $2^r - 1 - r \ge 64$, and $r = 7$. Memory for servers and graphics cards uses 8 for each 64, and so also notices two errors. In a training run with thousands of cards one has to expect flipped bits all the time.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Choose different ones <span>in practice</span></h4>
+  <p>You want to choose $k$ out of many examples to label, or to show in a prompt. They should be good, but also different from each other. Let $x_i$ be a vector for example $i$: its direction says what it is about, and its length how good it is. Score a set $S$ by $\det(X_S\T X_S)$, where the $x_i$ with $i \in S$ are the columns of $X_S$.<a class="cite" href="#ref-15">[15]</a></p>
+  <ol>
+    <li>Show that this is the square of the volume of the box that the vectors span, also if there are fewer vectors than dimensions. What is the score of a set with two equal examples?</li>
+    <li>Show that adding $x$ to $S$ multiplies the score by the square of the distance of $x$ from the span of $S$.</li>
+    <li>Choose greedily: always take the example that enlarges the score most. Which algorithm from this chapter is this?</li>
+    <li>How does this differ from choosing the $k$ longest vectors? When do both do the same?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> With $X_S = QR$, $X_S\T X_S = R\T R$ has the determinant $(R_{11} \cdots R_{kk})^2$. Each $R_{jj}$ is the distance of a vector from the span of the ones before it, base times height. Two equal vectors span a box of volume 0.</p>
+    <p><b>b.</b> Put $x$ at the last place. Then there is one more factor $R_{k+1,k+1}^2$.</p>
+    <p><b>c.</b> Gram–Schmidt, with a choice in each step: after each vector, subtract from all others their part along it, and take the longest rest. So one can keep a list of the lengths and needs only one pass over the data for each step.</p>
+    <p><b>d.</b> The longest vectors may all be copies of the same good example. After the first one was taken, nothing is left of the other copies here. Both do the same if all vectors are orthogonal. If one draws the sets at random with a probability in proportion to the score, this is called a determinantal point process.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Share a secret <span>in practice</span></h4>
+  <p>A number $s$ shall be divided among $n$ people so that any $k$ of them can find it together, and $k - 1$ of them know nothing at all.<a class="cite" href="#ref-16">[16]</a></p>
+  <ol>
+    <li>Show that $\det\begin{pmatrix}1 & t_1 & \cdots & t_1^{k-1}\\ \vdots & & & \vdots\\1 & t_k & \cdots & t_k^{k-1}\end{pmatrix} = \prod_{i<j}(t_j - t_i)$.</li>
+    <li>So for $k$ different places $t_i$ and any values there is exactly one polynomial of degree less than $k$. How can you use this to share the secret?</li>
+    <li>Why do $k - 1$ people know nothing? What has to be changed so that this is really true?</li>
+    <li>A thousand phones have gradients $g_1, \dots, g_{1000}$. The server shall learn only their sum. Show how it can be done by sharing.<a class="cite" href="#ref-17">[17]</a></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> By induction. Seen as a function of $t_k$, the determinant is a polynomial of degree at most $k - 1$. It is 0 for $t_k = t_1, \dots, t_{k-1}$, since then two rows are equal. So it is $c\prod_{i<k}(t_k - t_i)$, and $c$ is the factor of $t_k^{k-1}$. By Laplace this is the determinant for $t_1, \dots, t_{k-1}$.</p>
+    <p><b>b.</b> The coefficients solve a system with this matrix, which is invertible. Choose a polynomial $p$ of degree less than $k$ with $p(0) = s$ and random other coefficients. Person $i$ gets $p(i)$. Any $k$ people can compute $p$, and so $p(0)$.</p>
+    <p><b>c.</b> For $k - 1$ values and <b>every</b> possible secret at the place 0 there is exactly one polynomial that fits. So nothing is ruled out. For real numbers this isn’t quite enough, since not all polynomials are equally probable. One calculates with the whole numbers modulo a large prime, where one can also divide, and chooses the coefficients uniformly. Then each secret remains exactly as probable as before.</p>
+    <p><b>d.</b> Evaluation and addition can be exchanged: the values of $p_1 + p_2$ are the sums of the values. Each phone shares its gradient among all of them. Each phone adds up the shares that it got and sends only this sum to the server. These are the values of a polynomial whose value at 0 is $\sum g_i$. Any $k$ answers are enough, so some phones may lose their connection on the way.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. Attention can do regression <span>in practice</span></h4>
+  <p>A prompt contains examples $(x_1, y_1), \dots, (x_m, y_m)$ and then a question $x$. All $y_i$ come from $y = w\T x$ with an unknown $w$. An attention layer without softmax gives the token $x$ the output $\eta\sum_iy_i\,x_i\T x$.<a class="cite" href="#ref-18">[18]</a></p>
+  <ol>
+    <li>Show that this is the prediction of a linear model after one step of gradient descent on $\frac12\sum_i(w\T x_i - y_i)^2$ from $w = 0$.</li>
+    <li>The same layer also changes the examples: $y_i \leftarrow y_i - \eta\sum_jy_j\,x_j\T x_i$. What do the $y_i$ mean now? What do two layers compute? And many?</li>
+    <li>What does the prompt teach, if there are fewer examples than dimensions?</li>
+    <li>In one step the layer could even give the answer of least squares, with $\sum_iy_i\,x_i\T Mx$ for a suitable matrix $M$. Which one? Why can’t it be part of the weights?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The gradient at $w = 0$ is $-\sum y_ix_i$, so $w_1 = \eta\sum y_ix_i$, and $w_1\T x$ is the output.</p>
+    <p><b>b.</b> They are the residuals $y_i - w_1\T x_i$. The gradient at $w_1$ is $-\sum(y_i - w_1\T x_i)x_i$, so the second layer adds the second step, if one adds the outputs of the layers. $L$ layers do $L$ steps. With many layers (and $\eta$ small enough) one gets the least-squares fit to the examples of the prompt, computed while the model reads. No weight of the network has changed.</p>
+    <p><b>c.</b> The $w$ that is found lies in the span of the $x_i$. It is the shortest one that fits the examples. For the part of the question that is orthogonal to all examples, the answer is 0.</p>
+    <p><b>d.</b> $M = \big(\sum_ix_ix_i\T\big)^{-1}$, by the normal equations. It depends on the prompt. A fixed matrix can only be right for the average prompt, for instance the inverse covariance of the training data. That already helps a lot, and trained models seem to do something of this kind.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. A determinant of a million by a million <span>in practice</span></h4>
+  <ol>
+    <li>Let $X$ be $m \times n$ and $Y$ be $n \times m$. Show that $\det(I_m + XY) = \det(I_n + YX)$. (Eliminate $\begin{pmatrix}I_m & -X\\Y & I_n\end{pmatrix}$ in two ways.)</li>
+    <li>A model for a million measurements with 50 features has the covariance matrix $\Sigma = \sigma^2I + XX\T$ with a million rows and columns. How does one compute $\ln\det\Sigma$ and $\Sigma^{-1}b$ on a laptop?</li>
+    <li>Show that for every square matrix $A$, $A + tI$ is invertible for all small $t \neq 0$. So every matrix is a limit of invertible ones.</li>
+    <li>Use c to show that for square $A$ and $B$, $AB$ and $BA$ have the same characteristic polynomial $\det(\lambda I - AB) = \det(\lambda I - BA)$, also if neither is invertible.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> If the upper left block is eliminated first, the determinant is $\det I_m\,\det(I_n + YX)$. If the lower right one is first, it is $\det I_n\,\det(I_m + XY)$.</p>
+    <p><b>b.</b> $\det\Sigma = \sigma^{2m}\det\big(I_m + \frac1{\sigma^2}XX\T\big) = \sigma^{2m}\det\big(I_{50} + \frac1{\sigma^2}X\T X\big)$. So one needs only the $50 \times 50$ matrix $X\T X$, which can be collected row by row. In the same way $\Sigma^{-1}b = \frac1{\sigma^2}\big(b - X(\sigma^2I_{50} + X\T X)^{-1}X\T b\big)$. To check it, multiply by $\Sigma$. The matrix $\Sigma$ itself would need 8 terabytes.</p>
+    <p><b>c.</b> $\det(A + tI)$ is a polynomial in $t$ of degree $n$ with the highest term $t^n$. So it has at most $n$ zeros, and close to 0 there is none, except perhaps 0 itself.</p>
+    <p><b>d.</b> If $A$ is invertible, $AB = A(BA)A^{-1}$, so $\det(\lambda I - AB) = \det\big(A(\lambda I - BA)A^{-1}\big) = \det(\lambda I - BA)$. For any $A$ this holds with $A + tI$ for small $t \neq 0$. Both sides are polynomials in $t$, so continuous. Let $t \to 0$. This is a trick worth remembering: prove it for good matrices, and let the others follow as limits.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<p>To read on: Strang’s book and his famous lectures are the best way to learn to see matrices.<a class="cite" href="#ref-19">[19]</a> Axler does everything with maps instead of tables, very elegantly, and his book is free.<a class="cite" href="#ref-20">[20]</a> Matoušek has collected thirty-three small applications that nobody would expect, each a few pages long.<a class="cite" href="#ref-21">[21]</a> And how all this is done on a computer is told by Trefethen and Bau.<a class="cite" href="#ref-22">[22]</a></p>
+<ol class="references">
+  <li id="ref-1">E. J. Hu, Y. Shen, P. Wallis, et al. LoRA: Low-Rank Adaptation of Large Language Models. ICLR 2022. <a href="https://arxiv.org/abs/2106.09685">arXiv:2106.09685</a></li>
+  <li id="ref-2">A. Arditi, O. Obeso, A. Syed, et al. Refusal in Language Models Is Mediated by a Single Direction. NeurIPS 2024. <a href="https://arxiv.org/abs/2406.11717">arXiv:2406.11717</a></li>
+  <li id="ref-3">L. Dinh, J. Sohl-Dickstein and S. Bengio. Density Estimation Using Real NVP. ICLR 2017. <a href="https://arxiv.org/abs/1605.08803">arXiv:1605.08803</a></li>
+  <li id="ref-4">A. Katharopoulos, A. Vyas, N. Pappas and F. Fleuret. Transformers Are RNNs: Fast Autoregressive Transformers with Linear Attention. ICML 2020. <a href="https://arxiv.org/abs/2006.16236">arXiv:2006.16236</a></li>
+  <li id="ref-5">L. Zhu, Z. Liu and S. Han. Deep Leakage from Gradients. NeurIPS 2019. <a href="https://arxiv.org/abs/1906.08935">arXiv:1906.08935</a></li>
+  <li id="ref-6">V. Strassen. Gaussian Elimination is not Optimal. Numerische Mathematik 13, 1969.</li>
+  <li id="ref-7">A. Novikov, N. Vũ, M. Eisenberger, et al. AlphaEvolve: A Coding Agent for Scientific and Algorithmic Discovery. 2025. <a href="https://arxiv.org/abs/2506.13131">arXiv:2506.13131</a></li>
+  <li id="ref-8">X. Jiang, L.-H. Lim, Y. Yao and Y. Ye. Statistical Ranking and Combinatorial Hodge Theory. Mathematical Programming 127, 2011. <a href="https://arxiv.org/abs/0811.1067">arXiv:0811.1067</a></li>
+  <li id="ref-9">W.-L. Chiang, L. Zheng, Y. Sheng, et al. Chatbot Arena: An Open Platform for Evaluating LLMs by Human Preference. ICML 2024. <a href="https://arxiv.org/abs/2403.04132">arXiv:2403.04132</a></li>
+  <li id="ref-10">N. Belrose, D. Schneider-Joseph, S. Ravfogel, et al. LEACE: Perfect Linear Concept Erasure in Closed Form. NeurIPS 2023. <a href="https://arxiv.org/abs/2306.03819">arXiv:2306.03819</a>. Many rounds are used by S. Ravfogel and others in Null It Out. ACL 2020. <a href="https://arxiv.org/abs/2004.07667">arXiv:2004.07667</a></li>
+  <li id="ref-11">N. Carlini, D. Paleka, K. Dvijotham, et al. Stealing Part of a Production Language Model. ICML 2024. <a href="https://arxiv.org/abs/2403.06634">arXiv:2403.06634</a>. M. Finlayson, X. Ren and S. Swayamdipta found the same at that time, <a href="https://arxiv.org/abs/2403.09539">arXiv:2403.09539</a>.</li>
+  <li id="ref-12">N. Elhage, T. Hume, C. Olsson, et al. Toy Models of Superposition. 2022. <a href="https://arxiv.org/abs/2209.10652">arXiv:2209.10652</a></li>
+  <li id="ref-13">G. Kirchhoff. Ueber die Auflösung der Gleichungen, auf welche man bei der Untersuchung der linearen Vertheilung galvanischer Ströme geführt wird. Annalen der Physik und Chemie 72, 1847.</li>
+  <li id="ref-14">R. W. Hamming. Error Detecting and Error Correcting Codes. The Bell System Technical Journal 29(2), 1950.</li>
+  <li id="ref-15">A. Kulesza and B. Taskar. Determinantal Point Processes for Machine Learning. Foundations and Trends in Machine Learning 5, 2012. <a href="https://arxiv.org/abs/1207.6083">arXiv:1207.6083</a></li>
+  <li id="ref-16">A. Shamir. How to Share a Secret. Communications of the ACM 22(11), 1979.</li>
+  <li id="ref-17">K. Bonawitz, V. Ivanov, B. Kreuter, et al. Practical Secure Aggregation for Federated Learning on User-Held Data. 2016. <a href="https://arxiv.org/abs/1611.04482">arXiv:1611.04482</a>. The method there also uses random masks that cancel in the sum.</li>
+  <li id="ref-18">J. von Oswald, E. Niklasson, E. Randazzo, et al. Transformers Learn In-Context by Gradient Descent. ICML 2023. <a href="https://arxiv.org/abs/2212.07677">arXiv:2212.07677</a></li>
+  <li id="ref-19">G. Strang. Introduction to Linear Algebra. Sixth edition, Wellesley-Cambridge Press, 2023. The lectures are on <a href="https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/">MIT OpenCourseWare</a>.</li>
+  <li id="ref-20">S. Axler. <a href="https://linear.axler.net/">Linear Algebra Done Right</a>. Fourth edition, Springer, 2024.</li>
+  <li id="ref-21">J. Matoušek. Thirty-three Miniatures: Mathematical and Algorithmic Applications of Linear Algebra. American Mathematical Society, 2010.</li>
+  <li id="ref-22">L. N. Trefethen and D. Bau. Numerical Linear Algebra. SIAM, 1997.</li>
+</ol>
