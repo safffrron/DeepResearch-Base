@@ -1,0 +1,1215 @@
+<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>Every prediction is a vote.</b> To predict something new, one asks the examples that one has, or many simple rules that were made from them. The methods differ in whose vote counts, and how much. <b>Between the points, somebody has to guess.</b> Data say nothing about the places where there are no data. A line, a tree or a distance fills the gaps with its own picture of the world, and each of them is good where its picture is right.</p>
+<p>Nearly everything is proved here, and the text says where it isn’t. There are twenty-three figures to play with, some with real flowers and real patients. The 24 problems at the end go from a misread risk of heart disease to words that a language model can never say.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../../foundations/linear-algebra/">Linear algebra</a>: projections, least squares and the trace.</li>
+      <li>From <a href="../../uncertainty/statistics/">Statistics</a>: maximum likelihood, bias and variance.</li>
+      <li>From <a href="../../foundations/optimisation/">Optimisation</a>: convex functions and the conditions of Karush, Kuhn and Tucker.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="linear-models">Linear models</h2>
+<p>Somebody gives you examples, pairs $(x_1, y_1), \dots, (x_n, y_n)$, and asks for $y$ at a new $x$. This is <b>supervised learning</b>. If $y$ is a number, it is called regression, and if it is a class, classification. We assume that all pairs are drawn independently from one distribution, which nobody knows. If one knew it, there would be a best answer. For squared errors it is the mean of all $y$ that belong to this $x$ (<a href="../../uncertainty/expectation-and-limits/">Expectation, limits and measure</a>), and for classes it is the most likely one. Every method in this chapter tries to come close to it, with nothing but the examples.</p>
+
+<h3 data-covers="Linear regression with an intercept and polynomial features">A line through a cloud</h3>
+<p>The simplest guess is a linear one, $f(x) = b + w\T x$. The number $b$ is the <b>intercept</b>. One chooses $b$ and $w$ such that the sum of the squared errors is as small as possible. With a column of ones beside the data this is a projection, and Linear algebra has told the story. But the intercept deserves a closer look.</p>
+<div class="statement">
+  <p><b>Theorem (the intercept).</b> Let $\bar x$ and $\bar y$ be the means of the data, and let $r_i = y_i - f(x_i)$ be the residuals of the least-squares solution.</p>
+  <ol>
+    <li>$w$ is the least-squares solution for the data from which the means have been taken off, and $b = \bar y - w\T\bar x$.</li>
+    <li>The residuals have the mean 0. They are orthogonal to every feature and to the predictions.</li>
+    <li>$\sum(y_i - \bar y)^2 = \sum(f(x_i) - \bar y)^2 + \sum r_i^2$. The share $R^2 = 1 - \dfrac{\sum r_i^2}{\sum(y_i - \bar y)^2}$ is the square of the correlation between $y$ and the predictions.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. For a fixed $w$ the best $b$ is the mean of all $y_i - w\T x_i$. Put this in, and only centred data are left. 2. $r$ is orthogonal to every column of the matrix, so also to the ones, and to all combinations. 3. Write $y - \bar y = (f - \bar y) + r$. By 2. the two parts are orthogonal, so this is the theorem of Pythagoras. The mean of the predictions is $\bar y$. So the correlation is the cosine of the angle between $y - \bar y$ and $f - \bar y$, and its square is $\frac{\sum(f(x_i) - \bar y)^2}{\sum(y_i - \bar y)^2}$.<span class="end"></span></p>
+<p>“Linear” only means linear in the weights. One may put new features into the list, $x, x^2, \dots, x^d$, and the same calculation draws curves. This is a great freedom, and it has a price. With more features the error on the examples can only fall, because the space onto which one projects gets larger. With $n$ features it is 0. Is such a curve any good?</p>
+<div class="statement">
+  <p><b>Theorem (flattery).</b> Let $y = \mu + \varepsilon$ with independent noise of the variance $\sigma^2$, and let $\hat y = Hy$ with a fixed matrix $H$. Let $y' = \mu + \varepsilon'$ be new measurements at the same places. Then</p>
+  $$\E\norm{y' - \hat y}^2 = \E\norm{y - \hat y}^2 + 2\sigma^2\tr H.$$
+  <p>For least squares with $p$ weights, $\tr H = p$.</p>
+</div>
+<p><b>Proof.</b> $y - \hat y = (I - H)\mu + (I - H)\varepsilon$, and $y' - \hat y = (I - H)\mu + \varepsilon' - H\varepsilon$. All mixed terms have the mean 0. What remains is $\E\norm{(I - H)\varepsilon}^2 = \sigma^2(n - 2\tr H + \tr H\T H)$ for the first one, and $\E\norm{\varepsilon' - H\varepsilon}^2 = \sigma^2(n + \tr H\T H)$ for the second. For least squares $H$ is the projection onto a space of the dimension $p$, and this is its trace.<span class="end"></span></p>
+<p>So the error on the examples flatters. Each weight brings it down by $\sigma^2$, and brings the error on new data up by $\sigma^2$, in addition to what it explains. This is also a recipe. Add $2\sigma^2p$ to the squared error on the examples, and you have an honest estimate for new ones. In general, $\tr H$ counts how many weights a method really uses. It is called its <b>degrees of freedom</b>, and it even works for methods that have no weights at all.</p>
+
+<figure class="fig" data-figure="degrees">
+  <div class="fig-controls"><label class="slider"><span>Degree</span> <input type="range" min="0" max="14" value="4"> <output></output></label><button type="button" class="button">New measurements</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Temperatures during a day with a fitted polynomial, and the errors on old and on new measurements for every degree."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> The temperature during a day, measured at 18 times (dots), and the polynomial that fits best (blue). The true curve is pale. The second picture shows two errors for every degree: on these measurements (blue), and on new ones at the same times (rose), with dashed lines for what the theorem predicts. The first one always falls.</figcaption>
+</figure>
+
+<p>Look at the matrix $H$ once more. Its rows say how a prediction is made:</p>
+$$f(x) = \sum_ia_i(x)\,y_i.$$
+<p>The prediction is a <b>vote of the examples</b>, and $a_i(x)$ says how much example $i$ counts. With an intercept these numbers add up to 1, because a constant is reproduced exactly. For a line with a single feature, $a_i(x) = \frac1n + \frac{(x - \bar x)(x_i - \bar x)}{\sum_j(x_j - \bar x)^2}$. So the examples far out have the most to say, and those on the other side have a negative vote. That is a strange election. We’ll meet methods that vote differently.</p>
+
+<figure class="fig" data-figure="ballots">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Method"><button type="button" data-value="line">Line</button><button type="button" data-value="curve">Degree 6</button><button type="button" data-value="near">4 neighbours</button><button type="button" data-value="kernel">Kernel</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Measurements with a fitted curve, a movable place, and a bar for each measurement that shows how much it counts there."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> Who votes? Drag the place $x$. The bars show how much each measurement counts for the prediction there, upwards (blue) or against it (rose). A line asks everybody. The last two methods are still to come. They ask the neighbours.</figcaption>
+</figure>
+
+<h3 data-covers="Ridge regression as spectral shrinkage">Shrink a little</h3>
+<p>Two features often say nearly the same, like the length of a room in metres, measured by two people. Then many pairs of weights predict equally well, and noise decides between them. One gets huge weights with opposite signs. The remedy is to put a price on large weights:</p>
+$$\min_w\;\norm{y - Xw}^2 + \lambda\norm w^2.$$
+<p>This is <b>ridge regression</b>.<a class="cite" href="#ref-1">[1]</a> We take centred data, so that the intercept costs nothing. With the singular value decomposition $X = \sum_is_iu_iv_i\T$, the weights and the predictions are</p>
+$$w_\lambda = \sum_i\frac{s_i}{s_i^2 + \lambda}(u_i\T y)\,v_i, \qquad \hat y = \sum_i\frac{s_i^2}{s_i^2 + \lambda}(u_i\T y)\,u_i.$$
+<p>This was Tikhonov’s theorem in <a href="../../foundations/numerical-methods/">Numerical methods</a>. Each direction is multiplied by a factor below 1. Directions in which the data vary a lot stay nearly as they are. Those in which they hardly vary are pressed towards 0, and there least squares had only noise to go by. The degrees of freedom are $\tr H = \sum_i\frac{s_i^2}{s_i^2 + \lambda}$. So a ridge regression with 100 features may in truth have only 7.</p>
+<p>All the weights are now wrong on purpose. Can this be better? Always, if one doesn’t overdo it.</p>
+<div class="statement">
+  <p><b>Theorem (a little shrinking always helps).</b> Let $y = Xw + \varepsilon$ with independent noise of the variance $\sigma^2 > 0$, let $X$ have independent columns, and let $\beta_i = v_i\T w$. Then</p>
+  $$\E\norm{w_\lambda - w}^2 = \sum_i\frac{\sigma^2s_i^2 + \lambda^2\beta_i^2}{(s_i^2 + \lambda)^2}.$$
+  <p>For $0 < \lambda \le \frac{\sigma^2}{\max\beta_i^2}$ this is smaller than for $\lambda = 0$.</p>
+</div>
+<p><b>Proof.</b> Since $u_i\T y = s_i\beta_i + u_i\T\varepsilon$, the part of $w_\lambda$ along $v_i$ is $\frac{s_i^2\beta_i + s_iu_i\T\varepsilon}{s_i^2 + \lambda}$. On average it is off by $-\frac{\lambda\beta_i}{s_i^2 + \lambda}$, and its variance is $\frac{\sigma^2s_i^2}{(s_i^2 + \lambda)^2}$. Together this is the formula. The derivative of the term $i$ is $\frac{2s_i^2(\lambda\beta_i^2 - \sigma^2)}{(s_i^2 + \lambda)^3}$. It is negative as long as $\lambda < \frac{\sigma^2}{\beta_i^2}$.<span class="end"></span></p>
+<p>So plain least squares is never the best one can do, whatever the truth is. Unfortunately the best $\lambda$ depends on the truth. One tries out several, on data that were held back (<a href="../evaluating-models/">Evaluating models</a>). In the language of <a href="../../uncertainty/bayesian-inference/">Bayes</a>, ridge regression is least squares with the belief that weights are small. And because the price depends on the units, one first brings all features to the same scale.</p>
+
+<figure class="fig" data-figure="shrink">
+  <div class="fig-controls"><label class="slider"><span>Similarity</span> <input type="range" min="0" max="99" value="95"> <output></output></label><label class="slider"><span>$\lambda$</span> <input type="range" min="0" max="100" value="45"> <output></output></label><button type="button" class="button">New noise</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Many estimates of two weights with and without shrinking, and the mean squared error for every strength."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Two features that are nearly the same. Each dot is the pair of weights that one gets with other noise: by least squares (rose), and by ridge regression (blue). The cross marks the truth. The second picture shows the mean squared error for every $\lambda$, and its two parts: how far the weights are off on average (amber), and how much they scatter (rose).</figcaption>
+</figure>
+
+<h3 data-covers="Lasso regression and sparse feature selection">Most of it is zero</h3>
+<p>Ridge regression makes weights small, but never 0. Often one would like to know which features matter at all. Then take another price, the sum of the sizes:</p>
+$$\min_w\;\tfrac12\norm{y - Xw}^2 + \lambda\norm w_1.$$
+<p>This is the <b>lasso</b>.<a class="cite" href="#ref-2">[2]</a> Its price has a kink at 0, and a weight stays there unless there is a good reason to leave.</p>
+<div class="statement">
+  <p><b>Theorem (who is in).</b> Let $r = y - Xw$, and let $x_j$ be the column of the feature $j$. Then $w$ is a solution exactly if for every $j$</p>
+  $$x_j\T r = \lambda\operatorname{sign}(w_j) \;\text{ if } w_j \neq 0, \qquad |x_j\T r| \le \lambda \;\text{ if } w_j = 0.$$
+  <p>So all weights are 0 as soon as $\lambda \ge \max_j|x_j\T y|$.</p>
+</div>
+<p><b>Proof.</b> The function is convex. So $w$ is a minimum exactly if it doesn’t fall in any direction $d$. The slope in the direction $d$ is a sum with one term for each feature, $-x_j\T r\,d_j + \lambda\operatorname{sign}(w_j)\,d_j$ if $w_j \neq 0$, and $-x_j\T r\,d_j + \lambda|d_j|$ if $w_j = 0$. It is never negative exactly if no single term is, for $d_j = 1$ and for $d_j = -1$.<span class="end"></span></p>
+<p>One can read this as a story. Let $\lambda$ fall slowly. At first nobody is in. The first feature that comes in is the one with the largest product with $y$. From then on, all features that are in have to work equally hard. Their products with the residual all have the size $\lambda$. As soon as another feature reaches this level, it comes in as well. So the lasso makes a list, from the most useful feature to the least useful one. (Now and then one leaves again.)</p>
+<p>A study followed 442 patients with diabetes. There are ten measurements for each, and a number that says how far the disease had come a year later.<a class="cite" href="#ref-3">[3]</a> The body mass index comes in first, then a fat value of the blood, then the blood pressure. With five of the ten features the lasso explains 48% of the variance. Least squares with all ten explains 52%, but it gives the total cholesterol the weight $-38$ and the cholesterol LDL the weight $+23$. These two measure nearly the same, and they fight each other. In the lasso with five features, both are out.</p>
+<div class="statement">
+  <p><b>Theorem (the price of not knowing).</b> Let $y = Xw^* + \varepsilon$ with independent noise from $N(0, \sigma^2)$, and let all $p$ columns of $X$ satisfy $\norm{x_j}^2 = n$. For $\lambda = \sigma\sqrt{2n\ln(2p/\delta)}$, with a probability of at least $1 - \delta$,</p>
+  $$\frac1n\norm{X(w - w^*)}^2 \le 4\sigma\norm{w^*}_1\sqrt{\frac{2\ln(2p/\delta)}n}.$$
+</div>
+<p><b>Proof.</b> $\frac{x_j\T\varepsilon}{\sigma\sqrt n}$ is standard normal. The probability that its size exceeds $t = \sqrt{2\ln(2p/\delta)}$ is at most $2e^{-t^2/2} = \frac\delta p$. So with a probability of at least $1 - \delta$, $|x_j\T\varepsilon| \le \lambda$ for all $j$. Let $\Delta = w - w^*$. The solution $w$ isn’t worse than $w^*$, so $\frac12\norm{\varepsilon - X\Delta}^2 + \lambda\norm w_1 \le \frac12\norm\varepsilon^2 + \lambda\norm{w^*}_1$. Therefore</p>
+$$\tfrac12\norm{X\Delta}^2 \le \varepsilon\T X\Delta + \lambda\norm{w^*}_1 - \lambda\norm w_1 \le \lambda\norm\Delta_1 + \lambda\norm{w^*}_1 - \lambda\norm w_1 \le 2\lambda\norm{w^*}_1.$$
+<p>Multiply by $\frac2n$.<span class="end"></span></p>
+<p>The number of features only appears inside of a logarithm. A million useless features cost hardly more than a thousand. This is why one can search among all genes or all words. Three warnings go with it. Of two features that say the same, the lasso takes one, more or less by chance. It also shrinks the weights that stay, so one often fits them once more without the price. And a feature that was chosen isn’t a cause (<a href="../../uncertainty/experiments-and-causality/">Experiments and causality</a>).</p>
+
+<figure class="fig" data-figure="paths">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Price"><button type="button" data-value="lasso">Lasso</button><button type="button" data-value="ridge">Ridge</button></div><label class="slider"><span>$\lambda$</span> <input type="range" min="0" max="100" value="24"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The weights of ten features of the diabetes study for every strength of the price."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The diabetes study. Each line is the weight of one feature, from a high price at the left to none at the right. With the lasso, the features come in one by one. With ridge regression all of them are there from the beginning, only small. The features have been brought to the same scale.</figcaption>
+</figure>
+
+<h2 id="classifiers">Classifiers</h2>
+<p>Now the answers are classes. Two kinds of mail, three kinds of flowers. Nearly every classifier first computes a number for each class, a <b>score</b>, and takes the class with the largest one. Where two scores are equal, there is a border. In this section the scores are linear, so the borders are straight. (With one exception.)</p>
+
+<h3 data-covers="The perceptron update and convergence theorem">Learn only from mistakes</h3>
+<p>In 1958 a computer of five tons looked at punched cards. After 50 of them it had taught itself to tell apart those with a mark on the left from those with a mark on the right.<a class="cite" href="#ref-4">[4]</a> Its method, the <b>perceptron</b> of Frank Rosenblatt, takes four lines of code.<a class="cite" href="#ref-5">[5]</a> Call the classes $y = 1$ and $y = -1$, and predict the sign of $w\T x$. (One of the features is the constant 1, so that the border needn’t go through 0.) Begin with $w = 0$, and go through the examples. If the answer is right, do nothing. If it is wrong, take</p>
+$$w \leftarrow w + y\,x.$$
+<div class="statement">
+  <p><b>Theorem (Novikoff).</b> Let $\norm{x_i} \le R$ for all $i$, and let there be a vector $u$ of length 1 and a $\gamma > 0$ with $y_i\,u\T x_i \ge \gamma$ for all $i$. Then the perceptron makes at most $\left(\dfrac R\gamma\right)^2$ mistakes, in whatever order the examples come, and however often.<a class="cite" href="#ref-6">[6]</a></p>
+</div>
+<p><b>Proof.</b> With every mistake $u\T w$ grows by $y\,u\T x \ge \gamma$. So after $k$ mistakes $u\T w \ge k\gamma$. And $\norm{w + yx}^2 = \norm w^2 + 2y\,w\T x + \norm x^2 \le \norm w^2 + R^2$, because $y\,w\T x$ isn’t positive when a mistake is made. So $\norm w^2 \le kR^2$. Together $k\gamma \le u\T w \le \norm w \le \sqrt k\,R$, and this says $k \le \frac{R^2}{\gamma^2}$.<span class="end"></span></p>
+<p>$\gamma$ is the <b>margin</b>, the room between the best border and the example that is nearest to it. Neither the number of examples nor the number of features is in this bound. That is a first hint that a wide margin is a good thing. We’ll come back to it.</p>
+<p>The most famous flowers of statistics are irises. Edgar Anderson measured them, 50 of each of three species, and Ronald Fisher used the numbers in 1936.<a class="cite" href="#ref-7">[7]</a> Tell setosa from versicolor. With the length and width of the petals, the perceptron makes 4 mistakes, and the theorem allows 410. With the sepals one can separate them, too, but the margin is five times smaller. Now it takes 1,562 mistakes, and the theorem allows 22,000.</p>
+<p>If no line separates the classes, it never comes to rest. (One then takes the mean of all $w$ on the way.) And look at what the weights are. They are the sum of all $y_ix_i$ with which a mistake was made. So the score of a new $x$ is the sum of these $y_i\,x_i\T x$. This is a vote again, but only those examples vote that were once a surprise.</p>
+
+<figure class="fig" data-figure="mistakes">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Features"><button type="button" data-value="petal">Petals</button><button type="button" data-value="sepal">Sepals</button></div><button type="button" class="button">Next mistake</button><button type="button" class="button">Fifty more</button><button type="button" class="button">Again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="One hundred irises of two species as dots, and the border of the perceptron after some mistakes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> The perceptron at work on 100 real irises, setosa (blue) and versicolor (amber). The ringed flower is the last mistake, and it has just turned the border. With the petals there is much room between the species, with the sepals hardly any.</figcaption>
+</figure>
+
+<h3 data-covers="Logistic regression and log odds">How likely is it?</h3>
+<p>Often a yes or no isn’t enough. A doctor wants to know how likely it is. A linear function can’t be a probability, because it takes all values. But the <b>log odds</b> take all values, too, $\ln\frac p{1 - p}$. And in Bayes’ rule independent pieces of evidence simply add up in them (<a href="../../uncertainty/probability/">Probability</a>). So it’s natural to say that they are linear:</p>
+$$\ln\frac{p(x)}{1 - p(x)} = b + w\T x, \qquad p(x) = \frac1{1 + e^{-(b + w\T x)}}.$$
+<p>This is <b>logistic regression</b>. If $x_j$ grows by 1, the odds are multiplied by $e^{w_j}$, no matter where one is. For example, versicolor and virginica overlap a little. A petal that is one millimetre longer multiplies the odds for virginica by 2.5, and at 4.9 centimetres they are even. One takes the weights that make the data most likely. With $y_i = 1$ or 0, this means to minimise the cross entropy</p>
+$$L = -\sum_i\big(y_i\ln p(x_i) + (1 - y_i)\ln(1 - p(x_i))\big).$$
+<div class="statement">
+  <p><b>Theorem (logistic regression).</b> Let $p_i = p(x_i)$.</p>
+  <ol>
+    <li>The gradient with respect to $w$ is $\sum_i(p_i - y_i)\,x_i$, and the Hessian is $\sum_ip_i(1 - p_i)\,x_ix_i\T$. So $L$ is convex.</li>
+    <li>At a minimum $\sum p_i = \sum y_i$. The same holds inside of every group of examples that has its own feature, 1 in the group and 0 outside.</li>
+    <li>Let the features and the constant 1 be independent. There is a minimum exactly if no plane separates the classes, not even one that touches some examples.</li>
+  </ol>
+</div>
+<details><summary>Proof</summary>
+<p>1. Write $z_i = b + w\T x_i$. The term $i$ of $L$ is $\ln(1 + e^{z_i}) - y_iz_i$. Its derivative with respect to $z_i$ is $p_i - y_i$, and the second one is $p_i(1 - p_i) \ge 0$. Then use the chain rule. 2. This is the equation $\frac{\partial L}{\partial b} = 0$, or the one for the weight of the group.</p>
+<p>3. Put the 1 into $x$, and $b$ into $w$, and let $s_i = 2y_i - 1$ be the sign of the class. Then $L(w) = \sum_i\ln(1 + e^{-s_iw\T x_i})$. If a plane separates the classes, there is a $u \neq 0$ with $s_iu\T x_i \ge 0$ for all $i$. Not all of these are 0, because the features are independent. So $L(w + tu)$ falls for ever as $t$ grows, for every $w$, and there is no minimum. If no plane does this, then $m(u) = \max_i(-s_iu\T x_i)$ is positive for every $u$ of length 1. It is a continuous function on the unit sphere, so it has a smallest value $c > 0$. Because of $\ln(1 + e^z) \ge z$ we get $L(tu) \ge tc$. So $L$ tends to infinity in every direction, and it has a minimum.<span class="end"></span></p>
+</details>
+<p>The gradient has the same form as in linear regression: prediction minus truth, times the feature. The third part is a warning. If the classes can be separated, the weights run away to infinity, and the classifier becomes completely sure of itself. A small price on large weights, as in ridge regression, prevents this. One finds the minimum with Newton’s method, where each step is a weighted least-squares problem.</p>
+
+<figure class="fig" data-figure="odds">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Scale"><button type="button" data-value="p">Probability</button><button type="button" data-value="z">Log odds</button></div><label class="slider"><span>Price on $w$</span> <input type="range" min="0" max="50" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Petal lengths of two species of irises with a curve for the probability, which follows when the points are moved."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Petal lengths of some irises, versicolor below and virginica above, and the probability for virginica. Drag the flowers sideways. On the scale of the log odds the curve is a straight line. Move them apart until they don’t overlap any more, and take the price away: the curve becomes a cliff.</figcaption>
+</figure>
+
+<h3 data-covers="Softmax regression for multiclass classification">More than two</h3>
+<p>With $K$ classes, give each class a score of its own, $s_k = b_k + w_k\T x$. The <b>softmax</b> makes probabilities out of them:</p>
+$$p_k(x) = \frac{e^{s_k}}{\sum_je^{s_j}}.$$
+<div class="statement">
+  <p><b>Theorem (softmax regression).</b></p>
+  <ol>
+    <li>The gradient of the cross entropy with respect to $w_k$ is the sum of $(p_k(x_i) - 1)\,x_i$ over the examples of class $k$ and of $p_k(x_i)\,x_i$ over all others. The cross entropy is convex.</li>
+    <li>$\ln\frac{p_k}{p_j} = s_k - s_j$. So only differences count, and one may add the same vector to all $w_k$. With two classes this is logistic regression with $w = w_1 - w_2$.</li>
+    <li>The region in which class $k$ has the largest score is convex.</li>
+    <li>Let all $b_k$ be 0. If $w_k$ is a weighted mean of the other $w_j$, then for no $x$ is the score of class $k$ larger than all others.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. For one example of class $c$ the cross entropy is $\ln\sum_je^{s_j} - s_c$. The derivative of the first term with respect to $s_k$ is $p_k$. It is a convex function of the scores (<a href="../../foundations/optimisation/">Optimisation</a>), and these are linear in the weights. 2. The denominators cancel. 3. The region is the intersection of the half-spaces $s_k \ge s_j$. 4. $s_k$ is then a weighted mean of the other scores, and it can’t be larger than all of them.<span class="end"></span></p>
+<p>Nearly every classifier of today ends like this. The last layer of a network is a softmax regression, on features that the layers before it have made. In a language model the classes are words, a hundred thousand of them and more. Then part 4 has a strange consequence. If the vector of a word lies between the vectors of other words, it can never be the most likely next word, after no text whatsoever (Problem 23).<a class="cite" href="#ref-8">[8]</a></p>
+
+<figure class="fig" data-figure="thirds">
+  <div class="fig-controls"><button type="button" class="button">Inside</button><button type="button" class="button">Spread out</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four movable weight vectors, and the regions of the plane in which each of the four classes has the largest score."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Four classes, each with its weight vector and without intercepts. The colour of a place shows which class has the largest score there, and it gets stronger where the softmax is surer. Drag the arrows. The regions are always convex. Pull one arrowhead between the others, and its region disappears.</figcaption>
+</figure>
+
+<h3 data-covers="Naive Bayes for text classification">Count the words</h3>
+<p>Is this mail spam? One can turn the question round. How do people write spam? If one knew for each class how likely every message is, Bayes’ rule would do the rest. But nobody can count how often every possible message is written. So one makes a bold simplification. Given the class, all words are drawn independently, the word $w$ with the probability $\theta_{yw}$. This is <b>naive Bayes</b>.</p>
+<div class="statement">
+  <p><b>Theorem (naive Bayes).</b> Let $\pi_y$ be the share of the class $y$, and let the word $w$ appear $n_w$ times in the message.</p>
+  <ol>
+    <li>$\ln\dfrac{P(1 \mid \text{message})}{P(0 \mid \text{message})} = \ln\dfrac{\pi_1}{\pi_0} + \sum_wn_w\ln\dfrac{\theta_{1w}}{\theta_{0w}}$. So the score is linear in the counts.</li>
+    <li>The most likely $\theta_{yw}$ is the share of the word $w$ among all words of the class $y$.</li>
+    <li>If the message contains every word $k$ times in place of once, the sum over the words is $k$ times as large.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. The probability of the message in class $y$ is $\prod_w\theta_{yw}^{n_w}$, times the number of possible orders, which is the same for both classes. Now take Bayes’ rule. 2. Let $q_w$ be the shares. The logarithm of the likelihood is a multiple of $\sum_wq_w\ln\theta_{yw}$. By Gibbs’ inequality (<a href="../../uncertainty/information-theory/">Information theory</a>) this is largest for $\theta_{yw} = q_w$. 3. This follows from 1.<span class="end"></span></p>
+<p>A word that never occurred in one of the classes gets the share 0. Then this single word decides everything. So one adds a small number to every count, as if one had seen each word once before (Problem 5). Part 3 shows the price of being naive. “New” and “York” always come together, but they are counted like two independent witnesses. So the probabilities are far too extreme. Still, the sign of the sum is often right, and that is enough to classify.</p>
+<p>Logistic regression has the same linear form, but it finds the weights by looking at all words together. Which one is better? With few examples naive Bayes, because it only has to count. With many examples logistic regression, because it isn’t naive.<a class="cite" href="#ref-9">[9]</a></p>
+
+<figure class="fig" data-figure="words">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Unseen words"><button type="button" data-value="1">Add 1 to all counts</button><button type="button" data-value="0">Leave the counts</button></div><button type="button" class="button" data-word="free">free</button><button type="button" class="button" data-word="offer">offer</button><button type="button" class="button" data-word="win">win</button><button type="button" class="button" data-word="hello">hello</button><button type="button" class="button" data-word="you">you</button><button type="button" class="button" data-word="report">report</button><button type="button" class="button" data-word="tomorrow">tomorrow</button><button type="button" class="button" data-word="meeting">meeting</button><button type="button" class="button" data-word="">Empty the message</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Words that can be put into a message, and bars that show how much each of them speaks for or against spam."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> Write a message by clicking on words. Each one adds its bar to the log odds, for spam (rose) or against it (blue). The counts are invented. Add “free” three times. The classifier takes this for three pieces of evidence. And see what “meeting” does if the counts are left as they are.</figcaption>
+</figure>
+
+<h3 data-covers="Linear and quadratic discriminant analysis">Two clouds</h3>
+<p>With measurements in place of words one can do the same with bell curves. The class $k$ has the share $\pi_k$, and its examples are drawn from the normal distribution $N(\mu_k, \Sigma_k)$.</p>
+<div class="statement">
+  <p><b>Theorem (discriminant analysis).</b></p>
+  <ol>
+    <li>The log odds of two classes are a quadratic function of $x$. If both have the same covariance $\Sigma$, they are linear, with $w = \Sigma^{-1}(\mu_1 - \mu_0)$.</li>
+    <li>(Fisher.) Among all directions $w$, this one pulls the classes apart the most: it maximises $\dfrac{(w\T(\mu_1 - \mu_0))^2}{w\T\Sigma w}$.</li>
+    <li>For equal covariances and equal shares the probability of an error is $\Phi\left(-\frac\Delta2\right)$, where $\Delta^2 = (\mu_1 - \mu_0)\T\Sigma^{-1}(\mu_1 - \mu_0)$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. The logarithm of the density of $N(\mu, \Sigma)$ is $-\frac12(x - \mu)\T\Sigma^{-1}(x - \mu)$ and a constant. In the difference of two of them, the terms $x\T\Sigma^{-1}x$ cancel if the covariances are equal, and $x\T\Sigma^{-1}(\mu_1 - \mu_0)$ remains. 2. Let $d = \mu_1 - \mu_0$. By the inequality of Cauchy and Schwarz $(w\T d)^2 = \big((\Sigma^{1/2}w)\T(\Sigma^{-1/2}d)\big)^2 \le (w\T\Sigma w)(d\T\Sigma^{-1}d)$, with equality for $w = \Sigma^{-1}d$. 3. In class 1, $w\T x$ is normal with the variance $w\T\Sigma w = \Delta^2$. The border lies in the middle between the two means, so $\frac12w\T d = \frac12\Delta^2$ away from its own. These are $\frac\Delta2$ standard deviations.<span class="end"></span></p>
+<p>The linear case is called <b>linear discriminant analysis</b> (LDA), and the other one <b>quadratic</b> (QDA). One puts in the means and the covariances of the examples. With all four measurements, LDA gets 147 of the 150 irises right. It has the same kind of border as logistic regression, but it takes more for granted, namely two bell curves of the same shape. If this is about right, it needs fewer examples. QDA needs $\frac{d(d + 1)}2$ numbers for each covariance. With many features and few examples, that is too much.</p>
+<p>And there is something that no formula can see. Two of the three species grew side by side. The third one was collected at another place, and earlier.<a class="cite" href="#ref-10">[10]</a> What has the classifier learned, the species or the place? The data don’t say.</p>
+
+<figure class="fig" data-figure="species">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Method"><button type="button" data-value="lda">LDA</button><button type="button" data-value="qda">QDA</button><button type="button" data-value="softmax">Softmax</button></div><div class="seg" role="radiogroup" aria-label="Features"><button type="button" data-value="petal">Petals</button><button type="button" data-value="sepal">Sepals</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three species of irises as coloured dots with the borders that a method draws between them."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> All 150 irises, setosa (blue), versicolor (amber) and virginica (green), and the regions of three methods. For LDA and QDA the ellipses show the bell curves. LDA uses the same shape for all three. Ringed flowers get the wrong name.</figcaption>
+</figure>
+
+<h2 id="neighbours">Neighbours</h2>
+<p>A line asks everybody. The next method only asks those who live nearby. It has no weights and needs no training. The examples themselves are the model.</p>
+
+<h3 data-covers="k-nearest neighbours and distance concentration">Ask those who live nearby</h3>
+<p>To predict at $x$, take the $k$ examples that are nearest to $x$, and let each of them vote with the weight $\frac1k$. For numbers take their mean. That is all. The picture of the world behind it: what lies close together is similar. With $k = 1$ every example rules over a cell of its own. With a large $k$ the borders get smooth, and details are lost. Every example is its own nearest neighbour, so $\tr H = \frac nk$. The method has $\frac nk$ degrees of freedom. How good can such a simple thing be?</p>
+<div class="statement">
+  <p><b>Theorem (Cover and Hart).</b> Let $\eta(x)$ be the probability of class 1 at the place $x$, a continuous function. Let $R^*$ be the mean of $\min(\eta, 1 - \eta)$, the smallest error that any classifier can have. For $n \to \infty$ the error of the single nearest neighbour tends to</p>
+  $$\E\big[2\eta(x)(1 - \eta(x))\big] \;\le\; 2R^*(1 - R^*).$$
+</div>
+<p><b>Proof.</b> 1. The nearest neighbour comes as close as one likes. For almost every $x$, every ball round $x$ has a positive probability $q$. (All other places lie in countably many balls of the probability 0.) The probability that $n$ examples miss the ball is $(1 - q)^n$, and it tends to 0. 2. Given $x$ and its neighbour $x'$, the two answers are independent. They differ with the probability $\eta(x)(1 - \eta(x')) + (1 - \eta(x))\eta(x')$. As $x'$ comes closer, this tends to $2\eta(x)(1 - \eta(x))$. All these numbers lie between 0 and 1, so their means converge, too. 3. Let $r = \min(\eta, 1 - \eta)$. Then $2\eta(1 - \eta) = 2r(1 - r)$. And $\E r^2 \ge (\E r)^2$, so the mean is at most $2R^* - 2(R^*)^2$.<span class="end"></span></p>
+<p>So with endless examples, the nearest one alone makes at most twice as many errors as the best classifier in the world.<a class="cite" href="#ref-11">[11]</a> But endless examples are a luxury. How near is near, if there are many features?</p>
+<div class="statement">
+  <p><b>Theorem (all are equally far).</b> Let $x$ and $x'$ have $d$ independent features, such that all $(x_j - x_j')^2$ have the mean $m > 0$ and the variance $v$. Then for every $\varepsilon > 0$</p>
+  $$P\left(\left|\frac{\norm{x - x'}^2}{dm} - 1\right| \ge \varepsilon\right) \le \frac v{d\,m^2\varepsilon^2}.$$
+</div>
+<p><b>Proof.</b> The square of the distance is a sum of $d$ independent terms, with the mean $dm$ and the variance $dv$. This is Chebyshev’s inequality.<span class="end"></span></p>
+<p>As $d$ grows, all points are equally far from each other. Take 1,000 random points in a cube. In one experiment, the farthest point was 136 times as far away as the nearest one in 2 dimensions, 4.5 times in 10 dimensions, and 1.1 times in 1,000. And a small cube that shall catch 1% of all points needs the edge 0.1 in 2 dimensions, but 0.63 in 10. That isn’t a neighbourhood any more.</p>
+<p>Why does it still work with pictures and texts? Because they aren’t spread evenly over all their dimensions. They lie close to a thin, curved set with far fewer dimensions, and only these count. And since the units decide about what is near, one first brings all features to the same scale. Or one lets a network learn features for which near means similar. Even a language model gets better if it may look up the nearest passages that it has read before (Problem 14).<a class="cite" href="#ref-12">[12]</a></p>
+
+<figure class="fig" data-figure="hamlet">
+  <div class="fig-controls"><label class="slider"><span>Neighbours $k$</span> <input type="range" min="0" max="20" value="4"> <output></output></label><button type="button" class="button">New flowers</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A meadow with two kinds of flowers, the prediction for every place, and the errors for every number of neighbours."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> A meadow where two kinds of flowers grow, some kinds of ground being better for the one or the other. 160 flowers have been found. The colours show which kind the neighbours predict for every place, and the thin line shows the best border there is. (We have made this meadow, so we know the truth.) The curves are the errors on the found flowers (blue) and on all others (rose), and the dashed line is the best possible error.</figcaption>
+</figure>
+
+<figure class="fig" data-figure="crush">
+  <div class="fig-controls"><label class="slider"><span>Dimensions</span> <input type="range" min="0" max="100" value="30"> <output></output></label><div class="seg" role="radiogroup" aria-label="Points"><button type="button" data-value="cube">In a cube</button><button type="button" data-value="curve">On a curve</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A histogram of the distances from one point to a thousand others."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> The distances from one point to 1,000 others, divided by their mean. In a cube they all move together when dimensions are added. If the points lie on a curve that winds through the same space, there are still near ones and far ones.</figcaption>
+</figure>
+
+<h2 id="trees-and-ensembles">Trees and ensembles</h2>
+<p>Neighbours are found by distance, and distance treats all features alike. A tree finds its neighbourhoods by asking. And if one tree isn’t good enough, one takes a hundred.</p>
+
+<h3 data-covers="Decision tree splits with entropy and Gini impurity">Twenty questions</h3>
+<p>A good doctor asks one question after the other, and each answer decides about the next one. A <b>decision tree</b> does the same. Is feature $j$ larger than $t$? The answers lead to a <b>leaf</b>, and there the examples that have come the same way vote. So the neighbourhood of $x$ is now a box.</p>
+<p>How does one find good questions? One at a time. Look at all examples in a node. Try every feature and every threshold, and take the question after which the two groups are as pure as possible. Let $p$ be the share of class 1 in a group. One measures its impurity with the entropy $-p\log_2p - (1 - p)\log_2(1 - p)$, with the <b>Gini impurity</b> $2p(1 - p)$, or with the share of errors $\min(p, 1 - p)$. The Gini impurity is the probability that two examples drawn from the group belong to different classes.</p>
+<div class="statement">
+  <p><b>Theorem (questions help).</b> Let $\varphi$ be a concave function. A question sends the shares $q_L$ and $q_R$ of the examples to the left and to the right, where class 1 has the shares $p_L$ and $p_R$. Then $q_L\varphi(p_L) + q_R\varphi(p_R) \le \varphi(p)$. If $\varphi$ is strictly concave, there is equality only for $p_L = p_R$.</p>
+</div>
+<p><b>Proof.</b> $p = q_Lp_L + q_Rp_R$, so this is Jensen’s inequality.<span class="end"></span></p>
+<p>Entropy and Gini impurity are strictly concave. The share of errors isn’t, and so it is often blind. Take 400 examples of each class. One question leads to the groups $(300, 100)$ and $(100, 300)$, and another one to $(200, 400)$ and $(200, 0)$. Both leave 200 errors. But the second one has found a pure group, and the other two measures prefer it. With the entropy, the gain of a question is the information that the answer gives about the class (<a href="../../uncertainty/information-theory/">Information theory</a>).</p>
+<p>Trees have their charm. Units don’t matter to them, only the order of the values. They take numbers and categories, useless features do little harm, and people can read them. After sorting, each threshold costs a single step. But the search only looks one question ahead. (To find the smallest tree is NP-hard.<a class="cite" href="#ref-13">[13]</a>) And trees are restless. With a few other examples the first question may be another one, and then everything below it changes.</p>
+
+<figure class="fig" data-figure="quiz">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Direction"><button type="button" data-value="0">East or west</button><button type="button" data-value="1">North or south</button></div><div class="seg" role="radiogroup" aria-label="Measure"><button type="button" data-value="entropy">Entropy</button><button type="button" data-value="gini">Gini</button><button type="button" data-value="error">Errors</button></div><button type="button" class="button">Best question</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The meadow with a movable straight cut, and the gain in purity for every place of the cut."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> Ask the first question yourself. Drag the cut across the meadow. The curve shows for every place how much purer the two sides are than the whole meadow. The curves of entropy and Gini impurity nearly agree. The one of the errors is flat. It sees no progress, as long as blue has the majority on both sides.</figcaption>
+</figure>
+
+<h3 data-covers="Tree pruning and cost-complexity regularisation">Cut it back</h3>
+<p>If one goes on asking until every leaf is pure, there are no errors on the examples, and the tree has learned the noise by heart. When should one stop? Not at the first question that brings nothing, because a good one may come after it. It is better to grow the whole tree, and then to cut it back. Put a price $\alpha$ on every leaf. A tree $T$ with $|T|$ leaves and $R(T)$ errors costs</p>
+$$C_\alpha(T) = R(T) + \alpha|T|.$$
+<p>To prune means to turn a node into a leaf, and to throw away everything below it.</p>
+<div class="statement">
+  <p><b>Theorem (pruning).</b> For every price $\alpha \ge 0$, among the prunings with the smallest cost there is one that is contained in all others, $T(\alpha)$. If $\alpha < \beta$, then $T(\beta)$ is a pruning of $T(\alpha)$.</p>
+</div>
+<details><summary>Proof</summary>
+<p>Let $R(t)$ be the number of errors if the node $t$ is a leaf, and let $c_\alpha(t)$ be the smallest cost of what one can make out of $t$ and everything below it. Either $t$ becomes a leaf, or one prunes the branches below its two children $l$ and $r$, and the costs add up. So $c_\alpha(t) = \min\big(R(t) + \alpha,\; c_\alpha(l) + c_\alpha(r)\big)$.</p>
+<p>Go through the tree from the bottom to the top. If $R(t) + \alpha$ isn’t larger than the other number, make $t$ a leaf. This is contained in every pruning. Otherwise every best pruning consists of best prunings below $l$ and below $r$, and by induction these contain the smallest ones.</p>
+<p>Now raise the price from $\alpha$ to $\beta$. Every pruning has at least one leaf, so $c(l)$ and $c(r)$ each grow by at least $\beta - \alpha$, and their sum by at least $2(\beta - \alpha)$. But $R(t) + \alpha$ only grows by $\beta - \alpha$. So every node that has become a leaf for the price $\alpha$ is also a leaf, or gone, for the price $\beta$.<span class="end"></span></p>
+</details>
+<p>So there is a single chain of trees, from the full one down to the root alone. One finds it by cutting where a leaf less costs the fewest errors, again and again. That is the node with the smallest $\frac{R(t) - R(T_t)}{|T_t| - 1}$, where $T_t$ is the branch below $t$.<a class="cite" href="#ref-14">[14]</a> Which tree of the chain is the best one must be decided by new examples (<a href="../evaluating-models/">Evaluating models</a>).</p>
+
+<figure class="fig" data-figure="prune">
+  <div class="fig-controls"><label class="slider"><span>Price of a leaf</span> <input type="range" min="0" max="100" value="0"> <output></output></label><button type="button" class="button">New flowers</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A decision tree on the meadow, cut back more and more, with its boxes and its errors."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> The full tree for the meadow, and what is left of it when leaves get more expensive. Pale branches have been cut off. The second picture shows the boxes. The curves are the errors on the examples (blue) and on all other flowers (rose) for every tree of the chain.</figcaption>
+</figure>
+
+<h3 data-covers="Bagging and out-of-bag error">Ask many</h3>
+<p>One tree is restless. But the mean of many restless things can be calm. What one needs is many different trees from the same data. Leo Breiman had a simple idea. Draw $n$ examples from the $n$ that you have, with replacement, and grow a tree. Do this $B$ times, and let the trees vote. This is called <b>bagging</b>.<a class="cite" href="#ref-15">[15]</a></p>
+<div class="statement">
+  <p><b>Theorem (the mean of many).</b> Let $\bar f$ be the mean of the predictions $f_1, \dots, f_B$.</p>
+  <ol>
+    <li>For every number $y$, $\;(y - \bar f)^2 = \dfrac1B\sum_b(y - f_b)^2 - \dfrac1B\sum_b(f_b - \bar f)^2.$</li>
+    <li>If all $f_b$ have the variance $\sigma^2$, and every two of them the correlation $\varrho$, then the variance of $\bar f$ is $\varrho\sigma^2 + \dfrac{1 - \varrho}B\sigma^2$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. The numbers $y - f_b$ have the mean $y - \bar f$. The square of the mean is the mean of the squares minus the variance. 2. The variance of the sum is $B\sigma^2 + B(B - 1)\varrho\sigma^2$. Divide by $B^2$.<span class="end"></span></p>
+<p>So the mean is always at least as good as its members are on average, and it is better by exactly as much as they disagree.<a class="cite" href="#ref-16">[16]</a> For votes on classes this isn’t always so. If every member is wrong with the probability 60%, independently of the others, a large crowd is wrong nearly for sure.</p>
+<p>And there is a gift. The probability that an example is never drawn is $\left(1 - \frac1n\right)^n$, which tends to $\frac1e = 36.8\%$. So more than a third of all trees have never seen the example $i$. Let only these vote on it. The share of errors that one gets in this way is the <b>out-of-bag error</b>. It is an honest estimate for new examples, and it costs nothing.</p>
+
+<figure class="fig" data-figure="chorus">
+  <div class="fig-controls"><label class="slider"><span>Trees</span> <input type="range" min="0" max="100" value="0"> <output></output></label><div class="seg" role="radiogroup" aria-label="Trees"><button type="button" data-value="bag">Bagging</button><button type="button" data-value="forest">Random forest</button></div><button type="button" class="button">New flowers</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The vote of many trees on the meadow, and the errors for every number of trees."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> The vote of 1 to 150 full trees, each from its own sample of the same 160 flowers. A strong colour means that the trees agree. The curves are the true error (rose) and the out-of-bag error (amber), and the pale dots are the errors of the single trees.</figcaption>
+</figure>
+
+<h3 data-covers="Random forests and feature subsampling">Make them disagree</h3>
+<p>More trees only take away the second part of the variance, $\frac{1 - \varrho}B\sigma^2$. The first part stays, however many there are. To make $\varrho$ smaller, the trees must differ more. So at every node one only allows a few features, chosen at random, for example $\sqrt d$ of all $d$. Each single tree gets a little worse by this, and all of them together get better. This is a <b>random forest</b>.<a class="cite" href="#ref-17">[17]</a></p>
+<div class="statement">
+  <p><b>Theorem (Breiman’s bound).</b> Let $y = \pm1$, and let the forest consist of endlessly many random trees $h$ with the answers $h(x) = \pm1$. Let the <b>strength</b> $s > 0$ be the mean of $y\,h(x)$ over all trees and examples. Let $\bar\varrho$ be the mean correlation between $y\,h(x)$ and $y\,h'(x)$ for two independent trees, weighted with their standard deviations. Then the forest is wrong with a probability of at most $\bar\varrho\,\dfrac{1 - s^2}{s^2}$.</p>
+</div>
+<p><b>Proof.</b> Let $m(x, y)$ be the mean of $y\,h(x)$ over the trees. Over the examples it has the mean $s$. The forest is wrong only if $m \le 0$, so only if $m$ is at least $s$ away from its mean. By Chebyshev’s inequality, the probability of this is at most $\frac{\Var(m)}{s^2}$. Now $m^2$ is a mean over two independent trees $h$ and $h'$. So $\Var(m)$ is the mean of the covariances of $y\,h(x)$ and $y\,h'(x)$. This is $\bar\varrho$ times the square of the mean standard deviation of $y\,h(x)$. The square of a mean is at most the mean of the squares, and the variance of $y\,h(x)$ is 1 minus the square of its mean. On average over the trees, this is at most $1 - s^2$.<span class="end"></span></p>
+<p>Two things count, strong trees and little correlation. A forest doesn’t overfit by getting more trees. By the law of large numbers, it just settles down.</p>
+<p>A forest is a vote of the examples, too. In each tree, the examples in the same leaf as $x$ share one vote. The mean over all trees says how often an example has been a neighbour of $x$. So a forest is a method of nearest neighbours that has learned what near means. It reaches far in directions that don’t matter, and not far in those that do.<a class="cite" href="#ref-18">[18]</a> And like every mean of examples, it never predicts a number that is larger than all of them. A forest can’t go on where the data end.</p>
+
+<figure class="fig" data-figure="voters">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Method"><button type="button" data-value="near">9 neighbours</button><button type="button" data-value="tree">Tree</button><button type="button" data-value="forest">Forest</button><button type="button" data-value="kernel">Kernel</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="The meadow with a movable place, where the size of each flower shows how much it counts for the prediction there."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> Who votes on the meadow? Drag the place. The larger a flower, the more its vote counts there. The neighbours of a tree fill a box. Those of a forest form a soft cloud, and its shape depends on the place. With the kernel, a few flowers even vote against their own kind (hollow).</figcaption>
+</figure>
+
+<h3 data-covers="AdaBoost and exponential loss">Weigh the hard cases</h3>
+<p>In a forest, all trees are trained independently. One can also train them one after the other, so that each one cares about what the others got wrong. Can one combine rules that are only a little better than guessing into one that is very good? Robert Schapire showed in 1990 that one can, and with Yoav Freund he found a simple way, <b>AdaBoost</b>.<a class="cite" href="#ref-19">[19]</a> The classes are $y = \pm1$. At the beginning every example has the weight $\frac1n$. Then repeat:</p>
+<ol>
+  <li>Find a simple rule $h$ whose weighted error $\varepsilon$ is below $\frac12$. Mostly this is a tree with a single question, a <b>stump</b>.</li>
+  <li>Give it the voice $\alpha = \frac12\ln\frac{1 - \varepsilon}\varepsilon$.</li>
+  <li>Multiply the weight of every example by $e^\alpha$ if $h$ was wrong, and by $e^{-\alpha}$ if it was right. Divide all weights by their sum $Z$.</li>
+</ol>
+<p>In the end, predict the sign of $F(x) = \sum_t\alpha_th_t(x)$.</p>
+<div class="statement">
+  <p><b>Theorem (AdaBoost).</b> Let $\varepsilon_t = \frac12 - \gamma_t$ be the weighted error in round $t$.</p>
+  <ol>
+    <li>The share of examples on which $F$ is wrong is at most $\prod_t2\sqrt{\varepsilon_t(1 - \varepsilon_t)} \le e^{-2\sum_t\gamma_t^2}$.</li>
+    <li>$\alpha_t$ is the best voice. It makes the exponential loss $\sum_ie^{-y_iF(x_i)}$ as small as possible, if everything before stays as it is.</li>
+    <li>With the new weights, the last rule is exactly as good as a coin.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> The wrong examples have the weight $\varepsilon$, so $Z = \varepsilon e^\alpha + (1 - \varepsilon)e^{-\alpha}$. This is smallest for $e^{2\alpha} = \frac{1 - \varepsilon}\varepsilon$, and then $Z = 2\sqrt{\varepsilon(1 - \varepsilon)} = \sqrt{1 - 4\gamma^2} \le e^{-2\gamma^2}$. After all rounds, the example $i$ has the weight $\frac{e^{-y_iF(x_i)}}{n\prod_tZ_t}$. The weights add up to 1, so $\frac1n\sum_ie^{-y_iF(x_i)} = \prod_tZ_t$. This is 2. Where $F$ is wrong, $e^{-y_iF(x_i)} \ge 1$, and this is 1. For 3., the new weight of the wrong examples is $\frac{\varepsilon e^\alpha}Z = \frac{\sqrt{\varepsilon(1 - \varepsilon)}}{2\sqrt{\varepsilon(1 - \varepsilon)}} = \frac12$.<span class="end"></span></p>
+<p>If every rule is right 55% of the time, fewer than 1,400 rounds are enough to get all of 1,000 examples right. The second part says what AdaBoost really does. It goes downhill on the exponential loss, one rule at a time. If one could choose $F(x)$ freely at every place, the best would be $\frac12\ln\frac p{1 - p}$, half the log odds (Problem 18).<a class="cite" href="#ref-20">[20]</a> The exponential loss has a weak side. An example with a wrong label gets heavier and heavier, until everything turns round it.</p>
+
+<figure class="fig" data-figure="stubborn">
+  <div class="fig-controls"><label class="slider"><span>Rounds</span> <input type="range" min="0" max="80" value="3"> <output></output></label><div class="seg" role="radiogroup" aria-label="Labels"><button type="button" data-value="clean">Clean</button><button type="button" data-value="noisy">Some wrong labels</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Examples whose size shows their weight, the regions of AdaBoost after some rounds, and its errors with their bound."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> AdaBoost with stumps. The size of an example shows its present weight. The line is the latest question. The curves are the errors on the examples (blue), on all other places (rose), and the bound of the theorem (dashed). With some wrong labels (rings), these few examples soon get most of the weight.</figcaption>
+</figure>
+
+<h3 data-covers="Gradient boosting as fitting residuals">Fit what is left</h3>
+<p>For numbers the same idea is even simpler. Fit a small tree to the data. Look at what is left, the residuals. Fit another small tree to them, and add it. Go on like this, but add each tree only in part, with a factor $\nu$ such as 0.1:</p>
+$$F \leftarrow F + \nu h, \qquad h \approx y - F.$$
+<p>And other losses? The residual $y - F$ is minus the derivative of $\frac12(y - F)^2$ with respect to $F$. So for a loss $\ell(y, F)$ one fits the trees to $-\frac{\partial\ell}{\partial F}$. For the logistic loss this is $y - p$. This is <b>gradient boosting</b>.<a class="cite" href="#ref-21">[21]</a> It is gradient descent on the predictions themselves. But each step has to be a small tree, so that it also says something about new places.</p>
+<div class="statement">
+  <p><b>Theorem (what is left gets less).</b> Let $r_t$ be the vector of the residuals after $t$ rounds. Let $h_t$ be the best fit to $r_{t-1}$ in a family of functions that may be multiplied by any number. Then for $0 < \nu < 2$</p>
+  $$\norm{r_t}^2 = \norm{r_{t-1}}^2 - \nu(2 - \nu)\norm{h_t}^2.$$
+  <p>If every $h_t$ explains at least the share $\theta$ of what is left, $\norm{h_t}^2 \ge \theta\norm{r_{t-1}}^2$, then $\norm{r_t}^2 \le \big(1 - \nu(2 - \nu)\theta\big)^t\norm{r_0}^2$.</p>
+</div>
+<p><b>Proof.</b> No multiple of $h_t$ fits better, so $r_{t-1} - h_t$ is orthogonal to $h_t$, and $r_{t-1}\T h_t = \norm{h_t}^2$. Therefore $\norm{r_{t-1} - \nu h_t}^2 = \norm{r_{t-1}}^2 - 2\nu\norm{h_t}^2 + \nu^2\norm{h_t}^2$.<span class="end"></span></p>
+<pre class="code"><code>import numpy as np
+
+def stump(x, rest):
+    splits = []
+    for t in np.unique(x)[:-1]:
+        a, b = rest[x <= t].mean(), rest[x > t].mean()
+        splits.append((((rest - np.where(x <= t, a, b))**2).sum(), t, a, b))
+    _, t, a, b = min(splits)
+    return lambda z: np.where(z <= t, a, b)
+
+def boost(x, y, rounds=150, step=0.3):
+    trees, rest = [], y
+    for _ in range(rounds):
+        trees.append(stump(x, rest))
+        rest = rest - step * trees[-1](x)
+    return lambda z: step * sum(h(z) for h in trees)
+
+x = np.random.default_rng(0).uniform(0, 6, 200)
+f = boost(x, np.sin(x))
+round(float(np.abs(f(x) - np.sin(x)).mean()), 3)   # 0.024</code></pre>
+<p>A small $\nu$ needs more trees, but the result is mostly better on new data. One stops when the error on examples that were held back begins to rise. The depth of the trees says how many features can work together. Trees with a single question give a sum of functions, each of a single feature.</p>
+
+<figure class="fig" data-figure="leftovers">
+  <div class="fig-controls"><label class="slider"><span>Rounds</span> <input type="range" min="0" max="100" value="18"> <output></output></label><label class="slider"><span>Step $\nu$</span> <input type="range" min="1" max="10" value="3"> <output></output></label><label class="slider"><span>Questions</span> <input type="range" min="1" max="3" value="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Temperatures with the sum of many small trees, the residuals, and the error for every number of rounds."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> The temperatures of a day once more, with more measurements. The sum of all trees so far (blue), what is left (dots below), and the tree that comes next (amber). The last picture shows the errors on the measurements (blue) and on new ones (rose).</figcaption>
+</figure>
+
+<h3 data-covers="XGBoost, second-order boosting and histogram splits">Take the curvature, too</h3>
+<p>The programs that win competitions with tables add three things to this.<a class="cite" href="#ref-22">[22]</a> First, they also use the second derivative. Let $g_i$ and $h_i$ be the first and the second derivative of the loss of example $i$ with respect to its prediction. Second, they put a price on every leaf, $\gamma$ for being there, and $\frac\lambda2w^2$ for its value $w$.</p>
+<div class="statement">
+  <p><b>Theorem (second-order trees).</b> Let $G_j$ and $H_j$ be the sums of the $g_i$ and $h_i$ in the leaf $j$ of a new tree. Up to the second order, a tree with the values $w_1, \dots, w_T$ on its leaves changes the loss and the price together by</p>
+  $$\sum_{j=1}^T\Big(G_jw_j + \tfrac12(H_j + \lambda)w_j^2\Big) + \gamma T.$$
+  <p>The best values are $w_j = -\dfrac{G_j}{H_j + \lambda}$, and with them it pays to split a leaf exactly if</p>
+  $$\frac12\left(\frac{G_L^2}{H_L + \lambda} + \frac{G_R^2}{H_R + \lambda} - \frac{(G_L + G_R)^2}{H_L + H_R + \lambda}\right) > \gamma.$$
+</div>
+<p><b>Proof.</b> By Taylor’s formula, the loss of example $i$ changes by $g_iw + \frac12h_iw^2$ if its prediction changes by $w$. All examples of one leaf get the same $w$. So every leaf has a parabola of its own, with the lowest value $-\frac{G^2}{2(H + \lambda)}$. Compare one leaf with two.<span class="end"></span></p>
+<p>For squared errors $h_i = 1$. Then the value of a leaf is the sum of its residuals, divided by their number plus $\lambda$, so a mean that is shrunk a little. For the logistic loss $g_i = p_i - y_i$ and $h_i = p_i(1 - p_i)$, and each leaf makes one step of Newton’s method.</p>
+<p>The third thing is speed. One rounds every feature once and for all to at most 256 bins. For the best question in a node one adds up $g$ and $h$ in every bin, and then goes through the bins and not through the examples. And of the two children, only the smaller one has to be counted. The other one is the parent minus its sibling.<a class="cite" href="#ref-23">[23]</a> If values are missing, one sends all of them to the left, then all of them to the right, and keeps what is better.</p>
+<p>On tables of medium size, boosted trees are still what a neural network has to beat.<a class="cite" href="#ref-24">[24]</a> For small tables, a network that has been trained on millions of artificial ones has begun to win.<a class="cite" href="#ref-25">[25]</a></p>
+
+<figure class="fig" data-figure="gain">
+  <div class="fig-controls"><label class="slider"><span>Bins</span> <input type="range" min="1" max="6" value="4"> <output></output></label><label class="slider"><span>$\lambda$</span> <input type="range" min="0" max="40" value="4"> <output></output></label><label class="slider"><span>$\gamma$</span> <input type="range" min="0" max="60" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Residuals of many examples over one feature, their sums in bins, and the gain of a split at every border between bins."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> How the best split is found. Above are the residuals $-g_i$ of 300 examples over one feature, with the values of the two new leaves (blue). Below are the sums of the residuals in each bin, and the gain at every border between two bins. With a high $\gamma$ no split pays, and with a large $\lambda$ small groups lose their influence. Even 8 bins hardly miss the best place.</figcaption>
+</figure>
+
+<h2 id="margins-and-kernels">Margins and kernels</h2>
+<p>We return to straight borders, with one question that the perceptron left open. And then a trick makes them bend.</p>
+
+<h3 data-covers="Hard-margin support vector machines">The widest street</h3>
+<p>If one line separates two classes, many lines do. The perceptron takes the first one that it meets. Which one is the best? One that keeps away from both classes as far as possible. Think of a street between them, and make it as wide as it can be. The distance of $x$ from the border $w\T x + b = 0$ is $\frac{|w\T x + b|}{\norm w}$. One may multiply $w$ and $b$ by any positive number, so let $y_i(w\T x_i + b) = 1$ for the nearest examples. Then the street has the width $\frac2{\norm w}$, and the widest one solves</p>
+$$\min_{w,\,b}\;\tfrac12\norm w^2 \quad\text{subject to}\quad y_i(w\T x_i + b) \ge 1 \text{ for all } i.$$
+<p>This is the <b>support vector machine</b>.</p>
+<div class="statement">
+  <p><b>Theorem (support vectors).</b> Let there be two classes that a plane can separate.</p>
+  <ol>
+    <li>There is exactly one solution.</li>
+    <li>$w = \sum_i\alpha_iy_ix_i$ with $\alpha_i \ge 0$, and $\alpha_i > 0$ only for examples on the edge of the street, with $y_i(w\T x_i + b) = 1$. They are the <b>support vectors</b>.</li>
+    <li>The $\alpha_i$ maximise $\sum_i\alpha_i - \frac12\sum_{i,j}\alpha_i\alpha_jy_iy_j\,x_i\T x_j$ among all $\alpha_i \ge 0$ with $\sum_i\alpha_iy_i = 0$.</li>
+    <li>Leave out one example after the other, and predict it from all others. This gives at most as many errors as there are support vectors.</li>
+  </ol>
+</div>
+<details><summary>Proof</summary>
+<p>1. The allowed pairs $(w, b)$ form a closed convex set that isn’t empty. If $w$ is bounded, so is $b$, because there are examples on both sides. So there is a smallest $\norm w$. Two solutions with different $w$ would have a midpoint with a smaller norm. And $b$ is fixed, because the street touches examples on both sides. Otherwise one could move it a little until it touches none, and then make $w$ shorter.</p>
+<p>2. and 3. The constraints are linear, so the conditions of Karush, Kuhn and Tucker hold, and there is no gap between the problem and its dual. The Lagrange function is $\frac12\norm w^2 - \sum_i\alpha_i\big(y_i(w\T x_i + b) - 1\big)$. In $w$ and $b$ it is stationary for $w = \sum_i\alpha_iy_ix_i$ and $\sum_i\alpha_iy_i = 0$. Put this in, and the function in 3. is left. And $\alpha_i$ can only be positive where the constraint is tight.</p>
+<p>4. If $\alpha_i = 0$, the same $w$, $b$ and $\alpha$ satisfy all conditions without the example $i$, too. So they are still the solution, and they put $x_i$ on the right side.<span class="end"></span></p>
+</details>
+<p>So only the support vectors count. All other examples could be thrown away. The score $f(x) = \sum_i\alpha_iy_i\,x_i\T x + b$ is a vote again, but only those take part who live right at the street. For setosa and versicolor the street between the petals is 1.3 centimetres wide, and two flowers hold it. Between the sepals it is 0.24 centimetres wide, with four support vectors.</p>
+
+<figure class="fig" data-figure="street">
+  <div class="fig-controls"><button type="button" class="button">New points</button><button type="button" class="button">Hulls</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Movable points of two classes with the widest street between them."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> Drag the points. The street always takes the most room that there is. Only the ringed points hold it. Move any other one, and nothing happens as long as it stays outside. The second button shows the convex hulls of both classes. The street stands at a right angle to the shortest way between them (Problem 19).</figcaption>
+</figure>
+
+<h3 data-covers="Soft-margin SVMs and hinge loss">Let some cross</h3>
+<p>Real classes overlap, and then there is no street at all. And even if there is one, a single wrong label can make it tiny. So one allows examples to stand on the street, or on the wrong side of it, for a price. The example $i$ goes too far by $\xi_i$:</p>
+$$\min\;\tfrac12\norm w^2 + C\sum_i\xi_i \quad\text{subject to}\quad y_if(x_i) \ge 1 - \xi_i, \quad \xi_i \ge 0.$$
+<p>For given $w$ and $b$ the best $\xi_i$ is $\max(0, 1 - y_if(x_i))$. So one minimises a loss, the <b>hinge loss</b>, plus the price of ridge regression, $\frac1{2C}\norm w^2$. The support vector machine is a sister of logistic regression. They only differ in the loss.</p>
+<div class="statement">
+  <p><b>Theorem (soft margin).</b> The solution is $w = \sum_i\alpha_iy_ix_i$, where the $\alpha_i$ maximise the same function as before, but now with $0 \le \alpha_i \le C$. There are three kinds of examples:</p>
+  <ul>
+    <li>$\alpha_i = 0$. Then $y_if(x_i) \ge 1$. They stand outside of the street.</li>
+    <li>$0 < \alpha_i < C$. Then $y_if(x_i) = 1$. They stand exactly on its edge.</li>
+    <li>$\alpha_i = C$. Then $y_if(x_i) \le 1$. They stand on the street, or beyond.</li>
+  </ul>
+</div>
+<p><b>Proof.</b> The Lagrange function gets the new terms $\sum_i(C - \alpha_i - \beta_i)\,\xi_i$, with $\beta_i \ge 0$ for the constraints $\xi_i \ge 0$. It is stationary in $\xi_i$ only for $\alpha_i + \beta_i = C$, so $0 \le \alpha_i \le C$, and the new terms vanish. If $\alpha_i < C$, then $\beta_i > 0$, so $\xi_i = 0$. If $\alpha_i > 0$, then $y_if(x_i) = 1 - \xi_i$. The three cases follow.<span class="end"></span></p>
+<p>No voice is louder than $C$. So a single wrong label can’t do much harm. The number $m = y\,f(x)$ is called the <b>margin</b> of an example. It says how right the classifier is there. All classifiers of this chapter punish small margins, each in its own way:</p>
+<div class="table words">
+  <table>
+    <thead><tr><th>Method</th><th>Loss</th><th>What it thinks about an example far on the wrong side</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Support vector machine</th><td>$\max(0, 1 - m)$</td><td>The force is always the same.</td></tr>
+      <tr><th scope="row">Logistic regression</th><td>$\ln(1 + e^{-m})$</td><td>Nearly the same.</td></tr>
+      <tr><th scope="row">AdaBoost</th><td>$e^{-m}$</td><td>The force grows without any limit.</td></tr>
+      <tr><th scope="row">Least squares with $y = \pm1$</th><td>$(1 - m)^2$</td><td>The force grows, and also for examples that are too right.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<figure class="fig" data-figure="losses">
+  <div class="fig-controls"><button type="button" class="button">Far on the right side</button><button type="button" class="button">Far on the wrong side</button><button type="button" class="button">Back</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four loss functions, and the borders that they draw between two groups of points when one point is moved."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 20.</b> One example (ringed) and four losses. Drag it, and watch the borders of least squares (amber), logistic regression (green), the support vector machine (blue) and the exponential loss (rose). If it goes far away on its own side, only least squares is pulled along. If it goes to the wrong side, the exponential loss gives in most.</figcaption>
+</figure>
+
+<figure class="fig" data-figure="slack">
+  <div class="fig-controls"><label class="slider"><span>Price $C$</span> <input type="range" min="0" max="100" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two species of irises that overlap, with the street of a soft margin."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 21.</b> Versicolor (amber) and virginica (green) overlap a little. With a low price the street is wide, and many flowers stand on it. With a high price it gets narrow. The voice of a flower is shown by its size. Those outside of the street have none.</figcaption>
+</figure>
+
+<h3 data-covers="The kernel trick and radial basis function kernels">Distances in a hidden space</h3>
+<p>On the meadow, no line is of any use. One could add new features, squares and products, until a plane separates the classes in the larger space. But 1,000 features have half a million products of two. Now look at the formulas of the last two theorems. The examples only appear in dot products $x_i\T x_j$. So nobody needs the features $\varphi(x)$ themselves, but only the numbers $k(x, x') = \varphi(x)\T\varphi(x')$. This is the <b>kernel trick</b>.<a class="cite" href="#ref-26">[26]</a> For example,</p>
+$$(1 + x\T x')^2 = 1 + 2\sum_jx_jx_j' + \sum_{i,j}x_ix_j\,x_i'x_j'$$
+<p>is the dot product of two lists that contain 1, all $\sqrt2x_j$ and all products $x_ix_j$. It takes one dot product of the short lists, and one square. Call a function $k$ a <b>kernel</b> if for any points all matrices $K_{ij} = k(x_i, x_j)$ are positive semidefinite. Every dot product of features is one. The other way round, every kernel is a dot product in some space, and <a href="../learning-theory/">Learning theory</a> shows this.</p>
+<div class="statement">
+  <p><b>Theorem (kernels).</b></p>
+  <ol>
+    <li>Sums, products and limits of kernels are kernels, and so is $f(x)f(x')$ for any function $f$.</li>
+    <li>The <b>radial kernel</b> $e^{-\norm{x - x'}^2/2\ell^2}$ is a kernel.</li>
+    <li>For different points its matrix $K$ is invertible. So a combination $\sum_i\alpha_ik(x_i, x)$ can take any values at the examples.</li>
+  </ol>
+</div>
+<details><summary>Proof</summary>
+<p>1. For sums and limits this is clear, and for $f(x)f(x')$ we have $c\T Kc = \big(\sum_ic_if(x_i)\big)^2$. For a product write the two matrices as $K = \sum_av_av_a\T$ and $L = \sum_bw_bw_b\T$, with scaled eigenvectors. The matrix of all products $K_{ij}L_{ij}$ is $\sum_{a,b}z_{ab}z_{ab}\T$, where $z_{ab}$ has the entries $(v_a)_i(w_b)_i$.</p>
+<p>2. Let $\ell = 1$, otherwise change the units. Then $e^{-\norm{x - x'}^2/2} = e^{-\norm x^2/2}\,e^{-\norm{x'}^2/2}\sum_m\frac{(x\T x')^m}{m!}$, and this is made from the pieces in 1.</p>
+<p>3. Let $c\T Kc = 0$, and $b_i = c_ie^{-\norm{x_i}^2/2}$. By 2. this number is $\sum_m\frac1{m!}\sum_{i,j}b_ib_j(x_i\T x_j)^m$. All terms of the sum over $m$ are at least 0, so all are 0. Now $(x_i\T x_j)^m$ is the dot product of two long lists $X_i$ and $X_j$ that contain all products of $m$ entries. So $\sum_ib_iX_i = 0$. Take the dot product with the list for a vector $z$. This gives $\sum_ib_i(x_i\T z)^m = 0$ for every $m$ and every $z$, and so $\sum_ib_iq(x_i\T z) = 0$ for every polynomial $q$. Choose $z$ such that all numbers $x_i\T z$ are different. (Only finitely many planes are forbidden for this.) Choose $q$ such that it is 1 at one of them and 0 at all others. So this $b_i$ is 0.<span class="end"></span></p>
+</details>
+<p>With the radial kernel, the score $f(x) = \sum_i\alpha_iy_ik(x_i, x) + b$ is a vote in which near examples count more. The hidden space has infinitely many dimensions, and yet one only computes distances. The width $\ell$ says who is near. With a tiny $\ell$ every example is an island. With a huge one, the border is straight again.</p>
+
+<figure class="fig" data-figure="lifted">
+  <div class="fig-controls"><label class="slider"><span>Width $\ell$</span> <input type="range" min="0" max="100" value="45"> <output></output></label><label class="slider"><span>Price $C$</span> <input type="range" min="0" max="100" value="45"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The meadow with the regions of a support vector machine with a radial kernel."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 22.</b> A support vector machine with a radial kernel on the meadow. The size of a flower shows its voice. The strong line is the border, and the thin ones are the edges of the street. In the hidden space, all three are flat.</figcaption>
+</figure>
+
+<h3 data-covers="Kernel ridge regression">Ridge with neighbours</h3>
+<p>The same trick works for numbers. Take ridge regression with the features $\varphi(x)$. There may be infinitely many of them.</p>
+<div class="statement">
+  <p><b>Theorem (kernel ridge regression).</b> Let $\Phi$ have the rows $\varphi(x_i)\T$, and $K = \Phi\Phi\T$.</p>
+  <ol>
+    <li>The minimum of $\norm{y - \Phi w}^2 + \lambda\norm w^2$ is at $w = \Phi\T\alpha$ with $\alpha = (K + \lambda I)^{-1}y$. So $f(x) = \sum_i\alpha_ik(x_i, x)$.</li>
+    <li>The residuals are $y - f = \lambda\alpha$.</li>
+    <li>If one leaves out the example $i$ and predicts it from the others, the error is $\dfrac{\alpha_i}{\big((K + \lambda I)^{-1}\big)_{ii}}$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. $(\Phi\T\Phi + \lambda I)\Phi\T = \Phi\T(\Phi\Phi\T + \lambda I)$. So $(\Phi\T\Phi + \lambda I)\Phi\T\alpha = \Phi\T(K + \lambda I)\alpha = \Phi\T y$, and these are the normal equations. 2. $y - K\alpha = \lambda\alpha$. 3. Let $g$ be the solution without the example $i$, and let $y'$ be $y$ with $g(x_i)$ in place of $y_i$. Then $g$ is also the solution for all of $y'$, since the example $i$ costs nothing there. By 2. the entry $i$ of $A y'$ is 0, with $A = (K + \lambda I)^{-1}$. And $\alpha_i = (Ay)_i = (Ay')_i + A_{ii}(y_i - g(x_i))$.<span class="end"></span></p>
+<p>So one may choose. With $d$ features one solves $d$ equations, and with a kernel $n$. The function is the same as the mean of a Gaussian process with the noise $\lambda$ (<a href="../../uncertainty/bayesian-inference/">Bayesian inference</a>), and there one also gets error bars. The third part gives the honest error of all $n$ predictions from a single solution. The price is the matrix $K$. For 100,000 examples it takes 80 gigabytes, and to solve the equations takes $3 \cdot 10^{14}$ operations.</p>
+
+<figure class="fig" data-figure="rubber">
+  <div class="fig-controls"><label class="slider"><span>Width $\ell$</span> <input type="range" min="0" max="100" value="50"> <output></output></label><label class="slider"><span>$\lambda$</span> <input type="range" min="0" max="100" value="45"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Temperatures with a curve by kernel ridge regression, and the votes of the measurements for a movable place."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 23.</b> Kernel ridge regression for the temperatures of a day. Drag the place $x$. The bars show the votes. Near measurements count the most, and a little farther away the votes can even be negative. The readout gives the error on the measurements, and the one that one gets by leaving out each of them once.</figcaption>
+</figure>
+
+<p>Now we can say for every method whose vote counts, and what it takes for granted:</p>
+<div class="table words">
+  <table>
+    <thead><tr><th>Method</th><th>Who votes at $x$</th><th>Its picture of the world</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Linear regression</th><td>Everybody, the far ones most</td><td>Straight lines</td></tr>
+      <tr><th scope="row">Neighbours</th><td>The $k$ nearest, all alike</td><td>What is near is similar</td></tr>
+      <tr><th scope="row">Tree</th><td>All in the same box</td><td>A few yes-or-no questions</td></tr>
+      <tr><th scope="row">Forest</th><td>Those who often share a box with $x$</td><td>Few features matter in each place</td></tr>
+      <tr><th scope="row">Support vector machine</th><td>Only those at the street</td><td>There is room between the classes</td></tr>
+      <tr><th scope="row">Kernel ridge regression</th><td>The near ones, others may vote against it</td><td>Smooth, at the scale $\ell$</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Which one should one take? Here are the errors on three small data sets, in percent, measured with examples that were held back. The settings are those that the programs come with.<a class="cite" href="#ref-27">[27]</a></p>
+<div class="table">
+  <table>
+    <thead><tr><th>Method</th><th>Wine</th><th>Tumours</th><th>Digits</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Examples × features</th><td>178 × 13</td><td>569 × 30</td><td>1,797 × 64</td></tr>
+      <tr><th scope="row">Logistic regression</th><td>2.0</td><td>2.0</td><td>3.3</td></tr>
+      <tr><th scope="row">Linear discriminant analysis</th><td>0.7</td><td>4.4</td><td>4.8</td></tr>
+      <tr><th scope="row">Naive Bayes, with bell curves</th><td>2.5</td><td>6.1</td><td>15.3</td></tr>
+      <tr><th scope="row">5 neighbours</th><td>3.5</td><td>3.5</td><td>2.3</td></tr>
+      <tr><th scope="row">One tree</th><td>8.8</td><td>7.1</td><td>14.1</td></tr>
+      <tr><th scope="row">Random forest</th><td>2.4</td><td>4.0</td><td>2.4</td></tr>
+      <tr><th scope="row">Boosted trees</th><td>3.6</td><td>3.3</td><td>2.8</td></tr>
+      <tr><th scope="row">Support vector machine, radial kernel</th><td>1.5</td><td>2.1</td><td>1.9</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Nobody wins everywhere. The single tree is always among the worst, and a crowd of them is always good. And with few and clean examples the oldest and simplest methods are hard to beat. So always try one of them first. It takes a minute, and it tells you what the large network has to do better.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="linear-models">
+    <summary>In which sense is a prediction a vote of the examples?</summary>
+    <p>For many methods $f(x) = \sum_ia_i(x)\,y_i$, where the numbers $a_i(x)$ don’t depend on the answers $y$. They say how much example $i$ counts at the place $x$.</p>
+  </details>
+  <details data-about="linear-models">
+    <summary>By how much does the error on the examples flatter?</summary>
+    <p>For $\hat y = Hy$, new measurements at the same places have a squared error that is larger by $2\sigma^2\tr H$ on average. For least squares with $p$ weights this is $2\sigma^2p$.</p>
+  </details>
+  <details data-about="linear-models">
+    <summary>What is $R^2$?</summary>
+    <p>The share of the variance of $y$ that the model explains, $1 - \frac{\sum r_i^2}{\sum(y_i - \bar y)^2}$. It is the square of the correlation between $y$ and the predictions.</p>
+  </details>
+  <details data-about="linear-models">
+    <summary>What does ridge regression do to the singular directions, and why does it help?</summary>
+    <p>It multiplies the direction $i$ by $\frac{s_i^2}{s_i^2 + \lambda}$. The weights get a small systematic error, but they scatter much less. A small enough $\lambda > 0$ always lowers the mean squared error.</p>
+  </details>
+  <details data-about="linear-models">
+    <summary>How does one see that a lasso solution is right?</summary>
+    <p>For features that are in, $x_j\T r = \lambda\operatorname{sign}(w_j)$, where $r$ is the residual. For all others $|x_j\T r| \le \lambda$.</p>
+  </details>
+  <details data-about="linear-models">
+    <summary>How does the error of the lasso depend on the number of features?</summary>
+    <p>Only through $\sqrt{\ln p}$, if the true weights have a small sum of sizes.</p>
+  </details>
+  <details data-about="classifiers">
+    <summary>State the perceptron theorem.</summary>
+    <p>If all examples have at most the length $R$, and some border keeps the distance $\gamma$ from all of them, the perceptron makes at most $(R/\gamma)^2$ mistakes.</p>
+  </details>
+  <details data-about="classifiers">
+    <summary>What is linear in logistic regression? What does a weight mean?</summary>
+    <p>The log odds. If the feature $j$ grows by 1, the odds are multiplied by $e^{w_j}$.</p>
+  </details>
+  <details data-about="classifiers">
+    <summary>What happens to logistic regression if the classes can be separated?</summary>
+    <p>There is no minimum. The weights run to infinity, and all probabilities to 0 or 1. A price on large weights prevents it.</p>
+  </details>
+  <details data-about="classifiers">
+    <summary>What is the gradient of the cross entropy for softmax regression?</summary>
+    <p>Prediction minus truth, times the features: $\sum_i(p_k(x_i) - [y_i = k])\,x_i$ for the weights of class $k$.</p>
+  </details>
+  <details data-about="classifiers">
+    <summary>What does naive Bayes take for granted, and what is the price?</summary>
+    <p>That the features are independent, given the class. Features that say the same are counted twice, so the probabilities get too extreme. The sign is still often right.</p>
+  </details>
+  <details data-about="classifiers">
+    <summary>When is the border between two bell curves straight?</summary>
+    <p>If both have the same covariance $\Sigma$. Then $w = \Sigma^{-1}(\mu_1 - \mu_0)$. Otherwise it is a curve of second order.</p>
+  </details>
+  <details data-about="neighbours">
+    <summary>How good is the single nearest neighbour, with endless data?</summary>
+    <p>Its error is at most $2R^*(1 - R^*)$, where $R^*$ is the smallest possible one.</p>
+  </details>
+  <details data-about="neighbours">
+    <summary>What goes wrong with neighbours in many dimensions? Why do they still work for pictures?</summary>
+    <p>The distances between random points all become equal, with a relative spread like $\frac1{\sqrt d}$. But pictures lie near a set of far fewer dimensions.</p>
+  </details>
+  <details data-about="trees-and-ensembles">
+    <summary>Why does one split by entropy or Gini impurity, and not by the number of errors?</summary>
+    <p>They are strictly concave, so every question that changes the shares brings a gain. The number of errors often sees no difference between a useful question and a useless one.</p>
+  </details>
+  <details data-about="trees-and-ensembles">
+    <summary>How does one prune a tree?</summary>
+    <p>Put a price $\alpha$ on each leaf. The best prunings for growing $\alpha$ form a single chain. Choose one of them with examples that were held back.</p>
+  </details>
+  <details data-about="trees-and-ensembles">
+    <summary>What is the variance of a mean of $B$ trees with the correlation $\varrho$?</summary>
+    <p>$\varrho\sigma^2 + \frac{1 - \varrho}B\sigma^2$. More trees only remove the second part. Random forests lower $\varrho$.</p>
+  </details>
+  <details data-about="trees-and-ensembles">
+    <summary>What is the out-of-bag error?</summary>
+    <p>Each tree has never seen about 37% of the examples. For every example, let only those trees vote that haven’t seen it. The share of errors is an honest estimate.</p>
+  </details>
+  <details data-about="trees-and-ensembles">
+    <summary>How does AdaBoost change the weights, and what does it minimise?</summary>
+    <p>It raises the weights of the examples on which the last rule was wrong, until this rule is as good as a coin. It goes downhill on $\sum_ie^{-y_iF(x_i)}$.</p>
+  </details>
+  <details data-about="trees-and-ensembles">
+    <summary>What does each new tree fit in gradient boosting? And in XGBoost?</summary>
+    <p>Minus the derivative of the loss with respect to the prediction, so for squared errors the residual. XGBoost uses the second derivative, too. A leaf gets the value $-\frac G{H + \lambda}$.</p>
+  </details>
+  <details data-about="margins-and-kernels">
+    <summary>What does a support vector machine minimise?</summary>
+    <p>$\frac12\norm w^2 + C\sum_i\max(0, 1 - y_if(x_i))$. This makes the street between the classes as wide as possible, and lets some examples cross it for a price.</p>
+  </details>
+  <details data-about="margins-and-kernels">
+    <summary>What is a support vector?</summary>
+    <p>An example with $\alpha_i > 0$. It stands on the edge of the street, on the street, or beyond. All other examples could be left out without changing anything.</p>
+  </details>
+  <details data-about="margins-and-kernels">
+    <summary>What is the kernel trick?</summary>
+    <p>If a method only uses dot products of examples, one can replace them by a kernel $k(x, x')$. This is a dot product in a space with many more features, which nobody has to write down.</p>
+  </details>
+  <details data-about="margins-and-kernels">
+    <summary>Write down kernel ridge regression.</summary>
+    <p>$f(x) = \sum_i\alpha_ik(x_i, x)$ with $\alpha = (K + \lambda I)^{-1}y$.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Work with paper first, and with a computer where the problem asks for it. The ones marked “in practice” come from situations you can run into.</p>
+
+<h3>Easy</h3>
+<p>You can do these in your head, or nearly.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>With one more feature, the squared error of least squares on the examples can’t get larger.</li>
+    <li>If the lasso leaves a feature out, this feature has nothing to do with $y$.</li>
+    <li>If the perceptron doesn’t come to rest, no line separates the examples.</li>
+    <li>In logistic regression, the probability grows by the same amount whenever $x$ grows by 1.</li>
+    <li>A single nearest neighbour makes no errors on the examples.</li>
+    <li>If one uses the logarithm of a positive feature in place of the feature, a decision tree makes the same splits of the examples.</li>
+    <li>A random forest with too many trees overfits.</li>
+    <li>If one adds 1,000 examples far away from the street, on the right side, the hard-margin support vector machine stays the same.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>True. The old solution is still allowed, with the weight 0 for the new feature.</li>
+      <li>False. Another feature that says nearly the same may have been taken in its place.</li>
+      <li>True. If some line separates them, there are at most $(R/\gamma)^2$ mistakes.</li>
+      <li>False. The log odds do. The probability changes fast near one half, and hardly at all near 0 and 1.</li>
+      <li>True, if no two examples with different answers lie at the same place. Each one is its own nearest neighbour.</li>
+      <li>True. Only the order of the values matters.</li>
+      <li>False. The vote settles down. (Trees that are too deep are another matter.)</li>
+      <li>True. They get $\alpha_i = 0$, and the old solution still satisfies all conditions.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. Read the model <span>in practice</span></h4>
+  <p>A logistic regression predicts a heart disease within the next ten years. The log odds are $-5 + 0.7 \cdot \text{smoker} + 0.6 \cdot \frac{\text{age}}{10}$. (The numbers are invented.)</p>
+  <ol>
+    <li>What is the probability for a smoker of 50 years? And for a non-smoker of the same age?</li>
+    <li>“Smoking doubles the risk.” Is this what the model says?</li>
+    <li>Is smoking more important than age, because 0.7 is more than 0.6?</li>
+    <li>“If this person stops smoking, the risk falls to 12%.” Does this follow?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The log odds are $-5 + 0.7 + 3 = -1.3$, so the odds are 0.27 and the probability is 21%. Without smoking they are $-2$, and the probability is 12%.</p>
+    <p><b>b.</b> It doubles the <em>odds</em>, since $e^{0.7} = 2.01$. The risk goes from 12% to 21%, so by the factor 1.8. For rare diseases odds and risks are nearly the same. For a person of 80 years the risk goes from 45% to 62%.</p>
+    <p><b>c.</b> No. The weights depend on the units. Here, smoking counts as much as 12 years of age. If one measured the age in years, the weight would be 0.06.</p>
+    <p><b>d.</b> No. The model compares different people. Smokers may differ from others in many ways that aren’t in the table. What happens if one person changes a habit is a question about causes.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Mistakes by hand</h4>
+  <ol>
+    <li>Take the four points $(0, 0), (0, 1), (1, 0), (1, 1)$. Only the last one belongs to class 1, all others to $-1$. With the constant 1 as first feature, begin with $w = 0$ and do the first round of the perceptron. (A score of 0 counts as a mistake.)</li>
+    <li>The perceptron needs 18 mistakes until it is done. The widest margin has $u \propto (-3, 2, 2)$. What does the theorem allow?</li>
+    <li>What happens to the number of mistakes if one multiplies all examples, with their constant, by 10?</li>
+    <li>Now let $(0, 1)$ and $(1, 0)$ belong to class 1, and the other two to $-1$. Show that no line separates them.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $(0,0)$: the score is 0, a mistake, $w = (-1, 0, 0)$. $(0,1)$ and $(1, 0)$: the score is $-1$, right. $(1, 1)$: the score is $-1$, a mistake, $w = (0, 1, 1)$.</p>
+    <p><b>b.</b> $R^2 = 3$. The scores with $(-3, 2, 2)$ are $-3, -1, -1, 1$, so the smallest size is 1, and the length of the vector is $\sqrt{17}$. So $\gamma = \frac1{\sqrt{17}}$, and the bound is $3 \cdot 17 = 51$.</p>
+    <p><b>c.</b> Nothing. All $w$ are multiplied by 10 and all scores by 100, and no sign changes. In the bound, $\frac R\gamma$ stays the same.</p>
+    <p><b>d.</b> The sum of the scores of $(0, 1)$ and $(1, 0)$ is equal to the sum of the scores of $(0, 0)$ and $(1, 1)$, both are $2b + w_1 + w_2$. The first one would have to be positive and the second one negative.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. The first question</h4>
+  <p>On ten summer days, somebody went swimming on five. The sun was shining on six days, and on four of these the person went swimming. Four days were warm, and the person went swimming on all of them.</p>
+  <ol>
+    <li>What do the two questions “Is the sun shining?” and “Is it warm?” gain, in bits?</li>
+    <li>And with the Gini impurity?</li>
+    <li>A third feature is the date. A question with ten answers, “Which day is it?”, gains a whole bit. What is wrong with it?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Before the question the entropy is 1. Sun: the groups have 4 of 6 and 1 of 4 swimming days, with the entropies 0.918 and 0.811. The mean is $0.6 \cdot 0.918 + 0.4 \cdot 0.811 = 0.875$, so the gain is 0.125 bits. Warm: 4 of 4 and 1 of 6, with 0 and 0.650. The gain is $1 - 0.6 \cdot 0.650 = 0.610$ bits.</p>
+    <p><b>b.</b> Before it is 0.5. Sun: $0.6 \cdot 0.444 + 0.4 \cdot 0.375 = 0.417$, a gain of 0.083. Warm: $0.6 \cdot 0.278 = 0.167$, a gain of 0.333.</p>
+    <p><b>c.</b> It cuts the examples into groups of one, and these are always pure. It says nothing about any other day. A feature with many different values can always gain a lot by chance. This is why one only asks questions with two answers, and why measures for the importance of a feature that count the gains favour such features.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. Is it spam? <span>in practice</span></h4>
+  <p>40% of all mail is spam. In old spam there are 1,000 words, in other mail 3,000, and the whole vocabulary has 500 words. Some of the counts:</p>
+  <div class="table"><table>
+    <thead><tr><th>Word</th><th>In spam</th><th>In other mail</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">free</th><td>40</td><td>6</td></tr>
+      <tr><th scope="row">offer</th><td>25</td><td>3</td></tr>
+      <tr><th scope="row">meeting</th><td>0</td><td>45</td></tr>
+      <tr><th scope="row">tomorrow</th><td>5</td><td>30</td></tr>
+    </tbody>
+  </table></div>
+  <ol>
+    <li>Add 1 to every count, also to those of the words that never occurred. What are the four contributions $\ln\frac{\theta_{1w}}{\theta_{0w}}$?</li>
+    <li>How likely is it that “free offer tomorrow” is spam?</li>
+    <li>What happens to “free offer meeting” without the added ones?</li>
+    <li>A message says “meeting tomorrow” and once “free”. Another one says “meeting tomorrow” and three times “free”. What does the classifier think, and what do you think?</li>
+    <li>With 2,000 words in a message, the product of their probabilities is 0 on a computer. What does one do?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> There are 1,500 and 3,500 words after adding the ones. “free”: $\ln\frac{41/1500}{7/3500} = 2.61$. In the same way 2.72, $-2.98$ and $-0.79$.</p>
+    <p><b>b.</b> $\ln\frac{0.4}{0.6} + 2.61 + 2.72 - 0.79 = 4.13$. The probability is 98%.</p>
+    <p><b>c.</b> “meeting” has the share 0 in spam, so the whole product is 0. The message can’t be spam, whatever else it says. Every spammer would write “meeting” into each mail.</p>
+    <p><b>d.</b> $-0.41 + 2.61 - 2.98 - 0.79 = -1.57$, so 17%. With three times “free” the log odds are 3.66, so 97%. The classifier takes the repetitions for new evidence. But if somebody has written a word once, a second time is no surprise. It often helps to count each word only once per message.</p>
+    <p><b>e.</b> It adds logarithms.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. How near is near? <span>in practice</span></h4>
+  <ol>
+    <li>Points are spread evenly in a ball of the radius 1 in 100 dimensions. How many of them are at least 0.9 away from the centre?</li>
+    <li>In a unit cube with 10 dimensions one wants a grid of points with the distance 0.2 between neighbours. How many are needed? And in 20 dimensions?</li>
+    <li>Points are spread evenly over a neighbourhood of $x$ in $D$ dimensions. Let $r_1$ and $r_2$ be the distances to the nearest and to the second nearest one. Show that $P\left(\frac{r_2}{r_1} > t\right) = t^{-D}$ for $t \ge 1$.</li>
+    <li>Your embeddings have 768 entries. How can you find out with this in how many dimensions they really live?<a class="cite" href="#ref-28">[28]</a></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $1 - 0.9^{100} = 99.997\%$. In many dimensions, a ball is nearly all shell.</p>
+    <p><b>b.</b> About $5^{10} = 10$ million, and $5^{20} = 10^{14}$.</p>
+    <p><b>c.</b> Given $r_2$, the nearest point lies anywhere in the ball with this radius, with equal probability. So it is within $\frac{r_2}t$ with the probability $t^{-D}$, the ratio of the volumes.</p>
+    <p><b>d.</b> By c., $\ln\frac{r_2}{r_1}$ has an exponential distribution with the mean $\frac1D$. So $D$ is one divided by the mean of $\ln\frac{r_2}{r_1}$ over all points. Here are points on a curved surface of three dimensions, in a space of 100:</p>
+<pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+flat = rng.uniform(size=(2000, 3))
+points = np.sin(flat @ rng.normal(size=(3, 100)) + rng.uniform(0, 6, 100))
+squares = (points**2).sum(1)
+d2 = squares[:, None] + squares - 2 * points @ points.T
+near = np.sqrt(np.sort(d2 + 1e9 * np.eye(2000), axis=1)[:, :2])
+float(round(1 / np.log(near[:, 1] / near[:, 0]).mean(), 1))   # 2.9</code></pre>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. Left out of the bag <span>in practice</span></h4>
+  <ol>
+    <li>One draws $n$ examples from $n$, with replacement. How many different ones does one get on average?</li>
+    <li>A forest has 500 trees. How many of them have never seen a given example?</li>
+    <li>With only 10 trees and 10,000 examples, how many examples have been seen by every tree? What does one do with them in the out-of-bag error?</li>
+    <li>The data are X-ray pictures, and there are five pictures of every patient. The out-of-bag error is 2%, but in a new hospital it’s 11%. Give two reasons.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Each example is missing with the probability $\left(1 - \frac1n\right)^n \approx \frac1e$. So about $63.2\%$ of $n$ are there.</p>
+    <p><b>b.</b> About $\frac{500}e = 184$.</p>
+    <p><b>c.</b> $0.632^{10} = 1\%$, so about 100. Nobody can vote on them, and one leaves them out. With 30 trees, hardly a single one is left.</p>
+    <p><b>d.</b> If a picture is out of the bag, other pictures of the same patient are mostly in it. So the tree has seen the patient, and may recognise the ribs. One has to draw patients and not pictures. And the new hospital has other machines and other patients. No estimate from the old data can know this.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. Which one would you take? <span>in practice</span></h4>
+  <ol>
+    <li>200 patients, 20,000 genes, and the question which genes matter.</li>
+    <li>Two million loans with 80 columns, numbers and categories, many values missing. The best possible prediction is wanted.</li>
+    <li>The sales of the next year, for a shop that has been growing for ten years.</li>
+    <li>A decision that a judge must be able to follow, question by question.</li>
+    <li>500 pictures of rare mushrooms with their names.</li>
+    <li>A first try on a new problem, this afternoon.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p>There is more than one good answer. <b>a.</b> The lasso, or logistic regression with this price. Then look whether other halves of the data choose the same genes. <b>b.</b> Boosted trees. They take categories and missing values, and don’t care for units. <b>c.</b> Not a forest and not neighbours, because they never predict more than they have seen. A linear model of the logarithm, or trees for what is left after a straight line. <b>d.</b> A single small tree, or a logistic regression with few features. <b>e.</b> Take the features of a network that was trained on millions of other pictures, and put a logistic regression or neighbours on top. <b>f.</b> Logistic or linear regression, and a random forest with its standard settings. Both take a minute. If the forest is much better, there are bends and interactions to be found.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>A few lines each, and one real idea.</p>
+
+<div class="problem">
+  <h4>9. Who notices? <span>in practice</span></h4>
+  <p>Somebody changes your table before you train. Which methods still make the same predictions? Take least squares, ridge regression, the lasso, nearest neighbours and a decision tree.</p>
+  <ol>
+    <li>One feature is multiplied by 1,000, because someone wrote metres in place of kilometres.</li>
+    <li>One feature stands in the table twice.</li>
+    <li>All features are mixed by a rotation, so $x$ becomes $Qx$ with an orthogonal matrix $Q$.</li>
+    <li>One feature is replaced by its logarithm.</li>
+    <li>A hundred columns of pure noise are added. This changes all predictions, but whose the most, and whose the least?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Least squares and the tree don’t notice. The weight is divided by 1,000, and the threshold is multiplied by 1,000. For ridge and lasso the price of this weight changes, and for neighbours only this one feature decides about distances now. So bring all features to the same scale for these three.</p>
+    <p><b>b.</b> Least squares: the same predictions, but the weight can be shared between the two copies in any way. The tree: the same. The lasso: the same, since $|w| + |w'|$ is the same for every way of sharing with one sign. Ridge: it changes. Half the weight for each copy costs $2 \cdot \frac{w^2}4 = \frac{w^2}2$, only half as much, so this feature is shrunk less. Neighbours: it changes, since the feature counts twice in the distance.</p>
+    <p><b>c.</b> Least squares, ridge and neighbours don’t notice, because $\norm{Qx} = \norm x$. The lasso and the tree do. For them, the axes are special. If the features have a meaning of their own, this is a strength. It is one reason why trees are so good on tables, and why networks, whose first layer can undo any rotation, need more examples there.<a class="cite" href="#ref-24">[24]</a></p>
+    <p><b>d.</b> Only the tree doesn’t notice (apart from the exact place of a threshold between two examples).</p>
+    <p><b>e.</b> The neighbours suffer most. All distances become similar, and the noise decides who is near. Least squares pays $\sigma^2$ for every new weight. Ridge pays less. The lasso and the tree hardly notice, because most of the new columns are never chosen.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. Discriminant analysis is least squares</h4>
+  <p>There are $n_1$ examples of class 1 and $n_0$ of the other class, with the means $m_1$ and $m_0$. Let $S$ be the sum of all $(x - m)(x - m)\T$, where $m$ is the mean of the class of $x$. Give class 1 the number $y = 1$ and the other one $y = -1$, and fit $b + w\T x$ by least squares.</p>
+  <ol>
+    <li>Show that $w$ is a multiple of $S^{-1}(m_1 - m_0)$, the direction of Fisher.</li>
+    <li>Show that the factor is positive.</li>
+    <li>So why does one need discriminant analysis at all?</li>
+    <li>Three classes lie in a row on a line, around 0, 1 and 2. For each class one fits its own line to the numbers 1 for this class and 0 for the others, and takes the class with the largest value. What happens to the class in the middle?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let $d = m_1 - m_0$ and $c = \frac{n_1n_0}n$. For centred data $X\T X = S + c\,dd\T$, the scatter within the classes and that between them, and $X\T y = 2c\,d$. The normal equations are $Sw + c\,d(d\T w) = 2c\,d$, so $Sw = c(2 - d\T w)\,d$.</p>
+    <p><b>b.</b> Write $w = \kappa S^{-1}d$. Then $\kappa = c(2 - \kappa\,d\T S^{-1}d)$, so $\kappa = \frac{2c}{1 + c\,d\T S^{-1}d} > 0$.</p>
+    <p><b>c.</b> The direction is the same, but the border isn’t, if the classes have different sizes or if errors have different costs. And least squares gives no probabilities.</p>
+    <p><b>d.</b> By symmetry, the line for the middle class is flat, at $\frac13$. The other two fall and rise, and one of them is above $\frac13$ everywhere except at the point 1. So the middle class is never chosen. Softmax regression doesn’t have this problem, since the scores only count in comparison.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. A linear probe <span>in practice</span></h4>
+  <p>You want to know if a language model knows the grammar of a word. You take the 768 numbers that it computes for each of 1,000 words, and train a logistic regression on them that shall tell nouns from verbs. This is called a <b>linear probe</b>.<a class="cite" href="#ref-29">[29]</a> All 1,000 words come out right.</p>
+  <ol>
+    <li>In how many ways can a plane through 0 split $n$ points in $\R^d$ into two groups? Call this number $C(n, d)$, for points in general position. Show that $C(n + 1, d) = C(n, d) + C(n, d - 1)$, and conclude $C(n, d) = 2\sum_{k<d}\binom{n-1}k$.<a class="cite" href="#ref-30">[30]</a></li>
+    <li>So how likely is it that random labels can be separated, for $n = 2d$, and for 1,000 points with 768 features and an intercept?</li>
+    <li>What do the 1,000 right answers say? What should one do in place of this?</li>
+    <li>On new words, the probe is right for 97%. Does the model use this knowledge when it writes?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Add a point $p$. A split of the first $n$ points can be continued in two ways exactly if one of its planes goes through $p$, because then one may tilt it to either side. The splits by planes through $p$ are the splits of the points, projected along $p$, in $d - 1$ dimensions. So there are $C(n, d - 1)$ of them. The formula follows by induction with Pascal’s triangle, beginning with $C(1, d) = 2$ and $C(n, 1) = 2$.</p>
+    <p><b>b.</b> Divide by $2^n$. This is the probability that among $n - 1$ coin flips there are fewer than $d$ heads. For $n = 2d$ it is exactly $\frac12$. For the probe, it is the probability of fewer than 769 heads in 999 flips, so 1:</p>
+<pre class="code"><code>from math import comb
+
+def separable(n, d):
+    return sum(comb(n - 1, k) for k in range(d)) / 2**(n - 1)
+
+words = 1000, 1500, 1538, 1600
+[round(separable(n, 769), 3) for n in words]   # [1.0, 0.837, 0.5, 0.06]</code></pre>
+    <p><b>c.</b> Nothing at all. Any 1,000 labels, even random ones, could be learned by heart like this. One needs a price on the weights and new words for the test. And to compare, train the same probe on random labels for the words, and on the numbers of a network that hasn’t been trained.<a class="cite" href="#ref-31">[31]</a></p>
+    <p><b>d.</b> One can’t know from this. The probe only shows that the information is there, and that a plane can read it. To see if the model uses it, one has to change it inside the model, and look at what happens. That is an experiment, and the probe is only an observation.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Rare classes <span>in practice</span></h4>
+  <p>One in a thousand payments is a fraud. To save time, you train on all frauds, but only on 1% of the honest payments, chosen at random.</p>
+  <ol>
+    <li>Let $p$ be the true probability for a payment $x$, and $p'$ the one in your training data. Show that $\frac{p'}{1 - p'} = 100 \cdot \frac p{1 - p}$.</li>
+    <li>Your logistic regression was trained on this selection. How do you repair it?</li>
+    <li>It says 50%. What is the true probability? And if it says 90%?</li>
+    <li>What about a forest?</li>
+    <li>In December there are three times as many frauds as before, of the same kinds. Do you have to train again?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> By Bayes’ rule the odds are the prior odds times the ratio of the likelihoods. Choosing honest payments at random doesn’t change what they look like. It only divides their number by 100.</p>
+    <p><b>b.</b> The log odds are too large by $\ln100 = 4.6$, everywhere. Subtract this from the intercept. The other weights stay.</p>
+    <p><b>c.</b> Odds of 1 become $\frac1{100}$, so 1.0%. Odds of 9 become 0.09, so 8.3%.</p>
+    <p><b>d.</b> The same correction, applied to the odds that it gives. (If it gives 0 or 1, there is nothing to correct. This is a reason not to grow the trees too deep if one needs probabilities.)</p>
+    <p><b>e.</b> No. If the frauds and the honest payments look as before, only the prior odds have changed. Add $\ln3$ to the intercept.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Wrong labels <span>in practice</span></h4>
+  <p>People have labelled your examples, and people make mistakes. Let $\eta(x)$ be the true probability of class 1, and $\eta'(x)$ that of the label 1.</p>
+  <ol>
+    <li>Each label is wrong with the probability $\varrho < \frac12$, independently of everything else. Express $\eta'$ by $\eta$. Which classifier is the best one for the wrong labels, and for the right ones?</li>
+    <li>With $\varrho = 0.1$, a well-trained classifier says 82%. What is the true probability? Can it ever say 95%?</li>
+    <li>Now only class 1 is labelled badly. Of all sick patients, only the share $c$ has been found, and everybody else counts as healthy. How do you find the truth from $\eta'$?<a class="cite" href="#ref-32">[32]</a></li>
+    <li>Which methods suffer most from single wrong labels?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\eta' = (1 - \varrho)\eta + \varrho(1 - \eta) = \varrho + (1 - 2\varrho)\eta$. This grows with $\eta$, and it is $\frac12$ exactly for $\eta = \frac12$. So the best classifier is the same. With enough examples, such noise does no harm to the decisions.</p>
+    <p><b>b.</b> $\eta = \frac{0.82 - 0.1}{0.8} = 0.9$. It never says more than 90%, and never less than 10%. If it does, it has learned wrong labels by heart.</p>
+    <p><b>c.</b> $\eta' = c\,\eta$. So divide by $c$, and call a patient sick if $\eta' > \frac c2$. To estimate $c$, look at the mean of $\eta'$ for some patients who are certainly sick.</p>
+    <p><b>d.</b> A single nearest neighbour and full trees, because one example rules over a whole region. AdaBoost, because the weight of a stubborn example grows without a limit. Methods with many voters, and losses whose force is limited, suffer least.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. The nearest sentence <span>in practice</span></h4>
+  <p>A language model turns the beginning of a sentence into a vector $q$, and then into the probabilities $p_{\text{LM}}$ for the next word. Now store for each place in a large text the vector $k_i$ and the word $w_i$ that came next. For a new $q$, take the nearest $k_i$, and let their words vote with the weights $e^{-\norm{q - k_i}^2/\tau}$, scaled to the sum 1. Mix the two:<a class="cite" href="#ref-12">[12]</a></p>
+  $$p(w) = \lambda\,p_{\text{near}}(w) + (1 - \lambda)\,p_{\text{LM}}(w).$$
+  <ol>
+    <li>Which method of this chapter is $p_{\text{near}}$? What does $\tau$ do?</li>
+    <li>Show that this can never make the cross entropy worse than by $\ln\frac1{1 - \lambda}$ per word. What does this mean for the perplexity, with $\lambda = 0.25$?</li>
+    <li>How much memory do the vectors of 100 million words need, with 1,024 entries of 2 bytes each?</li>
+    <li>What can one do with this that is hard with the model alone?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Neighbours, with a radial kernel for the weights. With a small $\tau$ only the nearest one counts, and with a large one all of them count alike.</p>
+    <p><b>b.</b> $p(w) \ge (1 - \lambda)\,p_{\text{LM}}(w)$. So $-\ln p(w) \le -\ln p_{\text{LM}}(w) + \ln\frac1{1 - \lambda}$. The perplexity can grow at most by the factor $\frac1{1 - \lambda} = 1.33$, while it can fall a lot where the model knows nothing and a neighbour knows everything.</p>
+    <p><b>c.</b> $10^8 \cdot 1{,}024 \cdot 2$ bytes are 205 gigabytes. In practice one stores rough versions of the vectors, and searches with an index.</p>
+    <p><b>d.</b> One can add knowledge without training, just by storing more text. One can take it away again. And one can say where an answer came from.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. Categories with many values <span>in practice</span></h4>
+  <p>A feature is the town where somebody lives, one of $K$ values. A tree may send any group of towns to the left, and the others to the right.</p>
+  <ol>
+    <li>How many different questions are there?</li>
+    <li>Sort the towns by their share of class 1. Show that the best question sends the first few towns of this order to one side. So there are only $K - 1$ questions to try.</li>
+    <li>Somebody replaces the town by the share of class 1 in this town, computed from all examples. The error on the training data falls, and on new data it rises. Why? What helps?<a class="cite" href="#ref-33">[33]</a></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $2^{K-1} - 1$.</p>
+    <p><b>b.</b> Let the town $k$ have the share $q_k$ of all examples, and $s_k$ of all examples that also belong to class 1. If the left side has the sums $q$ and $s$, its part of the impurity is $q\,\varphi(\frac sq)$. For a concave $\varphi$, this is a concave function of the point $(q, s)$. So the whole impurity is a concave function of the point, too. The points $(q, s)$ that one can reach, if one may also send parts of a town to the left, form a convex polygon. A concave function is smallest at a corner. And a corner is where some linear function $aq + bs$ is largest. For this, one sends exactly those towns to the left for which $aq_k + bs_k > 0$, so $a + b\frac{s_k}{q_k} > 0$. These are all towns above some share, or all below. A check with all possible questions:</p>
+<pre class="code"><code>import numpy as np
+from itertools import combinations
+
+rng = np.random.default_rng(0)
+n, ones = rng.integers(1, 40, 9), rng.random(9)
+ones = np.round(ones * n)                        # 9 towns: people, class 1
+
+def gini(group):
+    a, b = n[group].sum(), ones[group].sum()
+    return 2 * b * (a - b) / a
+
+def cost(left):
+    left = list(left)
+    return gini(left) + gini([k for k in range(9) if k not in left])
+
+every = min(cost(g) for size in range(1, 9) for g in combinations(range(9), size))
+order = np.argsort(ones / n)
+bool(np.isclose(every, min(cost(order[:m]) for m in range(1, 9))))   # True</code></pre>
+    <p><b>c.</b> The answer of an example is a part of its own feature. For a town with a single person, the feature <em>is</em> the answer. The model learns to trust it, and for new people this is worthless. Compute the share for each example without this example, or from the other parts of the data, and shrink the shares of small towns towards the mean.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. A split by hand <span>in practice</span></h4>
+  <p>Six examples with the logistic loss. So far the model says $p = \frac12$ for all of them. A question sends three examples to the left, all with $y = 1$. The other three go to the right, one with $y = 1$ and two with $y = 0$. Take $\lambda = 1$.</p>
+  <ol>
+    <li>Compute $G$ and $H$ for both sides, and the gain of the split.</li>
+    <li>What are the values of the two leaves? What are the new probabilities, if one adds the tree with the factor 0.3?</li>
+    <li>The program XGBoost by default doesn’t allow a leaf with $H < 1$. Does this split survive? How many examples must a leaf have if $p = \frac12$, and how many if $p = 0.01$ for all of them?</li>
+    <li>For another example the feature is missing. How does the program decide where it goes?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $g = p - y$ is $-\frac12$ for $y = 1$ and $\frac12$ for $y = 0$, and $h = \frac14$. Left: $G = -1.5$, $H = 0.75$. Right: $G = 0.5$, $H = 0.75$. The gain is $\frac12\left(\frac{2.25}{1.75} + \frac{0.25}{1.75} - \frac1{2.5}\right) = 0.51$.</p>
+    <p><b>b.</b> $\frac{1.5}{1.75} = 0.857$ and $-\frac{0.5}{1.75} = -0.286$. The log odds become 0.257 and $-0.086$, so the probabilities are 56% and 48%.</p>
+    <p><b>c.</b> No, both leaves have $H = 0.75$. With $p = \frac12$ a leaf needs 4 examples. With $p = 0.01$, $h = 0.0099$, and it needs 102. So for rare classes, this harmless looking setting forbids small leaves. If a model for rare events doesn’t learn anything, look here first.</p>
+    <p><b>d.</b> When the split was made, the program tried both sides for all examples with a missing value, and kept the side with the larger gain. A new example goes the same way.</p>
+  </details>
+</div>
+
+<h3>Tough</h3>
+<p>Take your time with these. Several are small versions of results from research papers.</p>
+
+<div class="problem">
+  <h4>17. What stumps can’t learn</h4>
+  <ol>
+    <li>$F(x, y)$ is a weighted sum of stumps, each of which asks one question about $x$ or about $y$. Show that $F(0, 0) + F(1, 1) = F(0, 1) + F(1, 0)$.</li>
+    <li>The classes are 1 for $(0, 1)$ and $(1, 0)$, and $-1$ for $(0, 0)$ and $(1, 1)$. What does AdaBoost with stumps do?</li>
+    <li>What can a sum of trees learn if on every path at most $m$ questions are asked?</li>
+    <li>How can you find out if features work together in your data? And when would you use stumps, although they are weaker?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Each stump is a function of $x$ alone or of $y$ alone. So $F(x, y) = a(x) + b(y)$, and both sides are $a(0) + a(1) + b(0) + b(1)$.</p>
+    <p><b>b.</b> It can’t get all four right, because the left side would have to be negative and the right side positive. It can’t even begin. With equal weights every stump has exactly half of the points wrong, so $\varepsilon = \frac12$ and $\alpha = 0$.</p>
+    <p><b>c.</b> Any sum of functions that use at most $m$ features each. The value of a tree in a leaf depends on the at most $m$ questions on the way. So with $m = 2$ it can learn the four points.</p>
+    <p><b>d.</b> Boost trees of depth 1 and trees of depth 4, and compare the errors on new data. If they are about equal, the features act one by one. Then stumps have a great advantage. The model is a sum of curves, one for each feature, and one can draw them all. A doctor can look at them, and see if they make sense.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. Half the log odds</h4>
+  <p>At a place $x$, class $y = 1$ has the probability $p$, and class $y = -1$ the probability $1 - p$. A classifier may choose the number $F$ freely, and pays $\ell(yF)$ on average.</p>
+  <ol>
+    <li>Which $F$ is best for the exponential loss $e^{-m}$, the logistic loss $\ln(1 + e^{-m})$, the squared loss $(1 - m)^2$ and the hinge loss $\max(0, 1 - m)$?</li>
+    <li>From which of these answers can one get $p$ back?</li>
+    <li>Let $\ell$ be any convex loss with a negative slope at 0. Show that the best $F$ has the sign of $p - \frac12$. So all of these losses lead to the right decisions, if there are enough examples.</li>
+    <li>AdaBoost gives $F = 1.5$. How likely is class 1?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Set the derivative of $p\,\ell(F) + (1 - p)\,\ell(-F)$ to 0. For the exponential loss, $pe^{-F} = (1 - p)e^F$, so $F = \frac12\ln\frac p{1 - p}$. For the logistic loss $F = \ln\frac p{1 - p}$. For the squared one $F = 2p - 1$. With the hinge loss the function is linear between $-1$ and 1, with the slope $1 - 2p$. So the best $F$ is 1 for $p > \frac12$, and $-1$ for $p < \frac12$.</p>
+    <p><b>b.</b> From all but the last one. A support vector machine learns which side is the right one, but not how sure one can be. If one needs probabilities, one has to fit them afterwards, on other data.</p>
+    <p><b>c.</b> At $F = 0$ the slope is $(2p - 1)\,\ell'(0)$. For $p > \frac12$ this is negative. The function is convex, so its minimum lies to the right of 0.</p>
+    <p><b>d.</b> $p = \frac1{1 + e^{-2F}} = 95\%$. Whoever forgets the factor 2 gets 82%.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. The shortest way between two hulls</h4>
+  <p>Let $P$ and $Q$ be the convex hulls of the examples of two classes, and let them not meet. Let $p^*$ in $P$ and $q^*$ in $Q$ be two points with the smallest possible distance $\delta$.</p>
+  <ol>
+    <li>Take the plane through the middle between $p^*$ and $q^*$, at a right angle to $p^* - q^*$. Show that no example is nearer to it than $\frac\delta2$.</li>
+    <li>Show that no street between the classes is wider than $\delta$. So this is the plane of the support vector machine.</li>
+    <li>What do the $\alpha_i$ have to do with $p^*$ and $q^*$?</li>
+    <li>How many support vectors are there at most, if the examples are in general position in $d$ dimensions?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Among all points of $P$, $p^*$ is the nearest to $q^*$. If there were a $p$ in $P$ with $(p - p^*)\T(p^* - q^*) < 0$, one could go a little from $p^*$ towards $p$, stay in $P$, and come nearer to $q^*$. So $(p - p^*)\T(p^* - q^*) \ge 0$ for all of $P$. This says that $P$ lies beyond the plane through $p^*$. In the same way $Q$ lies beyond the plane through $q^*$. Between these two planes, there is no example.</p>
+    <p><b>b.</b> Let a street of the width $h$ have the direction $u$ with $\norm u = 1$. Then $u\T p - u\T q \ge h$ for all examples of the two classes, so also for all mixtures. In particular $h \le u\T(p^* - q^*) \le \delta$.</p>
+    <p><b>c.</b> Because of $\sum\alpha_iy_i = 0$, the $\alpha_i$ of both classes have the same sum $A$. So $w = \sum\alpha_iy_ix_i = A\,(p - q)$, where $p$ is the mixture of the examples of class 1 with the weights $\frac{\alpha_i}A$, and $q$ that of the others. These are $p^*$ and $q^*$. From $\norm w = \frac2\delta$ follows $A = \frac2{\delta^2}$. So the dual problem searches for the shortest way.</p>
+    <p><b>d.</b> $d + 1$. Each support vector gives an equation $y_i(w\T x_i + b) = 1$ for the $d + 1$ numbers $w$ and $b$, and in general position more than $d + 1$ of them can’t hold at the same time. So on the average over all leave-one-out rounds, the error is at most $\frac{d + 1}n$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Honest intervals for any method <span>in practice</span></h4>
+  <p>You have trained some $f$ for numbers. It can be anything, a forest or a network. You also have $n$ examples that weren’t used for this. Compute $s_i = |y_i - f(x_i)|$ for them, and let $q$ be the $k$-th smallest of these numbers, with $k = \lceil(1 - \alpha)(n + 1)\rceil$. For a new $x$ predict the interval $f(x) \pm q$.<a class="cite" href="#ref-34">[34]</a></p>
+  <ol>
+    <li>Show that the interval contains the new $y$ with a probability of at least $1 - \alpha$, whatever $f$ is, and whatever the distribution is, as long as all these examples are drawn independently from it.</li>
+    <li>How many examples does one need at least for intervals that are right 95% of the time?</li>
+    <li>What does this theorem not promise?</li>
+    <li>Show that the number $c$ with the smallest mean of $\alpha\max(y - c, 0) + (1 - \alpha)\max(c - y, 0)$ is the $\alpha$-quantile of $y$. How can this help here?<a class="cite" href="#ref-35">[35]</a></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let $s$ be the number for the new example. Given $f$, all $n + 1$ numbers are drawn independently from the same distribution. So $s$ is as likely to be the smallest as the second smallest, and so on. The probability that it is among the $k$ smallest is at least $\frac k{n + 1} \ge 1 - \alpha$, and then $s \le q$. (If some numbers are equal, this can only help.)</p>
+    <p><b>b.</b> $k \le n$ is needed, so $0.95(n + 1) \le n$, and $n \ge 19$. With fewer, only an infinite interval can promise this much.</p>
+    <p><b>c.</b> The promise holds on average over all $x$, and over all samples. The intervals have the same length everywhere. Where the noise is small they are too long, and where it is large they are too short:</p>
+<pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+
+def draw(n):
+    x = rng.uniform(0, 1, n)
+    return x, np.sin(6 * x) + x * rng.normal(size=n)     # more noise at the right
+
+(x, y), (xc, yc), (xt, yt) = draw(500), draw(999), draw(100_000)
+weights = lambda z: np.exp(-(z[:, None] - x)**2 / 0.002)
+f = lambda z: weights(z) @ y / weights(z).sum(1)
+q = np.sort(np.abs(yc - f(xc)))[899]                     # the 900th of 999
+inside = np.abs(yt - f(xt)) <= q
+[round(float(v), 2) for v in (inside.mean(), inside[xt > 0.8].mean())]   # [0.89, 0.71]</code></pre>
+    <p>About nine in ten are inside of their intervals, as promised, but at the right side only seven in ten. And if the new examples come from another distribution, tomorrow’s data for example, nothing is promised at all.</p>
+    <p><b>d.</b> The slope with respect to $c$ is $-\alpha P(y > c) + (1 - \alpha)P(y < c)$, and it is 0 for $P(y < c) = \alpha$. So with this loss, any method of this chapter learns quantiles in place of means. Let it learn the lower and the upper end for every $x$. Then use the examples that were held back to make both ends a little wider, by the same argument as in a.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. A million examples <span>in practice</span></h4>
+  <p>The dual problem of a support vector machine has one unknown for each example. For large $n$, minimise $f(w) = \frac\lambda2\norm w^2 + \frac1n\sum_i\max(0, 1 - y_iw\T x_i)$ directly. In step $t$, draw a single example at random, take the slope $g_t$ of the function with only this example, and go $w_{t+1} = w_t - \frac1{\lambda t}g_t$, beginning with $w_1 = 0$. Let $\norm{x_i} \le R$.<a class="cite" href="#ref-36">[36]</a></p>
+  <ol>
+    <li>Write down $g_t$. Show that $\norm{w_t} \le \frac R\lambda$, and so $\norm{g_t} \le 2R$.</li>
+    <li>Let $w^*$ be the minimum. Because of the first term $f(w^*) \ge f(w) + g\T(w^* - w) + \frac\lambda2\norm{w^* - w}^2$. Show that the mean of $f(w_t) - f(w^*)$ over $T$ steps is at most $\frac{2R^2(1 + \ln T)}{\lambda T}$, on average over the draws.</li>
+    <li>Where is $n$ in this bound?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $g_t = \lambda w_t - y_ix_i$ if $y_iw_t\T x_i < 1$, and $g_t = \lambda w_t$ otherwise. So $w_{t+1} = \left(1 - \frac1t\right)w_t + \frac1{\lambda t}y_ix_i$, or without the last term. Multiply by $t$: $t\,w_{t+1} = (t - 1)w_t + \frac1\lambda y_ix_i$. So $w_{t+1}$ is $\frac1{\lambda t}$ times a sum of at most $t$ vectors of the length $R$.</p>
+    <p><b>b.</b> Let $D_t = \norm{w_t - w^*}^2$. Then $D_{t+1} = D_t - \frac2{\lambda t}g_t\T(w_t - w^*) + \frac{\norm{g_t}^2}{\lambda^2t^2}$. On average over the draw, $g_t$ is a slope of $f$, so $g_t\T(w_t - w^*) \ge f(w_t) - f(w^*) + \frac\lambda2D_t$. Together, on average,</p>
+    $$f(w_t) - f(w^*) \le \tfrac\lambda2\big((t - 1)D_t - t\,D_{t+1}\big) + \frac{2R^2}{\lambda t}.$$
+    <p>Add this up for $t = 1, \dots, T$. The first part telescopes, and $-\frac\lambda2T\,D_{T+1}$ is left. The second part is at most $\frac{2R^2}\lambda(1 + \ln T)$.</p>
+    <p><b>c.</b> Nowhere. To reach a certain error takes as many steps for a thousand examples as for a billion:</p>
+<pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+truth = rng.normal(size=20)
+X = rng.normal(size=(300_000, 20))
+y = np.sign(X @ truth) * np.where(rng.random(300_000) < 0.1, -1, 1)   # 10% wrong
+w, mean = np.zeros(20), np.zeros(20)
+for t, i in enumerate(rng.integers(0, 300_000, 30_000), 1):
+    inside = y[i] * (w @ X[i]) < 1
+    w = (1 - 1 / t) * w + inside * y[i] * X[i] / (0.03 * t)
+    mean += (w - mean) / t
+round(float((np.sign(X @ mean) != y).mean()), 3)   # 0.11</code></pre>
+    <p>It has drawn a tenth of the examples, and with 10% of wrong labels nothing can be better than 0.1.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Attention is a vote <span>in practice</span></h4>
+  <p>In a transformer, a query $q$ meets keys $k_1, \dots, k_n$ with values $v_1, \dots, v_n$. The answer is $\sum_ia_iv_i$, where $a$ is the softmax of the numbers $\frac{q\T k_i}{\sqrt d}$.</p>
+  <ol>
+    <li>Let all keys have the same length. Show that $a_i$ is proportional to a radial kernel. What is its width?<a class="cite" href="#ref-37">[37]</a></li>
+    <li>Which methods of this chapter vote with positive weights that add up to 1, and which don’t? What can such a vote never do?</li>
+    <li>In a network, $q = Ax$ and $k_i = Bx_i$ with matrices that are learned. Compare this with a forest and with a fixed kernel.</li>
+    <li>A prompt contains examples $x_1 \mapsto y_1, \dots, x_n \mapsto y_n$ and a new $x$. How could a single attention layer answer? What would it need to do kernel ridge regression?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\norm{q - k_i}^2 = \norm q^2 + \norm{k_i}^2 - 2q\T k_i$. So $\frac{q\T k_i}{\sqrt d} = -\frac{\norm{q - k_i}^2}{2\sqrt d}$ and a constant that is the same for all $i$, and it cancels in the softmax. The width is $\ell = d^{1/4}$.</p>
+    <p><b>b.</b> Neighbours, trees and forests do. Linear and ridge regression and kernel ridge regression don’t. They can have negative votes. With positive weights that add up to 1, the answer lies in the convex hull of the values. It can choose and mix, but it can never go beyond what is there.</p>
+    <p><b>c.</b> The matrices decide what “near” means, so which directions count and which don’t. A forest learns this as well, a fixed kernel can’t. With several heads there are several kinds of nearness at the same time.</p>
+    <p><b>d.</b> With the $x_i$ as keys, the $y_i$ as values and $x$ as query, the layer gives the mean of the $y_i$ whose $x_i$ are similar to $x$. This is a method of neighbours. For ridge regression it would need $(K + \lambda I)^{-1}$. A single layer can’t invert a matrix, but several layers can do some steps of gradient descent (Problem 23 of <a href="../../foundations/linear-algebra/">Linear algebra</a>).</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. Words that can never be said <span>in practice</span></h4>
+  <p>A language model gives the word $k$ the score $w_k\T x$, where $x$ is the vector that the network has computed. There are $N$ words, and no intercepts.<a class="cite" href="#ref-8">[8]</a></p>
+  <ol>
+    <li>Show that there is an $x$ for which the word $k$ has the largest score of all, and alone, exactly if $w_k$ isn’t in the convex hull of the other vectors.</li>
+    <li>Let the vectors be drawn from a normal distribution in the plane. How many of 50,000 words can ever be the most likely one? Try it.</li>
+    <li>Now take $d$ dimensions, and $x = w_k$. Compare the score of the word itself, about $d$, with the best of all others. For which $d$ can every word win?</li>
+    <li>During training, the vectors of rare words can get short. Why is this dangerous for them? What helps?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> If $w_k$ is a mixture of others, its score is a mean of their scores, and can’t be larger than all of them. If it isn’t in the convex hull, a plane separates it from the hull (<a href="../../foundations/optimisation/">Optimisation</a>), so there is an $x$ with $w_k\T x > w_j\T x$ for all $j$.</p>
+    <p><b>b.</b> Only the corners of the convex hull can win. On average there are about $2\sqrt{2\pi\ln N} = 16$ of them. (We quote this formula.)</p>
+<pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+words = rng.normal(size=(50_000, 2))
+angles = np.linspace(0, 2 * np.pi, 20_001)
+winners = {int((words @ (np.cos(a), np.sin(a))).argmax()) for a in angles[::20]}
+
+def share(d, n=20_000):
+    W = rng.normal(size=(n, d))
+    return round(float(((W[:500] @ W.T).argmax(1) == np.arange(500)).mean()), 2)
+
+len(winners), [share(d) for d in (10, 20, 50)]   # (16, [0.1, 0.71, 1.0])</code></pre>
+    <p><b>c.</b> For the other words, $w_j\T x$ is normal with the standard deviation $\norm x \approx \sqrt d$, and the largest of $N$ such numbers is about $\sqrt{2d\ln N}$. The word wins if $d$ is clearly larger than $2\ln N$. For 50,000 words this is 22. So with hundreds of dimensions, random vectors have room for all of them.</p>
+    <p><b>d.</b> A short vector lies in the middle of the cloud, so perhaps in the hull of the long ones. Then the word is never the first choice. One can draw words at random in place of always taking the first choice, give each word an intercept, or give all vectors the same length. Then each of them is a corner, since a sphere has no flat pieces.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. A push that nobody sees <span>in practice</span></h4>
+  <p>A linear classifier $f(x) = w\T x + b$ looks at pictures with $d = 224 \cdot 224 \cdot 3$ numbers. Somebody changes each of these numbers by at most $\varepsilon$, so little that nobody sees it.<a class="cite" href="#ref-38">[38]</a></p>
+  <ol>
+    <li>By how much can this change the score at most, and how does one do it?</li>
+    <li>Compare it with random changes of $\pm\varepsilon$, if the weights are drawn from a normal distribution.</li>
+    <li>Train against this. Minimise the largest logistic loss that such a push can cause. Show that this is the usual loss, with $y f(x) - \varepsilon\norm w_1$ in place of $y f(x)$. What does this remind you of?</li>
+    <li>And if the push may have any direction, but at most the length $\varepsilon$? Which linear classifier is hardest to fool, if the classes can be separated?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The score changes by $\sum_jw_j\delta_j \le \varepsilon\sum_j|w_j| = \varepsilon\norm w_1$, and this is reached for $\delta_j = \varepsilon\operatorname{sign}(w_j)$.</p>
+    <p><b>b.</b> With weights from $N(0, \sigma^2)$, the push changes the score by $\varepsilon d\,\sigma\sqrt{2/\pi}$. Random signs change it by about $\varepsilon\sqrt d\,\sigma$. The ratio is $\sqrt{2d/\pi} = 310$. So a classifier can be deaf to random noise and still be helpless against someone who knows it. In many dimensions, many tiny changes add up.</p>
+    <p><b>c.</b> The loss $\ln(1 + e^{-m})$ falls in $m$. So the worst push makes $m = y f(x)$ as small as possible, and by a. this is $y f(x) - \varepsilon\norm w_1$. The classifier must now be right with room to spare, like at the street of a support vector machine. And large weights cost something, as with the lasso.</p>
+    <p><b>d.</b> By the inequality of Cauchy and Schwarz, the score changes by at most $\varepsilon\norm w$. An example is safe if its distance from the border is larger than $\varepsilon$. So the widest street is the safest one.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<p>To read on: Hastie, Tibshirani and Friedman have written the classic book on all of this, with pictures that made school.<a class="cite" href="#ref-39">[39]</a> Shalev-Shwartz and Ben-David tell the same story from the side of the proofs.<a class="cite" href="#ref-40">[40]</a> And Murphy’s two volumes connect the old methods with the networks of today.<a class="cite" href="#ref-41">[41]</a></p>
+<ol class="references">
+  <li id="ref-1">A. E. Hoerl and R. W. Kennard. Ridge Regression: Biased Estimation for Nonorthogonal Problems. Technometrics 12(1), 1970.</li>
+  <li id="ref-2">R. Tibshirani. Regression Shrinkage and Selection via the Lasso. Journal of the Royal Statistical Society B 58(1), 1996.</li>
+  <li id="ref-3">B. Efron, T. Hastie, I. Johnstone and R. Tibshirani. Least Angle Regression. Annals of Statistics 32(2), 2004. <a href="https://arxiv.org/abs/math/0406456">arXiv:math/0406456</a>. The data on diabetes are from this paper.</li>
+  <li id="ref-4"><a href="https://news.cornell.edu/stories/2019/09/professors-perceptron-paved-way-ai-60-years-too-soon">Professor’s Perceptron Paved the Way for AI – 60 Years Too Soon</a>. Cornell Chronicle, 2019.</li>
+  <li id="ref-5">F. Rosenblatt. The Perceptron: A Probabilistic Model for Information Storage and Organization in the Brain. Psychological Review 65(6), 1958.</li>
+  <li id="ref-6">A. B. J. Novikoff. On Convergence Proofs on Perceptrons. Proceedings of the Symposium on the Mathematical Theory of Automata, 1962.</li>
+  <li id="ref-7">R. A. Fisher. The Use of Multiple Measurements in Taxonomic Problems. Annals of Eugenics 7(2), 1936.</li>
+  <li id="ref-8">D. Demeter, G. Kimmel and D. Downey. Stolen Probability: A Structural Weakness of Neural Language Models. ACL 2020. <a href="https://arxiv.org/abs/2005.02433">arXiv:2005.02433</a></li>
+  <li id="ref-9">A. Y. Ng and M. I. Jordan. On Discriminative vs. Generative Classifiers: A Comparison of Logistic Regression and Naive Bayes. NIPS 2001.</li>
+  <li id="ref-10">A. Unwin and K. Kleinman. <a href="https://doi.org/10.1111/1740-9713.01589">The Iris Data Set: In Search of the Source of Virginica</a>. Significance 18(6), 2021.</li>
+  <li id="ref-11">T. M. Cover and P. E. Hart. Nearest Neighbor Pattern Classification. IEEE Transactions on Information Theory 13(1), 1967.</li>
+  <li id="ref-12">U. Khandelwal, O. Levy, D. Jurafsky, L. Zettlemoyer and M. Lewis. Generalization through Memorization: Nearest Neighbor Language Models. ICLR 2020. <a href="https://arxiv.org/abs/1911.00172">arXiv:1911.00172</a></li>
+  <li id="ref-13">L. Hyafil and R. L. Rivest. Constructing Optimal Binary Decision Trees Is NP-Complete. Information Processing Letters 5(1), 1976.</li>
+  <li id="ref-14">L. Breiman, J. H. Friedman, R. A. Olshen and C. J. Stone. Classification and Regression Trees. Wadsworth, 1984.</li>
+  <li id="ref-15">L. Breiman. Bagging Predictors. Machine Learning 24, 1996.</li>
+  <li id="ref-16">A. Krogh and J. Vedelsby. Neural Network Ensembles, Cross Validation, and Active Learning. NIPS 7, 1995.</li>
+  <li id="ref-17">L. Breiman. Random Forests. Machine Learning 45, 2001. The bound is Theorem 2.3 there.</li>
+  <li id="ref-18">Y. Lin and Y. Jeon. Random Forests and Adaptive Nearest Neighbors. Journal of the American Statistical Association 101, 2006.</li>
+  <li id="ref-19">Y. Freund and R. E. Schapire. A Decision-Theoretic Generalization of On-Line Learning and an Application to Boosting. Journal of Computer and System Sciences 55(1), 1997.</li>
+  <li id="ref-20">J. Friedman, T. Hastie and R. Tibshirani. Additive Logistic Regression: A Statistical View of Boosting. Annals of Statistics 28(2), 2000.</li>
+  <li id="ref-21">J. H. Friedman. Greedy Function Approximation: A Gradient Boosting Machine. Annals of Statistics 29(5), 2001.</li>
+  <li id="ref-22">T. Chen and C. Guestrin. XGBoost: A Scalable Tree Boosting System. KDD 2016. <a href="https://arxiv.org/abs/1603.02754">arXiv:1603.02754</a></li>
+  <li id="ref-23">G. Ke, Q. Meng, T. Finley, et al. LightGBM: A Highly Efficient Gradient Boosting Decision Tree. NIPS 2017.</li>
+  <li id="ref-24">L. Grinsztajn, E. Oyallon and G. Varoquaux. Why Do Tree-Based Models Still Outperform Deep Learning on Tabular Data? NeurIPS 2022. <a href="https://arxiv.org/abs/2207.08815">arXiv:2207.08815</a></li>
+  <li id="ref-25">N. Hollmann, S. Müller, L. Purucker, et al. <a href="https://www.nature.com/articles/s41586-024-08328-6">Accurate Predictions on Small Data with a Tabular Foundation Model</a>. Nature 637, 2025.</li>
+  <li id="ref-26">B. E. Boser, I. M. Guyon and V. N. Vapnik. A Training Algorithm for Optimal Margin Classifiers. COLT 1992. The soft margin is from C. Cortes and V. Vapnik. Support-Vector Networks. Machine Learning 20, 1995.</li>
+  <li id="ref-27">The data and the programs are those of scikit-learn. F. Pedregosa, G. Varoquaux, A. Gramfort, et al. Scikit-learn: Machine Learning in Python. JMLR 12, 2011. <a href="https://arxiv.org/abs/1201.0490">arXiv:1201.0490</a></li>
+  <li id="ref-28">E. Facco, M. d’Errico, A. Rodriguez and A. Laio. Estimating the Intrinsic Dimension of Datasets by a Minimal Neighborhood Information. Scientific Reports 7, 2017. <a href="https://arxiv.org/abs/1803.06992">arXiv:1803.06992</a></li>
+  <li id="ref-29">G. Alain and Y. Bengio. Understanding Intermediate Layers Using Linear Classifier Probes. 2016. <a href="https://arxiv.org/abs/1610.01644">arXiv:1610.01644</a></li>
+  <li id="ref-30">T. M. Cover. Geometrical and Statistical Properties of Systems of Linear Inequalities with Applications in Pattern Recognition. IEEE Transactions on Electronic Computers 14(3), 1965.</li>
+  <li id="ref-31">J. Hewitt and P. Liang. Designing and Interpreting Probes with Control Tasks. EMNLP 2019. <a href="https://arxiv.org/abs/1909.03368">arXiv:1909.03368</a></li>
+  <li id="ref-32">C. Elkan and K. Noto. Learning Classifiers from Only Positive and Unlabeled Data. KDD 2008.</li>
+  <li id="ref-33">L. Prokhorenkova, G. Gusev, A. Vorobev, A. V. Dorogush and A. Gulin. CatBoost: Unbiased Boosting with Categorical Features. NeurIPS 2018. <a href="https://arxiv.org/abs/1706.09516">arXiv:1706.09516</a></li>
+  <li id="ref-34">The idea is by V. Vovk and others. An introduction: A. N. Angelopoulos and S. Bates. A Gentle Introduction to Conformal Prediction and Distribution-Free Uncertainty Quantification. 2021. <a href="https://arxiv.org/abs/2107.07511">arXiv:2107.07511</a></li>
+  <li id="ref-35">Y. Romano, E. Patterson and E. J. Candès. Conformalized Quantile Regression. NeurIPS 2019. <a href="https://arxiv.org/abs/1905.03222">arXiv:1905.03222</a></li>
+  <li id="ref-36">S. Shalev-Shwartz, Y. Singer, N. Srebro and A. Cotter. Pegasos: Primal Estimated Sub-Gradient Solver for SVM. Mathematical Programming 127, 2011.</li>
+  <li id="ref-37">Y.-H. H. Tsai, S. Bai, M. Yamada, L.-P. Morency and R. Salakhutdinov. Transformer Dissection: A Unified Understanding of Transformer’s Attention via the Lens of Kernel. EMNLP 2019. <a href="https://arxiv.org/abs/1908.11775">arXiv:1908.11775</a></li>
+  <li id="ref-38">I. J. Goodfellow, J. Shlens and C. Szegedy. Explaining and Harnessing Adversarial Examples. ICLR 2015. <a href="https://arxiv.org/abs/1412.6572">arXiv:1412.6572</a></li>
+  <li id="ref-39">T. Hastie, R. Tibshirani and J. Friedman. The Elements of Statistical Learning. Second edition, Springer, 2009.</li>
+  <li id="ref-40">S. Shalev-Shwartz and S. Ben-David. Understanding Machine Learning: From Theory to Algorithms. Cambridge University Press, 2014.</li>
+  <li id="ref-41">K. P. Murphy. Probabilistic Machine Learning: An Introduction. MIT Press, 2022. The second volume is Advanced Topics, 2023.</li>
+</ol>
