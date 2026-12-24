@@ -1,0 +1,26 @@
+// Arithmetic coding. The interval is divided among the next letters, and the reader goes into one share after the other.
+
+import { $, color, line, num, onCanvas, say } from '../kit.js';
+import { ALICE } from '../alice.js';
+import { learn, next } from './letters.js';
+
+const START = '. ', ROWS = 5;
+/** What can come after the last two letters, with the borders of the shares as whole numbers. */
+export function shares(M, context) { let at = 0; const list = [...M.get(context)].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([c, n]) => ({ c, n, from: (at += n) - n })); return { list, all: at }; }
+/** The shortest word whose interval lies inside of the interval that begins at low/all and has the width wide/all, by the rule of the theorem. */
+export function word(low, wide, all) { let l = 0n; while ((wide << l) < all) l++; l++; const z = ((low << l) + all - 1n) / all; return { bits: z.toString(2).padStart(Number(l), '0'), length: Number(l) }; }
+export function enter({ low, wide, all }, s, total) { return { low: low * BigInt(total) + wide * BigInt(s.from), wide: wide * BigInt(s.n), all: all * BigInt(total) }; }
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), [one, ten, again] = fig.querySelectorAll('.fig-controls > .button'), M = learn(ALICE, 2); let text = '', steps = [], at = { low: 0n, wide: 1n, all: 1n }, cost = 0, focus = -1, g = [0, 0, 1, 1]; const context = () => (START + text).slice(-2), now = () => shares(M, context()), go = (c) => { const S = now(), s = S.list.find((v) => v.c === c); if (!s || text.length > 400) return; steps.push({ S, s }); at = enter(at, s, S.all); cost += Math.log2(S.all / s.n); text += c; focus = -1; redraw(); };
+
+  let redraw = () => {};
+  redraw = onCanvas(canvas, (c, w) => {
+    const ink = color('ink-strong'), grey = color('ink-3'), blue = color('one'), amber = color('two'), inks = [blue, color('three')], tall = 28, gap = 24, shown = [...steps.slice(-(ROWS - 1)), { S: now(), s: null }], y0 = 6; shown.forEach(({ S, s }, r) => { const y = y0 + r * (tall + gap), last = !s; if (last) g = [1, y, w - 2, tall]; S.list.forEach((v, i) => { const x = 1 + (v.from / S.all) * (w - 2), W = (v.n / S.all) * (w - 2), hit = s && v === s; c.fillStyle = hit ? amber : inks[i % 2]; c.globalAlpha = hit ? 0.95 : last ? 0.75 : 0.22; c.fillRect(x + 0.5, y, Math.max(0.6, W - 1), tall); c.globalAlpha = 1; if (W > 11) say(c, v.c === ' ' ? '␣' : v.c, x + W / 2, y + tall / 2, { align: 'center', ink: hit || last ? 'panel' : 'ink-3', size: 14, weight: 500 }); if (last && focus === i) { c.strokeStyle = ink; c.lineWidth = 2.5; c.strokeRect(x + 1, y + 1, Math.max(2, W - 2), tall - 2); } if (hit) { c.strokeStyle = grey; c.lineWidth = 1; line(c, [x, y + tall], [1, y + tall + gap]); line(c, [x + W, y + tall], [w - 1, y + tall + gap]); } }); });
+    const y = y0 + ROWS * (tall + gap) + 4, B = word(at.low, at.wide, at.all), wrap = (s, size, y1, hue, weight, lines) => { c.font = `${weight} ${size}px "IBM Plex Sans", sans-serif`; const per = c.measureText('0').width, n = Math.floor((w - 4) / per), cut = s.length > n * lines ? `…${s.slice(-(n * lines - 1))}` : s; for (let i = 0; i < lines; i++) say(c, cut.slice(i * n, (i + 1) * n), 0, y1 + i * (size + 5), { ink: hue, size, weight }); }; say(c, 'Your text', 0, y, { size: 12 }); wrap(text.replaceAll(' ', '␣') || '…', 15, y + 20, 'ink-strong', 500, 2); say(c, 'Its number, in binary digits', 0, y + 66, { size: 12 }); wrap(text ? B.bits : '…', 14, y + 86, 'ink-2', 400, 3);
+    out.innerHTML = text ? `${text.length} ${text.length === 1 ? 'letter' : 'letters'}. The surprise of the model is <b>${num(cost, 1)}</b> bits, and the number has <b>${B.length}</b> digits. That is ${num(B.length / text.length, 1)} per letter.` : 'Click a share to choose the first letter.';
+  }, () => 412);
+  const hit = (e) => { const r = canvas.getBoundingClientRect(), x = (e.clientX - r.left - g[0]) / g[2], y = e.clientY - r.top; if (y < g[1] - 4 || y > g[1] + g[3] + 4 || x < 0 || x >= 1) return null; const S = now(); return S.list.find((v) => x * S.all < v.from + v.n); }; canvas.addEventListener('pointermove', (e) => { canvas.style.cursor = hit(e) ? 'pointer' : ''; }); canvas.addEventListener('click', (e) => { const v = hit(e); if (v) go(v.c); });
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'grip'; b.setAttribute('aria-label', 'Next letter. Use the left and right arrow keys to choose one and Enter to take it.'); b.addEventListener('keydown', (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d) return; e.preventDefault(); const n = now().list.length; focus = (Math.max(0, focus) + d + n) % n; redraw(); }); b.addEventListener('click', () => { const S = now(); go(S.list[Math.max(0, focus)].c); focus = 0; redraw(); }); b.addEventListener('focus', () => { focus = 0; redraw(); }); b.addEventListener('blur', () => { focus = -1; redraw(); }); canvas.after(b);
+  one.addEventListener('click', () => go(next(M, context()))); ten.addEventListener('click', () => { for (let i = 0; i < 10; i++) go(next(M, context())); }); again.addEventListener('click', () => { text = ''; steps = []; at = { low: 0n, wide: 1n, all: 1n }; cost = 0; redraw(); }); redraw();
+}

@@ -1,0 +1,1193 @@
+<p class="lede"><strong>In short</strong> A message is worth as much as the doubt that it removes. This chapter measures doubt in yes-or-no questions. From this one idea it follows how far a text can be compressed, how much a noisy line can carry, what the loss of a language model means, and what gets lost when a picture is stored in fewer bits. Two rules do nearly all the work. <b>Information adds up.</b> What two things tell you together is what the first one tells you, plus what the second one adds. <b>A wrong belief costs.</b> If you prepare for $q$ and the world follows $p$, you pay extra, and never less than nothing.</p>
+<p>Every theorem here is proved, and the longer proofs are folded away. Three facts are only quoted, and the text says so. There are twenty figures to try. At the end there are 24 problems, from twelve coins on a balance to the question how much a model can have memorised.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../probability/">Probability</a>: conditional probability, the binomial distribution, and how a density changes under a map.</li>
+      <li>From <a href="../expectation-and-limits/">Expectation, limits and measure</a>: Jensen’s inequality and the law of large numbers.</li>
+      <li>From <a href="../statistics/">Statistics</a>: the likelihood. From <a href="../stochastic-processes/">Stochastic processes</a>: Markov chains.</li>
+      <li>From <a href="../../foundations/multivariable-calculus/">Multivariable and matrix calculus</a>: the Jacobian determinant and Lagrange multipliers.</li>
+      <li>$\log$ may have any base, as long as it is the same one everywhere in a formula. $\log_2$ gives bits, and $\ln$ gives nats.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="entropy">Entropy</h2>
+<p>In 1948 Claude Shannon asked a question that sounds like one for philosophers. How much information is in a message?<a class="cite" href="#ref-1">[1]</a> His answer is a number that you can compute, and telephones, hard disks and language models are built on it.</p>
+
+<h3 data-covers="Self-information, bits and nats">A bit is a halving</h3>
+<p>A treasure lies under one of 64 squares, and you may ask questions that are answered with yes or no. Ask whether it is in the left half. Whatever the answer is, 32 squares are left. After the next question there are 16, then 8, 4, 2, and 1. Six questions are enough, because $64 = 2^6$. So the place of the treasure is worth 6 <b>bits</b>. A bit is the answer to a question whose two answers are equally likely. It halves what is possible.</p>
+<p>What if they are not equally likely? Suppose something happens that had the probability $p$. Then only the share $p$ of all possible worlds is left. That is as much as $\log_2\frac1p$ halvings. This number is the <b>surprise</b> or the <b>self-information</b> of what has happened. Could one measure surprise in another way?</p>
+<div class="statement">
+  <p><b>Theorem (only the logarithm will do).</b> Let $s(p) \ge 0$ be the surprise at something with the probability $0 < p \le 1$. If the surprises at independent events add up, $s(pq) = s(p) + s(q)$, and if a fair coin is worth $s(\frac12) = 1$, then $s(p) = \log_2\frac1p$.</p>
+</div>
+<p><b>Proof.</b> For $p < q$, $s(p) = s(q) + s(\frac pq) \ge s(q)$. So rarer events are never less surprising. From the rule, $s(p^n) = n\,s(p)$. With $p = 2^{-m/n}$ this gives $n\,s(2^{-m/n}) = s(2^{-m}) = m$. So $s(2^{-r}) = r$ for all fractions $r$. Every other $p$ lies between two such numbers that are as close together as you like, and $s(p)$ lies between their surprises.<span class="end"></span></p>
+<p>To choose another base is to choose another unit. With the natural logarithm it is called a <b>nat</b>, and 1 nat is $\frac1{\ln2} = 1.44$ bits. Machine learning mostly counts in nats, because the derivatives are simpler.</p>
+<div class="table words">
+  <table>
+    <caption>Some surprises.</caption>
+    <thead><tr><th scope="col">What happens</th><th scope="col">Probability</th><th scope="col">Surprise</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">A coin shows heads</th><td>1 in 2</td><td>1 bit</td></tr>
+      <tr><th scope="row">A die shows a six</th><td>1 in 6</td><td>2.6 bits</td></tr>
+      <tr><th scope="row">The next token, at a loss of 2 nats</th><td>1 in 7.4</td><td>2.9 bits</td></tr>
+      <tr><th scope="row">You draw the ace of spades</th><td>1 in 52</td><td>5.7 bits</td></tr>
+      <tr><th scope="row">All six right in a lottery with 49 numbers</th><td>1 in 13,983,816</td><td>23.7 bits</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Now look for the treasure in a clumsy way, and open one square after the other. The first miss had the probability $\frac{63}{64}$, so it is worth only 0.02 bits. The next one is worth a little more, and so on. After 32 misses you have learned $\log_2\frac{64}{32} = 1$ bit, exactly as much as from the one question about the left half. If you then hit it at once, that is worth 5 bits. Together it is always 6, whenever you hit it, because the probabilities multiply, and in $\frac{63}{64} \cdot \frac{62}{63} \cdots$ nearly everything cancels.</p>
+
+<figure class="fig" data-figure="hide">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Way of asking"><button type="button" data-value="one">Square by square</button><button type="button" data-value="half">In halves</button></div><button type="button" class="button">Hide it again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A board of sixty-four squares with a hidden treasure, and the information that each question has given."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> A treasure lies under one of 64 squares. Open them one by one, and watch what you learn. A miss tells you very little, and a hit very much. But when you have found it, it is always 6 bits together, however lucky you were. If you ask in halves, every answer is worth exactly one bit.<a class="cite" href="#ref-2">[2]</a></figcaption>
+</figure>
+
+<h3 data-covers="Shannon entropy and expected code length">The average surprise</h3>
+<p>Before you ask, you don’t know how surprised you will be. But you know the average.</p>
+<div class="statement">
+  <p><b>Definition (entropy).</b> Let $X$ take the value $x$ with probability $p(x)$. Its <b>entropy</b> is</p>
+  $$H(X) = \sum_xp(x)\log\frac{1}{p(x)} = \E\Big[\log\frac{1}{p(X)}\Big].$$
+  <p>Outcomes with $p(x) = 0$ count as 0.</p>
+</div>
+<p>Only the probabilities matter, and not what the outcomes are. So we also write $H(p)$. A fair coin has 1 bit and a fair die has $\log_26 = 2.58$ bits. A coin that shows heads in 90% of all cases has only 0.47 bits, because you mostly know what will come. We will need the entropy of such a coin often, and write $H_2(p) = p\log_2\frac1p + (1 - p)\log_2\frac1{1-p}$.</p>
+<div class="statement">
+  <p><b>Theorem (how large it can be).</b> If $X$ has $m$ possible values, then $0 \le H(X) \le \log m$. The entropy is 0 exactly if $X$ is certain, and $\log m$ exactly if all values are equally likely. As a function of the probabilities, $H$ is concave: to mix two distributions makes the entropy at least as large as the average of the two.</p>
+</div>
+<p><b>Proof.</b> No term is negative, and all of them are 0 only if one $p(x)$ is 1. For the upper bound, use Jensen’s inequality for the logarithm, which is concave: $\E\big[\log\frac1{p(X)}\big] \le \log\E\big[\frac1{p(X)}\big]$. The average on the right is the sum of $p(x) \cdot \frac1{p(x)} = 1$ over all values with $p(x) > 0$, so at most $m$. Equality needs a constant $\frac{1}{p(X)}$. Finally, $t \mapsto t\log\frac1t$ has the second derivative $-\frac1t$ in nats, so it is concave, and so is a sum of such terms.<span class="end"></span></p>
+<p>So entropy measures doubt. But what does an average surprise have to do with the number of questions?</p>
+<div class="statement">
+  <p><b>Theorem (you can’t ask fewer).</b> Every way of asking yes-or-no questions that always finds $X$ needs at least $H(X)$ questions on average, with $H$ in bits.</p>
+</div>
+<p><b>Proof.</b> The questions form a tree, and each $x$ has a leaf at some depth $\ell(x)$. Answer the questions by flipping a fair coin, and you go down the tree at random. You reach the leaf of $x$ with probability $2^{-\ell(x)}$. So $\sum_x2^{-\ell(x)} \le 1$, and by Jensen</p>
+$$H(X) - \E[\ell(X)] = \E\Big[\log_2\frac{2^{-\ell(X)}}{p(X)}\Big] \le \log_2\sum_x2^{-\ell(x)} \le 0.$$
+<p>The sum goes over all $x$ with $p(x) > 0$.<span class="end"></span></p>
+<p>Equality holds if $p(x) = 2^{-\ell(x)}$ for all $x$, so if every question has two equally likely answers. That is the art of asking: <em>ask what you can’t guess</em>. A question that is answered with yes in 1% of all cases brings 0.08 bits. The same is true for an experiment, for a test case, and for the example that you give to somebody for labelling. We will see later that one can always get by with fewer than $H(X) + 1$ questions.</p>
+
+<figure class="fig" data-figure="doubt">
+  <div class="fig-controls"><button type="button" class="button">All equal</button><button type="button" class="button">Halves</button><button type="button" class="button">Nearly sure</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Six movable probabilities, and for each outcome a box whose width is the probability and whose height is the surprise, so that the area of all boxes is the entropy."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> Drag the bars on the left. On the right, every outcome is a box that is as wide as its probability and as high as its surprise. So the area of all boxes together is the entropy. It is largest if all outcomes are equally likely (dashed). Rare outcomes are very surprising, but they come so rarely that they add little.</figcaption>
+</figure>
+
+<h3 data-covers="Joint entropy, conditional entropy and the chain rule">Information adds up</h3>
+<p>Two variables together are one variable, a pair. So the <b>joint entropy</b> $H(X, Y)$ is nothing new. New is the question what is left of the doubt about $Y$ when $X$ is known.</p>
+<div class="statement">
+  <p><b>Definition (conditional entropy).</b></p>
+  $$H(Y \mid X) = \sum_xp(x)\,H(Y \mid X = x) = \E\Big[\log\frac{1}{p(Y \mid X)}\Big].$$
+</div>
+<div class="statement">
+  <p><b>Theorem (chain rule).</b> $H(X, Y) = H(X) + H(Y \mid X)$. And for a whole sequence,</p>
+  $$H(X_1, \dots, X_n) = \sum_{k=1}^nH(X_k \mid X_1, \dots, X_{k-1}).$$
+</div>
+<p><b>Proof.</b> $p(x, y) = p(x)\,p(y \mid x)$, so $\log\frac1{p(X, Y)} = \log\frac1{p(X)} + \log\frac{1}{p(Y \mid X)}$. Take the average. For a sequence, do this again and again.<span class="end"></span></p>
+<p>A language model does this in every sentence. The surprise at a text is the sum of the surprises at its tokens, each of them given all those before. The next fact sounds obvious, but it has a trap.</p>
+<div class="statement">
+  <p><b>Theorem (knowing helps, on average).</b> $H(Y \mid X) \le H(Y)$, with equality exactly if $X$ and $Y$ are independent. So $H(X, Y) \le H(X) + H(Y)$.</p>
+</div>
+<p><b>Proof.</b> $H(Y \mid X) - H(Y) = \E\big[\log\frac{p(X)\,p(Y)}{p(X, Y)}\big] \le \log\E\big[\frac{p(X)\,p(Y)}{p(X, Y)}\big] \le \log1$, by Jensen. The last average is the sum of $p(x)\,p(y)$ over all pairs with $p(x, y) > 0$. For equality, the quotient must be constant, and the constant must be 1.<span class="end"></span></p>
+<p>The trap is in the words <em>on average</em>. 1% of all people have some illness, so your doubt whether you have it is 0.08 bits. Now a test that is right in 99% of all cases is positive. By the rule of Bayes the probability is 50%, and the doubt has risen to a whole bit. A single message can make you less sure. But on average, over all results that the test might have had, your doubt gets smaller.</p>
+<p>How much is new in the next letter of a text, if you know all those before? Let $X_1, X_2, \dots$ be a sequence that is stationary in the strict sense, so that every stretch of $n$ letters has the same distribution, wherever it begins.</p>
+<div class="statement">
+  <p><b>Theorem (the entropy rate).</b> For a stationary sequence, $H(X_n \mid X_1, \dots, X_{n-1})$ never grows with $n$, so it has a limit $h$. The average per letter, $\frac1nH(X_1, \dots, X_n)$, tends to the same $h$. For a stationary Markov chain with the transition probabilities $p_{ij}$, $h = \sum_i\pi_i\,H(p_{i1}, p_{i2}, \dots)$.</p>
+</div>
+<p><b>Proof.</b> $H(X_{n+1} \mid X_1, \dots, X_n) \le H(X_{n+1} \mid X_2, \dots, X_n)$, because to know $X_1$ as well can only help. The right side is $H(X_n \mid X_1, \dots, X_{n-1})$, since the sequence is stationary. So the numbers fall, and they are never negative. By the chain rule, $\frac1nH(X_1, \dots, X_n)$ is the average of the first $n$ of them, and it has the same limit. In a Markov chain, only the last state matters.<span class="end"></span></p>
+<p>Take the vowels and consonants of Markov from the <a href="../stochastic-processes/">last chapter</a>. 43% of the letters are vowels, so a single one has 0.99 bits. But if you know whether the letter before was a vowel, 0.76 bits are left. For real English, Shannon let people guess the next letter of a text, and estimated that it is between 0.6 and 1.3 bits per letter.<a class="cite" href="#ref-3">[3]</a></p>
+
+<figure class="fig" data-figure="share">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Kind of connection"><button type="button" data-value="none">None</button><button type="button" data-value="copy">Noisy copy</button><button type="button" data-value="circle">Circle</button></div><button type="button" class="button">At random</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The joint distribution of two variables as a table of cells that can be changed, and its entropies as bars that overlap by the mutual information."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> On the left is the joint distribution of two variables with six values each. Click a cell to make it heavier, until it is empty again. On the right are the entropies as lengths. $H(X)$ and $H(Y)$ together are longer than $H(X, Y)$, and they overlap by the mutual information. In the circle the correlation is 0, and yet $X$ tells a lot about $Y$.</figcaption>
+</figure>
+
+<h3 data-covers="Mutual information and conditional mutual information">What one thing says about another</h3>
+<p>Before you knew $X$, your doubt about $Y$ was $H(Y)$. Now it is $H(Y \mid X)$. The difference is what $X$ has told you.</p>
+<div class="statement">
+  <p><b>Definition (mutual information).</b> $I(X; Y) = H(Y) - H(Y \mid X)$. If a third variable is known all the time, it is the <b>conditional mutual information</b> $I(X; Y \mid Z) = H(Y \mid Z) - H(Y \mid X, Z)$.</p>
+</div>
+<div class="statement">
+  <p><b>Theorem (mutual information).</b></p>
+  <ol>
+    <li>It is the same in both directions: $I(X; Y) = H(X) + H(Y) - H(X, Y) = \E\Big[\log\frac{p(X, Y)}{p(X)\,p(Y)}\Big] = I(Y; X)$.</li>
+    <li>$0 \le I(X; Y) \le H(X)$ and $\le H(Y)$. It is 0 exactly if $X$ and $Y$ are independent. $I(X; X) = H(X)$.</li>
+    <li>It adds up: $I(X; Y, Z) = I(X; Y) + I(X; Z \mid Y)$, and no term is negative.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> For 1, put $H(Y \mid X) = H(X, Y) - H(X)$ into the definition. For 2, use the last theorem but one, and that $H(Y \mid X) \ge 0$. For 3, $I(X; Y, Z) = H(X) - H(X \mid Y, Z) = \big(H(X) - H(X \mid Y)\big) + \big(H(X \mid Y) - H(X \mid Y, Z)\big)$. For each fixed $y$, the second bracket is an ordinary mutual information, so it isn’t negative.<span class="end"></span></p>
+<p>So the clouds tell you as much about the rain as the rain does about the clouds. Unlike the correlation, mutual information finds connections of every kind. If $X$ is $-1$, 0 or 1, each with probability $\frac13$, and $Y = X^2$, the correlation is 0. But $I(X; Y) = H(Y) = 0.92$ bits.</p>
+<p>People like to draw entropies as circles that overlap. For two variables the picture is right. For three it lies. Flip two fair coins $X$ and $Y$, and let $Z$ say whether they show different sides. $X$ tells you nothing about $Y$, so $I(X; Y) = 0$. But once you know $Z$, $X$ tells you everything, and $I(X; Y \mid Z) = 1$ bit. So the part where all three circles overlap would have the area $-1$. You have met this in <a href="../experiments-and-causality/">Experiments and causality</a>: to know a common effect connects its causes. The opposite happens as well. If all three are copies of the same coin, $I(X; Y) = 1$ and $I(X; Y \mid Z) = 0$. So don’t judge clues one at a time. Two that are worthless alone may tell everything together, and two that are excellent may say the same thing (Problem 11).</p>
+<h2 id="divergence">Divergence</h2>
+<p>The first rule was that information adds up. Now comes the second one. What does it cost to be wrong?</p>
+
+<h3 data-covers="Kullback–Leibler divergence and Gibbs’ inequality">The price of a wrong belief</h3>
+<p>You have prepared your questions for the distribution $q$, so that you need about $\log_2\frac{1}{q(x)}$ of them to find $x$. But the world follows $p$. So on average you need $\sum_xp(x)\log_2\frac{1}{q(x)}$ questions, and not $\sum_xp(x)\log_2\frac{1}{p(x)}$. The difference is the price of the wrong belief.</p>
+<div class="statement">
+  <p><b>Definition (Kullback and Leibler, 1951).</b> The <b>divergence</b> of $p$ from $q$ is</p>
+  $$D(p \,\|\, q) = \sum_xp(x)\log\frac{p(x)}{q(x)} = \E_p\Big[\log\frac{p(X)}{q(X)}\Big].$$
+  <p>Outcomes with $p(x) = 0$ count as 0. If somewhere $q(x) = 0$ and $p(x) > 0$, it is infinite. For densities, take the integral.<a class="cite" href="#ref-4">[4]</a></p>
+</div>
+<div class="statement">
+  <p><b>Theorem (Gibbs’ inequality).</b> $D(p \,\|\, q) \ge 0$, and it is 0 only if $p = q$.</p>
+</div>
+<p><b>Proof.</b> Count in nats. For all $t > 0$, $\ln t \le t - 1$, with equality only at $t = 1$. So</p>
+$$-D(p \,\|\, q) = \sum_{p(x) > 0}p(x)\ln\frac{q(x)}{p(x)} \le \sum_{p(x) > 0}\big(q(x) - p(x)\big) \le 1 - 1 = 0.$$
+<p>Equality needs $q(x) = p(x)$ wherever $p(x) > 0$. Then nothing is left of $q$ for other places.<span class="end"></span></p>
+<p>This small inequality is behind nearly everything that follows, and also behind what we have done so far. If $u$ is uniform on $m$ values, $D(p \,\|\, u) = \log m - H(p)$. And the mutual information is a divergence too, $I(X; Y) = D\big(p(x, y) \,\|\, p(x)\,p(y)\big)$. It is the price of believing that two things have nothing to do with each other. A divergence can be read in three ways.</p>
+<ul>
+  <li><b>As length.</b> It is the number of extra bits per symbol if you store data from $p$ with a code made for $q$.</li>
+  <li><b>As evidence.</b> If $p$ is true, each observation speaks for $p$ and against $q$ with $\log\frac{p(X)}{q(X)}$, and $D(p \,\|\, q)$ is the average. So it says how many observations you need until you are sure (Problem 17).</li>
+  <li><b>As money.</b> Whoever knows $p$, while the odds were made by somebody who believes in $q$, can let the capital grow by the factor $2^{D(p \| q)}$ per round (Problem 9).</li>
+</ul>
+<p>It is not a distance. It has a direction. Take a fair coin $p$ and one that shows heads in 75% of all cases, $q$. Then $D(p \,\|\, q) = 0.21$ bits, but $D(q \,\|\, p) = 0.19$. For nearby distributions the difference disappears. There $D$ behaves like the square of a distance, and the Fisher information from <a href="../statistics/">Statistics</a> is its scale.</p>
+<div class="statement">
+  <p><b>Theorem (divergences add up).</b> For pairs, $D\big(p(x, y) \,\|\, q(x, y)\big) = D\big(p(x) \,\|\, q(x)\big) + \sum_xp(x)\,D\big(p(y \mid x) \,\|\, q(y \mid x)\big)$. So $n$ independent observations have $n$ times the divergence of one. And a part never has a larger divergence than the whole.</p>
+</div>
+<p><b>Proof.</b> $\log\frac{p(x, y)}{q(x, y)} = \log\frac{p(x)}{q(x)} + \log\frac{p(y \mid x)}{q(y \mid x)}$. Take the average under $p$. The last sum isn’t negative, by Gibbs, so $D\big(p(x) \,\|\, q(x)\big)$ is at most the left side. For $y$ in place of $x$ it is the same.<span class="end"></span></p>
+<p>A divergence is also the answer to a search. This is how one estimates it if there are only samples.</p>
+<div class="statement">
+  <p><b>Theorem (Donsker and Varadhan, 1975).</b> Count in nats. For every function $f$ with a finite $\E_q[e^{f(X)}]$,</p>
+  $$\E_p[f(X)] - \ln\E_q\big[e^{f(X)}\big] \le D(p \,\|\, q),$$
+  <p>with equality for $f = \ln\frac pq$.<a class="cite" href="#ref-5">[5]</a></p>
+</div>
+<p><b>Proof.</b> Let $g(x) = q(x)\,e^{f(x)}/\E_q[e^f]$. This is a probability distribution, and $\ln\frac{g(x)}{q(x)} = f(x) - \ln\E_q[e^f]$. So the left side is $\E_p\big[\ln\frac gq\big] = D(p \,\|\, q) - D(p \,\|\, g) \le D(p \,\|\, q)$.<span class="end"></span></p>
+<p>So let a network look for the $f$ that makes the left side as large as possible. All it needs are samples from $p$ and $q$. And read from right to left, the theorem is a tool for proofs. If $p$ is close to a simple $q$, no function can have a much larger average under $p$ than its behaviour under $q$ allows (Problem 20).</p>
+
+<figure class="fig" data-figure="believe">
+  <div class="fig-controls"><button type="button" class="button">Swap them</button><button type="button" class="button">Believe the truth</button><button type="button" class="button">Others</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two movable distributions over five outcomes, the truth and the belief, and the average number of questions, divided into the entropy of the truth and the price of the wrong belief."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The truth $p$ is blue, and what you believe, $q$, is amber. Drag the bars. Below are the average numbers of questions, for the world as it is and for the world with the two exchanged. The first part is the entropy, which nobody can avoid. The rest is the price of the wrong belief. Push an amber bar to the floor, and see what it costs to call something impossible that happens after all.</figcaption>
+</figure>
+
+<h3 data-covers="Cross-entropy and negative log-likelihood">The loss of a language model</h3>
+<div class="statement">
+  <p><b>Definition (cross-entropy).</b> $H(p, q) = \sum_xp(x)\log\frac1{q(x)} = H(p) + D(p \,\|\, q)$.</p>
+</div>
+<p>This is the average surprise of somebody who believes in $q$ and lives in $p$. It is the most used loss in machine learning, and the next theorem says why.</p>
+<div class="statement">
+  <p><b>Theorem (to learn is to be less surprised).</b></p>
+  <ol>
+    <li>Let $\hat p$ be the frequencies in the data $x_1, \dots, x_n$. For a model $q_\theta$, $-\frac1n\sum_i\log q_\theta(x_i) = H(\hat p) + D(\hat p \,\|\, q_\theta)$. So the most likely $\theta$ is the one with the smallest divergence.</li>
+    <li>Let a model $q_\theta(y \mid x)$ predict $y$ from $x$. Its average loss on new data is</li>
+  </ol>
+  $$\E\Big[\log\frac{1}{q_\theta(Y \mid X)}\Big] = H(Y \mid X) + \E_X\Big[D\big(p(\cdot \mid X) \,\|\, q_\theta(\cdot \mid X)\big)\Big].$$
+</div>
+<p><b>Proof.</b> For 1, collect equal $x_i$, and the left side is $\sum_x\hat p(x)\log\frac{1}{q_\theta(x)}$, the cross-entropy. For 2, do the same for each $x$, and take the average over $X$.<span class="end"></span></p>
+<p>So the loss has two parts. The first one is the doubt that is left even if you know everything that $x$ can say. No model gets below it, however large it is. The second one is the price of the model’s wrong beliefs, and only this part can be trained away. The loss alone doesn’t tell you how large each of them is.</p>
+<p>What does a loss of 2 nats per token mean? The surprise is 2.9 bits per token, and the model gave the right token a probability of $e^{-2} = 14\%$, in the geometric mean. The <b>perplexity</b> is $e^2 = 7.4$. It is as hard as guessing among 7.4 equally likely tokens. And before training, a model with 50,000 tokens knows nothing, so its loss should be $\ln50{,}000 = 10.8$. If it is higher, the initial weights have strong opinions about nothing.</p>
+<p>The loss punishes nothing as hard as false certainty. A model can put everything in the right order and still be much too sure. Then a single number helps. Divide all logits by a <b>temperature</b> $T$, and choose $T$ so that the loss on fresh data is smallest.<a class="cite" href="#ref-6">[6]</a></p>
+
+<figure class="fig" data-figure="temper">
+  <div class="fig-controls"><label class="slider"><span>Temperature $T$</span> <input type="range" min="30" max="500" value="100"> <output></output></label><button type="button" class="button">Another model</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The true probabilities of seven outcomes and those of a model at a certain temperature, and the loss for every temperature, divided into the entropy and the divergence."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> The truth is blue, and the model is amber. It has learned the right order, but not how sure it may be. Below is its loss for every temperature. The dashed line is the entropy of the truth. What lies above it is the divergence. At the right temperature nearly nothing is left of it.</figcaption>
+</figure>
+
+<h3 data-covers="Forward versus reverse KL divergence">Two ways to miss</h3>
+<p>Now let $p$ be complicated, and look for the best $q$ in a simple family, for example among the normal distributions. Best in which direction? The <b>forward</b> divergence $D(p \,\|\, q)$ takes the average under $p$. Where something can happen, $q$ must not be 0. So $q$ spreads until it covers everything. And it does this in a very simple way.</p>
+<div class="statement">
+  <p><b>Theorem (forward means matching the averages).</b> Let $p$ be a density on $\R^d$ with mean $\mu$ and invertible covariance matrix $\Sigma$, and let $q^* = N(\mu, \Sigma)$. For every normal distribution $q$,</p>
+  $$D(p \,\|\, q) = D(p \,\|\, q^*) + D(q^* \,\|\, q).$$
+  <p>So $q^*$ is the closest one.</p>
+</div>
+<p><b>Proof.</b> $\log\frac{q^*(x)}{q(x)}$ is a polynomial of degree two in $x$. Its average is the same under $p$ and under $q^*$, because the two have the same means and covariances. So $D(p \,\|\, q) - D(p \,\|\, q^*) = \E_p\big[\log\frac{q^*}q\big] = \E_{q^*}\big[\log\frac{q^*}q\big] = D(q^* \,\|\, q)$.<span class="end"></span></p>
+<p>This is the theorem of Pythagoras for divergences. It holds for every family of the form $q(x) = \frac1Ze^{\lambda \cdot f(x)}$: the closest member is the one that has the same averages of $f$ as $p$.</p>
+<p>The <b>reverse</b> divergence $D(q \,\|\, p)$ takes the average under $q$. Where $q$ has nothing, it doesn’t matter what $p$ does. But where $p$ is nearly 0, $q$ must stay away. So $q$ looks for a place into which it fits, and ignores the rest of the world. How expensive is that? Let $p$ consist of two equal humps that are far apart, and let $q$ sit on one of them. There $q = 2p$, so $D(q \,\|\, p) = \log2$. To ignore half of the truth costs a single bit. In the forward direction, the same $q$ costs infinitely much.</p>
+<p>Which of the two you use is mostly decided by what you have. For the forward one you need samples from $p$. That is the usual case, where $p$ is the data. For the reverse one you need samples from $q$, and a formula for $p$, up to a constant factor. That is the case if $p$ is a posterior distribution, or if it is given by an energy or a reward. So models that are trained on data cover everything, with some nonsense in the gaps. And models that are tuned with a reward and a reverse divergence become narrow (Problem 13).</p>
+<div class="statement">
+  <p><b>Theorem (the evidence lower bound).</b> Let $p(x, z)$ be a model with a hidden $z$. For every distribution $q(z)$,</p>
+  $$\log p(x) = \E_q\Big[\log\frac{p(x, z)}{q(z)}\Big] + D\big(q(z) \,\|\, p(z \mid x)\big).$$
+  <p>So the first term is never larger than $\log p(x)$, and it is equal to it only if $q$ is the posterior.</p>
+</div>
+<p><b>Proof.</b> $p(x) = \frac{p(x, z)}{p(z \mid x)}$ for every $z$, so $\log p(x) = \log\frac{p(x, z)}{q(z)} + \log\frac{q(z)}{p(z \mid x)}$. Take the average under $q$.<span class="end"></span></p>
+<p>Often neither $p(x)$ nor the posterior can be computed, but the first term can, with samples from $q$. To push it up makes the model better, or brings $q$ closer to the posterior. Variational autoencoders are trained like this,<a class="cite" href="#ref-7">[7]</a> and <a href="../bayesian-inference/">Bayesian inference</a> will use it all the time.</p>
+
+<figure class="fig" data-figure="seek">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Direction"><button type="button" data-value="forward">Forward</button><button type="button" data-value="reverse">Reverse</button></div><label class="slider"><span>Distance</span> <input type="range" min="0" max="100" value="60"> <output></output></label><button type="button" class="button">Roll downhill</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A density with two humps and a movable bell that should fit it, and a map of the divergence for every mean and width of the bell."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> The truth has two humps (blue), and a single bell (amber) should describe it. Below is a map of the divergence for every mean and every width of the bell. Drag the ball, or let it roll. Forward there is one valley, and the bell covers both humps. Reverse there are two, one for each hump, once they are far enough apart. Where the ball ends depends on where it starts.</figcaption>
+</figure>
+
+<h3 data-covers="Jensen–Shannon divergence">Can you tell them apart?</h3>
+<p>If you want a number that is the same in both directions and never infinite, compare both distributions with their mixture.</p>
+<div class="statement">
+  <p><b>Definition (Jensen–Shannon divergence).</b> With $m = \frac12(p + q)$, let $\operatorname{JS}(p, q) = \frac12D(p \,\|\, m) + \frac12D(q \,\|\, m)$.</p>
+</div>
+<div class="statement">
+  <p><b>Theorem (a game with a coin).</b> Flip a fair coin $B$. If it shows heads, draw $X$ from $p$, otherwise from $q$. Then $\operatorname{JS}(p, q) = I(B; X)$. So it lies between 0 and 1 bit. It is 0 only for $p = q$, and 1 only if $p$ and $q$ never overlap. The best guess for heads, once you have seen $x$, is $\frac{p(x)}{p(x) + q(x)}$, and its average loss is $1 - \operatorname{JS}(p, q)$ bits. No classifier has a smaller one.</p>
+</div>
+<p><b>Proof.</b> $X$ has the distribution $m$. So $I(B; X) = \E\big[\log\frac{p(X \mid B)}{m(X)}\big]$, and the two sides of the coin give the two halves of the definition. It is 1 bit exactly if $H(B \mid X) = 0$, so if $X$ always tells you which side it was. The best guess is Bayes’ rule. By the theorem on learning, the loss of a classifier is $H(B \mid X)$ plus a divergence, and $H(B \mid X) = 1 - I(B; X)$.<span class="end"></span></p>
+<p>This was the idea of generative adversarial networks. Train a classifier to tell real pictures from generated ones. If its loss stays at 1 bit, or 0.69 nats, it only guesses, and the generator has won.<a class="cite" href="#ref-8">[8]</a> The trouble is in the word <em>overlap</em>. As long as the two distributions have nothing in common, the divergence is 1 bit, whether they are close or far apart. It is a plain without a slope, and the generator doesn’t learn in which direction to go.<a class="cite" href="#ref-9">[9]</a> The forward divergence is even infinite there.</p>
+<p>The square root of $\operatorname{JS}$ is a true distance. It satisfies the triangle inequality, and this is the first of the three facts that are only quoted here.<a class="cite" href="#ref-10">[10]</a></p>
+
+<figure class="fig" data-figure="tell">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Shape"><button type="button" data-value="bell">Bells</button><button type="button" data-value="box">Boxes</button></div><label class="slider"><span>Distance</span> <input type="range" min="0" max="100" value="35"> <output></output></label><button type="button" class="button">Other samples</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two distributions at a distance with samples, the best guess which of them a value comes from, and the Jensen–Shannon and the Kullback–Leibler divergence for every distance."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Two distributions, and samples from both. The line is the best guess that a value comes from the blue one. Below are the two divergences for every distance. For bells, $D(p \,\|\, q)$ grows without a limit, while $\operatorname{JS}$ stops at 1 bit, when nobody can confuse the two any more. For boxes, $D$ is infinite at once, and from the moment when they no longer overlap $\operatorname{JS}$ is flat.</figcaption>
+</figure>
+
+<h3 data-covers="The data processing inequality">No information from nothing</h3>
+<p>You have measured $Y$ in order to learn something about $X$. Now you clean the data, transform them, send them through a network, and get $Z$. Can $Z$ tell more about $X$ than $Y$ did?</p>
+<div class="statement">
+  <p><b>Theorem (data processing).</b> Let $Z$ depend on $X$ only through $Y$, so that $X \to Y \to Z$ is a Markov chain. Then $I(X; Z) \le I(X; Y)$. Equality holds exactly if $Z$ keeps everything that $Y$ says about $X$, so that $X$ and $Y$ are independent given $Z$.</p>
+</div>
+<p><b>Proof.</b> Use the chain rule in both orders. $I(X; Y, Z) = I(X; Y) + I(X; Z \mid Y)$, and the last term is 0. And $I(X; Y, Z) = I(X; Z) + I(X; Y \mid Z)$, where the last term is at least 0.<span class="end"></span></p>
+<p>So no computer, however clever, gets more out of the data than there is in them. Every layer of a network can only lose. Its art is to lose the right things. In <a href="../statistics/">Statistics</a>, a $Z$ that loses nothing about $X$ was called sufficient. There is a second version, for two distributions that go through the same machine.</p>
+<div class="statement">
+  <p><b>Theorem (data processing for divergences).</b> Let a machine turn $x$ into $y$ with the probabilities $k(y \mid x)$. If $x$ comes from $p$ or from $q$, let $y$ have the distributions $p'$ and $q'$. Then $D(p' \,\|\, q') \le D(p \,\|\, q)$.</p>
+</div>
+<p><b>Proof.</b> The pair $(x, y)$ has the divergence $D(p \,\|\, q)$, because the second step is the same for both. A part has no larger divergence than the whole.<span class="end"></span></p>
+<p>So blurring makes things more alike, and never less. If the machine is one step of a Markov chain with the stationary distribution $\pi$, then $D(\mu P^{n+1} \,\|\, \pi) \le D(\mu P^n \,\|\, \pi)$. A chain comes closer to its stationary distribution in <em>every</em> step. This is a little second law of thermodynamics. And here is a classic use:</p>
+<div class="statement">
+  <p><b>Theorem (Pinsker).</b> Count in nats. If $\norm{p - q}_{\text{TV}}$ is the largest difference between the probabilities that $p$ and $q$ give to any event, then $\norm{p - q}_{\text{TV}}^2 \le \frac12D(p \,\|\, q)$.</p>
+</div>
+<p><b>Proof.</b> The largest difference is at the event $A = \{p > q\}$. Let $a = p(A)$ and $b = q(A)$. Only to say whether $A$ has happened is a processing, so $D(p \,\|\, q) \ge g(b) = a\ln\frac ab + (1 - a)\ln\frac{1 - a}{1 - b}$. Now $g(a) = 0$ and $g'(b) = \frac{b - a}{b(1 - b)}$. Since $b(1 - b) \le \frac14$, this slope is at least $4|b - a|$ in size. So $g(b) \ge 2(a - b)^2$.<span class="end"></span></p>
+<p>If a tuned model has a divergence of 0.02 nats from the old one, no event has changed its probability by more than 10 points.</p>
+<p>One warning. Mutual information counts everything that is there, not what you can get out. An encrypted text holds the full information about the original for everybody who has the key, and also in principle for those who can try all keys. A network doesn’t add information, but it can make it <em>easy to read</em>. That is why the last layer does better than the raw pixels, although it knows less.<a class="cite" href="#ref-11">[11]</a></p>
+
+<figure class="fig" data-figure="funnel">
+  <div class="fig-controls"><label class="slider"><span>Levels at the end</span> <input type="range" min="1" max="6" value="2"> <output></output></label><button type="button" class="button">Best direction</button><button type="button" class="button">Other clouds</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two clouds of points for two classes, a movable direction onto which they are projected, the projected distributions, and how much information about the class is left after each step."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> A point tells something about its class, blue or amber. First, project it onto a line. Turn the line by dragging its end. Then round the result to a few levels. The bars show how much information about the class is left. It never grows from one step to the next. But for these clouds there is one direction in which the projection loses nothing at all.</figcaption>
+</figure>
+<h2 id="continuous-variables">Continuous variables</h2>
+<p>A real number has infinitely many digits. So to know it exactly would take infinitely many bits. Is there nothing to say about it?</p>
+
+<h3 data-covers="Differential entropy and coordinate transformations">Entropy with a ruler</h3>
+<p>Nobody measures infinitely many digits. Take a ruler whose marks are $\Delta$ apart, and round $X$ to the mark on its left. The result $X^\Delta$ has an ordinary entropy. What happens to it if the ruler becomes finer?</p>
+<div class="statement">
+  <p><b>Theorem (the ruler).</b> Let $X$ have a continuous density $p$ that is 0 outside of some bounded interval. For $\Delta \to 0$,</p>
+  $$H(X^\Delta) - \log\frac1\Delta \;\to\; h(X) = \int p(x)\log\frac{1}{p(x)}\,dx.$$
+</div>
+<p><b>Proof.</b> The probability of the $k$-th interval is the area under $p$, and by the mean value theorem it is $p(x_k)\Delta$ for some $x_k$ in it. So $H(X^\Delta) = \sum_kp(x_k)\Delta\,\log\frac{1}{p(x_k)\Delta} = \log\frac1\Delta \cdot \sum_kp(x_k)\Delta + \sum_kp(x_k)\log\frac1{p(x_k)}\,\Delta$. The first sum is 1. The second one is a Riemann sum of a continuous function, so it tends to the integral.<span class="end"></span></p>
+<p>$h(X)$ is called the <b>differential entropy</b>. Every further binary digit costs one more bit, and $h(X)$ says from where one has to count. For a uniform number between 0 and 1, $h = 0$, and $n$ digits cost $n$ bits. For a uniform number between 0 and $\frac18$, $h = -3$, because the first three digits are known to be 0. So $h$ can be negative. It is no number of questions, but a comparison. And it depends on the units.</p>
+<div class="statement">
+  <p><b>Theorem (other coordinates).</b> Let $g$ be a smooth invertible map with the Jacobian matrix $J$. Then $h(g(X)) = h(X) + \E\big[\log|\det J(X)|\big]$. For a matrix $A$, $h(AX) = h(X) + \log|\det A|$. Divergences and mutual information don’t change at all.</p>
+</div>
+<p><b>Proof.</b> $Y = g(X)$ has the density $\frac{p(x)}{|\det J(x)|}$ at the place $y = g(x)$. So $\log\frac{1}{p_Y(Y)} = \log\frac{1}{p(X)} + \log|\det J(X)|$. Take the average. In a quotient of two densities the determinants cancel.<span class="end"></span></p>
+<p>If you measure in millimetres and not in metres, every number gets $\log_21000 = 10$ bits more. That is all. The same determinant stands in the loss of a normalising flow. And since only differences of $h$ are independent of the units, only they have a meaning of their own: $I(X; Y) = h(X) + h(Y) - h(X, Y)$ is the limit of $I(X^\Delta; Y^\Delta)$, because $\log\frac1\Delta$ appears twice with each sign.</p>
+<div class="statement">
+  <p><b>Theorem (normal variables).</b> If $X$ is $N(\mu, \sigma^2)$, then $h(X) = \frac12\log(2\pi e\,\sigma^2)$. For a normal vector in $d$ dimensions, $h(X) = \frac12\log\big((2\pi e)^d\det\Sigma\big)$. Two normal variables with the correlation $\varrho$ have $I(X; Y) = -\frac12\log(1 - \varrho^2)$.</p>
+</div>
+<p><b>Proof.</b> In nats, $\ln\frac1{p(X)} = \frac12\ln(2\pi\sigma^2) + \frac{(X - \mu)^2}{2\sigma^2}$, and the last term has the average $\frac12 = \frac12\ln e$. A normal vector is $\mu + \Sigma^{1/2}Z$ with independent standard normal $Z_i$. So $h = \frac d2\log(2\pi e) + \log\det\Sigma^{1/2}$. For a pair, $I = \frac12\log\frac{\sigma_X^2\sigma_Y^2}{\det\Sigma}$, and $\det\Sigma = \sigma_X^2\sigma_Y^2(1 - \varrho^2)$.<span class="end"></span></p>
+<p>A correlation of 0.5 is worth 0.2 bits, 0.9 is worth 1.2 bits, and 0.99 is worth 2.8. Correlations look larger than they are.</p>
+
+<figure class="fig" data-figure="ruler">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Density"><button type="button" data-value="flat">Uniform</button><button type="button" data-value="bell">Bell</button><button type="button" data-value="two">Two bells</button><button type="button" data-value="thin">Needle</button></div><label class="slider"><span>Binary digits</span> <input type="range" min="0" max="8" value="3"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A density that is measured with a ruler of a certain fineness, and the entropy of the rounded value for every number of binary digits."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> A number is measured with a ruler and rounded. Each further digit makes the marks twice as fine. Below is the entropy of the rounded number. After a few digits it grows by exactly one bit per digit. The dashed line is $n + h(X)$, and it hits the axis at the differential entropy. For the needle that is below 0.</figcaption>
+</figure>
+
+<h3 data-covers="Maximum entropy distributions under moment constraints">Claim nothing that you don’t know</h3>
+<p>You know that some waiting time is 10 minutes on average, and nothing else. Which distribution should you assume? There are infinitely many with this mean. Take the one with the largest entropy. Every other one would claim something that you don’t know.</p>
+<div class="statement">
+  <p><b>Theorem (maximum entropy).</b> You know the averages $\E[f_j(X)] = c_j$ of some functions. Suppose that a density of the form $p^*(x) = \frac1Z\exp\big(\sum_j\lambda_jf_j(x)\big)$ has these averages. Then for every density $p$ with the same averages</p>
+  $$h(p) = h(p^*) - D(p \,\|\, p^*).$$
+  <p>So $p^*$ has the largest entropy, and it is the only one. For variables that can be counted, the same holds with $H$.</p>
+</div>
+<p><b>Proof.</b> Count in nats. $\ln\frac{1}{p^*(x)} = \ln Z - \sum_j\lambda_jf_j(x)$ has the same average under $p$ and under $p^*$, and under $p^*$ it is $h(p^*)$. So $D(p \,\|\, p^*) = -h(p) + \E_p\big[\ln\frac{1}{p^*}\big] = -h(p) + h(p^*)$.<span class="end"></span></p>
+<div class="table words">
+  <table>
+    <caption>If this is all you know, assume that.</caption>
+    <thead><tr><th scope="col">What you know</th><th scope="col">What to assume</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">$X$ lies between $a$ and $b$</th><td>uniform</td></tr>
+      <tr><th scope="row">$X$ is positive and has the mean $\mu$</th><td>exponential</td></tr>
+      <tr><th scope="row">$X$ is $0, 1, 2, \dots$ and has the mean $\mu$</th><td>geometric</td></tr>
+      <tr><th scope="row">mean and variance</th><td>normal</td></tr>
+      <tr><th scope="row">means and covariances of a vector</th><td>normal</td></tr>
+      <tr><th scope="row">the average score $\E[z_X]$ of a choice</th><td>softmax, $\frac1Ze^{z_i/T}$</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>So most of the famous distributions have the same origin. In particular $h(X) \le \frac12\log(2\pi e\,\sigma^2)$ for every $X$ with the variance $\sigma^2$. The normal distribution is what remains if you know nothing but the size of the errors. It is the most disorderly noise of a given power, and it will turn out to be the worst enemy of a message.</p>
+<p>Edwin Jaynes asked about a die that shows 4.5 on average, and not 3.5. What is the probability of a six? The answer of the theorem is 35%, and then 24%, 17%, 11%, 8% and 5% for the smaller numbers.<a class="cite" href="#ref-12">[12]</a> Whether you may believe this is a question for philosophers. But the calculation is something that you know well. If you fit a family of the form $\frac1Ze^{\lambda \cdot f(x)}$ to data by maximum likelihood, then by the theorem of Pythagoras above it takes over the averages of $f$ from the data. So this is the same as to look for the largest entropy with the averages of the data. A classifier with a softmax at the end does exactly that with its last layer.</p>
+
+<figure class="fig" data-figure="loaded">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="What is known"><button type="button" data-value="die">A die</button><button type="button" data-value="wait">A waiting time</button><button type="button" data-value="error">An error</button></div><label class="slider"><span>Known value</span> <input type="range" min="0" max="100" value="74"> <output></output></label><button type="button" class="button">Another candidate</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The distribution with the largest entropy for a known average, and a random other one with the same average and a smaller entropy."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> You know one average: the mean of a die, the mean of a waiting time, or the spread of an error around 0. In blue is the distribution with the largest entropy. Every other candidate (amber) that fits what you know has less, and what it lacks is exactly its divergence from the blue one.</figcaption>
+</figure>
+<h2 id="compression">Compression</h2>
+<p>So far entropy was the answer to a riddle about questions. Now it becomes the size of a file.</p>
+
+<h3 data-covers="Typical sets and the asymptotic equipartition property">What usually happens</h3>
+<p>Flip a coin 1,000 times that shows heads in 10% of all cases. The most likely result is no heads at all. And yet you will never see it. What you will see has about 100 heads. There are about $2^{469}$ sequences of this kind. That is a tiny part of all $2^{1000}$, and still they have nearly all of the probability.</p>
+<div class="statement">
+  <p><b>Theorem (the typical set).</b> Let $X_1, X_2, \dots$ be independent with the distribution $p$ and the entropy $H$ in bits. Then $\frac1n\log_2\frac{1}{p(X_1, \dots, X_n)} \to H$ in probability. For $\varepsilon > 0$, let the <b>typical set</b> $T$ contain all sequences with $2^{-n(H + \varepsilon)} \le p(x_1, \dots, x_n) \le 2^{-n(H - \varepsilon)}$.</p>
+  <ol>
+    <li>Its probability tends to 1.</li>
+    <li>It has at most $2^{n(H + \varepsilon)}$ elements, and for large $n$ at least $\frac12 \cdot 2^{n(H - \varepsilon)}$.</li>
+    <li>No much smaller set will do. If $B_n$ has at most $2^{n(H - 2\varepsilon)}$ elements, its probability tends to 0.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> $\log_2\frac{1}{p(X_1, \dots, X_n)} = \sum_i\log_2\frac{1}{p(X_i)}$ is a sum of independent variables with the mean $H$. So the first claim is the law of large numbers, and 1 says the same. Every element of $T$ has at least the probability $2^{-n(H + \varepsilon)}$, and together they have at most 1. This bounds their number from above. Every element has at most $2^{-n(H - \varepsilon)}$, and for large $n$ they have at least $\frac12$ together. This bounds it from below. For 3, $P(B_n) \le P(\text{not } T) + 2^{n(H - 2\varepsilon)} \cdot 2^{-n(H - \varepsilon)}$, and both terms tend to 0.<span class="end"></span></p>
+<p>So a long message is as good as a choice among $2^{nH}$ messages that are <em>equally likely</em>. Give each of them a number, and $nH$ bits are enough. This is the deepest meaning of entropy, and it is also called the <b>asymptotic equipartition property</b>. For stationary sequences whose letters depend on each other the same is true, with the entropy rate $h$ in place of $H$, as long as they are ergodic, which means that one long sequence shows all there is to see. This is the theorem of Shannon, McMillan and Breiman, the second of the three facts that are only quoted here.</p>
+<p>Note that the most likely sequence isn’t typical. It is the same with a language model. If you always take the most likely next token, you get a text that nobody would write. It is flat, it repeats itself, and it is much too unsurprising.<a class="cite" href="#ref-13">[13]</a> Real texts have a certain amount of surprise per token, and some methods for generating text try to keep it.<a class="cite" href="#ref-14">[14]</a></p>
+
+<figure class="fig" data-figure="typical">
+  <div class="fig-controls"><label class="slider"><span>Flips $n$</span> <input type="range" min="0" max="8" value="5"> <output></output></label><label class="slider"><span>Heads</span> <input type="range" min="2" max="50" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="For every share of heads the probability of all sequences with it, the number of these sequences, and the surprise of a single one of them."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> Sequences of coin flips, sorted by their share of heads. In amber is where most <em>sequences</em> are, near one half. In blue is where the <em>probability</em> is. With more flips both become narrow, and they have nothing to do with each other any more. Below, per flip, are the surprise of a single such sequence (blue) and the logarithm of their number (amber). The two touch where the blue hill is, and there both are the entropy.</figcaption>
+</figure>
+
+<h3 data-covers="Prefix codes and the Kraft inequality">A word is an interval</h3>
+<p>A <b>code</b> gives every symbol a word of zeros and ones. If you write the words one after the other without gaps, can you still read them? Certainly if no word is the beginning of another one. Then you know at once when a word ends. This is a <b>prefix code</b>.</p>
+<p>Here is a picture that explains everything that follows. Think of a word as an interval. The word 0 is the left half of $[0, 1]$, 1 is the right half, 10 is the third quarter, and so on. A word stands for all numbers whose binary digits begin with it. If it has the length $\ell$, its interval has the width $2^{-\ell}$. One word is the beginning of another one exactly if its interval contains the other. So a prefix code is a row of intervals that don’t overlap.</p>
+<div class="statement">
+  <p><b>Theorem (Kraft, 1949).</b> There is a prefix code with the lengths $\ell_1, \dots, \ell_m$ exactly if $\sum_i2^{-\ell_i} \le 1$.</p>
+</div>
+<p><b>Proof.</b> Intervals in $[0, 1]$ that don’t overlap have a total width of at most 1. For the other direction, put the intervals side by side from the left, the widest first. Each of them begins at a sum of widths which are all multiples of its own width. So it begins at a multiple of $2^{-\ell_i}$, and this makes it the interval of a word.<span class="end"></span></p>
+<p>Could a cleverer code do better, where you must read on for a while before you know what the first word was?</p>
+<div class="statement">
+  <p><b>Theorem (McMillan, 1956).</b> $\sum_i2^{-\ell_i} \le 1$ holds for every code in which each row of words can be read in only one way.</p>
+</div>
+<p><b>Proof.</b> Let $S$ be the sum and $L$ the largest length. Multiply out $S^k$. There is a term $2^{-t}$ for each row of $k$ words, where $t$ is its total length. Different rows give different strings, so at most $2^t$ rows have the length $t$. So $S^k \le \sum_{t \le kL}2^t \cdot 2^{-t} = kL$. If $S$ were larger than 1, $S^k$ would grow faster than $kL$.<span class="end"></span></p>
+<p>So short words are a budget of 1, and nobody can spend more. This also makes a code a belief. The lengths $\ell(x)$ belong to the probabilities $q(x) = 2^{-\ell(x)}$. Whoever gives a short word to $x$ believes that $x$ is likely.</p>
+
+<figure class="fig" data-figure="budget">
+  <div class="fig-controls"><button type="button" class="button">Clear</button><button type="button" class="button">Best code</button><button type="button" class="button">Other symbols</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A binary tree of all words with up to five digits, in which you choose the words of a code, and the intervals that belong to them."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> All words with up to five digits, drawn as intervals. Click one to use it. Everything below it is then taken. You need a word for each of six symbols with the given probabilities, and the most likely symbol gets the shortest word. Try to come as close to the entropy as you can.</figcaption>
+</figure>
+
+<h3 data-covers="Huffman coding and the source coding theorem">The best code</h3>
+<div class="statement">
+  <p><b>Theorem (source coding, Shannon 1948).</b> Let $L$ be the smallest average length that a code for $X$ can have. Then $H(X) \le L < H(X) + 1$, in bits. If one codes $n$ independent symbols together as one block, the average per symbol is less than $H(X) + \frac1n$. If the lengths are made for a wrong distribution $q$, one pays between $H(p) + D(p \,\|\, q)$ and one bit more.</p>
+</div>
+<p><b>Proof.</b> The lower bound was shown with the tree of questions, and it only used that the sum of the $2^{-\ell(x)}$ is at most 1. For the upper bound take $\ell(x) = \big\lceil\log_2\frac{1}{p(x)}\big\rceil$. Then $\sum_x2^{-\ell(x)} \le \sum_xp(x) = 1$, so by Kraft there is such a code, and $\ell(x) < \log_2\frac{1}{p(x)} + 1$. A block of $n$ symbols has the entropy $nH(X)$, so its code has an average length below $nH(X) + 1$. Divide by $n$. For the wrong $q$, take $\big\lceil\log_2\frac{1}{q(x)}\big\rceil$ and the average under $p$.<span class="end"></span></p>
+<p>So the entropy isn’t only a number that somebody has defined. It is the length of the best file. This also answers the question from the beginning: you can always find $X$ with fewer than $H(X) + 1$ questions on average.</p>
+<p>The rounded lengths from the proof are good, but not the best. The best code for single symbols was found by David Huffman in 1951. He was a student, and could choose between a final exam and this problem.<a class="cite" href="#ref-15">[15]</a> His idea is to build the tree from the leaves. Take the two least likely symbols, and give them words that differ only in the last digit. From now on, treat the two as one symbol with the sum of their probabilities. Repeat this until only one symbol is left.</p>
+<div class="statement">
+  <p><b>Theorem (Huffman, 1952).</b> No prefix code has a smaller average length.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>Take a best code. A less likely symbol never has a shorter word than a more likely one, or one could exchange the two and gain. And the longest word has a brother, a word that differs from it only in the last digit. Otherwise one could leave out this digit. So there are two brothers among the longest words. The two least likely symbols $a$ and $b$ have words of the greatest length as well. Exchange words of this length, which costs nothing, until $a$ and $b$ are brothers.</p>
+    <p>Now merge $a$ and $b$ into one symbol, and give it their common beginning. This is a code for one symbol less, and its average is shorter by $p(a) + p(b)$. The other way round, every code for the merged symbols can be split into one for all of them, which is longer by $p(a) + p(b)$. So the best code for all comes from the best code for the merged ones. For two symbols, the words 0 and 1 are best. By induction, Huffman’s code is best for any number.<span class="end"></span></p>
+  </details>
+</div>
+<pre class="code"><code>import heapq
+from math import log2
+
+freq = {"a": 5, "b": 2, "r": 2, "c": 1, "d": 1}      # abracadabra
+heap = [(n, i, {x: ""}) for i, (x, n) in enumerate(freq.items())]
+heapq.heapify(heap)
+while len(heap) > 1:
+    (m, i, left), (n, _, right) = heapq.heappop(heap), heapq.heappop(heap)
+    code = {x: "0" + w for x, w in left.items()}
+    code |= {x: "1" + w for x, w in right.items()}
+    heapq.heappush(heap, (m + n, i, code))
+
+code = heap[0][2]                         # a: 0, c: 100, d: 101, b: 110, r: 111
+sum(n * len(code[x]) for x, n in freq.items())             # 23
+round(sum(n * log2(11 / n) for n in freq.values()), 1)     # 22.4</code></pre>
+<p>23 bits for ABRACADABRA, and the entropy says 22.4. You use this code every day. It is the last step in ZIP files, in PNG and in JPEG.</p>
+
+<figure class="fig" data-figure="merge">
+  <div class="fig-controls"><button type="button" class="button">Merge the two smallest</button><button type="button" class="button">To the end</button><button type="button" class="button">Another text</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The letters of a short text with their numbers, and the tree of the code that grows from them step by step."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> The letters of a text with their numbers. In each step, the two smallest piles are joined. When only one is left, read the words from the top: left is 0, right is 1. Frequent letters are near the top. The total length is the sum of the numbers in all the joints.</figcaption>
+</figure>
+
+<h3 data-covers="Arithmetic coding with probabilistic models">One number for the whole text</h3>
+<p>Huffman’s code has two weaknesses. Each symbol costs at least one bit, even if it is certain to 99% and worth only 0.01. And if the probabilities depend on what came before, you need a new tree for each symbol. Both disappear if you no longer give words to symbols, but one interval to the whole text.</p>
+<p>Begin with $[0, 1)$. Divide it among the possible first letters, so that each gets a share as wide as its probability. Go into the share of the letter that comes. Divide this share again, now with the probabilities given the first letter, and so on. After the text $x_1, \dots, x_n$ you have arrived at an interval of the width $q(x_1)\,q(x_2 \mid x_1) \cdots = q(x_1, \dots, x_n)$. Send a number that lies in it, with as few digits as possible.</p>
+<div class="statement">
+  <p><b>Theorem (arithmetic coding).</b> $\big\lceil\log_2\frac{1}{q(x_1, \dots, x_n)}\big\rceil + 1$ bits are enough for the text $x_1, \dots, x_n$. So one pays the surprise of the model and less than 2 bits more.</p>
+</div>
+<p><b>Proof.</b> Let the interval begin at $a$ and have the width $w$, and let $\ell = \lceil\log_2\frac1w\rceil + 1$. Then $2^{-\ell} \le \frac w2$. Let $z$ be the first multiple of $2^{-\ell}$ that is not below $a$. So $z < a + 2^{-\ell}$ and $z + 2^{-\ell} < a + 2 \cdot 2^{-\ell} \le a + w$. The whole interval of the word for $z$ lies inside. So whatever comes after the word, the receiver knows the text.<span class="end"></span></p>
+<p>Two bits, and not per symbol but for the whole text! So every model that predicts the next symbol is a compressor, and <em>the size of the file is its loss</em>. The receiver runs the same model, and sees in each step in whose share the number lies.</p>
+<pre class="code"><code>from collections import defaultdict
+from fractions import Fraction
+from math import ceil, log2
+
+ABC = " abcdefghijklmnopqrstuvwxyz"
+
+class Model:                        # learns while it reads, and remembers one letter
+    def __init__(self):
+        self.seen, self.last = defaultdict(lambda: [Fraction(1, 9)] * 27), " "
+    def shares(self):
+        n = self.seen[self.last]
+        return [v / sum(n) for v in n]
+    def read(self, i):
+        self.seen[self.last][i] += 1
+        self.last = ABC[i]
+
+def encode(text):
+    low, width, model = Fraction(0), Fraction(1), Model()
+    for c in text:
+        i, p = ABC.index(c), model.shares()
+        low, width = low + width * sum(p[:i]), width * p[i]
+        model.read(i)
+    n = ceil(-log2(width)) + 1      # as many bits as the theorem says
+    return format(ceil(low * 2**n), f"0{n}b")
+
+def decode(bits, length):
+    x, model, text = Fraction(int(bits, 2), 2**len(bits)), Model(), ""
+    for _ in range(length):
+        i, p = 0, model.shares()
+        while x >= p[i]:
+            x, i = x - p[i], i + 1
+        x, text = x / p[i], text + ABC[i]
+        model.read(i)
+    return text
+
+text = "how much wood would a woodchuck chuck if a woodchuck could chuck wood"
+bits = encode(text)
+len(bits), round(len(text) * log2(27))              # (229, 328)
+decode(bits, len(text)) == text                     # True</code></pre>
+<p>The model begins with no idea of English. It learns while it reads, and the receiver learns the same things at the same time. So the sentence costs 229 bits, where 27 equally likely signs would cost 328. With a better model it gets better. One gigabyte of Wikipedia becomes 32% of its size with gzip and 23% with LZMA. With a language model of 70 billion parameters it becomes 8.3%, or 0.66 bits per letter.<a class="cite" href="#ref-16">[16]</a></p>
+<p>But this model is 140 times as large as the file. If the receiver doesn’t have it, you must send it too. This is the honest way to count. A model explains data if the model, <em>and</em> the data given the model, are together shorter than the data alone. This idea is called <b>minimum description length</b>.<a class="cite" href="#ref-17">[17]</a> How long is a model, then? A model that learns while it reads has nothing to send. What it pays is its ignorance at the beginning.</p>
+<div class="statement">
+  <p><b>Theorem (learning has a small price).</b> You don’t know the probability of heads. After $k$ heads in $n$ flips, bet on heads with $\frac{k+1}{n+2}$. Then each sequence of $n$ flips costs at most $\log_2(n + 1)$ bits more than with the best fixed probability that you could have chosen afterwards.</p>
+</div>
+<p><b>Proof.</b> Multiply the bets for a sequence with $k$ heads. The heads contribute $1 \cdot 2 \cdots k$, the tails $1 \cdot 2 \cdots (n - k)$, and the denominators are $2 \cdot 3 \cdots (n + 1)$. So $q = \frac{k!\,(n - k)!}{(n + 1)!} = \frac{1}{(n + 1)\binom nk}$. For a fixed probability $\theta$, $\binom nk\theta^k(1 - \theta)^{n - k} \le 1$, since it is the probability of something. So the sequence has at most the probability $\frac{1}{\binom nk}$ there, only $n + 1$ times as much.<span class="end"></span></p>
+<p>1,000 flips are 10 bits more, and that is all it costs not to know the coin. To learn from the past in order to predict the future, and to make a file small, are one and the same thing.</p>
+
+<figure class="fig" data-figure="squeeze">
+  <div class="fig-controls"><button type="button" class="button">Next letter</button><button type="button" class="button">Ten letters</button><button type="button" class="button">Start again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="An interval divided among the possible next letters, which is entered again and again, and the binary number that describes the text so far."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> The interval is divided among the letters that can come next, by the Markov chain from the last chapter, which has read <em>Alice’s Adventures in Wonderland</em>. Click a share to choose this letter, and it becomes the whole interval. Wide shares cost few bits, narrow ones many. Below is the number that describes your text.</figcaption>
+</figure>
+
+<figure class="fig" data-figure="zip">
+  <div class="fig-controls"><label class="slider"><span>Memory in letters</span> <input type="range" min="0" max="7" value="3"> <output></output></label><div class="seg" role="radiogroup" aria-label="What the model knows"><button type="button" data-value="learn">Learns while reading</button><button type="button" data-value="heart">Knows it by heart</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A part of a text in which every letter is coloured by the number of bits that it costs, and the average cost during the text for different lengths of the memory."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> The first pages of <em>Alice’s Adventures in Wonderland</em>, compressed by a model that learns while it reads. The colour of a letter shows how many bits it costs. Beginnings of words are expensive, and their ends are nearly free. Below is the average cost so far. A longer memory helps only as long as there is enough text to learn from. If you use the frequencies of the text itself, a long memory seems to do wonders. But that model would have to be sent, too.</figcaption>
+</figure>
+<h2 id="channels-and-distortion">Channels and distortion</h2>
+<p>Compression takes out everything that is superfluous. On a line with noise, one has to put something back in. And sometimes it is enough if the message arrives nearly right.</p>
+
+<h3 data-covers="Channel capacity and the binary symmetric channel">A line with noise</h3>
+<p>A line turns over each bit with the probability $f = 10\%$. This is the <b>binary symmetric channel</b>. You want to send a file without mistakes. So you say everything three times and let the majority decide. Then a bit is wrong if at least two of its three copies are, and that happens with probability $3f^2 - 2f^3 = 2.8\%$. If this isn’t enough, say it more often. With 63 copies the error is below $10^{-15}$, but for each bit of the file you must send 63. It seems that one has to pay for a small error with a small speed, and for an error of 0 with a speed of 0. Everybody believed this until 1948.</p>
+<div class="statement">
+  <p><b>Definition (capacity).</b> A <b>channel</b> turns each input $x$ into an output $y$ with the probabilities $p(y \mid x)$, each time independently. Its <b>capacity</b> is $C = \max_{p(x)}I(X; Y)$, the largest amount that the output can say about the input.</p>
+</div>
+<div class="statement">
+  <p><b>Theorem (two capacities).</b></p>
+  <ol>
+    <li>The binary symmetric channel has $C = 1 - H_2(f)$ bits.</li>
+    <li>Let $Y = X + Z$ with normal noise $Z$ of variance $N$, and let the input have at most the power $\E[X^2] \le S$. Then $C = \frac12\log_2\big(1 + \frac SN\big)$ bits.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> For 1, $I(X; Y) = H(Y) - H(Y \mid X) = H(Y) - H_2(f) \le 1 - H_2(f)$, and a fair input makes $Y$ fair. For 2, $I(X; Y) = h(Y) - h(Y \mid X) = h(Y) - h(Z)$. $Y$ has at most the variance $S + N$. So by the theorem on maximum entropy, $h(Y) \le \frac12\log_2\big(2\pi e(S + N)\big)$, with equality for a normal $X$. Subtract $h(Z) = \frac12\log_2(2\pi eN)$.<span class="end"></span></p>
+<p>With $f = 10\%$ the capacity is 0.53 bits per bit. What is this number good for?</p>
+<div class="statement">
+  <p><b>Theorem (Shannon’s coding theorem for channels, 1948).</b> Let $R < C$. For large $n$ there are codes with $2^{nR}$ words of length $n$, so that for every message the probability of a mistake is as small as you like. For $R > C$ this is impossible.</p>
+  <details>
+    <summary>Proof, for finitely many letters</summary>
+    <p><em>It works below $C$.</em> Take the $p(x)$ that gives the capacity. Choose $2 \cdot 2^{nR}$ words of length $n$ <em>at random</em>, every letter independently from $p(x)$. When $y$ arrives, look for a word $x$ that is <em>typical together with $y$</em>: $\frac1n\log_2\frac1{p(x)}$, $\frac1n\log_2\frac1{p(y)}$ and $\frac1n\log_2\frac{1}{p(x, y)}$ differ by at most $\varepsilon$ from $H(X)$, $H(Y)$ and $H(X, Y)$. If there is exactly one, take it.</p>
+    <p>The word that was sent is typical together with $y$, with a probability that tends to 1, by the law of large numbers. Any other word $x'$ has nothing to do with $y$. How likely is it that it still looks typical with $y$? As in the theorem on the typical set, there are at most $2^{n(H(X, Y) + \varepsilon)}$ typical pairs. Each of them has $p(x')\,p(y) \le 2^{-n(H(X) - \varepsilon)} \cdot 2^{-n(H(Y) - \varepsilon)}$. Together this is at most $2^{-n(I(X; Y) - 3\varepsilon)}$. There are fewer than $2 \cdot 2^{nR}$ other words. So with probability at most $2 \cdot 2^{-n(C - R - 3\varepsilon)}$ one of them disturbs, and for small $\varepsilon$ this tends to 0.</p>
+    <p>That was the average over all random codes and all messages. So there is at least one code that is as good as the average. Throw away the worse half of its words. Then $2^{nR}$ are left, and for each of them a mistake is at most twice as likely as the average.</p>
+    <p><em>It doesn’t work above $C$.</em> Let $W$ be one of $2^{nR}$ messages, all equally likely, $X^n$ its word and $Y^n$ what arrives. Then $nR = H(W) = I(W; Y^n) + H(W \mid Y^n)$. By data processing the first term is at most $I(X^n; Y^n) = H(Y^n) - \sum_iH(Y_i \mid X_i) \le \sum_iI(X_i; Y_i) \le nC$. By Fano’s inequality, which comes next, the second term is at most $1 + e \cdot nR$, where $e$ is the probability of a mistake. So $e \ge 1 - \frac CR - \frac1{nR}$.<span class="end"></span></p>
+  </details>
+</div>
+<p>Nobody had expected this. The error can be as small as you like, and the speed needn’t fall to 0. It only has to stay below $C$. The noise doesn’t limit how <em>well</em> you can speak, but how <em>fast</em>. Here is the picture behind the proof. The noise turns a word of length $n$ into one of about $2^{nH_2(f)}$ others, a cloud around it. Among all $2^n$ strings there is room for $2^{n(1 - H_2(f))}$ such clouds, and words at random hardly get in each other’s way as long as there are fewer of them.</p>
+<p>The proof is a scandal all the same. It shows that nearly every code is good, but it names none, and to search through $2^{nR}$ words is hopeless. It took nearly 50 years until there were codes that come close to the capacity and can be read quickly. In a 5G phone, the data are protected by LDPC codes, and the control signals by polar codes, the first ones for which it was proved that they reach the capacity.<a class="cite" href="#ref-18">[18]</a> And note the two steps. First compress, until every bit counts. Then add protection that fits the noise. Shannon showed that one loses nothing by doing them one after the other.</p>
+
+<figure class="fig" data-figure="static">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Protection"><button type="button" data-value="none">None</button><button type="button" data-value="three">Three times</button><button type="button" data-value="hamming">Hamming</button></div><label class="slider"><span>Noise $f$</span> <input type="range" min="0" max="25" value="6"> <output></output></label><button type="button" class="button">Send again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A picture made of dots that is sent through a noisy line with different codes, and the speed and the error of the codes compared with the capacity."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> A picture of single bits goes through a line that turns over each bit with probability $f$. Send it as it is, or say everything three times, or use the code of Hamming, which adds three check bits to four bits and can correct one mistake.<a class="cite" href="#ref-19">[19]</a> On the right is what each code reaches, the share of wrong bits against the speed. Everything to the left of the curve is possible, says Shannon, and these codes are far away from it.</figcaption>
+</figure>
+
+<figure class="fig" data-figure="codebook">
+  <div class="fig-controls"><label class="slider"><span>Speed $R$</span> <input type="range" min="20" max="80" value="35"> <output></output></label><label class="slider"><span>Noise $f$</span> <input type="range" min="1" max="20" value="5"> <output></output></label><button type="button" class="button">Other codes</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The probability of a mistake for random codes of growing length at a fixed speed, below and above the capacity."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> Codes chosen at random, with words of growing length and always the same speed. What arrives is read as the word that differs in the fewest places. Below the capacity the mistakes become rarer with the length. Above it they become more frequent, until nothing gets through. The lengths here are tiny. With thousands of bits the edge would be sharp.</figcaption>
+</figure>
+
+<h3 data-covers="Fano’s inequality and classification error">How often must you be wrong?</h3>
+<p>You guess $X$ from $Y$. If some doubt is left, you will make mistakes. How many at least?</p>
+<div class="statement">
+  <p><b>Theorem (Fano’s inequality).</b> Let $X$ have $m$ possible values, let $\hat X$ be any guess that is made from $Y$, and let $e = P(\hat X \neq X)$. In bits,</p>
+  $$H(X \mid Y) \le H_2(e) + e\log_2(m - 1).$$
+  <p>So $e \ge \dfrac{H(X \mid Y) - 1}{\log_2m}$.</p>
+</div>
+<p><b>Proof.</b> By data processing, $H(X \mid Y) \le H(X \mid \hat X)$. Let $E$ say whether the guess is wrong. Then $H(X \mid \hat X) \le H(E, X \mid \hat X) = H(E \mid \hat X) + H(X \mid E, \hat X)$. The first term is at most $H_2(e)$. In the second one there is no doubt if the guess is right, and if it is wrong, $m - 1$ values are left.<span class="end"></span></p>
+<div class="statement">
+  <p><b>Theorem (the other side).</b> The best guess is wrong with probability $e \le \frac12H(X \mid Y)$, in bits.</p>
+</div>
+<p><b>Proof.</b> Fix $y$, and let $1 - e$ be the probability of the most likely value. If $e \le \frac12$, only the question whether this value is right already has the entropy $H_2(e)$. And $H_2(e) \ge 2e$, because $H_2$ is concave and the two sides are equal at 0 and at $\frac12$. If $e > \frac12$, no value is more likely than $1 - e$. So every surprise is at least $\log_2\frac{1}{1 - e}$. This is convex in $e$, and at $e = \frac12$ it has the value 1 and a slope above 2, so it is at least $2e$. Take the average over $y$.<span class="end"></span></p>
+<p>So the lowest possible loss and the lowest possible error belong together. Say that 10% of the labels in a data set with 10 classes were replaced by another class, chosen at random. Even if the picture shows the class perfectly, $H(X \mid Y) = H_2(0.1) + 0.1\log_29 = 0.79$ bits are left, or 0.54 nats. No model can have a smaller loss on new examples, or an error below 10%. If the loss on the training data gets below it, the model has begun to learn the labels by heart.</p>
+<p>Fano’s inequality is also the usual way to show that something can’t be learned quickly. To find out which of $M$ worlds you live in, you need $\log_2M$ bits, and each example only brings a few (Problem 21).</p>
+
+<figure class="fig" data-figure="fence">
+  <div class="fig-controls"><label class="slider"><span>Classes $m$</span> <input type="range" min="2" max="20" value="6"> <output></output></label><button type="button" class="button">More problems</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Many random classification problems as points, with the doubt that is left and the error of the best guess, between Fano’s bound and the bound from the other side."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> Each point is a random classification problem. To the right is the doubt that is left, $H(X \mid Y)$, and upwards the error of the best guess. All points lie between the two bounds. Click a point to see the problem that it stands for. With little doubt there are few mistakes, and with much doubt there must be many.</figcaption>
+</figure>
+
+<h3 data-covers="Rate–distortion theory for lossy compression">Good enough</h3>
+<p>A photo needn’t come back exactly. How many bits does one need, if a certain error is allowed? Let $d(x, \hat x)$ be the damage if $\hat x$ is stored in place of $x$, for example the squared error.</p>
+<div class="statement">
+  <p><b>Definition (rate–distortion function).</b> $R(D)$ is the smallest $I(X; \hat X)$ that a random $\hat X$ can have if it is made from $X$ with an average damage $\E[d(X, \hat X)] \le D$.</p>
+</div>
+<div class="statement">
+  <p><b>Theorem (no code does better).</b> If $n$ independent copies of $X$ are stored in $nR$ bits and come back with an average damage of at most $D$, then $R \ge R(D)$.</p>
+  <details>
+    <summary>Proof</summary>
+    <p>$R(D)$ falls, because a larger $D$ allows more. And it is convex. For take two ways to make $\hat X$ from $X$, and let a coin $Q$ decide which one to use. The damage is then the average of the two. And $I(X; \hat X) \le I(X; \hat X, Q) = I(X; Q) + I(X; \hat X \mid Q)$, where the first term is 0 and the second one is the average of the two.</p>
+    <p>Now let $D_i$ be the average damage of the $i$-th copy. Then</p>
+    $$nR \ge I(X^n; \hat X^n) = \sum_iH(X_i) - H(X^n \mid \hat X^n) \ge \sum_iI(X_i; \hat X_i).$$
+    <p>The first step is data processing, since everything goes through $nR$ bits. The second inequality says $H(X^n \mid \hat X^n) \le \sum_iH(X_i \mid \hat X_i)$. This is the chain rule, and that knowing more only helps. The last sum is at least $\sum_iR(D_i) \ge nR\big(\frac1n\sum_iD_i\big) \ge nR(D)$, because $R(D)$ is convex and falls. (For densities, write $h$ in place of $H$.)<span class="end"></span></p>
+  </details>
+</div>
+<p>Shannon also showed that codes for long blocks come as close to $R(D)$ as you like. The proof uses random words again, as for channels. This is the third fact that is only quoted here.<a class="cite" href="#ref-20">[20]</a></p>
+<div class="statement">
+  <p><b>Theorem (a normal source).</b> If $X$ is $N(0, \sigma^2)$ and the damage is the squared error, then $R(D) = \frac12\log_2\frac{\sigma^2}{D}$ bits for $D \le \sigma^2$. So the smallest error with $R$ bits per value is $D = \sigma^2 \cdot 4^{-R}$.</p>
+</div>
+<p><b>Proof.</b> $I(X; \hat X) = h(X) - h(X \mid \hat X) = h(X) - h(X - \hat X \mid \hat X) \ge h(X) - h(X - \hat X)$. The difference $X - \hat X$ has at most the mean square $D$, so $h(X - \hat X) \le \frac12\log_2(2\pi eD)$, by maximum entropy. Subtract it from $h(X) = \frac12\log_2(2\pi e\,\sigma^2)$. Equality holds if $X = \hat X + Z$ with independent normal $\hat X$ and $Z$ of the variances $\sigma^2 - D$ and $D$.<span class="end"></span></p>
+<p>Every further bit per value divides the squared error by 4. Engineers say 6 decibels per bit. How good is the simplest method, to round to a grid with the step $\Delta$ and then to compress the result? For small steps the squared error is about $\frac{\Delta^2}{12}$. By the theorem of the ruler, one pays $h(X) - \log_2\Delta = h(X) - \frac12\log_2(12D)$ bits. The bound, which has the same proof for every density, is $h(X) - \frac12\log_2(2\pi eD)$. The difference is $\frac12\log_2\frac{2\pi e}{12} = 0.25$ bits. So for small errors, the crudest idea of all is only a quarter of a bit away from the best that anybody will ever find.<a class="cite" href="#ref-21">[21]</a></p>
+<div class="statement">
+  <p><b>Theorem (where to spend the bits).</b> Let $X_1, \dots, X_d$ be independent and normal with the variances $\sigma_1^2, \dots, \sigma_d^2$, and allow a total squared error $D \le \sum_i\sigma_i^2$. Choose a level $\theta$ such that $\sum_i\min(\theta, \sigma_i^2) = D$. Then the smallest number of bits is $\sum_i\max\Big(0, \frac12\log_2\frac{\sigma_i^2}{\theta}\Big)$.</p>
+</div>
+<p><b>Proof.</b> As in the proof before last, $I(X; \hat X) \ge \sum_iI(X_i; \hat X_i) \ge \sum_i\frac12\log_2\frac{\sigma_i^2}{D_i}$ with $D_i \le \sigma_i^2$. Make this as small as possible under $\sum_iD_i = D$. The function is convex. So it is enough that all $D_i < \sigma_i^2$ have the same derivative $-\frac{1}{2D_i}$, up to a factor, and that where $D_i = \sigma_i^2$ it isn’t worth while to make $D_i$ smaller. Both hold for $D_i = \min(\theta, \sigma_i^2)$. And it can be reached, coordinate by coordinate.<span class="end"></span></p>
+<p>Think of a landscape of variances under water with the level $\theta$. What lies below the water isn’t stored at all. Everything above gets half a bit for each doubling. If the coordinates depend on each other, turn them first, so that they no longer do. The variances are then the eigenvalues of the covariance matrix. JPEG does just this. It turns blocks of $8 \times 8$ pixels with cosines, which are nearly the eigenvectors for natural pictures, rounds the result, and uses Huffman’s code. And a variational autoencoder that is trained with a weight between the two parts of its loss chooses a point on a curve like $R(D)$.</p>
+
+<figure class="fig" data-figure="coarse">
+  <div class="fig-controls"><label class="slider"><span>Step $\Delta$</span> <input type="range" min="0" max="100" value="55"> <output></output></label><div class="seg" role="radiogroup" aria-label="Source"><button type="button" data-value="bell">Normal</button><button type="button" data-value="tails">Long tails</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A density that is rounded to a grid, and the squared error against the number of bits per value, compared with the limit."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> Values are rounded to a grid with the step $\Delta$, and the result is compressed. Below is the squared error for every number of bits, on a logarithmic scale. The line is the limit that no method can beat. Rounding stays a quarter of a bit away from it, and with very few bits it comes even closer. If you don’t compress but give each level a number of the same length, you lose much more.</figcaption>
+</figure>
+
+<figure class="fig" data-figure="thrift">
+  <div class="fig-controls"><label class="slider"><span>Water level</span> <input type="range" min="0" max="100" value="45"> <output></output></label><div class="seg" role="radiogroup" aria-label="What to see"><button type="button" data-value="after">Picture</button><button type="button" data-value="error">What is lost</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A picture that is stored with fewer and fewer bits, and the number of bits that each of the sixty-four cosine patterns gets."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 20.</b> A picture is cut into blocks of $8 \times 8$ pixels, and each block is written as a sum of 64 cosine patterns. On the right are the bits that each pattern gets, from the coarsest in the corner to the finest. Raise the water. The fine patterns drown first, and for a long time you hardly notice it.</figcaption>
+</figure>
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="entropy">
+    <summary>How surprising is something with the probability $p$? Why this formula?</summary>
+    <p>$\log_2\frac1p$ bits. It is how often one has to halve what is possible, and only the logarithm makes the surprises at independent events add up.</p>
+  </details>
+  <details data-about="entropy">
+    <summary>What is entropy, in one formula and in one sentence?</summary>
+    <p>$H(X) = \sum_xp(x)\log\frac1{p(x)}$. It is the average surprise, and up to one more it is the number of yes-or-no questions that one needs to find $X$.</p>
+  </details>
+  <details data-about="entropy">
+    <summary>Between which values does the entropy of $m$ outcomes lie, and when are they reached?</summary>
+    <p>Between 0, if the outcome is certain, and $\log m$, if all are equally likely.</p>
+  </details>
+  <details data-about="entropy">
+    <summary>State the chain rule. What does it say about the loss of a text?</summary>
+    <p>$H(X, Y) = H(X) + H(Y \mid X)$. The surprise at a text is the sum of the surprises at its tokens, each given those before.</p>
+  </details>
+  <details data-about="entropy">
+    <summary>Can a message make you less sure?</summary>
+    <p>Yes, a single one can, such as a positive test for a rare illness. But on average over all messages that could have come, $H(Y \mid X) \le H(Y)$.</p>
+  </details>
+  <details data-about="entropy">
+    <summary>Give three formulas for the mutual information. When is it 0?</summary>
+    <p>$H(X) - H(X \mid Y)$, $H(X) + H(Y) - H(X, Y)$, and $D\big(p(x, y) \,\|\, p(x)\,p(y)\big)$. It is 0 exactly if $X$ and $Y$ are independent.</p>
+  </details>
+  <details data-about="entropy">
+    <summary>Give two clues that are worthless alone and tell everything together.</summary>
+    <p>Two fair coins $X$ and $Y$, if the question is whether they show different sides.</p>
+  </details>
+  <details data-about="divergence">
+    <summary>What is $D(p \,\|\, q)$? Read it as length, as evidence and as money.</summary>
+    <p>$\sum p\log\frac pq$. The extra bits per symbol with a code made for $q$. The average evidence per observation for $p$ against $q$. The growth rate of whoever knows $p$ and bets at odds made for $q$.</p>
+  </details>
+  <details data-about="divergence">
+    <summary>State and prove Gibbs’ inequality.</summary>
+    <p>$D(p \,\|\, q) \ge 0$, and 0 only for $p = q$. With $\ln t \le t - 1$, $-D = \sum p\ln\frac qp \le \sum(q - p) \le 0$.</p>
+  </details>
+  <details data-about="divergence">
+    <summary>Of which two parts does the loss of a classifier consist?</summary>
+    <p>The doubt that is left when $x$ is known, $H(Y \mid X)$, and the average divergence of the model’s prediction from the truth. Only the second one can be trained away.</p>
+  </details>
+  <details data-about="divergence">
+    <summary>A language model has a loss of 2 nats per token. What are the bits per token and the perplexity?</summary>
+    <p>$\frac{2}{\ln2} = 2.9$ bits, and $e^2 = 7.4$.</p>
+  </details>
+  <details data-about="divergence">
+    <summary>What does a bell do that is fitted to two humps with the forward divergence, and what with the reverse one?</summary>
+    <p>Forward, it takes over mean and variance and covers both. Reverse, it sits on one of them, because to ignore half of the truth costs only 1 bit.</p>
+  </details>
+  <details data-about="divergence">
+    <summary>What does the Jensen–Shannon divergence have to do with a classifier?</summary>
+    <p>It is the information that a sample gives about the coin that chose its source. The best classifier has a loss of $1 - \operatorname{JS}$ bits.</p>
+  </details>
+  <details data-about="divergence">
+    <summary>What does the data processing inequality say, and when does equality hold?</summary>
+    <p>If $X \to Y \to Z$, then $I(X; Z) \le I(X; Y)$. Equality holds if $Z$ keeps everything that $Y$ says about $X$.</p>
+  </details>
+  <details data-about="continuous-variables">
+    <summary>What does the differential entropy have to do with a ruler? Can it be negative?</summary>
+    <p>Rounded to $n$ binary digits, $X$ has about $n + h(X)$ bits. Yes, for example for a uniform number between 0 and $\frac18$, with $h = -3$.</p>
+  </details>
+  <details data-about="continuous-variables">
+    <summary>How does $h$ change under a map? What doesn’t change?</summary>
+    <p>$h(g(X)) = h(X) + \E[\log|\det J|]$. Divergences and mutual information stay the same.</p>
+  </details>
+  <details data-about="continuous-variables">
+    <summary>What form do the distributions with the largest entropy have? Name three.</summary>
+    <p>$\frac1Z\exp\big(\sum\lambda_jf_j(x)\big)$, if the averages of the $f_j$ are known. Uniform for an interval, exponential for a mean, normal for mean and variance.</p>
+  </details>
+  <details data-about="compression">
+    <summary>What is a typical set? How large is it, and how likely?</summary>
+    <p>All sequences with a surprise of about $nH$ bits. There are about $2^{nH}$ of them, and together they have nearly all of the probability.</p>
+  </details>
+  <details data-about="compression">
+    <summary>What do the lengths of code words have to satisfy? What is the picture?</summary>
+    <p>$\sum_i2^{-\ell_i} \le 1$. A word is an interval of the width $2^{-\ell}$ in $[0, 1]$, and the intervals must not overlap.</p>
+  </details>
+  <details data-about="compression">
+    <summary>How does Huffman build the best code?</summary>
+    <p>Merge the two least likely symbols into one, again and again, until only one is left. Then read the words from the top of the tree.</p>
+  </details>
+  <details data-about="compression">
+    <summary>How does one turn a language model into a compressor? How large is the file?</summary>
+    <p>Divide an interval among the possible next symbols by the predictions of the model, and go into the share of the one that comes. The file has at most 2 bits more than the total loss in bits.</p>
+  </details>
+  <details data-about="channels-and-distortion">
+    <summary>What is the capacity of a channel, and what does Shannon’s theorem say about it?</summary>
+    <p>$C = \max_{p(x)}I(X; Y)$. Below this speed the error can be made as small as you like, and above it that is impossible.</p>
+  </details>
+  <details data-about="channels-and-distortion">
+    <summary>What are the capacities of a line that turns over bits, and of one with normal noise?</summary>
+    <p>$1 - H_2(f)$ and $\frac12\log_2\big(1 + \frac SN\big)$.</p>
+  </details>
+  <details data-about="channels-and-distortion">
+    <summary>State Fano’s inequality. What does it tell you about a classifier?</summary>
+    <p>$H(X \mid Y) \le H_2(e) + e\log_2(m - 1)$. If the features leave some doubt about the class, every classifier makes a certain number of mistakes.</p>
+  </details>
+  <details data-about="channels-and-distortion">
+    <summary>How small can the squared error be with $R$ bits per value? How far away is plain rounding?</summary>
+    <p>For a normal source, $\sigma^2 \cdot 4^{-R}$. Rounding with good compression afterwards needs a quarter of a bit more.</p>
+  </details>
+  <details data-about="channels-and-distortion">
+    <summary>Several coordinates with different variances have to share the bits. Who gets how many?</summary>
+    <p>All above a common water level $\theta$ get $\frac12\log_2\frac{\sigma_i^2}\theta$, and those below it get none.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Work with paper first, and with a computer where the problem asks for it. The ones marked “in practice” come from situations you can run into.</p>
+
+<h3>Easy</h3>
+<p>You can do these in your head, or nearly.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>If you double all values of $X$, the entropy $H(X)$ becomes one bit larger.</li>
+    <li>If $X$ tells nothing about $Y$, and $Z$ tells nothing about $Y$, then $X$ and $Z$ together tell nothing about $Y$.</li>
+    <li>The features that a network computes can contain more information about the label than its input.</li>
+    <li>There is no program that makes every file shorter.</li>
+    <li>The entropy of a normal variable is never negative.</li>
+    <li>The most likely sequence belongs to the typical set.</li>
+    <li>If $D(p \,\|\, q) = 0$, then $D(q \,\|\, p) = 0$.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>False. Only the probabilities matter, and they stay the same. (The differential entropy of a density would grow by one bit.)</li>
+      <li>False. Think of two coins and the question whether they are different.</li>
+      <li>False, by data processing. They can only be easier to use.</li>
+      <li>True. There are $2^n$ files with $n$ bits, and only $2^n - 1$ shorter ones. So two files would become the same.</li>
+      <li>False. For $\sigma^2 < \frac{1}{2\pi e}$ it is.</li>
+      <li>False. The most likely result of 1,000 flips of a coin with 10% heads is no heads at all.</li>
+      <li>True. Both say $p = q$.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. Twelve coins</h4>
+  <p>One of twelve coins is false, and it is either lighter or heavier than the others. You have a balance with two pans, and no weights.</p>
+  <ol>
+    <li>How many weighings are necessary at least?</li>
+    <li>How much information do you get if you first weigh four coins against four? And with six against six?</li>
+    <li>Show that three weighings can’t be enough for thirteen coins, if you also want to know whether the false one is lighter or heavier. Why is this surprising?</li>
+  </ol>
+  <details><summary>Hint</summary><p>A weighing has three results. After the first one, two weighings are left, and they can separate at most nine cases.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> There are $12 \cdot 2 = 24$ cases, so $\log_224 = 4.6$ bits. A weighing gives at most $\log_23 = 1.58$ bits. So one needs at least $4.6/1.58 = 2.9$, that is three. (Three are enough, but it takes some thinking to find out how.)</p>
+    <p><b>b.</b> With four against four, 8 cases make the left pan go down, 8 the right one, and 8 neither. So one gets the full 1.58 bits. With six against six it can’t be in balance, and one gets 1 bit. Then 12 cases are left, too many for two weighings.</p>
+    <p><b>c.</b> Weigh $k$ coins against $k$. If the left pan goes down, $2k$ cases are left, so $2k \le 9$ and $k \le 4$. But then at least 5 coins stay outside, with 10 cases, and this is more than 9 as well. It is surprising because $26 < 27$, so the information alone would allow it. Entropy says what is impossible. It doesn’t promise that the rest is possible, since you can’t ask every question that you like.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Reading a loss curve <span>in practice</span></h4>
+  <p>A language model has 50,000 tokens, and a token has 4.5 letters on average. The loss is given in nats per token.</p>
+  <ol>
+    <li>Which loss do you expect before the first step of training?</li>
+    <li>Now the loss is 2.0. How many bits per letter are these? How small would the model make a text of 1 gigabyte?</li>
+    <li>The loss falls from 2.0 to 1.9. How much more likely has a text of 1,000 tokens become?</li>
+    <li>Another model has a loss of 1.9, but its tokens have only 4 letters on average. Which one is better?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\ln50{,}000 = 10.8$.</p>
+    <p><b>b.</b> $\frac{2.0}{\ln2} = 2.89$ bits per token and $0.64$ per letter. A letter takes 8 bits in the file, so it becomes 8% of its size, 80 megabytes, plus the model.</p>
+    <p><b>c.</b> By the factor $e^{0.1 \cdot 1000} = e^{100}$, a number with 44 digits. Small steps of the loss are giant steps for the probability of a whole text.</p>
+    <p><b>d.</b> Compare per letter: $\frac{2.0}{4.5} = 0.44$ nats, and $\frac{1.9}{4} = 0.48$. The first one is better. Losses of models with different tokens can’t be compared without this step.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. Four words or eight signs? <span>in practice</span></h4>
+  <ol>
+    <li>How many bits has a password of 8 signs that are chosen at random from 94? And one of 4 words, chosen at random from a list of 7,776?</li>
+    <li>Somebody takes one of the 50,000 most common words, writes the first letter as a capital, and puts a digit and one of 30 signs at the end. How many bits are these?</li>
+    <li>A stolen file of passwords can be tested with $10^{10}$ guesses per second. How long do the three passwords last on average? How long do 6 random words last?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $8\log_294 = 52.4$ bits and $4\log_27776 = 51.7$ bits. They are about equally good, and the words are easier to remember.</p>
+    <p><b>b.</b> $\log_2(50{,}000 \cdot 10 \cdot 30) = 23.8$ bits, although it looks as wild as the first one. What counts isn’t how it looks, but in how many ways it could have come out.</p>
+    <p><b>c.</b> On average half of the possibilities have to be tried. $94^8/2$ guesses take three and a half days, and the four words take two. The common word takes less than a millisecond. Six random words have 77.5 bits, and they last for 350,000 years. Each bit doubles the time.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. Which question first? <span>in practice</span></h4>
+  <p>A decision tree is to separate 8 patients who are ill from 8 who are not. Question A leads to one group with 7 ill and 1 healthy, and another one with 1 ill and 7 healthy. Question B leads to one group with 4 ill, and another one with 4 ill and 8 healthy.</p>
+  <ol>
+    <li>How much does each question tell about the illness?</li>
+    <li>Question C is the number of the patient’s insurance card. How much does it tell? What is wrong with it?</li>
+    <li>How can one take this into account?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Before, the doubt is 1 bit. After A it is $H_2(\frac18) = 0.54$ in both groups, so A brings 0.46 bits. After B it is 0 in the first group and $H_2(\frac13) = 0.92$ in the second one, on average $\frac{12}{16} \cdot 0.92 = 0.69$. So B brings 0.31 bits.</p>
+    <p><b>b.</b> It tells everything, 1 bit, because each patient is alone in a group. But it says nothing about the next patient. The mutual information was measured with the frequencies of 16 people, and with so many groups it is much too large.</p>
+    <p><b>c.</b> Divide by the entropy of the question itself, which is 4 bits for C and 1 bit for A. Or only allow questions with two answers. Or count the bits that it takes to write down the question, as for the minimum description length.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Two coins</h4>
+  <p>$p$ is a fair coin, and $q$ shows heads in 75% of all cases.</p>
+  <ol>
+    <li>Compute $D(p \,\|\, q)$, $D(q \,\|\, p)$ and $\operatorname{JS}(p, q)$ in bits.</li>
+    <li>You have a coin that is one of the two. After how many flips do you have evidence of about 100 to 1, if it is the fair one?</li>
+    <li>For which $q$ is $D(p \,\|\, q)$ infinite? What does this mean for somebody who believes in $q$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $D(p \,\|\, q) = \frac12\log_2\frac{1/2}{3/4} + \frac12\log_2\frac{1/2}{1/4} = -0.292 + 0.5 = 0.208$. $D(q \,\|\, p) = 1 - H_2(\frac14) = 0.189$. The mixture has $\frac58$, and $\operatorname{JS} = H_2(\frac58) - \frac12\big(1 + H_2(\frac14)\big) = 0.049$.</p>
+    <p><b>b.</b> $\log_2100 = 6.6$ bits, so about $6.6/0.208 = 32$ flips. If it is the other one, about $35$.</p>
+    <p><b>c.</b> If $q$ never shows heads, or always. Such a person has called something impossible, and when it happens, no code word is left and all the money is gone. This is why language models never give a probability of exactly 0.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. Soft labels <span>in practice</span></h4>
+  <p>A classifier with 1,000 classes is trained with <b>label smoothing</b>. The target is 0.9 for the right class, and the remaining 0.1 are spread evenly over all 1,000 classes.<a class="cite" href="#ref-22">[22]</a></p>
+  <ol>
+    <li>What is the smallest loss that the model can reach on these targets, in nats?</li>
+    <li>By how much is the logit of the right class above the others, if it is reached? What would happen without smoothing?</li>
+    <li>A colleague compares the losses of two models that were trained with different smoothing. What do you say?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The entropy of the target, by Gibbs. The right class has 0.9001, and each of the others 0.0001. So $0.9001\ln\frac1{0.9001} + 999 \cdot 0.0001\ln10{,}000 = 0.095 + 0.920 = 1.01$.</p>
+    <p><b>b.</b> $\ln\frac{0.9001}{0.0001} = 9.1$. Without smoothing the best gap is infinite. So the logits grow for ever, and with them the certainty of the model.</p>
+    <p><b>c.</b> That the losses have different floors. Compare the accuracy, or the loss on the true labels.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. A code by hand</h4>
+  <p>Five symbols have the probabilities 0.4, 0.2, 0.2, 0.1 and 0.1.</p>
+  <ol>
+    <li>Build a Huffman code. What is its average length, and what is the entropy?</li>
+    <li>A symbol has the probability 0.99, and another one 0.01. How much more than necessary does Huffman’s code cost?</li>
+    <li>What can one do about it?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Merge 0.1 and 0.1 to 0.2, then 0.2 and 0.2 to 0.4, then 0.2 and 0.4 to 0.6, then 0.4 and 0.6. The average length is the sum of the joints, $0.2 + 0.4 + 0.6 + 1 = 2.2$. The entropy is 2.12. (There are several best codes, but all have the same average.)</p>
+    <p><b>b.</b> The entropy is 0.081 bits, and each symbol costs 1 bit. That is 12 times too much.</p>
+    <p><b>c.</b> Code blocks of many symbols together, or use arithmetic coding.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>A few lines each, and one real idea.</p>
+
+<div class="problem">
+  <h4>9. Bet what you believe <span>in practice</span></h4>
+  <p>In a race, horse $i$ wins with probability $p_i$, and then pays $o_i$ for each coin. You divide your whole capital among the horses, with the shares $b_1, \dots, b_m$ that add up to 1, and do this again in every race. This is a problem of John Kelly.<a class="cite" href="#ref-23">[23]</a></p>
+  <ol>
+    <li>Show that after many races the capital grows by about the factor $2^W$ per race, with $W = \sum_ip_i\log_2(b_io_i)$.</li>
+    <li>Show that $b = p$ is best, whatever the odds are.</li>
+    <li>The odds are fair for somebody who believes in $q$, $o_i = \frac{1}{q_i}$. How fast does your capital grow?</li>
+    <li>Now you get a tip $Y$ before each race. By how much does the best $W$ grow?</li>
+    <li>A coin shows heads in 60% of all cases, and you can bet on either side and get twice your stake. How long does it take to double the capital with $b = p$? What happens if you always bet everything on heads?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> If horse $i$ wins, the capital is multiplied by $b_io_i$. The logarithm of the capital is a sum of independent terms with the mean $W$. Use the law of large numbers.</p>
+    <p><b>b.</b> $W(b) = \sum_ip_i\log_2(p_io_i) - D(p \,\|\, b)$, and by Gibbs the last term is smallest for $b = p$.</p>
+    <p><b>c.</b> $W = \sum_ip_i\log_2\frac{p_i}{q_i} = D(p \,\|\, q)$. So you only win if you know something that the others don’t, and then exactly as much as they are wrong.</p>
+    <p><b>d.</b> Now $b = p(\cdot \mid y)$ is best, and the gain is $\E\big[\log_2\frac{p(X \mid Y)}{p(X)}\big] = I(X; Y)$. One bit of information about the winner doubles the money in every race.</p>
+    <p><b>e.</b> $W = 1 - H_2(0.6) = 0.029$, so 34 rounds. If you bet everything, the average of the capital grows fastest, by 20% per round. But as soon as tails comes once, everything is gone.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. What a teacher tells <span>in practice</span></h4>
+  <p>A small model with the logits $z$ learns from a large one with the logits $v$, for $m$ classes. Both are divided by a temperature $T$, and the loss is $D(p \,\|\, q)$ with $p = \operatorname{softmax}(v/T)$ and $q = \operatorname{softmax}(z/T)$.<a class="cite" href="#ref-24">[24]</a></p>
+  <ol>
+    <li>How many bits does an ordinary label with 1,000 classes contain at most? Why can the teacher’s answer tell more?</li>
+    <li>Show that the derivative of the loss with respect to $z_j$ is $\frac1T(q_j - p_j)$.</li>
+    <li>Show that for large $T$ and logits with mean 0 it is about $\frac{1}{mT^2}(z_j - v_j)$. What does the small model learn then?</li>
+    <li>Why does one multiply this loss by $T^2$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\log_21000 = 10$ bits, and usually far fewer, because most labels are easy to guess. The teacher sends a whole distribution, so it also says that this dog looks a little like a wolf, and not at all like a truck. These are 1,000 real numbers.</p>
+    <p><b>b.</b> $D = \text{const} - \sum_ip_i\ln q_i$, and $\ln q_i = \frac{z_i}T - \ln\sum_ke^{z_k/T}$. So the derivative is $-\frac{p_j}T + \frac1Tq_j$.</p>
+    <p><b>c.</b> $e^{z_j/T} \approx 1 + \frac{z_j}T$, and the sum of these is $m$. So $q_j \approx \frac1m\big(1 + \frac{z_j}T\big)$, and the same for $p_j$. The difference is $\frac{z_j - v_j}{mT}$. So the small model learns to copy the logits themselves, as with a squared error, also those of the very unlikely classes.</p>
+    <p><b>d.</b> Otherwise the gradient would shrink like $\frac{1}{T^2}$. If the loss on the true labels is added, the balance between the two would depend on $T$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. Good clues, bad clues <span>in practice</span></h4>
+  <p>$x_1$ and $x_2$ are two independent fair bits, and the label is $y = 1$ if they are different, otherwise 0. A third feature $x_3$ is a copy of $y$ in which 10% of the values are wrong, and $x_4$ is an exact copy of $x_3$.</p>
+  <ol>
+    <li>Compute $I(y; x_i)$ for all four features. Which two would a ranking by mutual information choose, and how much do they tell together?</li>
+    <li>Now choose one feature after the other, always the one that tells most <em>in addition</em> to those already chosen. What happens?</li>
+    <li>Show that $I(y; x_1, \dots, x_k) = \sum_iI(y; x_i \mid x_1, \dots, x_{i-1})$. So why isn’t the method of b as good as looking at all pairs?</li>
+    <li>What does this mean for a decision tree that chooses the best question in each step?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> 0, 0, $1 - H_2(0.1) = 0.53$ and 0.53. The ranking chooses $x_3$ and $x_4$, and together they tell 0.53 bits, not more than one of them.</p>
+    <p><b>b.</b> First $x_3$. Then $I(y; x_4 \mid x_3) = 0$, so the copy is no longer chosen. But $x_1$ and $x_2$ also bring 0, since each of them alone is independent of $y$ and $x_3$. The method stops, with 10% mistakes.</p>
+    <p><b>c.</b> It is the chain rule. The sum is the same for each order, so for the order $x_1$, $x_2$ it is $0 + 1$. The first step brings nothing, and only pays off with the second one. Whoever only looks one step ahead never takes it.</p>
+    <p><b>d.</b> It can’t see such pairs either. Chance helps, for example random subsets of the features, or trees that go on for a while without a gain and are cut back afterwards.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Four bits per weight <span>in practice</span></h4>
+  <p>The weights of a layer are nearly normal with the standard deviation $\sigma$. Each of them is to be stored in 4 bits.</p>
+  <ol>
+    <li>Take 16 levels at equal distances that cover the range from $-3\sigma$ to $3\sigma$. How large is the mean squared error, compared with $\sigma^2$?</li>
+    <li>One weight in a million is $30\sigma$. What happens if the 16 levels must reach that far?</li>
+    <li>What does the theory of rate and distortion allow with 4 bits?</li>
+    <li>What would you do with a real network?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The step is $\Delta = \frac{6\sigma}{16} = 0.375\sigma$, and $\frac{\Delta^2}{12} = 0.012\,\sigma^2$. (With the few values outside of the range it is 0.0125. The best choice is a range of $\pm2.7\sigma$, with 0.0115.)</p>
+    <p><b>b.</b> $\Delta = 3.75\sigma$. Then nearly all weights fall into the two levels next to 0, at $\pm1.9\sigma$, and the error is $1.5\,\sigma^2$, larger than the weights themselves. A single number has destroyed the layer.</p>
+    <p><b>c.</b> $4^{-4}\sigma^2 = 0.004\,\sigma^2$, a third of a. Rounding with compression afterwards would come to 0.0055.</p>
+    <p><b>d.</b> Give each row or small group its own scale, store the few outliers separately, and choose the rounding of each weight so that the output of the layer changes as little as possible, not the weight itself.<a class="cite" href="#ref-25">[25]</a> Experiments with many models found that 4 bits are usually the best use of a fixed amount of memory.<a class="cite" href="#ref-26">[26]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Half of the truth <span>in practice</span></h4>
+  <p>A model can answer a question in many ways. Let its distribution be $p = \sum_kw_kp_k$, a mixture of groups of answers that have nothing in common.</p>
+  <ol>
+    <li>Another model uses the same groups with other weights, $q = \sum_kv_kp_k$. Show that $D(q \,\|\, p) = D(v \,\|\, w)$.</li>
+    <li>A model that knew 1,000 equally likely kinds of answers now gives only one of them. What are $D(q \,\|\, p)$ and $D(p \,\|\, q)$?</li>
+    <li>In training with a reward, one often adds the penalty $\beta D(q \,\|\, p)$. The answers have 200 tokens. How large is the penalty of b per token? What do you conclude?</li>
+    <li>How could one notice that the model has become so narrow?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> In the group $k$, $\frac qp = \frac{v_k}{w_k}$. So $D(q \,\|\, p) = \sum_kv_k\log\frac{v_k}{w_k}$.</p>
+    <p><b>b.</b> $\log_21000 = 10$ bits. The other one is infinite.</p>
+    <p><b>c.</b> 0.05 bits. That is less than what a small change of style costs. So the penalty keeps the text fluent, but it hardly protects the variety. By the way, you know from <a href="../../foundations/optimisation/">Optimisation</a> that the best $q$ is proportional to $p\,e^{r/\beta}$. A slightly better reward for one group makes it win almost completely if $\beta$ is small.</p>
+    <p><b>d.</b> Look at the entropy of the answers, or count how many really different ones come if you ask the same thing a hundred times. The forward divergence would show it, but for that you need samples from $p$, scored with $q$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. How many patterns? <span>in practice</span></h4>
+  <ol>
+    <li>Show that $\frac{1}{n+1}2^{nH_2(k/n)} \le \binom nk \le 2^{nH_2(k/n)}$.</li>
+    <li>Show that for $\alpha \le \frac12$ at most $2^{nH_2(\alpha)}$ strings of $n$ bits have at most $\alpha n$ ones. Conclude that a fair coin shows at most $\alpha n$ heads in $n$ flips with probability at most $2^{-n(1 - H_2(\alpha))}$.</li>
+    <li>To save time, a computer sends only the largest 1% of the entries of a gradient with a billion numbers. How many bits do the positions cost at least? Compare it with a list of indices of 30 bits.</li>
+    <li>90% of the 100 million weights of a network are set to 0. How much information is in the choice alone?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For parts a and b, flip a coin that shows heads with probability $\theta = \frac kn$, or $\theta = \alpha$. How likely is a single sequence?</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> With $\theta = \frac kn$, each sequence with $k$ heads has the probability $\theta^k(1 - \theta)^{n - k} = 2^{-nH_2(k/n)}$. All of them together have at most 1. This is the upper bound. And $k$ is the most likely number of heads among $n + 1$ possible ones, so they have at least $\frac{1}{n+1}$.</p>
+    <p><b>b.</b> With $\theta = \alpha \le \frac12$, a sequence is the more likely, the fewer heads it has. So each one with at most $\alpha n$ heads has at least the probability $2^{-nH_2(\alpha)}$, and there can’t be more than $2^{nH_2(\alpha)}$ of them. For the fair coin each has the probability $2^{-n}$.</p>
+    <p><b>c.</b> $10^9 \cdot H_2(0.01) = 81$ million bits, or 10 megabytes. The list has $10^7 \cdot 30$ bits, 37.5 megabytes. Sorted indices, stored as gaps with a good code, come close to the bound.</p>
+    <p><b>d.</b> $10^8 \cdot H_2(0.1) = 47$ million bits, 5.9 megabytes. So a network whose weights are random but well chosen can still know a lot.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. A perfect secret</h4>
+  <p>A message $M$ is turned into $C$ with a key $K$ that is independent of $M$. Whoever has $K$ and $C$ can compute $M$.</p>
+  <ol>
+    <li>$M$ and $K$ are strings of $n$ bits, and $K$ is uniform. $C$ is their sum, bit by bit, without carrying. Show that $I(M; C) = 0$.</li>
+    <li>Show that for every method with $I(M; C) = 0$ the key must have at least the entropy of the message, $H(K) \ge H(M)$.</li>
+    <li>Somebody uses the key of part a twice. What does the enemy learn?</li>
+    <li>In practice, keys have 128 bits and messages have gigabytes. Isn’t this impossible?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For each message, $C$ is uniform, because $K$ is. So $C$ has the same distribution whatever $M$ is, and the two are independent.</p>
+    <p><b>b.</b> $H(M) = H(M \mid C) \le H(M, K \mid C) = H(K \mid C) + H(M \mid K, C) = H(K \mid C) \le H(K)$.</p>
+    <p><b>c.</b> $C_1 + C_2 = M_1 + M_2$, since the key cancels. The sum of two texts has twice as many bits as one text needs, and one can often find both.</p>
+    <p><b>d.</b> A perfect secret is impossible. $C$ contains nearly the full information about $M$. But to get it out, one would have to try $2^{128}$ keys. Security here isn’t a question of information, but of time.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. Which commit broke it? <span>in practice</span></h4>
+  <p>One of 1,024 commits has broken a program. You can test each commit, and each one is equally likely to be the culprit.</p>
+  <ol>
+    <li>How many tests do you need if the test is always right?</li>
+    <li>The test is flaky. In 10% of all cases, it gives the wrong answer, in both directions. How many tests does one need on average at least?</li>
+    <li>You do the usual search in halves, but run each test three times and take the majority. How many tests is this, and how often is the result wrong?</li>
+    <li>Find a better way, and try it on a computer.</li>
+  </ol>
+  <details><summary>Hint</summary><p>A flaky test is a channel. For part d, keep a probability for each commit.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\log_21024 = 10$.</p>
+    <p><b>b.</b> The culprit is a message of 10 bits, and every test is one use of a binary symmetric channel. It gives at most $1 - H_2(0.1) = 0.53$ bits. So one needs about $10/0.53 = 19$, if the result is to be right nearly always.</p>
+    <p><b>c.</b> 30 tests. Each step is wrong with probability 2.8%, and all ten are right in $0.972^{10} = 75\%$ of all cases. So the result is wrong one time in four.</p>
+    <p><b>d.</b> Always test the commit for which the two answers are equally likely. Then use Bayes’ rule, and never forget anything.<a class="cite" href="#ref-27">[27]</a></p>
+    <pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+
+def search(commits=1024, f=0.1, sure=0.99):
+    bad = rng.integers(commits)                      # the first commit that is broken
+    p, tests = np.full(commits, 1 / commits), 0
+    while p.max() < sure:
+        i = np.argmin(np.abs(p.cumsum()[:-1] - 0.5))  # half of the belief is before
+        fails = (bad <= i) != (rng.random() < f)      # what the flaky test says there
+        p[:i + 1] *= 1 - f if fails else f
+        p[i + 1:] *= f if fails else 1 - f
+        p, tests = p / p.sum(), tests + 1
+    return tests, p.argmax() == bad
+
+np.mean([search() for _ in range(1000)], axis=0).round(2)      # [22.36, 1.0]</code></pre>
+    <p>22 tests on average, and hardly ever a mistake.</p>
+  </details>
+</div>
+<h3>Tough</h3>
+<p>Take your time with these. Several are small versions of results from research papers.</p>
+
+<div class="problem">
+  <h4>17. How long until you know? <span>in practice</span></h4>
+  <p>You see $n$ independent observations. They come from $p$ or from $q$, and you have to decide. A <b>false alarm</b> is to say $p$ when it was $q$, and a <b>miss</b> is to say $q$ when it was $p$. Let $D = D(p \,\|\, q)$ be finite, in bits, and $L_n = \sum_i\log_2\frac{p(X_i)}{q(X_i)}$.</p>
+  <ol>
+    <li>Say $p$ if $L_n \ge n(D - \delta)$. Show that the misses become rare, and that a false alarm has at most the probability $2^{-n(D - \delta)}$.</li>
+    <li>Show that no test with less than 50% misses can do much better. Its false alarms have at least the probability $\frac14 \cdot 2^{-n(D + \delta)}$ for large $n$. (This is Stein’s lemma.)</li>
+    <li>A language model hides a watermark. A secret key colours half of all tokens green, anew for each place in the text, and the model prefers them a little, so that 70% of its tokens are green.<a class="cite" href="#ref-28">[28]</a> How many tokens does one need to notice this, with one false alarm in a million?</li>
+    <li>Why is it hard to mark a text that has only one good wording?</li>
+  </ol>
+  <details><summary>Hint</summary><p>Where $L_n \ge c$, $q \le 2^{-c}p$. Where $L_n \le c$, $q \ge 2^{-c}p$.</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Under $p$, $\frac1nL_n \to D$ by the law of large numbers, so the misses become rare. On the event $L_n \ge n(D - \delta)$ every sequence has $q(x) \le 2^{-n(D - \delta)}p(x)$. Add up. The probability under $q$ is at most $2^{-n(D - \delta)}$.</p>
+    <p><b>b.</b> Let $A$ be the event that the test says $p$, and $B$ the event $L_n \le n(D + \delta)$. Then $P_p(A) \ge \frac12$ and $P_p(B) \to 1$, so $P_p(A \cap B) \ge \frac14$ for large $n$. On $B$, $q(x) \ge 2^{-n(D + \delta)}p(x)$. So $P_q(A) \ge P_q(A \cap B) \ge 2^{-n(D + \delta)} \cdot \frac14$.</p>
+    <p><b>c.</b> $D = 1 - H_2(0.7) = 0.119$ bits per token, and one in a million is 20 bits. So about $20/0.119 = 168$ tokens. A long message can be recognised, a short one can’t.</p>
+    <p><b>d.</b> If the next token is certain, the model has no choice, and there is no place for a mark. One can only hide something in the doubt. So the entropy of the text is the room that a watermark has.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. Shadows</h4>
+  <ol>
+    <li>Show that $H(X, Y, Z) \le \frac12\big(H(X, Y) + H(Y, Z) + H(X, Z)\big)$.</li>
+    <li>A finite set $S$ of points in space has shadows with $a$, $b$ and $c$ points on the three walls of the coordinates. Show that $|S|^2 \le abc$.</li>
+    <li>For which sets is this an equality?</li>
+    <li>Show that a graph with $m$ edges has at most $\frac{(2m)^{3/2}}6$ triangles. How good is this for a graph in which all nodes are connected?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For parts b and d, choose a point or a triangle at random, all of them equally likely. What is its entropy?</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Knowing more only helps. So $H(Y, Z) = H(Y) + H(Z \mid Y) \ge H(Y \mid X) + H(Z \mid X, Y)$ and $H(X, Z) = H(X) + H(Z \mid X) \ge H(X) + H(Z \mid X, Y)$. Add $H(X, Y) = H(X) + H(Y \mid X)$. On the right, each of the three parts of $H(X, Y, Z)$ now stands twice.</p>
+    <p><b>b.</b> Let $(X, Y, Z)$ be a random point of $S$. Its entropy is $\log|S|$. $(X, Y)$ is a point of the first shadow, so $H(X, Y) \le \log a$, and so on. By part a, $\log|S| \le \frac12\log(abc)$. This is the inequality of Loomis and Whitney, and the proof doesn’t mention geometry at all.</p>
+    <p><b>c.</b> For boxes, that is for all combinations of some values of $X$, $Y$ and $Z$. Then the coordinates are independent, and each shadow is filled evenly.</p>
+    <p><b>d.</b> Take one of the $t$ triangles at random, and its corners in random order. $(X, Y, Z)$ has $6t$ equally likely values, and $(X, Y)$ is an edge with a direction, so there are at most $2m$. So $\log(6t) \le \frac32\log(2m)$. If all $n$ nodes are connected, $2m \approx n^2$ and the bound is about $\frac{n^3}6$. This is the true number, up to terms of lower order.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. Never more than the logarithm <span>in practice</span></h4>
+  <p>To learn features without labels, one shows a network a picture $y$ and $N$ candidates $x_1, \dots, x_N$. One of them belongs to $y$ and was drawn from $p(x \mid y)$. The others were drawn from $p(x)$ and have nothing to do with it. The network gives a score $f(x, y) > 0$, and the loss is the usual cross-entropy, $\mathcal L = \E\Big[-\log\frac{f(x_1, y)}{\sum_jf(x_j, y)}\Big]$, where $x_1$ is the right one.<a class="cite" href="#ref-29">[29]</a></p>
+  <ol>
+    <li>Fix $y$. Show that $g(x_1, \dots, x_N) = p(x_1) \cdots p(x_N) \cdot \frac{Nf(x_1, y)}{\sum_jf(x_j, y)}$ is a probability distribution.</li>
+    <li>Use Gibbs’ inequality to show that $I(X; Y) \ge \log N - \mathcal L$.</li>
+    <li>What is the most that one can prove in this way with 4,096 candidates?</li>
+    <li>Two copies of the same photo have millions of bits in common. What does the loss tell about it?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> If all $x_j$ are drawn independently from $p$, then the $N$ quotients $\frac{f(x_i, y)}{\sum_jf(x_j, y)}$ all have the same average, by symmetry. Together they are 1. So each of them has the average $\frac1N$, and $g$ adds up to 1.</p>
+    <p><b>b.</b> The true distribution of the candidates given $y$ is $p(x_1 \mid y)\,p(x_2) \cdots p(x_N)$. By Gibbs its divergence from $g$ isn’t negative: $\E\Big[\log\frac{p(x_1 \mid y)}{p(x_1)} - \log\frac{Nf(x_1, y)}{\sum_jf(x_j, y)}\Big] \ge 0$. The first term is $I(X; Y)$, and the second one is $\log N - \mathcal L$.</p>
+    <p><b>c.</b> The loss is never negative, so at most $\log_24096 = 12$ bits.</p>
+    <p><b>d.</b> Nothing beyond these 12 bits. The loss falls to 0 as soon as the network can find the right candidate among 4,096, and for this a small part of what the two have in common is enough. This is why large batches help. And it isn’t a weakness of this method only. No method can certify more than about $\log N$ bits from $N$ samples, if it doesn’t know anything about the distributions.<a class="cite" href="#ref-30">[30]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. What has the model memorised? <span>in practice</span></h4>
+  <p>A learning method gets $n$ independent examples $S$ and returns a model $W$. Every loss lies between 0 and 1. Let $R(w)$ be the true average loss of the model $w$ and $\hat R_S(w)$ its average loss on the examples.</p>
+  <ol>
+    <li>Show that for every fixed $w$ and every $\lambda$, $\E\big[e^{\lambda(R(w) - \hat R_S(w))}\big] \le e^{\lambda^2/(8n)}$. You may use Hoeffding’s lemma: a variable with mean 0 in an interval of length 1 has $\E[e^{sX}] \le e^{s^2/8}$.</li>
+    <li>Use the theorem of Donsker and Varadhan to show that $\E\big[R(W) - \hat R_S(W)\big] \le \sqrt{\frac{I(S; W)}{2n}}$, with $I$ in nats.<a class="cite" href="#ref-31">[31]</a></li>
+    <li>A model has a test error of 25% and a training error of 20%, with a million examples. How many bits must it have learned about its training data, at least?</li>
+    <li>You test 1,000 variants on the same test set and report the best one. What does the theorem say about this?</li>
+  </ol>
+  <details><summary>Hint</summary><p>For part b, let $P$ be the true distribution of $(S, W)$, and let $Q$ be the one with the same two parts, but independent of each other. What is $D(P \,\|\, Q)$?</p></details>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $R(w) - \hat R_S(w)$ is the sum of $n$ independent terms $\frac1n\big(R(w) - \text{loss}_i\big)$ with mean 0. Each of them contributes at most $e^{(\lambda/n)^2/8}$.</p>
+    <p><b>b.</b> $D(P \,\|\, Q) = I(S; W)$. Take $f(s, w) = \lambda\big(R(w) - \hat R_s(w)\big)$. Under $Q$ the model doesn’t know the examples, so by part a the average of $e^f$ is at most $e^{\lambda^2/(8n)}$. The theorem says $\lambda\,\E_P\big[R(W) - \hat R_S(W)\big] \le I(S; W) + \frac{\lambda^2}{8n}$. Divide by $\lambda$. The right side is smallest for $\lambda = \sqrt{8nI}$, and then it is $\sqrt{\frac{I}{2n}}$.</p>
+    <p><b>c.</b> The gap is on average at most $\sqrt{I/(2n)}$. So $I \ge 2n \cdot 0.05^2 = 5{,}000$ nats, or 7,200 bits. That is very little for a model with many millions of weights. A gap doesn’t need a lot of memory. But without any memory there is no gap.</p>
+    <p><b>d.</b> Now $W$ is the number of the best variant, so it knows at most $\log_21000 = 10$ bits, or 6.9 nats, about the test set. With 10,000 test examples, the best one looks better than it is by at most $\sqrt{6.9/20{,}000} = 1.9$ points on average. Each look at the test set lets a little of it leak out, but only its logarithm counts.<a class="cite" href="#ref-32">[32]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Nobody can do better <span>in practice</span></h4>
+  <p>You want to estimate a vector $\theta \in \R^d$ from $n$ independent observations $X_i = \theta + \sigma Z_i$ with standard normal $Z_i$. The average has the mean squared error $\frac{\sigma^2d}n$. Is there a method that is much better, for every $\theta$?</p>
+  <ol>
+    <li>Show that there are at least $2^{d/8}$ corners of the cube $\{0, 1\}^d$ of which any two differ in more than $\frac d4$ places. (Use Problem 14.)</li>
+    <li>Let $V$ be one of these $M$ corners, chosen at random, and $\theta = \varepsilon V$. Show that $I(V; X_1, \dots, X_n) \le \frac{n\varepsilon^2d}{2\sigma^2}$ in nats.</li>
+    <li>Choose $\varepsilon^2 = \frac{\sigma^2\ln2}{16n}$, and let $d \ge 32$. Show by Fano’s inequality that every guess of $V$ is wrong with probability at least $\frac12$.</li>
+    <li>Conclude that every estimator has a mean squared error of at least $c\,\frac{\sigma^2d}{n}$ for some $\theta$, with a fixed $c > 0$.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Choose corners one after the other. Each one forbids all corners that differ from it in at most $\frac d4$ places, and by Problem 14 these are at most $2^{dH_2(1/4)} \le 2^{0.82d}$. As long as fewer than $2^{0.18d}$ are chosen, a corner is still free. And $0.18 > \frac18$.</p>
+    <p><b>b.</b> The mutual information is the average of the divergences of $p(x \mid v)$ from the mixture. For every other distribution in place of the mixture the average is at least as large. (The difference is the divergence of the mixture from it.) Take $N(0, \sigma^2)$ for each coordinate. For one observation, the divergence of $N(\varepsilon v, \sigma^2I)$ from $N(0, \sigma^2I)$ is $\frac{\varepsilon^2\norm v^2}{2\sigma^2} \le \frac{\varepsilon^2d}{2\sigma^2}$. For $n$ it is $n$ times as much.</p>
+    <p><b>c.</b> $I \le \frac{d\ln2}{32}$, and $\ln M \ge \frac{d\ln2}8$, so $I \le \frac14\ln M$. By Fano, $e \ge 1 - \frac{I + \ln2}{\ln M}$. For $d \ge 32$ the second part $\frac{\ln2}{\ln M} \le \frac8d$ is at most $\frac14$ as well.</p>
+    <p><b>d.</b> Take an estimate $\hat\theta$, and let $\hat V$ be the corner whose $\varepsilon\hat V$ is closest to it. Two different ones have a squared distance of more than $\frac{\varepsilon^2d}4$. So if $\hat V$ is wrong, $\norm{\hat\theta - \theta}^2 \ge \frac14 \cdot \frac{\varepsilon^2d}{4}$. This happens with probability at least $\frac12$. So the average error over the corners is at least $\frac{\varepsilon^2d}{32} = \frac{\ln2}{512} \cdot \frac{\sigma^2d}{n}$, and for some $\theta$ it is at least the average. The constant is poor, but the shape is right: no method can beat $\frac{\sigma^2d}n$ by more than a fixed factor. Most lower bounds in learning theory are proved like this.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Getting bits back <span>in practice</span></h4>
+  <p>A model with a hidden variable has $p(z)$ and $p(x \mid z)$, and an encoder gives a distribution $q(z \mid x)$, as in a variational autoencoder. All variables are discrete. You want to compress $x$ without loss.</p>
+  <ol>
+    <li>Choose some $z$, send it with arithmetic coding under $p(z)$, and then $x$ under $p(x \mid z)$. How many bits does this take? Which $z$ would you choose?</li>
+    <li>Why is this wasteful if several $z$ fit about equally well?</li>
+    <li>You have some other random bits that you also want to send. Use them to choose $z$ from $q(z \mid x)$, by running a decoder for $q$ on them. Show that the receiver can get them back, and that the net price of $x$ is on average $\E_q\big[\log_2\frac{q(z \mid x)}{p(x, z)}\big]$, up to a few bits.</li>
+    <li>What is this in terms of the evidence lower bound? How much more is it than the best possible?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\log_2\frac{1}{p(z)} + \log_2\frac{1}{p(x \mid z)} = \log_2\frac1{p(x, z)}$, up to rounding. So choose the $z$ with the largest $p(x, z)$, the most likely one given $x$.</p>
+    <p><b>b.</b> It would be enough to send $x$, and the choice of $z$ is of no interest to the receiver. If there are eight equally good $z$, you had the freedom to choose one of them, and this choice is worth 3 bits that you have given away.</p>
+    <p><b>c.</b> Decoding random bits with the model $q(z \mid x)$ gives a $z$ with this distribution and uses up about $\log_2\frac{1}{q(z \mid x)}$ of them. The receiver first decodes $z$ and $x$. Then the receiver knows $q(z \mid x)$ too, encodes $z$ with it, and gets the same random bits back. So the net price is $\log_2\frac{1}{p(x, z)} - \log_2\frac1{q(z \mid x)}$.</p>
+    <p><b>d.</b> It is exactly minus the evidence lower bound, $\log_2\frac1{p(x)} + D\big(q(z \mid x) \,\|\, p(z \mid x)\big)$. So the loss of a variational autoencoder is the length of a file that one can really write, and what is lost is the divergence of the encoder from the true posterior. The idea is from the 1990s. In 2019 it was turned into a practical program, which takes the random bits from the pictures that were compressed before.<a class="cite" href="#ref-33">[33]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. The bottleneck</h4>
+  <p>Make a short description $T$ of $X$, by some rule $p(t \mid x)$, that still says as much as possible about $Y$. So make $I(X; T) - \beta I(T; Y)$ as small as possible. $T$ is made from $X$ alone.<a class="cite" href="#ref-34">[34]</a></p>
+  <ol>
+    <li>Show that $I(X; Y) - I(T; Y) = \E\big[D\big(p(y \mid X) \,\|\, p(y \mid T)\big)\big]$. So this is a problem of rate and distortion. What is the damage?</li>
+    <li>Let $r(t)$ and $s(y \mid t)$ be any distributions, and $J = \E\Big[\log\frac{p(T \mid X)}{r(T)} + \beta D\big(p(y \mid X) \,\|\, s(y \mid T)\big)\Big]$. Which $r$ and $s$ make $J$ smallest, if $p(t \mid x)$ is fixed? Which $p(t \mid x)$ does it, if $r$ and $s$ are fixed?</li>
+    <li>Make a program out of it, and try it on six values of $X$. What happens if $\beta$ grows?</li>
+    <li>One has tried to watch networks during training and to see whether a layer $T$ first learns about $Y$ and then forgets about $X$. For an ordinary network with continuous inputs, what is $I(X; T)$? What was measured, then?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $I(X; Y) - I(T; Y) = \E\Big[\log\frac{p(Y \mid X)}{p(Y)} - \log\frac{p(Y \mid T)}{p(Y)}\Big] = \E\Big[\log\frac{p(Y \mid X)}{p(Y \mid T)}\Big]$. Given $X$ and $T$, $Y$ has the distribution $p(y \mid X)$. So the damage of describing $x$ by $t$ is the divergence of the prediction from $t$ from the prediction from $x$.</p>
+    <p><b>b.</b> With $r = p(t)$, $\E\big[\log\frac{p(T \mid X)}{r(T)}\big]$ is $I(X; T)$, and for every other $r$ it is larger by $D(p(t) \,\|\, r)$. In the same way, $s = p(y \mid t)$ is best. For fixed $r$ and $s$, write the inner average for one $x$ as a divergence of $p(t \mid x)$ from $r(t)\,e^{-\beta D(p(y|x) \| s(y|t))}$, up to a factor. By Gibbs, $p(t \mid x) = \frac{1}{Z(x)}\,r(t)\,e^{-\beta D(p(y|x) \| s(y|t))}$ is best. This is a softmax over the groups. Do the two steps in turn, and $J$ falls each time.</p>
+    <p><b>c.</b></p>
+    <pre class="code"><code>import numpy as np
+
+# p(y | x) for six x that are equally likely, and three y
+A = np.array([[.90, .05, .05], [.85, .10, .05], [.05, .90, .05],
+              [.10, .85, .05], [.10, .10, .80], [.05, .15, .80]])
+
+def D(p, q):                                    # divergences of all rows, in bits
+    return np.sum(p[:, None] * np.log2(p[:, None] / q[None]), axis=2)
+
+def bottleneck(beta, steps=2000):
+    c = np.random.default_rng(1).dirichlet(np.ones(6), size=6)           # p(t | x)
+    for _ in range(steps):
+        r = c.mean(axis=0) + 1e-300                                      # p(t)
+        s = np.maximum((c / 6 / r).T @ A, 1e-300)                        # p(y | t)
+        c = r * 2 ** (-beta * D(A, s))
+        c /= c.sum(axis=1, keepdims=True)
+    keep = r > 1e-6
+    c, r, s = c[:, keep], r[keep], s[keep]
+    groups = len(np.unique(s.round(3), axis=0))
+    about_x = np.sum(c / 6 * np.log2(np.maximum(c, 1e-300) / r))
+    about_y = np.sum(r[:, None] * s * np.log2(s / A.mean(axis=0)))
+    return groups, about_x.round(2), about_y.round(2)
+
+bottleneck(1), bottleneck(3)                    # ((1, 0.0, 0.0), (3, 1.51, 0.81))
+bottleneck(1000)                                # (5, 2.25, 0.84)</code></pre>
+    <p>For small $\beta$ everything goes into one group and nothing is kept. Then three groups form, which keep 1.5 of 2.6 bits about $X$, but 0.81 of the 0.84 bits that $X$ knows about $Y$. Only a very large $\beta$ separates values that say nearly the same.</p>
+    <p><b>d.</b> If $T$ is a fixed function of a continuous $X$, $T$ usually has infinitely many digits that depend on $X$, and $I(X; T)$ is infinite, or constant if the inputs are a finite list. So it can’t fall during training. What was measured was the entropy of $T$ after rounding it to boxes. That says how much the values crowd together, which is interesting, but it isn’t forgetting.<a class="cite" href="#ref-35">[35]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. What does a parameter cost? <span>in practice</span></h4>
+  <p>In the text, a coin with an unknown probability cost at most $\log_2(n + 1)$ bits. Now bet on heads after $k$ heads in $n$ flips with $\frac{k + 1/2}{n + 1}$.</p>
+  <ol>
+    <li>Show that a sequence with $k$ heads and $n - k$ tails gets the probability $q = \frac{\Gamma(k + \frac12)\,\Gamma(n - k + \frac12)}{\pi\,\Gamma(n + 1)}$. (Use $\Gamma(\frac12) = \sqrt\pi$.)</li>
+    <li>Use Stirling’s formula, $\Gamma(x + 1) \approx \sqrt{2\pi x}\,(x/e)^x$ and $\Gamma(x + \frac12) \approx \sqrt{2\pi}\,(x/e)^x$, to show that this costs about $\frac12\log_2n + \frac12\log_2\frac\pi2$ bits more than the best fixed probability, if there are many heads and many tails. Why is it plausible that a parameter costs half a logarithm?</li>
+    <li>So $m$ parameters cost about $\frac m2\log_2n$ bits. A model has 100 parameters more than another one, and there are 10,000 examples. By how much must it lower the average loss on the training data to be worth it?</li>
+    <li>By this count, a network with a billion parameters could never be worth it with a million examples. What is wrong with this conclusion?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The heads contribute $\frac12 \cdot \frac32 \cdots (k - \frac12) = \frac{\Gamma(k + 1/2)}{\Gamma(1/2)}$, the tails the same with $n - k$, and the denominators are $1 \cdot 2 \cdots n = \Gamma(n + 1)$. The two $\Gamma(\frac12)$ make $\pi$.</p>
+    <p><b>b.</b> The formulas give $q \approx \frac{2\pi}{\pi\sqrt{2\pi n}} \cdot \frac{k^k(n - k)^{n - k}}{n^n} = \sqrt{\frac{2}{\pi n}}\,\hat\theta^k(1 - \hat\theta)^{n - k}$ with $\hat\theta = \frac kn$. The last factor is the best fixed probability. So the price is $\log_2\sqrt{\frac{\pi n}2}$. It is plausible, because $n$ flips can’t tell probabilities apart that differ by less than about $\frac{1}{\sqrt n}$. So it is enough to know $\theta$ up to one of $\sqrt n$ steps, and that takes $\log_2\sqrt n$ bits.</p>
+    <p><b>c.</b> $50\log_210{,}000 = 664$ bits together, so 0.066 bits per example, or 0.046 nats. This rule is known as the Bayesian information criterion.<a class="cite" href="#ref-36">[36]</a></p>
+    <p><b>d.</b> The count holds for a few parameters that can each be determined from the data. In a large network most directions hardly change the predictions, so one needn’t write them down precisely, or at all. What counts is the shortest way to describe the predictions, not the number of parameters. A network that learns while it reads, like the coder in the text, shows how few bits it really needs: it is the sum of its losses on data that it hasn’t seen yet.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<p>To read on, begin with Cover and Thomas. It is the standard book, and nearly every theorem of this chapter is in it.<a class="cite" href="#ref-37">[37]</a> MacKay tells the same story together with inference and learning, with more jokes and more programs, and his book is free online.<a class="cite" href="#ref-2">[2]</a> Polyanskiy and Wu go further, and their last part is about statistics and learning.<a class="cite" href="#ref-38">[38]</a> And read Shannon’s paper of 1948. It is 55 pages long, and it already contains most of what you have read here.<a class="cite" href="#ref-1">[1]</a></p>
+<ol class="references">
+  <li id="ref-1">C. E. Shannon. A Mathematical Theory of Communication. The Bell System Technical Journal 27(3) and 27(4), 1948.</li>
+  <li id="ref-2">D. J. C. MacKay. <a href="https://www.inference.org.uk/mackay/itila/">Information Theory, Inference, and Learning Algorithms</a>. Cambridge University Press, 2003.</li>
+  <li id="ref-3">C. E. Shannon. Prediction and Entropy of Printed English. The Bell System Technical Journal 30(1), 1951.</li>
+  <li id="ref-4">S. Kullback and R. A. Leibler. On Information and Sufficiency. The Annals of Mathematical Statistics 22(1), 1951.</li>
+  <li id="ref-5">M. D. Donsker and S. R. S. Varadhan. Asymptotic Evaluation of Certain Markov Process Expectations for Large Time, I. Communications on Pure and Applied Mathematics 28(1), 1975. For networks: M. I. Belghazi and others, MINE: Mutual Information Neural Estimation, ICML 2018, <a href="https://arxiv.org/abs/1801.04062">arXiv:1801.04062</a>.</li>
+  <li id="ref-6">C. Guo, G. Pleiss, Y. Sun and K. Q. Weinberger. On Calibration of Modern Neural Networks. ICML 2017. <a href="https://arxiv.org/abs/1706.04599">arXiv:1706.04599</a></li>
+  <li id="ref-7">D. P. Kingma and M. Welling. Auto-Encoding Variational Bayes. ICLR 2014. <a href="https://arxiv.org/abs/1312.6114">arXiv:1312.6114</a></li>
+  <li id="ref-8">I. J. Goodfellow, J. Pouget-Abadie, M. Mirza, B. Xu, D. Warde-Farley, S. Ozair, A. Courville and Y. Bengio. Generative Adversarial Networks. NeurIPS 2014. <a href="https://arxiv.org/abs/1406.2661">arXiv:1406.2661</a></li>
+  <li id="ref-9">M. Arjovsky and L. Bottou. Towards Principled Methods for Training Generative Adversarial Networks. ICLR 2017. <a href="https://arxiv.org/abs/1701.04862">arXiv:1701.04862</a></li>
+  <li id="ref-10">D. M. Endres and J. E. Schindelin. A New Metric for Probability Distributions. IEEE Transactions on Information Theory 49(7), 2003. The divergence is from J. Lin, IEEE Transactions on Information Theory 37(1), 1991.</li>
+  <li id="ref-11">Y. Xu, S. Zhao, J. Song, R. Stewart and S. Ermon. A Theory of Usable Information Under Computational Constraints. ICLR 2020. <a href="https://arxiv.org/abs/2002.10689">arXiv:2002.10689</a></li>
+  <li id="ref-12">E. T. Jaynes. Information Theory and Statistical Mechanics. Physical Review 106(4), 1957. The die is from his Brandeis lectures of 1962.</li>
+  <li id="ref-13">A. Holtzman, J. Buys, L. Du, M. Forbes and Y. Choi. The Curious Case of Neural Text Degeneration. ICLR 2020. <a href="https://arxiv.org/abs/1904.09751">arXiv:1904.09751</a></li>
+  <li id="ref-14">C. Meister, T. Pimentel, G. Wiher and R. Cotterell. Locally Typical Sampling. Transactions of the Association for Computational Linguistics 11, 2023. <a href="https://arxiv.org/abs/2202.00666">arXiv:2202.00666</a></li>
+  <li id="ref-15">D. A. Huffman. A Method for the Construction of Minimum-Redundancy Codes. Proceedings of the IRE 40(9), 1952.</li>
+  <li id="ref-16">G. Delétang and others. Language Modeling Is Compression. ICLR 2024. <a href="https://arxiv.org/abs/2309.10668">arXiv:2309.10668</a>. The numbers are from its first table. They don’t include the size of the model.</li>
+  <li id="ref-17">J. Rissanen. Modeling by Shortest Data Description. Automatica 14(5), 1978.</li>
+  <li id="ref-18">E. Arıkan. Channel Polarization: A Method for Constructing Capacity-Achieving Codes for Symmetric Binary-Input Memoryless Channels. IEEE Transactions on Information Theory 55(7), 2009. <a href="https://arxiv.org/abs/0807.3917">arXiv:0807.3917</a></li>
+  <li id="ref-19">R. W. Hamming. Error Detecting and Error Correcting Codes. The Bell System Technical Journal 29(2), 1950.</li>
+  <li id="ref-20">C. E. Shannon. Coding Theorems for a Discrete Source with a Fidelity Criterion. IRE National Convention Record 7(4), 1959.</li>
+  <li id="ref-21">H. Gish and J. N. Pierce. Asymptotically Efficient Quantizing. IEEE Transactions on Information Theory 14(5), 1968.</li>
+  <li id="ref-22">C. Szegedy, V. Vanhoucke, S. Ioffe, J. Shlens and Z. Wojna. Rethinking the Inception Architecture for Computer Vision. CVPR 2016. <a href="https://arxiv.org/abs/1512.00567">arXiv:1512.00567</a></li>
+  <li id="ref-23">J. L. Kelly Jr. A New Interpretation of Information Rate. The Bell System Technical Journal 35(4), 1956.</li>
+  <li id="ref-24">G. Hinton, O. Vinyals and J. Dean. Distilling the Knowledge in a Neural Network. 2015. <a href="https://arxiv.org/abs/1503.02531">arXiv:1503.02531</a></li>
+  <li id="ref-25">E. Frantar, S. Ashkboos, T. Hoefler and D. Alistarh. GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers. ICLR 2023. <a href="https://arxiv.org/abs/2210.17323">arXiv:2210.17323</a></li>
+  <li id="ref-26">T. Dettmers and L. Zettlemoyer. The Case for 4-bit Precision: k-bit Inference Scaling Laws. ICML 2023. <a href="https://arxiv.org/abs/2212.09720">arXiv:2212.09720</a></li>
+  <li id="ref-27">M. V. Burnashev and K. Sh. Zigangirov. An Interval Estimation Problem for Controlled Observations. Problems of Information Transmission 10(3), 1974.</li>
+  <li id="ref-28">J. Kirchenbauer, J. Geiping, Y. Wen, J. Katz, I. Miers and T. Goldstein. A Watermark for Large Language Models. ICML 2023. <a href="https://arxiv.org/abs/2301.10226">arXiv:2301.10226</a></li>
+  <li id="ref-29">A. van den Oord, Y. Li and O. Vinyals. Representation Learning with Contrastive Predictive Coding. 2018. <a href="https://arxiv.org/abs/1807.03748">arXiv:1807.03748</a></li>
+  <li id="ref-30">D. McAllester and K. Stratos. Formal Limitations on the Measurement of Mutual Information. AISTATS 2020. <a href="https://arxiv.org/abs/1811.04251">arXiv:1811.04251</a></li>
+  <li id="ref-31">A. Xu and M. Raginsky. Information-Theoretic Analysis of Generalization Capability of Learning Algorithms. NeurIPS 2017. <a href="https://arxiv.org/abs/1705.07809">arXiv:1705.07809</a></li>
+  <li id="ref-32">D. Russo and J. Zou. How Much Does Your Data Exploration Overfit? Controlling Bias via Information Usage. IEEE Transactions on Information Theory 66(1), 2020. <a href="https://arxiv.org/abs/1511.05219">arXiv:1511.05219</a></li>
+  <li id="ref-33">J. Townsend, T. Bird and D. Barber. Practical Lossless Compression with Latent Variables using Bits Back Coding. ICLR 2019. <a href="https://arxiv.org/abs/1901.04866">arXiv:1901.04866</a></li>
+  <li id="ref-34">N. Tishby, F. C. Pereira and W. Bialek. The Information Bottleneck Method. Allerton Conference, 1999. <a href="https://arxiv.org/abs/physics/0004057">arXiv:physics/0004057</a></li>
+  <li id="ref-35">Z. Goldfeld, E. van den Berg, K. Greenewald, I. Melnyk, N. Nguyen, B. Kingsbury and Y. Polyanskiy. Estimating Information Flow in Deep Neural Networks. ICML 2019. <a href="https://arxiv.org/abs/1810.05728">arXiv:1810.05728</a>. It answers R. Shwartz-Ziv and N. Tishby, <a href="https://arxiv.org/abs/1703.00810">arXiv:1703.00810</a>.</li>
+  <li id="ref-36">G. Schwarz. Estimating the Dimension of a Model. The Annals of Statistics 6(2), 1978.</li>
+  <li id="ref-37">T. M. Cover and J. A. Thomas. Elements of Information Theory. Second edition, Wiley, 2006.</li>
+  <li id="ref-38">Y. Polyanskiy and Y. Wu. <a href="https://people.lids.mit.edu/yp/homepage/data/itbook-export.pdf">Information Theory: From Coding to Learning</a>. Cambridge University Press, 2025. The link leads to the authors’ free draft.</li>
+</ol>

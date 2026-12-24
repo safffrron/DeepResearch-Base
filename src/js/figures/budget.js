@@ -1,0 +1,28 @@
+// All words with up to five digits as intervals. The reader chooses the words of a prefix code.
+
+import { $, clamp, color, num, onCanvas, say } from '../kit.js';
+import { entropy, even } from '../bits.js';
+
+const DEEP = 5;
+/** The lengths of a best code, by the method of Huffman. */
+export function huffman(p) { let heap = p.map((v, i) => [v, [i]]); const L = p.map(() => 0); while (heap.length > 1) { heap.sort((a, b) => a[0] - b[0]); const [a, b, ...rest] = heap; for (const i of [...a[1], ...b[1]]) L[i]++; heap = [...rest, [a[0] + b[0], [...a[1], ...b[1]]]]; } return L; }
+/** Words with the given lengths, side by side from the left, the widest first, or null if they don't fit. */
+export function words(L) { let at = 0; const out = []; for (const [l, i] of L.map((v, k) => [v, k]).sort((a, b) => a[0] - b[0])) { if (at + 2 ** -l > 1 + 1e-12) return null; out[i] = [l, Math.round(at * 2 ** l)]; at += 2 ** -l; } return out; }
+/** Whether one of two words, given as [length, number], is the beginning of the other. */
+export const clash = ([a, x], [b, y]) => (a <= b ? y >> (b - a) === x : x >> (a - b) === y);
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), [clear, best, other] = fig.querySelectorAll('.fig-controls > .button'); let p = [0.35, 0.2, 0.15, 0.12, 0.1, 0.08], code = words([3, 3, 3, 3, 3, 3]), at = [2, 1], focus = false, g = [0, 0, 1, 1]; const press = (q) => { const k = code.findIndex((v) => v[0] === q[0] && v[1] === q[1]); if (k >= 0) code.splice(k, 1); else code = [...code.filter((v) => !clash(v, q)), q]; redraw(); };
+
+  let redraw = () => {};
+  redraw = onCanvas(canvas, (c, w, h) => {
+    const row = 34, ink = color('ink-strong'), soft = color('panel-2'), blue = color('one'), amber = color('two'); g = [1, 4, w - 2, row]; const used = [...code].sort((a, b) => a[0] - b[0] || a[1] - b[1]), mine = used.slice(0, p.length);
+    for (let l = 1; l <= DEEP; l++) for (let k = 0; k < 2 ** l; k++) { const x = g[0] + (k * g[2]) / 2 ** l, W = g[2] / 2 ** l, y = g[1] + (l - 1) * row, own = mine.findIndex((v) => v[0] === l && v[1] === k), more = own < 0 && used.some((v) => v[0] === l && v[1] === k), gone = used.some((v) => v[0] < l && clash(v, [l, k])); c.fillStyle = own >= 0 ? blue : more ? amber : soft; c.globalAlpha = own >= 0 ? 0.85 : more ? 0.5 : gone ? 0.35 : 1; c.fillRect(x + 1, y + 1, Math.max(1, W - 2), row - 3); c.globalAlpha = 1; const name = k.toString(2).padStart(l, '0'); if (W > 7.6 * l + 4) say(c, name, x + W / 2, y + row / 2, { align: 'center', ink: own >= 0 ? 'panel' : gone ? 'panel-2' : 'ink-2', size: 12, weight: own >= 0 ? 500 : 400 }); if (gone && W > 7.6 * l + 4) say(c, name, x + W / 2, y + row / 2, { align: 'center', ink: 'ink-3', size: 12 }); if (focus && at[0] === l && at[1] === k) { c.strokeStyle = ink; c.lineWidth = 2.5; c.strokeRect(x + 1.5, y + 1.5, Math.max(2, W - 3), row - 4); } }
+    // who gets which word
+    const y0 = g[1] + DEEP * row + 34, cell = w / p.length; p.forEach((v, i) => { const x = (i + 0.5) * cell, q = mine[i]; say(c, String.fromCharCode(65 + i), x, y0, { align: 'center', ink: 'ink-strong', size: 15, weight: 500 }); say(c, `${num(100 * v, 0)}%`, x, y0 + 19, { align: 'center', size: 12 }); c.fillStyle = q ? blue : soft; c.globalAlpha = q ? 0.85 : 1; c.fillRect(x - cell / 2 + 4, y0 + 34, cell - 8, 24); c.globalAlpha = 1; say(c, q ? q[1].toString(2).padStart(q[0], '0') : 'none', x, y0 + 46.5, { align: 'center', ink: q ? 'panel' : 'ink-3', size: 13, weight: 500 }); });
+    const spent = used.reduce((s, v) => s + 2 ** -v[0], 0), H = entropy(p), L = mine.length === p.length ? mine.reduce((s, v, i) => s + v[0] * p[i], 0) : NaN, B = huffman(p).reduce((s, l, i) => s + l * p[i], 0); out.innerHTML = `You have spent <b>${num(spent, 3)}</b> of the budget of 1. ${Number.isNaN(L) ? `${p.length - mine.length} ${p.length - mine.length === 1 ? 'symbol still needs a word' : 'symbols still need a word'}.` : `The average length is <b>${num(L)}</b> bits. The entropy is ${num(H)}, ${L < B + 1e-9 ? 'and no code is better than yours.' : `and the best code has ${num(B)}.`}`}`;
+  }, () => 278);
+  const cell = (e) => { const r = canvas.getBoundingClientRect(), l = Math.floor((e.clientY - r.top - g[1]) / g[3]) + 1, x = (e.clientX - r.left - g[0]) / g[2]; return l >= 1 && l <= DEEP && x >= 0 && x < 1 ? [l, Math.floor(x * 2 ** l)] : null; }; canvas.addEventListener('pointermove', (e) => { canvas.style.cursor = cell(e) ? 'pointer' : ''; }); canvas.addEventListener('click', (e) => { const q = cell(e); if (q) { at = q; press(q); } });
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'grip'; b.setAttribute('aria-label', 'Word. Use the arrow keys to move through the tree and Enter to use it.'); b.addEventListener('keydown', (e) => { const [l, k] = at, next = { ArrowLeft: [l, k - 1], ArrowRight: [l, k + 1], ArrowUp: [l - 1, k >> 1], ArrowDown: [l + 1, 2 * k] }[e.key]; if (!next) return; e.preventDefault(); const m = clamp(next[0], 1, DEEP); at = m === next[0] ? [m, clamp(next[1], 0, 2 ** m - 1)] : at; redraw(); }); b.addEventListener('click', () => press([...at])); b.addEventListener('focus', () => { focus = true; redraw(); }); b.addEventListener('blur', () => { focus = false; redraw(); }); canvas.after(b);
+  clear.addEventListener('click', () => { code = []; redraw(); }); best.addEventListener('click', () => { code = words(huffman(p).map((l) => Math.min(l, DEEP))) ?? code; redraw(); }); other.addEventListener('click', () => { p = even(Array.from({ length: 6 }, () => Math.round(1 + 40 * Math.random() ** 2))).sort((x, y) => y - x); code = words([3, 3, 3, 3, 3, 3]); redraw(); }); redraw();
+}
