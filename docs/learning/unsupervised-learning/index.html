@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Unsupervised learning, DeepResearch Base</title>
-<meta name="description" content="Clusters, components and structure without labels. Coming to DeepResearch Base.">
+<meta name="description" content="Clusters, components and structure without labels.">
 <meta name="author" content="Kislay Aditya Oj">
 <link rel="canonical" href="https://safffrron.github.io/DeepResearch-Base/learning/unsupervised-learning/">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Unsupervised learning, DeepResearch Base">
-<meta property="og:description" content="Clusters, components and structure without labels. Coming to DeepResearch Base.">
+<meta property="og:description" content="Clusters, components and structure without labels.">
 <meta property="og:url" content="https://safffrron.github.io/DeepResearch-Base/learning/unsupervised-learning/">
 <meta property="og:image" content="https://safffrron.github.io/DeepResearch-Base/assets/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -27,6 +27,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@400..600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="../../assets/css/site.css">
 <script type="module" src="../../assets/js/site.js"></script>
 </head>
@@ -43,13 +45,1080 @@
     <p class="subtitle">Clusters, components and structure without labels.</p>
     <p class="needs">Builds on: <a href="../../learning/supervised-learning/" data-needs="learning/supervised-learning">Supervised learning</a></p>
   </header>
+<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>To find structure is to describe with less.</b> A group gives many points one name. A direction puts one number in the place of many. <b>Nearness is enough.</b> Many methods never look at the points themselves. They only ask who is near whom, make a network of neighbours, and look where it falls apart.</p>
+<p>No label ever says whether the answer is right, and most methods of this chapter find something even in pure noise. So the chapter also shows how each of them can be fooled. Nearly everything is proved, and the text says where it isn’t. There are twenty-one figures to play with, many of them with real handwriting. The 24 problems at the end go from sorting six numbers to a proof that no method for finding clusters can have everything that one would wish for.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../../foundations/eigenvalues-and-svd/">Eigenvalues and the SVD</a>: the spectral theorem, the Rayleigh quotient and the best approximation of low rank.</li>
+      <li>From <a href="../../foundations/linear-algebra/">Linear algebra</a>: projections, and the Laplacian of a network.</li>
+      <li>From <a href="../../uncertainty/information-theory/">Information theory</a>: entropy and the Kullback–Leibler divergence.</li>
+    </ul>
+  </details>
+</div>
+
+<nav class="contents" aria-label="Contents"><ol>
+  <li><a href="#density-and-clusters">Density and clusters</a><ol><li><a href="#density-and-clusters-how-crowded-is-it-here">How crowded is it here?</a></li><li><a href="#density-and-clusters-every-point-to-its-centre">Every point to its centre</a></li><li><a href="#density-and-clusters-a-good-start">A good start</a></li><li><a href="#density-and-clusters-a-family-tree">A family tree</a></li><li><a href="#density-and-clusters-follow-the-crowd">Follow the crowd</a></li><li><a href="#density-and-clusters-cut-where-it-is-thin">Cut where it is thin</a></li></ol></li>
+  <li><a href="#components">Components</a><ol><li><a href="#components-the-longest-shadow">The longest shadow</a></li><li><a href="#components-make-it-round">Make it round</a></li><li><a href="#components-two-voices-two-microphones">Two voices, two microphones</a></li><li><a href="#components-only-add">Only add</a></li></ol></li>
+  <li><a href="#recommending-and-ranking">Recommending and ranking</a><ol><li><a href="#recommending-and-ranking-fill-the-table">Fill the table</a></li><li><a href="#recommending-and-ranking-in-which-order">In which order?</a></li></ol></li>
+  <li><a href="#maps-of-high-dimensions">Maps of high dimensions</a><ol><li><a href="#maps-of-high-dimensions-a-map-of-neighbours">A map of neighbours</a></li><li><a href="#maps-of-high-dimensions-what-a-map-cant-show">What a map can’t show</a></li><li><a href="#maps-of-high-dimensions-is-there-anything-at-all">Is there anything at all?</a></li></ol></li>
+  <li><a href="#by-heart">By heart</a></li>
+  <li><a href="#problems">Problems</a><ol><li><a href="#problems-easy">Easy</a></li><li><a href="#problems-medium">Medium</a></li><li><a href="#problems-tough">Tough</a></li></ol></li>
+  <li><a href="#references">References</a></li>
+</ol></nav>
+<h2 id="density-and-clusters">Density and clusters</h2>
+<p>Somebody finds a box with 1,797 small pictures of handwritten digits.<a class="cite" href="#ref-1">[1]</a> The labels are lost. A person would sort them into ten heaps. How can a machine do this, if nobody has told it what a digit is? This section collects the ways to find heaps. The next one looks for a shorter description, and the last one draws a map.</p>
+
+<h3 id="density-and-clusters-how-crowded-is-it-here">How crowded is it here?</h3>
+<p>The first question to a cloud of points is where there are many. One could count them in boxes. But then the answer depends on where the boxes begin. It is better to put a small hill of sand on every point, and to add up all hills:</p>
+<div class="eq">\hat f(x) = \frac1{nh}\sum_{i=1}^nK\Big(\frac{x - x_i}h\Big).</div>
+<p>This is a <b>kernel density estimate</b>. <span class="m">K</span> is the shape of a hill, for example a normal density, and the <b>bandwidth</b> <span class="m">h</span> is its width. The shape hardly matters. The width decides everything. Narrow hills show every single point, and wide ones bury the landscape.</p>
+<div class="statement">
+  <p><b>Theorem (what smoothing costs).</b> Let the true density <span class="m">f</span> have a bounded and continuous second derivative. Let <span class="m">K</span> be a symmetric density with the variance 1, and <span class="nb"><span class="m">R = \int K^2</span>.</span> For <span class="m">h \to 0</span> and <span class="nb"><span class="m">nh \to \infty</span>,</span></p>
+  <div class="eq">\E\hat f(x) \approx f(x) + \frac{h^2}2f''(x),\qquad\Var\hat f(x) \approx \frac{R\,f(x)}{nh}.</div>
+  <p>So the squared error, added up over all <span class="nb"><span class="m">x</span>,</span> is about <span class="nb"><span class="m">\frac{h^4}4\int f''^2 + \frac R{nh}</span>.</span> It is the smallest for <span class="nb"><span class="m">h = \Big(\frac R{n\int f''^2}\Big)^{1/5}</span>,</span> and then it falls like <span class="nb"><span class="m">n^{-4/5}</span>.</span><a class="cite" href="#ref-2">[2]</a></p>
+</div>
+<p><b>Proof.</b> With <span class="nb"><span class="m">u = \frac{x - y}h</span>,</span> the mean is <span class="nb"><span class="m">\int K(u)\,f(x - hu)\,du</span>.</span> By Taylor, <span class="m">f(x - hu) = f(x) - huf'(x) + \frac{h^2u^2}2f''(x) + \dots</span> The second term vanishes by symmetry, and <span class="nb"><span class="m">\int u^2K = 1</span>.</span> The variance of a mean of <span class="m">n</span> independent terms is <span class="m">\frac1n</span> times that of one term. For one term it is <span class="m">\frac1h\int K(u)^2f(x - hu)\,du \approx \frac{R\,f(x)}h</span> minus the square of the mean, which is small in comparison. The error is the variance plus the square of the shift. The derivative of <span class="m">\frac{h^4}4A + \frac R{nh}</span> is 0 for <span class="nb"><span class="m">h^5 = \frac R{nA}</span>.</span><span class="end"></span></p>
+<p>For a normal density with the standard deviation <span class="m">\sigma</span> this gives <span class="nb"><span class="m">h = 1.06\,\sigma\,n^{-1/5}</span>,</span> a common rule. For a landscape with several hills it is too wide. Then let the data choose (Problem 10).</p>
+<p>In <span class="m">d</span> dimensions the error falls only like <span class="nb"><span class="m">n^{-4/(d+4)}</span>.</span> What 100 points can do on a line takes 251 in the plane, 4,000 in five dimensions, and 400,000 in ten. So with many features nobody can draw the landscape. The other methods of this section ask for less.</p>
+
+<figure class="fig" data-figure="dunes">
+  <div class="fig-controls"><label class="slider"><span>Width <span class="m">h</span></span> <input type="range" min="0" max="100" value="45"> <output></output></label><label class="slider"><span>Points</span> <input type="range" min="0" max="100" value="35"> <output></output></label><button type="button" class="button">New points</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Points on a line with a small hill on each of them, the sum of the hills, and the error for every width."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Points on a line, a hill on every one of them, and the sum (blue). The truth is pale. The second picture shows the squared error for every width (rose), and what the data alone say about it (green, Problem 10). The dashed line is the common rule <span class="nb"><span class="m">1.06\,\sigma n^{-1/5}</span>.</span> For this landscape with several hills it is too wide.</figcaption>
+</figure>
+
+<h3 id="density-and-clusters-every-point-to-its-centre">Every point to its centre</h3>
+<p>Now describe each point by a single name, the name of one of <span class="m">k</span> <b>centres</b> <span class="nb"><span class="m">c_1, \dots, c_k</span>.</span> What gets lost is the way from the point to its centre. So choose centres and names such that</p>
+<div class="eq">J = \sum_i\norm{x_i - c_{a(i)}}^2</div>
+<p>is as small as possible, where <span class="m">a(i)</span> is the name of the point <span class="nb"><span class="m">i</span>.</span> This is <b><span class="m">k</span>-means</b>. To find the best centres and the best names together is hard. (It is NP-hard, and we only quote this.<a class="cite" href="#ref-3">[3]</a>) But each half is easy, if the other one is known.</p>
+<div class="statement">
+  <p><b>Theorem (turn by turn).</b></p>
+  <ol>
+    <li>Let <span class="m">m</span> be the mean of the points <span class="nb"><span class="m">x_1, \dots, x_n</span>.</span> For every <span class="nb"><span class="m">c</span>,</span> <span class="nb"><span class="m">\sum\norm{x_i - c}^2 = \sum\norm{x_i - m}^2 + n\norm{m - c}^2</span>.</span> So the mean is the best centre.</li>
+    <li>Give every point to its nearest centre, then move every centre to the mean of its points, and repeat. <span class="m">J</span> never rises, and after finitely many rounds nothing changes any more.<a class="cite" href="#ref-4">[4]</a></li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Write <span class="nb"><span class="m">x_i - c = (x_i - m) + (m - c)</span>.</span> The mixed terms add up to 0, because <span class="nb"><span class="m">\sum(x_i - m) = 0</span>.</span> 2. The first step makes each term as small as it can be for these centres. The second makes each group as cheap as it can be, by 1. If something changes, <span class="m">J</span> falls (let a point stay if two centres are equally near, and a centre if it has lost all its points). So no division into groups can come back, and there are only finitely many.<span class="end"></span></p>
+<p>This is <b>Lloyd’s algorithm</b>. The trick behind it, <em>fix one half and solve the other</em>, will come back twice in this chapter. It is also the hard version of the EM algorithm for a mixture of bell curves, where every point belongs a little to all of them (<a href="../../uncertainty/bayesian-inference/">Bayesian inference</a>).</p>
+<p>It goes downhill, but perhaps only into a small valley. And it takes something for granted. The border between two centres is a straight line, right in the middle. So it finds round heaps of about the same size. It can’t find a ring or a long arm, and it notices the units of the features.</p>
+
+<figure class="fig" data-figure="centres">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Points"><button type="button" data-value="clumps">Heaps</button><button type="button" data-value="unequal">Large and small</button><button type="button" data-value="moons">Two arms</button></div><label class="slider"><span>Centres <span class="m">k</span></span> <input type="range" min="2" max="6" value="4"> <output></output></label><button type="button" class="button">Next step</button><button type="button" class="button">To the end</button><button type="button" class="button">New start</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Points in the plane, coloured by their nearest centre, and the centres moving."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> Lloyd’s algorithm. One step gives the points to their nearest centres, the next one moves the centres (large, drag them) to the means. The ground shows to which centre a place belongs. Try several starts, and then the two arms.</figcaption>
+</figure>
+
+<p>With ten centres it can sort the box of digits. A centre is a mean of pictures, so it is a picture itself. In the best of 30 runs every digit gets a heap of its own, and 79% of the pictures are in the right one. The zeros, fours and sixes are nearly perfect. One heap holds 99 ones and 100 eights. Nobody has shown the machine a single label.</p>
+
+<figure class="fig" data-figure="tenmeans">
+  <div class="fig-controls"><label class="slider"><span>Centres <span class="m">k</span></span> <input type="range" min="2" max="20" value="10"> <output></output></label><button type="button" class="button">One round</button><button type="button" class="button">To the end</button><button type="button" class="button">New start</button><button type="button" class="button" aria-pressed="false">Show the labels</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The centres of k-means for handwritten digits, drawn as small pictures."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> <span class="m">k</span>-means for 500 handwritten digits. Each picture is a centre, the mean of its heap, with the number of its members below. The labels only come at the end, to see what has been found. The coloured bar then shows which share of a heap is its most frequent digit.</figcaption>
+</figure>
+
+<p>Whoever has the centres and the names can restore the points roughly. So <span class="m">k</span>-means is also a way to compress. This is called <b>vector quantisation</b>, and the list of the centres is the codebook. It is used to store pictures, to search among a billion vectors, and as a layer in networks (<a href="../../modelling/generative-models/">Generative models</a>).</p>
+
+<figure class="fig" data-figure="palette">
+  <div class="fig-controls"><label class="slider"><span>Colours <span class="m">k</span></span> <input type="range" min="0" max="100" value="45"> <output></output></label><button type="button" class="button">Another evening</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A painted landscape in all its colours, and with a few colours that k-means has chosen."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> A landscape with thousands of colours, and the same one with only <span class="nb"><span class="m">k</span>.</span> The colours are the centres of <span class="m">k</span>-means in the space of red, green and blue. The strip shows them, each as wide as its share.</figcaption>
+</figure>
+
+<h3 id="density-and-clusters-a-good-start">A good start</h3>
+<p>Lloyd’s algorithm stops in the nearest valley, so much depends on the start. If two centres begin in the same heap, one of them often stays there, and two other heaps have to share a centre. A better start is <b><span class="m">k</span>-means++</b>. Take a random point as the first centre. Then choose each new centre among the points, with a probability that is proportional to <span class="nb"><span class="m">D(x)^2</span>,</span> the squared distance from <span class="m">x</span> to the nearest centre that exists already. Far away points are likely, and so every heap gets its centre.</p>
+<div class="statement">
+  <p><b>Theorem (one point from the right heap).</b> Let <span class="m">A</span> be a group of points, and <span class="m">J_*(A)</span> its cost with the best centre, its mean.</p>
+  <ol>
+    <li>If one takes a random point of <span class="m">A</span> as the centre, all points alike, the cost of <span class="m">A</span> is <span class="m">2J_*(A)</span> on average.</li>
+    <li>If there are some centres already, and one adds a point of <span class="m">A</span> that is chosen with a probability proportional to <span class="nb"><span class="m">D(x)^2</span>,</span> the cost of <span class="m">A</span> is at most <span class="m">8J_*(A)</span> on average.</li>
+  </ol>
+</div>
+<details><summary>Proof</summary>
+<p>1. With the centre <span class="nb"><span class="m">a</span>,</span> the cost is <span class="m">J_*(A) + |A|\,\norm{a - m}^2</span> by the last theorem. The average of <span class="m">|A|\,\norm{a - m}^2</span> over all <span class="m">a</span> in <span class="m">A</span> is <span class="m">J_*(A)</span> again.</p>
+<p>2. If <span class="m">a</span> is chosen, a point <span class="m">x</span> costs <span class="nb"><span class="m">\min(D(x)^2, \norm{x - a}^2)</span>.</span> So the average cost is</p>
+<div class="eq">\sum_{a \in A}\frac{D(a)^2}{\sum_{x \in A}D(x)^2}\sum_{x \in A}\min\big(D(x)^2, \norm{x - a}^2\big).</div>
+<p>For every <span class="nb"><span class="m">x</span>,</span> <span class="nb"><span class="m">D(a) \le D(x) + \norm{x - a}</span>,</span> and so <span class="nb"><span class="m">D(a)^2 \le 2D(x)^2 + 2\norm{x - a}^2</span>.</span> Average this over <span class="m">x</span> in <span class="nb"><span class="m">A</span>:</span> <span class="nb"><span class="m">D(a)^2 \le \frac2{|A|}\sum_xD(x)^2 + \frac2{|A|}\sum_x\norm{x - a}^2</span>.</span> Put it in. In the first part the sum of the <span class="m">D(x)^2</span> cancels, and we keep <span class="m">\norm{x - a}^2</span> from the minimum. In the second part we keep <span class="m">D(x)^2</span> from the minimum, and it cancels as well. Both parts are at most <span class="nb"><span class="m">\frac2{|A|}\sum_{a, x}\norm{x - a}^2</span>,</span> and by 1. this is <span class="nb"><span class="m">4J_*(A)</span>.</span><span class="end"></span></p>
+</details>
+<p>From this one can conclude that <span class="m">k</span>-means++ costs at most <span class="m">8(\ln k + 2)</span> times as much as the best solution, on average, and before a single round of Lloyd’s algorithm (Problem 17).<a class="cite" href="#ref-5">[5]</a> For the plain random start there is no such bound.</p>
+<p>In practice one goes further. Here is an experiment with 25 round heaps in a square, six standard deviations apart. A random start typically ended at twice the best cost, and <span class="m">k</span>-means++ at 1.6 times. If one draws five candidates for every new centre and keeps the best of them, 60% of all runs found the best solution. This is what common programs do. And one starts several times.</p>
+
+<figure class="fig" data-figure="sowing">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="How to choose"><button type="button" data-value="far">Far away is likely</button><button type="button" data-value="any">All alike</button></div><button type="button" class="button">Next centre</button><button type="button" class="button">Again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Points in heaps, where the size of a point shows how likely it becomes the next centre."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> A start for nine heaps. The size of each point shows how likely it is to become the next centre. The second picture shows the final cost, after Lloyd’s algorithm, for 300 starts of each kind, in units of the best one: with <span class="m">D(x)^2</span> (blue) and with all points alike (rose).</figcaption>
+</figure>
+
+<h3 id="density-and-clusters-a-family-tree">A family tree</h3>
+<p>How many heaps are there? One needn’t decide at once. Begin with every point as a group of its own. Merge the two nearest groups, again and again, until only one is left. The history of the mergers is a tree, a <b>dendrogram</b>. Cut it at any height, and you have groups.</p>
+<p>What is the distance of two groups? <b>Single linkage</b> takes the distance of their nearest points, <b>complete linkage</b> that of the farthest ones, and <b>average linkage</b> the mean over all pairs. <b>Ward’s method</b> asks by how much <span class="m">J</span> would rise.</p>
+<div class="statement">
+  <p><b>Theorem (two kinds of trees).</b></p>
+  <ol>
+    <li>Cut the tree of single linkage at the height <span class="nb"><span class="m">h</span>.</span> The groups are the connected parts of the network in which two points are joined if their distance is at most <span class="nb"><span class="m">h</span>.</span></li>
+    <li>If two groups <span class="m">A</span> and <span class="m">B</span> with the means <span class="m">m_A</span> and <span class="m">m_B</span> are merged, <span class="m">J</span> rises by <span class="nb"><span class="m">\frac{|A||B|}{|A| + |B|}\norm{m_A - m_B}^2</span>.</span></li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. All mergers up to <span class="m">h</span> join groups along an edge of the network, so a group never leaves a connected part. And if one part held two groups, some edge would lead from one to the other. Their distance would be at most <span class="nb"><span class="m">h</span>,</span> and they would have been merged. 2. Let <span class="m">m</span> be the common mean. By the theorem on <span class="m">k</span>-means, <span class="m">J</span> rises by <span class="nb"><span class="m">|A|\,\norm{m_A - m}^2 + |B|\,\norm{m_B - m}^2</span>.</span> Now <span class="nb"><span class="m">m_A - m = \frac{|B|}{|A| + |B|}(m_A - m_B)</span>,</span> and the same with <span class="m">A</span> and <span class="m">B</span> exchanged.<span class="end"></span></p>
+<p>So single linkage can follow a ring or an arm. But a thin chain of a few points is enough to join two big heaps. For the digits this is fatal. If one asks single linkage for ten groups, 1,788 of the 1,797 pictures end up in one of them. Ward’s method likes round groups of similar size, as <span class="m">k</span>-means does. It puts 84% of the digits into the right heap, and it needs no random start.</p>
+
+<figure class="fig" data-figure="dendro">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Linkage"><button type="button" data-value="single">Single</button><button type="button" data-value="complete">Complete</button><button type="button" data-value="average">Average</button><button type="button" data-value="ward">Ward</button></div><label class="slider"><span>Groups</span> <input type="range" min="1" max="8" value="3"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Points in the plane and the tree of their mergers, cut at a certain height."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Drag the points. The tree shows at which distance groups are merged, and the dashed line cuts it. Make a chain between two heaps, and compare single with complete linkage.</figcaption>
+</figure>
+
+<h3 id="density-and-clusters-follow-the-crowd">Follow the crowd</h3>
+<p>To cure single linkage of its chains, don’t trust points in thin places. Choose a radius <span class="m">\varepsilon</span> and a number <span class="nb"><span class="m">m</span>.</span> A point is a <b>core point</b> if at least <span class="m">m</span> points, itself included, lie within the distance <span class="nb"><span class="m">\varepsilon</span>.</span> Join two core points if their distance is at most <span class="nb"><span class="m">\varepsilon</span>.</span> The connected parts are the clusters. Points that aren’t core points, but have one within <span class="nb"><span class="m">\varepsilon</span>,</span> are its <b>border</b>. All others are <b>noise</b>. This is <b>DBSCAN</b>.<a class="cite" href="#ref-6">[6]</a></p>
+<div class="statement">
+  <p><b>Theorem (islands).</b> The division of the core points into clusters doesn’t depend on the order in which one visits them. Let <span class="m">\hat f</span> be the kernel density estimate in which each hill is a disc with the radius <span class="nb"><span class="m">\varepsilon</span>.</span> Then the core points are the points with <span class="nb"><span class="m">\hat f(x_i) \ge \frac m{nV}</span>,</span> where <span class="m">V</span> is the volume of the disc.</p>
+</div>
+<p><b>Proof.</b> “Joined by a chain of steps between core points” is an equivalence relation, and its classes are the connected parts. No order appears in it. For the second claim, <span class="m">\hat f(x) = \frac1{nV}</span> times the number of points within <span class="m">\varepsilon</span> of <span class="nb"><span class="m">x</span>.</span><span class="end"></span></p>
+<p>So a cluster is an island that remains if the sea rises to a certain density. Its shape can be anything, and nobody has to say how many there are. DBSCAN is also willing to say that a point belongs nowhere. The price is that <span class="m">\varepsilon</span> has to fit. If one crowd is dense and another one thin, no single <span class="m">\varepsilon</span> is right for both. One can look at all values of <span class="m">\varepsilon</span> at once, as a tree (Problem 11).<a class="cite" href="#ref-7">[7]</a> And in many dimensions all distances become similar (<a href="../supervised-learning/">Supervised learning</a>), so that nearly everything is a core point or nothing is.</p>
+
+<figure class="fig" data-figure="crowds">
+  <div class="fig-controls"><label class="slider"><span>Radius <span class="m">\varepsilon</span></span> <input type="range" min="0" max="100" value="38"> <output></output></label><label class="slider"><span>Number <span class="m">m</span></span> <input type="range" min="1" max="15" value="5"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Points in a ring, two arms and some noise, with the clusters that DBSCAN finds."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> DBSCAN. Core points are full, border points are open, and noise is grey. Drag the disc over the points. It is full if it holds at least <span class="m">m</span> of them. The printed ground shows all places where this is so, the islands of the theorem. With a small radius everything is noise, and with a large one everything is one crowd.</figcaption>
+</figure>
+
+<h3 id="density-and-clusters-cut-where-it-is-thin">Cut where it is thin</h3>
+<p>Now take only the network. Let <span class="m">w_{ij} = w_{ji} \ge 0</span> say how similar the points <span class="m">i</span> and <span class="m">j</span> are, for example <span class="nb"><span class="m">e^{-\norm{x_i - x_j}^2/2\sigma^2}</span>,</span> or 1 for near neighbours and 0 for all others. Let <span class="nb"><span class="m">d_i = \sum_jw_{ij}</span>,</span> let <span class="m">D</span> be the diagonal matrix with these numbers, and let <span class="m">L = D - W</span> be the <b>Laplacian</b>. Then</p>
+<div class="eq">y\T Ly = \sum_{i &lt; j}w_{ij}(y_i - y_j)^2,</div>
+<p>as one sees by expanding the right side. A good division into two groups <span class="m">A</span> and <span class="m">B</span> cuts few and weak connections. But the cheapest cut often separates a single point from the rest. So one divides by the size of each group. With <span class="m">\operatorname{cut}(A, B) = \sum_{i \in A, j \in B}w_{ij}</span> and <span class="nb"><span class="m">\operatorname{vol}(A) = \sum_{i \in A}d_i</span>,</span> the <b>normalised cut</b> is</p>
+<div class="eq">\operatorname{Ncut}(A, B) = \frac{\operatorname{cut}(A, B)}{\operatorname{vol}(A)} + \frac{\operatorname{cut}(A, B)}{\operatorname{vol}(B)}.</div>
+<p>It has a meaning. Let a walker go from point to point, and choose each step with a probability proportional to <span class="nb"><span class="m">w_{ij}</span>.</span> In the long run the walker is at <span class="m">i</span> with a probability proportional to <span class="nb"><span class="m">d_i</span>.</span> So <span class="m">\operatorname{Ncut}</span> is the chance to leave <span class="m">A</span> in the next step if one is in <span class="nb"><span class="m">A</span>,</span> plus the chance to leave <span class="m">B</span> if one is in <span class="nb"><span class="m">B</span>.</span> A good group is a place that is hard to leave.</p>
+<div class="statement">
+  <p><b>Theorem (a cut is nearly an eigenvector).</b></p>
+  <ol>
+    <li>The number of independent solutions of <span class="m">Ly = 0</span> is the number of connected parts of the network.</li>
+    <li>Put <span class="m">y_i = \frac1{\operatorname{vol}(A)}</span> on <span class="m">A</span> and <span class="m">y_i = -\frac1{\operatorname{vol}(B)}</span> on <span class="nb"><span class="m">B</span>.</span> Then <span class="m">\sum_id_iy_i = 0</span> and <span class="nb"><span class="m">\operatorname{Ncut}(A, B) = \dfrac{y\T Ly}{y\T Dy}</span>.</span></li>
+    <li>Among <em>all</em> vectors <span class="m">y \ne 0</span> with <span class="nb"><span class="m">\sum_id_iy_i = 0</span>,</span> the smallest value of this quotient is the second smallest eigenvalue <span class="m">\lambda_2</span> of <span class="nb"><span class="m">Ly = \lambda Dy</span>.</span> So no normalised cut is below <span class="nb"><span class="m">\lambda_2</span>.</span><a class="cite" href="#ref-8">[8]</a></li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. If <span class="nb"><span class="m">Ly = 0</span>,</span> then <span class="nb"><span class="m">y\T Ly = 0</span>,</span> so <span class="m">y</span> is equal at both ends of every connection, and constant on every connected part. 2. The first claim is clear. Only pairs across the cut count in <span class="nb"><span class="m">y\T Ly</span>,</span> so with <span class="m">s = \frac1{\operatorname{vol}(A)} + \frac1{\operatorname{vol}(B)}</span> it is <span class="nb"><span class="m">\operatorname{cut}(A, B)\,s^2</span>.</span> And <span class="nb"><span class="m">y\T Dy = \frac{\operatorname{vol}(A)}{\operatorname{vol}(A)^2} + \frac{\operatorname{vol}(B)}{\operatorname{vol}(B)^2} = s</span>.</span> 3. Put <span class="nb"><span class="m">z = D^{1/2}y</span>.</span> The quotient becomes the Rayleigh quotient of the symmetric matrix <span class="nb"><span class="m">D^{-1/2}LD^{-1/2}</span>.</span> Its smallest eigenvalue is 0, with the eigenvector <span class="nb"><span class="m">D^{1/2}\mathbf 1</span>,</span> and the condition says that <span class="m">z</span> is orthogonal to it.<span class="end"></span></p>
+<p>To find the best cut is NP-hard, which we only quote. But the best <span class="m">y</span> is an eigenvector, and this is easy. So compute the eigenvectors that belong to the <span class="m">k</span> smallest eigenvalues, and write them side by side. Now each point is a row of <span class="m">k</span> numbers. In these coordinates arms and rings have become heaps, and <span class="m">k</span>-means can find them. This is <b>spectral clustering</b>.<a class="cite" href="#ref-9">[9]</a> How much worse than the best cut can it be? Problem 19 proves a bound. For two groups it is enough to look at the signs of the second eigenvector:</p>
+<pre class="code"><code>import numpy as np
+
+rng, n = np.random.default_rng(0), 200
+t, arm = np.pi * rng.random(n), np.arange(n) % 2
+x = np.where(arm, 1 - np.cos(t), np.cos(t)) + 0.08 * rng.normal(size=n)
+y = np.where(arm, 0.4 - np.sin(t), np.sin(t)) + 0.08 * rng.normal(size=n)
+
+W = np.exp(-((x - x[:, None])**2 + (y - y[:, None])**2) / (2 * 0.15**2))
+d = W.sum(1)
+values, vectors = np.linalg.eigh(np.eye(n) - W / np.sqrt(d * d[:, None]))
+side = vectors[:, 1] / np.sqrt(d) > 0
+float(max((side == arm).mean(), (side != arm).mean()))      # 1.0</code></pre>
+<p>For the digits, with ten neighbours for each picture, spectral clustering puts 81% into the right heap.</p>
+
+<figure class="fig" data-figure="thin">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Method"><button type="button" data-value="means"><span class="m">k</span>-means</button><button type="button" data-value="spectral">Spectral</button></div><label class="slider"><span>Reach <span class="m">\sigma</span></span> <input type="range" min="0" max="100" value="30"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two arms of points with their connections, coloured by the group, and the second eigenvector."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> Two arms. The lines are the connections of the network, the stronger the nearer. The second picture shows the second eigenvector, one dot for each point. If the reach <span class="m">\sigma</span> is small, its values fall into two groups, and the arms are separated. If it is large, everything is connected with everything, and the cut goes straight through the middle.</figcaption>
+</figure>
+<h2 id="components">Components</h2>
+<p>A picture of a digit consists of 64 numbers. Nobody needs so many to describe it. Pixels that are neighbours go together, and three of them are always empty. This section looks for a shorter description, a few numbers for each picture from which it can be restored.</p>
+
+<h3 id="components-the-longest-shadow">The longest shadow</h3>
+<p>Take off the mean, and let the data throw a shadow on a few directions. Which directions are the best? One could ask for the longest shadow, the one with the largest variance. Or one could ask that little gets lost between a point and its shadow. Luckily this is the same question.</p>
+<div class="statement">
+  <p><b>Theorem (one answer to three questions).</b> Let <span class="m">x</span> have the mean 0 and the covariance <span class="m">C</span> with the eigenvalues <span class="m">\lambda_1 \ge \dots \ge \lambda_d</span> and the eigenvectors <span class="nb"><span class="m">u_1, \dots, u_d</span>.</span> Let <span class="m">V</span> have <span class="m">k</span> orthonormal columns.</p>
+  <ol>
+    <li>The variance of the shadow <span class="m">V\T x</span> is <span class="nb"><span class="m">\tr(V\T CV) \le \lambda_1 + \dots + \lambda_k</span>.</span></li>
+    <li>The mean squared distance from <span class="m">x</span> to its shadow <span class="m">VV\T x</span> is <span class="nb"><span class="m">\tr C - \tr(V\T CV) \ge \lambda_{k+1} + \dots + \lambda_d</span>.</span></li>
+    <li>For <span class="m">V = (u_1, \dots, u_k)</span> both are equalities. If <span class="m">C</span> is the covariance of the <span class="m">n</span> rows of a centred table <span class="nb"><span class="m">X</span>,</span> the <span class="m">u_j</span> are the right singular vectors of <span class="nb"><span class="m">X</span>,</span> and <span class="nb"><span class="m">\lambda_j = \frac{s_j^2}n</span>.</span></li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. <span class="m">\tr(V\T CV) = \sum_j\lambda_jp_j</span> with <span class="nb"><span class="m">p_j = \norm{V\T u_j}^2</span>.</span> Each <span class="m">p_j</span> is the squared length of the shadow of a unit vector, so it lies between 0 and 1. Their sum is <span class="nb"><span class="m">\tr(V\T V) = k</span>.</span> Such a sum is the largest if the first <span class="m">k</span> of the <span class="m">p_j</span> are 1. 2. By Pythagoras, <span class="nb"><span class="m">\norm x^2 = \norm{VV\T x}^2 + \norm{x - VV\T x}^2</span>.</span> Take the mean. 3. For these directions <span class="nb"><span class="m">p_1 = \dots = p_k = 1</span>.</span> And with <span class="nb"><span class="m">X = \sum_js_jq_ju_j\T</span>,</span> <span class="nb"><span class="m">\frac1nX\T X = \sum_j\frac{s_j^2}nu_ju_j\T</span>.</span><span class="end"></span></p>
+<p>This is <b>principal component analysis</b> (PCA). The numbers <span class="m">u_j\T x</span> are the components of <span class="nb"><span class="m">x</span>.</span><a class="cite" href="#ref-10">[10]</a> For the box of digits, the first two hold 28.5% of the variance. With 21 components one has 90%, and with 29 of them 95%. The eigenvectors are pictures themselves, and every digit is the mean picture plus some of each.</p>
+
+<figure class="fig" data-figure="spindle">
+  <div class="fig-controls"><label class="slider"><span>Correlation</span> <input type="range" min="0" max="95" value="75"> <output></output></label><button type="button" class="button">Best direction</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A cloud of points and its shadow on a line that can be turned."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Turn the line. The amber dots are the shadows of the points, and the thin lines are what gets lost. The second picture shows both for every angle: the variance of the shadow (amber), and the mean squared loss (rose). Their sum is always the same.</figcaption>
+</figure>
+
+<figure class="fig" data-figure="strokes">
+  <div class="fig-controls"><label class="slider"><span>Components <span class="m">k</span></span> <input type="range" min="0" max="64" value="8"> <output></output></label><button type="button" class="button">Another digit</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A handwritten digit, its reconstruction from a few components, and the first components as pictures."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> A digit (left) and what remains of it with <span class="m">k</span> components (next to it). Below are the first components as pictures, blue where they add ink and rose where they take it away, and how much of each this digit needs. The curve shows the share of the variance of all 500 pictures.</figcaption>
+</figure>
+
+<p>Four warnings. PCA notices the units, like everything that measures lengths. A direction with much variance needn’t be an important one, and the difference between two groups can hide in the last component (Problem 12). Pure noise has components, too, and a true direction only shows if it is strong enough (Problem 20). And if things change slowly in time, the components are always the same waves, whatever the data are (Problem 13).</p>
+
+<h3 id="components-make-it-round">Make it round</h3>
+<p>In its components, a cloud is no longer tilted, but still long and thin. Divide each component by its standard deviation, and it becomes round. This is called <b>whitening</b>: afterwards all features have the variance 1, and no two of them are correlated.</p>
+<div class="statement">
+  <p><b>Theorem (all ways to whiten).</b> Let <span class="m">C</span> be invertible. <span class="m">Wx</span> has the covariance <span class="m">I</span> exactly for <span class="m">W = QC^{-1/2}</span> with an orthogonal matrix <span class="nb"><span class="m">Q</span>.</span> Among all of these, <span class="m">W = C^{-1/2}</span> changes the data the least: it has the smallest <span class="nb"><span class="m">\E\norm{Wx - x}^2</span>.</span><a class="cite" href="#ref-11">[11]</a></p>
+</div>
+<p><b>Proof.</b> <span class="m">WCW\T = I</span> says that <span class="m">Q = WC^{1/2}</span> is orthogonal. And <span class="nb"><span class="m">\E\norm{Wx - x}^2 = \tr(WCW\T) - 2\tr(WC) + \tr C = d + \tr C - 2\tr(QC^{1/2})</span>.</span> In the basis of the eigenvectors of <span class="m">C</span> the last trace is <span class="nb"><span class="m">\sum_j\sqrt{\lambda_j}\,Q_{jj}</span>.</span> The entries of an orthogonal matrix are at most 1, so it is the largest for <span class="nb"><span class="m">Q = I</span>.</span><span class="end"></span></p>
+<p>So whitened data can still be turned in any way, and they stay white. This freedom will be useful in a moment. A warning: directions with a tiny <span class="m">\lambda_j</span> are mostly noise, and whitening makes them as loud as all others. So one adds a small number to every <span class="nb"><span class="m">\lambda_j</span>,</span> or drops the last components.</p>
+
+<h3 id="components-two-voices-two-microphones">Two voices, two microphones</h3>
+<p>Two people speak at the same time. Two microphones record them, and each hears a mixture of its own. So <span class="nb"><span class="m">x = As</span>,</span> where <span class="m">s</span> are the two voices and <span class="m">A</span> is the way they are mixed. One knows neither <span class="m">A</span> nor <span class="nb"><span class="m">s</span>.</span> Can one get the voices back?</p>
+<p>Whitening brings us half of the way. Give each voice the variance 1. Then the whitened recording is <span class="m">z = Qs</span> with an orthogonal matrix <span class="nb"><span class="m">Q</span>.</span> Only a rotation is missing, but no covariance can show it, since a round cloud looks the same from everywhere. What else do we know? The voices are independent. And a mixture of independent things is closer to a bell curve than the things themselves. That is the lesson of the central limit theorem. So turn the cloud until its shadows look as little like bell curves as possible.</p>
+<p>A simple measure for this is the <b>kurtosis</b> <span class="nb"><span class="m">\kappa(y) = \E y^4 - 3</span>,</span> for <span class="m">y</span> with the mean 0 and the variance 1. It is 0 for a bell curve, positive for spiky variables that are mostly quiet, as voices are, and negative for flat ones.</p>
+<div class="statement">
+  <p><b>Theorem (as far from a bell as possible).</b> Let <span class="m">z = Qs</span> with orthogonal <span class="nb"><span class="m">Q</span>,</span> where the components of <span class="m">s</span> are independent, with the mean 0, the variance 1 and the kurtoses <span class="nb"><span class="m">\kappa_1, \dots, \kappa_d</span>.</span> For a unit vector <span class="m">w</span> let <span class="nb"><span class="m">q = Q\T w</span>.</span></p>
+  <ol>
+    <li><span class="nb"><span class="m">\kappa(w\T z) = \sum_iq_i^4\kappa_i</span>.</span> So <span class="nb"><span class="m">|\kappa(w\T z)| \le \max_i|\kappa_i|</span>.</span> If one of the <span class="m">|\kappa_i|</span> is larger than all others, there is equality only for <span class="nb"><span class="m">w\T z = \pm s_i</span>.</span></li>
+    <li>The step <span class="m">w \to \E[z\,(w\T z)^3] - 3w</span> turns the coordinates <span class="m">q_i</span> into <span class="nb"><span class="m">\kappa_iq_i^3</span>.</span></li>
+  </ol>
+</div>
+<p><b>Proof.</b> <span class="m">w\T z = q\T s = \sum q_is_i</span> with <span class="nb"><span class="m">\sum q_i^2 = 1</span>.</span> 1. In the fourth power only the terms with <span class="m">s_i^4</span> and <span class="m">s_i^2s_j^2</span> survive the mean: <span class="nb"><span class="m">\E(q\T s)^4 = \sum_iq_i^4(\kappa_i + 3) + 3\sum_{i \ne j}q_i^2q_j^2</span>.</span> The second sum is <span class="nb"><span class="m">3\big(1 - \sum_iq_i^4\big)</span>,</span> and the claim follows. Then <span class="nb"><span class="m">\sum q_i^4|\kappa_i| \le \max|\kappa_i|\sum q_i^4 \le \max|\kappa_i|</span>,</span> and <span class="m">\sum q_i^4 = 1</span> only if a single <span class="m">q_i</span> is not 0. 2. In the coordinates of <span class="nb"><span class="m">s</span>,</span> the vector <span class="m">\E[s\,(q\T s)^3]</span> has the entries <span class="nb"><span class="m">q_i^3(\kappa_i + 3) + 3q_i\sum_{j \ne i}q_j^2 = \kappa_iq_i^3 + 3q_i</span>.</span><span class="end"></span></p>
+<p>This is <b>independent component analysis</b> (ICA). The step in 2., with <span class="m">w</span> scaled back to the length 1, is the FastICA algorithm.<a class="cite" href="#ref-12">[12]</a> The ratio of two coordinates is cubed every time, up to a factor. So a small lead becomes a huge one, and a handful of steps is enough. For the next voice, one looks among the directions that are orthogonal to the first.</p>
+<pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)          # a spiky and a flat voice, two microphones
+s = np.stack([rng.laplace(size=5000), rng.uniform(-1, 1, 5000)])
+x = rng.normal(size=(2, 2)) @ s
+
+values, U = np.linalg.eigh(np.cov(x))
+z = (U / np.sqrt(values)).T @ (x - x.mean(1, keepdims=True))       # white
+w = np.array([1.0, 0.0])
+for _ in range(8):
+    w = (z * (w @ z)**3).mean(1) - 3 * w
+    w /= np.linalg.norm(w)
+found = np.stack([w @ z, w[0] * z[1] - w[1] * z[0]])
+same = np.abs(np.corrcoef(found, s)[:2, 2:])
+same.round(2).tolist()      # [[1.0, 0.03], [0.01, 1.0]]</code></pre>
+<p>Two things can’t be done. If two of the sources are bell curves, their cloud is round, and nobody can find the right rotation. And the order, the sign and the loudness of the sources remain unknown. ICA is used, for example, to take the blinks of the eyes out of recordings of the brain. As a goal for learning, “find independent parts” lives on in many later methods.</p>
+
+<figure class="fig" data-figure="rounder">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Sources"><button type="button" data-value="spiky">Spiky</button><button type="button" data-value="flat">Flat</button><button type="button" data-value="bell">Bell curves</button></div><div class="seg" role="radiogroup" aria-label="Stage"><button type="button" data-value="mixed">Mixed</button><button type="button" data-value="white">Whitened</button></div><label class="slider"><span>Turn</span> <input type="range" min="0" max="90" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A cloud of two mixed sources, whitened and turned, and the kurtosis of its shadow for every angle."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> Two independent sources, mixed. Whitening makes the cloud round, up to a rotation. Now turn it until the shadows on the two axes are as spiky, or as flat, as possible. The second picture shows the kurtosis of both shadows for every angle. For bell curves there is nothing to see. The cloud has no corners.</figcaption>
+</figure>
+
+<figure class="fig" data-figure="voices">
+  <div class="fig-controls"><label class="slider"><span>Turn</span> <input type="range" min="0" max="180" value="70"> <output></output></label><button type="button" class="button">Find the voices</button><button type="button" class="button">Listen to the first</button><button type="button" class="button">Listen to the second</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two recordings of the same tune and drum, and the two signals after a rotation."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> A tune and a drum, recorded by two microphones (above, grey). Below are the two signals that one gets from the whitened recordings after a rotation. Turn the slider and listen, or let FastICA do it. At the right angle, one signal is the tune and the other one the drum.</figcaption>
+</figure>
+
+<h3 id="components-only-add">Only add</h3>
+<p>PCA adds and subtracts. A digit is the mean plus three times this picture minus twice that one, and nobody can see any parts in it. What if one may only add? <b>Nonnegative matrix factorisation</b> (NMF) looks for <span class="nb"><span class="m">X \approx WH</span>,</span> where no number in <span class="m">W</span> and <span class="m">H</span> is negative. The rows of <span class="m">H</span> are the parts, and the rows of <span class="m">W</span> say how much of each part goes into a picture.<a class="cite" href="#ref-13">[13]</a> Since nothing can be taken away again, the parts must really be parts, here pieces of strokes. If the rows of <span class="m">X</span> are texts and the columns words, the parts are topics.</p>
+<p>To find the best factors is hard in general. But again one can fix one half and improve the other. There is a pretty rule that needs no step size, and never leaves the positive numbers:</p>
+<div class="eq">H_{aj} \leftarrow H_{aj}\,\frac{(W\T X)_{aj}}{(W\T WH)_{aj}},\qquad W_{ia} \leftarrow W_{ia}\,\frac{(XH\T)_{ia}}{(WHH\T)_{ia}}.</div>
+<div class="statement">
+  <p><b>Theorem (never uphill).</b> With these rules, <span class="m">\norm{X - WH}_F^2</span> never rises.</p>
+</div>
+<details><summary>Proof</summary>
+<p>By symmetry it is enough to look at <span class="nb"><span class="m">H</span>,</span> and there each column stands for itself. So let <span class="m">x</span> be a column of <span class="m">X</span> and <span class="m">h' &gt; 0</span> the present column of <span class="nb"><span class="m">H</span>.</span> With <span class="m">P = W\T W</span> and <span class="nb"><span class="m">q = W\T x</span>,</span> the error is <span class="nb"><span class="m">F(h) = \frac12h\T Ph - q\T h</span>,</span> up to a constant. Compare it with a simpler function that touches it at <span class="nb"><span class="m">h'</span>:</span></p>
+<div class="eq">G(h) = F(h') + \nabla F(h')\T(h - h') + \tfrac12(h - h')\T K(h - h'),\qquad K = \diag\Big(\frac{(Ph')_a}{h'_a}\Big).</div>
+<p><span class="m">F</span> has the same form with <span class="m">P</span> in place of <span class="nb"><span class="m">K</span>.</span> For any vector with the entries <span class="m">h'_a\nu_a</span> we have, because no <span class="m">P_{ab}</span> is negative,</p>
+<div class="eq">\sum_{a,b}(h'_a\nu_a)(K - P)_{ab}(h'_b\nu_b) = \sum_{a,b}P_{ab}h'_ah'_b(\nu_a^2 - \nu_a\nu_b) = \tfrac12\sum_{a,b}P_{ab}h'_ah'_b(\nu_a - \nu_b)^2 \ge 0.</div>
+<p>So <span class="m">G \ge F</span> everywhere, with equality at <span class="nb"><span class="m">h'</span>.</span> The lowest point of <span class="m">G</span> is <span class="nb"><span class="m">h = h' - K^{-1}(Ph' - q)</span>.</span> Its entries are <span class="nb"><span class="m">h'_a - \frac{h'_a}{(Ph')_a}\big((Ph')_a - q_a\big) = h'_a\frac{q_a}{(Ph')_a}</span>,</span> and this is the rule. There <span class="nb"><span class="m">F(h) \le G(h) \le G(h') = F(h')</span>.</span><span class="end"></span></p>
+</details>
+<p>With 16 parts, NMF misses the digits by a mean squared error of 259, and PCA with 16 components only by 181. So NMF is less exact. One pays for parts that can be looked at. And the answer isn’t unique. Another start can give other parts that are as good.</p>
+
+<figure class="fig" data-figure="parts">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Method"><button type="button" data-value="nmf">Only add</button><button type="button" data-value="pca">Add and subtract</button></div><label class="slider"><span>Parts</span> <input type="range" min="2" max="20" value="12"> <output></output></label><button type="button" class="button">Another digit</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The parts that nonnegative matrix factorisation finds in handwritten digits, and one digit put together from them."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> Parts of 500 handwritten digits. With NMF, a digit is a sum of pieces of strokes, and more than a third of the weights are nearly 0. With PCA, nearly every part is used, blue where it adds ink and rose where it takes it away. Below is one digit, with the parts it needs the most.</figcaption>
+</figure>
+<h2 id="recommending-and-ranking">Recommending and ranking</h2>
+<p>Now the data are a table with holes. The rows are people, the columns are films, and most of the cells are empty. Which film should one show to whom?</p>
+
+<h3 id="recommending-and-ranking-fill-the-table">Fill the table</h3>
+<p>In 2006 the company Netflix published 100,480,507 ratings, which 480,189 customers had given to 17,770 films. So only 1.2% of the table was filled. A million dollars were promised to whoever could guess hidden ratings 10% better than the company’s own program. This program was off by 0.9525 stars, as a root mean square. It took three years until a team reached 0.8567.<a class="cite" href="#ref-14">[14]</a></p>
+<p>The idea that carried furthest was simple. Describe every person by a few numbers, and every film by as many. The first number may say how much somebody likes explosions, and how much a film has of them. But nobody has to find names for these numbers. The rating of the film <span class="m">j</span> by the person <span class="m">i</span> is then about <span class="nb"><span class="m">u_i\T v_j</span>,</span> and the whole table is a product <span class="m">UV\T</span> of low rank. One finds the numbers from the known cells <span class="nb"><span class="m">\Omega</span>:</span></p>
+<div class="eq">\min_{U,V}\ \tfrac12\sum_{(i,j) \in \Omega}(r_{ij} - u_i\T v_j)^2 + \tfrac\lambda2\big(\norm U_F^2 + \norm V_F^2\big).</div>
+<p>This is <b>collaborative filtering</b>: what one learns from all the others helps to advise you. (First one takes off the mean of every person and every film, for some people are strict, and some films are liked by all.) To find both factors is not a convex problem. But fix the films, and each person is a small ridge regression on the films that they have rated. Then fix the people, and do the films. So once more: fix one half and solve the other.<a class="cite" href="#ref-15">[15]</a></p>
+<p>What does the price on both factors do? It is a price on a well known quantity.</p>
+<div class="statement">
+  <p><b>Theorem (small factors, small singular values).</b> For every matrix <span class="m">X</span> with the singular values <span class="m">\sigma_1, \sigma_2, \dots</span></p>
+  <div class="eq">\min_{UV\T = X}\tfrac12\big(\norm U_F^2 + \norm V_F^2\big) = \sum_i\sigma_i = \norm X_*.</div>
+</div>
+<p><b>Proof.</b> Let <span class="nb"><span class="m">X = P\Sigma Q\T</span>.</span> For <span class="m">U = P\Sigma^{1/2}</span> and <span class="m">V = Q\Sigma^{1/2}</span> both squared norms are <span class="nb"><span class="m">\sum\sigma_i</span>.</span> For any other factors, <span class="nb"><span class="m">\sum\sigma_i = \tr(P\T XQ) = \tr\big((P\T U)(Q\T V)\T\big) \le \norm{P\T U}_F\norm{Q\T V}_F \le \norm U_F\norm V_F</span>,</span> by Cauchy and Schwarz. And this is at most <span class="nb"><span class="m">\frac12(\norm U_F^2 + \norm V_F^2)</span>.</span><span class="end"></span></p>
+<p>So the price is the <b>nuclear norm</b> of the table, the sum of its singular values. As the lasso makes weights zero, it makes singular values zero, and the table gets a low rank by itself (Problem 21).</p>
+
+<figure class="fig" data-figure="tastes">
+  <div class="fig-controls"><label class="slider"><span>Price <span class="m">\lambda</span></span> <input type="range" min="0" max="100" value="35"> <output></output></label><button type="button" class="button">Forget my stars</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A table of people and films with stars, your own row, and a map in which people and films are arrows."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Seven people, nine invented films, and you. Click into your row to give stars (once more to change them). The pale numbers are guesses. In the map, every person is an arrow and every film a point. Two numbers for each are enough to say who will like what. The guess is large if the film lies in the direction of the arrow. With a tiny price the known stars fit best, but not the hidden ones. With a huge price all arrows vanish.</figcaption>
+</figure>
+
+<p>When can this work at all? A table with <span class="m">m</span> rows, <span class="m">n</span> columns and the rank <span class="m">r</span> has <span class="m">r(m + n - r)</span> free numbers. At least so many cells must be known. For Netflix and <span class="m">r = 50</span> these are 25 million, and there were 100 million ratings. But counting isn’t enough. A row without any known cell can’t be guessed. And if a table is zero except for one cell, nobody can find this cell without looking at it. If such extreme tables are excluded and the known cells lie at random, not many more than the free numbers suffice, up to logarithms. (We quote this.<a class="cite" href="#ref-16">[16]</a> Problem 23 shows why the logarithm is needed.)</p>
+
+<figure class="fig" data-figure="patchwork">
+  <div class="fig-controls"><label class="slider"><span>Known cells</span> <input type="range" min="5" max="90" value="35"> <output></output></label><label class="slider"><span>Rank</span> <input type="range" min="1" max="6" value="2"> <output></output></label><button type="button" class="button">New table</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A table of low rank, the cells that are known, and the table that is guessed from them."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> A table of low rank with 30 rows and 30 columns, the cells that one gets to see, and the guess. The curve shows the error on the hidden cells for every share of known ones. There is a rather sharp border. Below it, the guess is worthless. Above it, it is nearly perfect. (The search begins with a high price <span class="m">\lambda</span> and two columns too many. Then the price falls slowly, and the two columns are dropped. Without such a detour the search often gets stuck.)</figcaption>
+</figure>
+
+<p>In real life the known cells don’t lie at random. People watch what they expect to like. A new film has no ratings at all, so one needs something else about it, its text or its pictures. And mostly there are no stars, but only clicks. Then all known cells say “yes”, and one has to guess what the silence means.</p>
+
+<h3 id="recommending-and-ranking-in-which-order">In which order?</h3>
+<p>Nobody looks at the numbers. One looks at a list, and mostly at its top. So what counts is the order. Give each place <span class="m">r</span> of the list a weight that falls, for example <span class="nb"><span class="m">\frac1{\log_2(r + 1)}</span>.</span> If the item at the place <span class="m">r</span> brings the gain <span class="nb"><span class="m">g_r</span>,</span> the list is worth <span class="nb"><span class="m">\text{DCG} = \sum_r\frac{g_r}{\log_2(r + 1)}</span>.</span> Divided by the best value that is possible, this is the <b>NDCG</b>, a number between 0 and 1.<a class="cite" href="#ref-17">[17]</a></p>
+<div class="statement">
+  <p><b>Theorem (sort by the expected gain).</b> If the weights of the places never rise from the top to the bottom, then the list that is sorted by the expected gains has the highest expected DCG.</p>
+</div>
+<p><b>Proof.</b> Let two neighbours stand in the wrong order, the one with the smaller expected gain <span class="m">g</span> above that with the larger one <span class="nb"><span class="m">g'</span>,</span> at places with the weights <span class="nb"><span class="m">c \ge c'</span>.</span> If they change places, the expected DCG changes by <span class="nb"><span class="m">(c - c')(g' - g) \ge 0</span>.</span> Go on until nothing is in the wrong order.<span class="end"></span></p>
+<p>So a model that knows the gains needs nothing else. But only the order has to be right, and one can train for it directly. Let the model give scores <span class="nb"><span class="m">s_i</span>,</span> and say that <span class="m">i</span> is preferred to <span class="m">j</span> with the probability <span class="nb"><span class="m">\sigma(s_i - s_j)</span>.</span> This is the model of chess ratings (<a href="../../uncertainty/statistics/">Statistics</a>), and its log loss is a smooth count of the pairs in the wrong order.<a class="cite" href="#ref-18">[18]</a> A wrong pair at the top is worse than one at the bottom. So one weighs each pair with the change of the NDCG if the two changed places. With boosted trees, this is LambdaMART. An ensemble of such models won the big ranking competition of Yahoo in 2010.<a class="cite" href="#ref-19">[19]</a></p>
+
+<figure class="fig" data-figure="shelf">
+  <div class="fig-controls"><button type="button" class="button">Shuffle</button><button type="button" class="button">Best order</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A list of eight results with their gains, the weights of the places, and which changes would help the most."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> Eight results with gains from 0 to 7. Drag them up or down. The bars show what each one contributes at its place. The arrows show where the weighted pairs push each result, and how strongly. A mistake at the top pulls much harder than one at the bottom.</figcaption>
+</figure>
+
+<p>A large service has millions of items and a tenth of a second. So it works in <b>two stages</b>.<a class="cite" href="#ref-20">[20]</a> The first one is quick and coarse. It has a vector for the person and one for every item, and looks for the items with the largest dot products. This is a search for near neighbours, and it leaves a few hundred candidates. The second stage is slow and careful, and sorts only these. What the first stage has lost, the second can’t bring back. So the first one is judged by its recall.</p>
+<p>It hides a trap. To train it, one takes pairs <span class="m">(u, i)</span> of a person and an item that was chosen. The items of all other pairs in the batch serve as wrong answers. These aren’t random items. They are there because somebody has chosen them, so popular ones come often.</p>
+<div class="statement">
+  <p><b>Theorem (what is learned from borrowed wrong answers).</b> Let the right item be drawn from <span class="nb"><span class="m">p(i \mid u)</span>,</span> and mix it with others that are drawn from <span class="nb"><span class="m">q(i)</span>.</span> Of a given set of candidates, <span class="m">i</span> is the right one with a probability proportional to <span class="nb"><span class="m">\frac{p(i \mid u)}{q(i)}</span>.</span> So a softmax over the candidates learns the scores <span class="nb"><span class="m">s(u, i) = \ln p(i \mid u) - \ln q(i)</span>,</span> up to a constant for each <span class="nb"><span class="m">u</span>.</span></p>
+</div>
+<p><b>Proof.</b> That <span class="m">i</span> is the right one, and all others come from <span class="nb"><span class="m">q</span>,</span> has a probability proportional to <span class="nb"><span class="m">p(i \mid u)\prod_{j \ne i}q(j) = \frac{p(i \mid u)}{q(i)}\prod_jq(j)</span>.</span> The last product is the same for every <span class="nb"><span class="m">i</span>.</span> By Gibbs’ inequality, the cross entropy is the smallest if the softmax gives these probabilities (<a href="../../uncertainty/information-theory/">Information theory</a>).<span class="end"></span></p>
+<p>So popular items are pushed down by exactly the amount <span class="nb"><span class="m">\ln q(i)</span>.</span> To cure this, one adds <span class="m">\ln q(i)</span> to the scores when the list is made, or subtracts it from the scores while training (Problem 14).<a class="cite" href="#ref-21">[21]</a></p>
+
+<figure class="fig" data-figure="twostage">
+  <div class="fig-controls"><label class="slider"><span>Candidates</span> <input type="range" min="0" max="100" value="45"> <output></output></label><label class="slider"><span>Quality of the first stage</span> <input type="range" min="0" max="100" value="70"> <output></output></label><button type="button" class="button">Another person</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Twenty thousand items sorted by a coarse score, the candidates of the first stage, and how many of the best ten are among them."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> 20,000 items. The horizontal place is the coarse score of the first stage, the height the careful score of the second. Only the items to the right of the line are looked at carefully. The ten best ones are ringed, green if the first stage has kept them. The second picture shows how many of the ten are kept, for every number of candidates.</figcaption>
+</figure>
+<h2 id="maps-of-high-dimensions">Maps of high dimensions</h2>
+<p>Our digits live in 64 dimensions, and we have two eyes and a sheet of paper. PCA gives a picture, but a poor one. Of the ten nearest neighbours of a digit, only 12% are still among the ten nearest in the plane of the first two components. Can a map do better?</p>
+
+<h3 id="maps-of-high-dimensions-a-map-of-neighbours">A map of neighbours</h3>
+<p>No map can keep all distances. So let it keep the neighbours, and nothing else. That is the idea of <b>t-SNE</b>.<a class="cite" href="#ref-22">[22]</a> First it turns distances into probabilities. If the point <span class="m">i</span> had to choose one neighbour, it would take <span class="m">j</span> with the probability</p>
+<div class="eq">p_{j \mid i} = \frac{e^{-\norm{x_i - x_j}^2/2\sigma_i^2}}{\sum_{k \ne i}e^{-\norm{x_i - x_k}^2/2\sigma_i^2}}.</div>
+<p>How far does a neighbourhood reach? One doesn’t choose the widths <span class="nb"><span class="m">\sigma_i</span>,</span> but the <b>perplexity</b> <span class="nb"><span class="m">2^{H_i}</span>,</span> where <span class="m">H_i</span> is the entropy of these probabilities in bits. It is an effective number of neighbours (Problem 7). With a perplexity of 30, every point looks at about 30 others. In a crowd <span class="m">\sigma_i</span> becomes small, and in a thin place large.</p>
+<div class="statement">
+  <p><b>Theorem (every perplexity can be set).</b> Let <span class="m">\delta_j</span> be the squared distances from <span class="nb"><span class="m">i</span>,</span> not all equal, and <span class="nb"><span class="m">p_j \propto e^{-\beta\delta_j}</span>.</span> The entropy <span class="m">H(\beta)</span> in nats has the derivative <span class="nb"><span class="m">-\beta\Var_p(\delta)</span>.</span> So it falls all the way from <span class="m">\ln(n - 1)</span> at <span class="m">\beta = 0</span> to the logarithm of the number of points at the smallest distance, and every value in between is taken for exactly one <span class="nb"><span class="m">\beta</span>.</span></p>
+</div>
+<p><b>Proof.</b> With <span class="nb"><span class="m">Z = \sum_je^{-\beta\delta_j}</span>,</span> <span class="nb"><span class="m">\ln p_j = -\beta\delta_j - \ln Z</span>,</span> so <span class="nb"><span class="m">H = \ln Z + \beta\E_p\delta</span>.</span> As for every exponential family (<a href="../../uncertainty/statistics/">Statistics</a>), <span class="m">(\ln Z)' = -\E_p\delta</span> and <span class="nb"><span class="m">(\E_p\delta)' = -\Var_p(\delta)</span>.</span> So <span class="nb"><span class="m">H' = -\E_p\delta + \E_p\delta - \beta\Var_p(\delta)</span>.</span> For <span class="m">\beta \to \infty</span> only the nearest points keep any weight.<span class="end"></span></p>
+<p>So a program can find each <span class="m">\sigma_i</span> by halving an interval.</p>
+
+<figure class="fig" data-figure="perplex">
+  <div class="fig-controls"><label class="slider"><span>Perplexity</span> <input type="range" min="0" max="100" value="45"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Points in the plane, dense in one part and thin in another, with the neighbourhoods of two of them."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> A crowded place and a thin one. Drag the two rings. The size of each point shows its probability of being chosen as a neighbour, by the left ring (blue) and by the right one (amber). Both have the same perplexity, so the reach <span class="m">\sigma</span> (circle) is small in the crowd and large where it is lonely.</figcaption>
+</figure>
+
+<p>Now one makes the probabilities symmetric, <span class="nb"><span class="m">p_{ij} = \frac{p_{j \mid i} + p_{i \mid j}}{2n}</span>,</span> and gives every point a place <span class="m">y_i</span> in the plane. There nearness is measured with a curve that has heavy tails,</p>
+<div class="eq">q_{ij} = \frac{w_{ij}}{\sum_{k \ne l}w_{kl}},\qquad w_{ij} = \frac1{1 + \norm{y_i - y_j}^2}.</div>
+<p>The map is good if the two lists of probabilities agree. So one starts somewhere and goes downhill on <span class="nb"><span class="m">C = \sum_{i \ne j}p_{ij}\ln\frac{p_{ij}}{q_{ij}}</span>,</span> the divergence between them.</p>
+<div class="statement">
+  <p><b>Theorem (pull and push).</b></p>
+  <div class="eq">\frac{\partial C}{\partial y_i} = 4\sum_{j \ne i}(p_{ij} - q_{ij})\,w_{ij}\,(y_i - y_j).</div>
+</div>
+<p><b>Proof.</b> Up to a constant, <span class="nb"><span class="m">C = -\sum_{k \ne l}p_{kl}\ln w_{kl} + \ln\sum_{k \ne l}w_{kl}</span>.</span> Let <span class="nb"><span class="m">\delta = \norm{y_i - y_j}^2</span>.</span> Only <span class="m">w_{ij} = w_{ji} = \frac1{1 + \delta}</span> depends on it, with <span class="nb"><span class="m">\frac{dw_{ij}}{d\delta} = -w_{ij}^2</span>.</span> So <span class="nb"><span class="m">\frac{\partial C}{\partial\delta} = 2p_{ij}w_{ij} - \frac{2w_{ij}^2}{\sum w_{kl}} = 2(p_{ij} - q_{ij})w_{ij}</span>.</span> And the derivative of <span class="m">\delta</span> with respect to <span class="m">y_i</span> is <span class="nb"><span class="m">2(y_i - y_j)</span>.</span> Add up over <span class="nb"><span class="m">j</span>.</span><span class="end"></span></p>
+<p>So going downhill, each point is pulled towards those that are too far for the neighbours they are <span class="nb">(<span class="m">p_{ij} \gt q_{ij}</span>),</span> and pushed away from those that are too near. The divergence isn’t symmetric. Neighbours that are torn apart cost much. Strangers that end up side by side cost little.</p>
+<p>For the box of digits the result is astonishing. On the map, 58% of the ten nearest neighbours are the right ones, in place of 12%. Ten islands appear, and nearly each of them is one digit. If one guesses a label from the neighbours on the map, one is right in 98.7% of the cases, as often as with all 64 pixels.</p>
+
+<figure class="fig" data-figure="skymap">
+  <div class="fig-controls"><label class="slider"><span>Perplexity</span> <input type="range" min="0" max="100" value="55"> <output></output></label><button type="button" class="button">Start</button><button type="button" class="button">From chance</button><button type="button" class="button" aria-pressed="false">Show the labels</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A map of 500 handwritten digits that arranges itself."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> t-SNE at work on 500 handwritten digits, from the first two components or from random places. Drag the glass over the map to see the pictures. The colours only come at the end. Try a tiny perplexity and a huge one, and start from chance twice. The islands stay the same, but not their places.</figcaption>
+</figure>
+
+<h3 id="maps-of-high-dimensions-what-a-map-cant-show">What a map can’t show</h3>
+<p>Such a map is seductive, and most of what one likes to read from it isn’t there. The deepest reason is that the plane has no room.</p>
+<div class="statement">
+  <p><b>Theorem (no room at the table).</b> In the plane, a point can be the nearest neighbour of at most six other points, and of at most five if no two distances are equal. In <span class="m">d</span> dimensions it can be the nearest neighbour of <span class="m">2d</span> points and more.</p>
+</div>
+<p><b>Proof.</b> Let the host sit at <span class="nb"><span class="m">c</span>,</span> and let <span class="m">a</span> and <span class="m">b</span> be two guests who both have <span class="m">c</span> as their nearest neighbour. If the angle between them, seen from <span class="nb"><span class="m">c</span>,</span> is less than 60°, then the side <span class="m">ab</span> of the triangle isn’t its longest one. So one of the two guests is nearer to the other one than to <span class="nb"><span class="m">c</span>.</span> So all angles are at least 60°, and there is room for six. If it is exactly 60°, all three sides are equal. In <span class="m">d</span> dimensions, seat the guests at <span class="nb"><span class="m">c \pm e_1, \dots, c \pm e_d</span>.</span> The host is at the distance 1, and any two guests are at least <span class="m">\sqrt2</span> apart.<span class="end"></span></p>
+<p>So in a map, many neighbours can’t all sit side by side. Some must move out, and they push others away in turn. The heavy tails of <span class="m">w_{ij}</span> make room for this. A pair at a medium distance may go far apart on the map without much cost. What follows for the reader?</p>
+<ul>
+  <li><b>The distance between two islands says little.</b> Once they are apart, the cost hardly notices how far.</li>
+  <li><b>The size of an island says nothing.</b> Every <span class="m">\sigma_i</span> adapts itself, so a dense crowd and a thin one come out alike.</li>
+  <li><b>Islands needn’t be there.</b> With a small perplexity, pure noise turns into many little heaps.</li>
+  <li><b>The arrangement is partly chance.</b> So start from the first two components, and not from random places.<a class="cite" href="#ref-23">[23]</a></li>
+</ul>
+<p>UMAP is a close relative, with another cost and a faster program. The same warnings hold.<a class="cite" href="#ref-24">[24]</a> How much such maps are worth is disputed. Some biologists call them misleading and advise against them,<a class="cite" href="#ref-25">[25]</a> and others defend them as a first look at local structure.<a class="cite" href="#ref-26">[26]</a> In any case, whatever you find on the map, check it in the original space.</p>
+
+<figure class="fig" data-figure="guests">
+  <div class="fig-controls"><button type="button" class="button">One more guest</button><button type="button" class="button">One less</button><button type="button" class="button">Shuffle</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A host in the middle of a table and guests that can be moved. Lines show who is the nearest neighbour of each guest."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 20.</b> Seat the guests such that everybody has the host in the middle as the nearest neighbour. A green line leads to the host, and a rose one to another guest who sits nearer. With five it is easy. Six is perfect work. Try it with seven.</figcaption>
+</figure>
+
+<h3 id="maps-of-high-dimensions-is-there-anything-at-all">Is there anything at all?</h3>
+<p>For the digits we have hidden the labels only for the game. Now we may look. The <b>adjusted Rand index</b> (ARI) counts the pairs of pictures on which two divisions agree, together or apart. It is corrected for chance, so it is about 0 for guessing and 1 for a perfect match. The last column pairs the heaps with the digits in the best way, one with one, and says how many pictures are in the heap of their digit.</p>
+<div class="table">
+  <table>
+    <thead><tr><th>Method</th><th>ARI</th><th>In the right heap</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Single linkage</th><td>0.00</td><td>10.5%</td></tr>
+      <tr><th scope="row"><span class="m">k</span>-means on the first two components</th><td>0.39</td><td>59.9%</td></tr>
+      <tr><th scope="row">Complete linkage</th><td>0.43</td><td>59.0%</td></tr>
+      <tr><th scope="row">Average linkage</th><td>0.51</td><td>60.9%</td></tr>
+      <tr><th scope="row"><span class="m">k</span>-means, the best of 30 runs</th><td>0.67</td><td>79.4%</td></tr>
+      <tr><th scope="row">Mixture of bell curves, on 30 components</th><td>0.75</td><td>84.6%</td></tr>
+      <tr><th scope="row">Spectral clustering, 10 neighbours</th><td>0.76</td><td>80.8%</td></tr>
+      <tr><th scope="row">Ward’s method</th><td>0.79</td><td>84.0%</td></tr>
+      <tr><th scope="row">t-SNE, and <span class="m">k</span>-means on the map</th><td>0.89</td><td>94.5%</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>All methods were told to look for ten groups. DBSCAN isn’t. With the best of 36 settings it found 17 clusters, left 16% of the pictures as noise, and reached 0.66. But this setting was chosen with the labels, and in real life there are none.</p>
+<p>Then one has to ask the data. More centres always make <span class="m">J</span> smaller, even for pure noise, so a small <span class="m">J</span> proves nothing. Do the same with noise of the same extent, and compare. Only if the data fall faster than noise, there is something.<a class="cite" href="#ref-27">[27]</a> Or divide the data into halves, and look for the groups in both. What doesn’t come back wasn’t there. And in the end the question decides. There may be ten digits in the box, or thirteen people who wrote them, or two kinds of pens. All of these are groups. The data don’t know which ones you wanted.</p>
+
+<figure class="fig" data-figure="elbow">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Data"><button type="button" data-value="heaps">Heaps</button><button type="button" data-value="close">Heaps that touch</button><button type="button" data-value="noise">Pure noise</button></div><label class="slider"><span>Centres <span class="m">k</span></span> <input type="range" min="1" max="10" value="4"> <output></output></label><button type="button" class="button">New points</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Points with the groups of k-means, and the cost for every number of centres, compared with pure noise."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 21.</b> <span class="m">k</span>-means finds <span class="m">k</span> groups in everything, also in noise. The second picture shows <span class="m">\log J</span> for every <span class="nb"><span class="m">k</span>,</span> for these points (blue) and for noise in the same box (grey). The third one shows the gap between them. If there are heaps, it jumps up at the right number. For noise it stays near 0. With heaps that touch, the rule often hesitates. And in one of five cases it sees two groups in pure noise. Try it with new points.</figcaption>
+</figure>
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="density-and-clusters">
+    <summary>What happens to a kernel density estimate if the width is too small, and if it is too large?</summary>
+    <p>Too small, and it scatters: the variance is about <span class="nb"><span class="m">\frac{Rf}{nh}</span>.</span> Too large, and it blurs: the shift is about <span class="nb"><span class="m">\frac{h^2}2f''</span>.</span> The best width falls like <span class="nb"><span class="m">n^{-1/5}</span>.</span></p>
+  </details>
+  <details data-about="density-and-clusters">
+    <summary>What are the two steps of Lloyd’s algorithm, and why does it stop?</summary>
+    <p>Give each point to its nearest centre, and move each centre to the mean of its points. Neither step raises <span class="nb"><span class="m">J</span>,</span> and there are only finitely many divisions.</p>
+  </details>
+  <details data-about="density-and-clusters">
+    <summary>What does <span class="m">k</span>-means take for granted?</summary>
+    <p>Round heaps of similar size, features in comparable units, and a known <span class="nb"><span class="m">k</span>.</span></p>
+  </details>
+  <details data-about="density-and-clusters">
+    <summary>How does <span class="m">k</span>-means++ choose the next centre?</summary>
+    <p>Among the points, with a probability proportional to the squared distance to the nearest centre so far. On average the cost is at most <span class="m">8(\ln k + 2)</span> times the best one.</p>
+  </details>
+  <details data-about="density-and-clusters">
+    <summary>What is the difference between single and complete linkage?</summary>
+    <p>Single linkage takes the nearest points of two groups. It can follow long arms, and falls for chains. Complete linkage takes the farthest ones, and makes compact groups.</p>
+  </details>
+  <details data-about="density-and-clusters">
+    <summary>What does Ward’s method minimise in each step?</summary>
+    <p>The rise of the squared error, <span class="nb"><span class="m">\frac{|A||B|}{|A| + |B|}\norm{m_A - m_B}^2</span>.</span></p>
+  </details>
+  <details data-about="density-and-clusters">
+    <summary>What are core points, border points and noise in DBSCAN?</summary>
+    <p>Core points have at least <span class="m">m</span> points within <span class="nb"><span class="m">\varepsilon</span>.</span> Border points don’t, but they have a core point within <span class="nb"><span class="m">\varepsilon</span>.</span> All others are noise. The clusters are the connected parts of the core points.</p>
+  </details>
+  <details data-about="density-and-clusters">
+    <summary>What has a cut to do with an eigenvector?</summary>
+    <p>The normalised cut is <span class="m">\frac{y\T Ly}{y\T Dy}</span> for a vector <span class="m">y</span> with two values. If one allows all <span class="m">y</span> with <span class="nb"><span class="m">\sum d_iy_i = 0</span>,</span> the best one solves <span class="nb"><span class="m">Ly = \lambda_2Dy</span>.</span></p>
+  </details>
+  <details data-about="components">
+    <summary>Which two things does PCA achieve at the same time?</summary>
+    <p>The largest variance of the shadow, and the smallest mean squared distance between the points and their shadows. Both add up to the total variance.</p>
+  </details>
+  <details data-about="components">
+    <summary>How does one get the components from the SVD of the data?</summary>
+    <p>Centre the columns. The right singular vectors are the directions, and <span class="m">\frac{s_j^2}n</span> are the variances.</p>
+  </details>
+  <details data-about="components">
+    <summary>What is whitening, and how much freedom does it leave?</summary>
+    <p>A linear map after which the covariance is <span class="nb"><span class="m">I</span>.</span> Every <span class="m">QC^{-1/2}</span> with an orthogonal <span class="m">Q</span> does it, so a rotation remains free.</p>
+  </details>
+  <details data-about="components">
+    <summary>Why can ICA find sources that PCA can’t find? When does it fail?</summary>
+    <p>It uses independence, and not only that nothing is correlated. Mixtures are closer to bell curves than their sources, so it looks for the shadows that are farthest from a bell. If the sources are bell curves themselves, the white cloud is round and nothing can be found.</p>
+  </details>
+  <details data-about="components">
+    <summary>Why does NMF find parts?</summary>
+    <p>No number is negative, so nothing can be taken away again. A picture is a sum of pieces.</p>
+  </details>
+  <details data-about="recommending-and-ranking">
+    <summary>What is the model behind collaborative filtering?</summary>
+    <p>A table of low rank. Each person and each item is a short vector, and the guess is their dot product. The vectors are learned from the known cells.</p>
+  </details>
+  <details data-about="recommending-and-ranking">
+    <summary>What does the price <span class="m">\frac12(\norm U_F^2 + \norm V_F^2)</span> mean for the table <span class="nb"><span class="m">X = UV\T</span>?</span></summary>
+    <p>At its smallest it is the nuclear norm of <span class="nb"><span class="m">X</span>,</span> the sum of the singular values. It pushes towards a low rank.</p>
+  </details>
+  <details data-about="recommending-and-ranking">
+    <summary>What is NDCG?</summary>
+    <p>The gains of a list, weighted with <span class="m">\frac1{\log_2(r + 1)}</span> for the place <span class="m">r</span> and added up, divided by the same sum for the best order.</p>
+  </details>
+  <details data-about="recommending-and-ranking">
+    <summary>Why two stages? What limits the result?</summary>
+    <p>There are too many items for a careful model. A coarse one picks some hundreds, and the careful one sorts them. Nothing that the first stage has lost can come back, so its recall is the limit.</p>
+  </details>
+  <details data-about="recommending-and-ranking">
+    <summary>Which scores does one learn if the wrong answers come from the same batch?</summary>
+    <p><span class="nb"><span class="m">\ln p(i \mid u) - \ln q(i)</span>,</span> where <span class="m">q</span> is how often an item appears as a wrong answer. Popular items are pushed down, and one has to add <span class="nb"><span class="m">\ln q(i)</span>.</span></p>
+  </details>
+  <details data-about="maps-of-high-dimensions">
+    <summary>What does the perplexity set?</summary>
+    <p>The effective number of neighbours of each point, <span class="nb"><span class="m">2^H</span>.</span> The width <span class="m">\sigma_i</span> is adjusted for every point such that its probabilities have this perplexity.</p>
+  </details>
+  <details data-about="maps-of-high-dimensions">
+    <summary>What does t-SNE minimise?</summary>
+    <p>The divergence between the probabilities of being neighbours in the data and in the map, where nearness in the map is measured with heavy tails, <span class="nb"><span class="m">\frac1{1 + \norm{y_i - y_j}^2}</span>.</span></p>
+  </details>
+  <details data-about="maps-of-high-dimensions">
+    <summary>Name three things that one must not read from a t-SNE map.</summary>
+    <p>The distances between islands, their sizes, and their arrangement. And with a small perplexity, even the islands can be made of noise.</p>
+  </details>
+  <details data-about="maps-of-high-dimensions">
+    <summary>Why is there no room in the plane?</summary>
+    <p>A point can be the nearest neighbour of at most six others there. In <span class="m">d</span> dimensions it can be that of <span class="m">2d</span> and more.</p>
+  </details>
+  <details data-about="maps-of-high-dimensions">
+    <summary><span class="m">J</span> is small for <span class="nb"><span class="m">k = 7</span>.</span> What does this prove?</summary>
+    <p>Nothing. It falls for noise, too. Compare with noise of the same extent, or see if the groups come back in other halves of the data.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Work with paper first, and with a computer where the problem asks for it. The ones marked “in practice” come from situations you can run into.</p>
+
+<h3 id="problems-easy">Easy</h3>
+<p>You can do these in your head, or nearly.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>Lloyd’s algorithm always finds the best centres.</li>
+    <li>If one feature is given in centimetres in place of metres, <span class="m">k</span>-means can find other groups.</li>
+    <li>The first component is the feature combination that tells the groups apart best.</li>
+    <li>Two features that aren’t correlated are independent.</li>
+    <li>A thin chain of points can join two heaps in single linkage.</li>
+    <li>With one more centre, the best <span class="m">J</span> can’t get larger.</li>
+    <li>After whitening, all directions have the same variance.</li>
+    <li>Two islands of a t-SNE map lie side by side. So their points are more alike than those of distant islands.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>False. It ends in the nearest valley.</li>
+      <li>True. The feature counts 10,000 times as much in a squared distance.</li>
+      <li>False. It is the one with the most variance, and PCA has never heard of groups.</li>
+      <li>False. A round ring has no correlation. But if one coordinate is at its largest, the other one must be 0.</li>
+      <li>True. That is its weakness.</li>
+      <li>True. Put the new centre anywhere. No point gets farther from its nearest centre.</li>
+      <li>True. The covariance is <span class="nb"><span class="m">I</span>,</span> and <span class="m">w\T Iw = 1</span> for every unit vector.</li>
+      <li>False. The arrangement of the islands is partly chance.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. One run by hand</h4>
+  <p>Sort the numbers 1, 2, 3, 8, 9 and 15 into two groups with Lloyd’s algorithm.</p>
+  <ol>
+    <li>Begin with the centres 1 and 2.</li>
+    <li>Begin with the centres 9 and 15.</li>
+    <li>Compare <span class="nb"><span class="m">J</span>.</span></li>
+    <li><span class="m">k</span>-means++ has taken 15 as the first centre. How likely is it that the second one is among 1, 2 and 3?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> First only the 1 belongs to the first centre. The means are 1 and 7.4. Now 2 and 3 change sides. The means are 2 and 10.67, and nothing changes any more.</p>
+    <p><b>b.</b> The first five numbers go to 9, with the mean 4.6. The 9 is at the distance 4.4 from it, and 6 from 15. So it stays, and all is over after one round.</p>
+    <p><b>c.</b> <span class="m">J = 2 + 28.67 = 30.67</span> in a. and <span class="m">J = 53.2</span> in b. The second start has ended in a worse valley.</p>
+    <p><b>d.</b> The squared distances to 15 are 196, 169, 144, 49, 36 and 0. So the probability is <span class="nb"><span class="m">\frac{509}{594} = 86\%</span>.</span> From 1 and from 2 the run leads to the better solution. (From 3 it depends on the 9, which is equally far from both centres.)</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Read the tree</h4>
+  <p>Five points lie on a line, at 0, 1, 3, 7 and 12.</p>
+  <ol>
+    <li>At which heights does single linkage merge?</li>
+    <li>And complete linkage?</li>
+    <li>Cut both trees into two groups.</li>
+    <li>How many points must one add at least, so that single linkage has joined everything at the height 2.5?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> At the gaps, 1, 2, 4 and 5.</p>
+    <p><b>b.</b> First 0 and 1, at 1. Then this pair with 3, at 3. Then 7 and 12, at 5. At last all of them, at 12.</p>
+    <p><b>c.</b> Single: <span class="m">\{0, 1, 3, 7\}</span> and <span class="nb"><span class="m">\{12\}</span>.</span> Complete: <span class="m">\{0, 1, 3\}</span> and <span class="nb"><span class="m">\{7, 12\}</span>.</span> Neither is wrong.</p>
+    <p><b>d.</b> Two, for example at 5 and at 9.5. A few stray points decide everything.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. How much is kept? <span>in practice</span></h4>
+  <p>The covariance of five features has the eigenvalues 5, 3, 1, 0.6 and 0.4.</p>
+  <ol>
+    <li>Which share of the variance do two components hold? How far is a point from its shadow, as a root mean square?</li>
+    <li>Now one of the five features is written in millimetres in place of metres. What will the first component be?</li>
+    <li>In a table with 50 rows and 100 standardised features, the first component holds 5.5% of the variance, more than five times as much as a single feature. Is there something? What if it holds 8%?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> <span class="nb"><span class="m">\frac8{10} = 80\%</span>.</span> What is lost has the variance 2, so <span class="nb"><span class="m">\sqrt2 = 1.4</span>.</span></p>
+    <p><b>b.</b> Nearly this feature alone, since its variance is a million times as large. The program will proudly report that one component holds 99.99%.</p>
+    <p><b>c.</b> Compare with noise. For pure noise with <span class="m">\gamma = \frac{100}{50} = 2</span> the largest eigenvalue is about <span class="m">(1 + \sqrt2)^2 = 5.8</span> of 100, and in such a small table a little less (Problem 20). So 5.5% is just what comes from nothing. But noise hardly scatters. In 3,000 simulated tables of noise, the largest share was 6.7%. So 8% is a clear signal, though it sounds like little.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. Which method would you take? <span>in practice</span></h4>
+  <ol>
+    <li>Ten million customers shall get one of twenty different letters.</li>
+    <li>Positions of taxis. Where are the places at which many of them wait? There are many stray points.</li>
+    <li>300 genes, measured in 40 samples. Which ones belong together, on all levels?</li>
+    <li>A social network. You know who is friends with whom, and nothing else.</li>
+    <li>200 sensors that measure nearly the same. A small regression shall use them.</li>
+    <li>A recording in which a voice and the hum of a machine are mixed, from two microphones.</li>
+    <li>50,000 letters of complaint. What are they about?</li>
+    <li>5,000 embeddings of pictures. Is there anything in them?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p>There is more than one good answer. <b>a.</b> <span class="m">k</span>-means with <span class="nb"><span class="m">k = 20</span>,</span> on small random batches. <b>b.</b> DBSCAN. The places have any shape, and stray points are noise. <b>c.</b> A tree, for example with average linkage and one minus the correlation as the distance. <b>d.</b> Spectral clustering. It needs only the network. <b>e.</b> PCA, and a regression on the first components. <b>f.</b> ICA. <b>g.</b> NMF on the counts of the words, or <span class="m">k</span>-means on embeddings of the texts. The parts of NMF can be read as lists of words. <b>h.</b> Look at a t-SNE map, with two or three perplexities. Then check in the original space what you believe to have seen.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Score the list <span>in practice</span></h4>
+  <p>A search engine shows six results with the grades 3, 2, 3, 0, 1, 2, from the top. The gain of a grade <span class="m">g</span> is <span class="nb"><span class="m">2^g - 1</span>.</span></p>
+  <ol>
+    <li>Compute DCG and NDCG.</li>
+    <li>What does it cost to exchange the first two? And what does it bring to exchange the last two?</li>
+    <li>For another question, all results have the grade 0. What is the NDCG?</li>
+    <li>Model X guesses the grades with a smaller squared error, and model Y has the better NDCG. Which one do you take?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The gains are 7, 3, 7, 0, 1 and 3, the weights 1, 0.631, 0.5, 0.431, 0.387 and 0.356. So <span class="nb"><span class="m">\text{DCG} = 7 + 1.89 + 3.5 + 0 + 0.39 + 1.07 = 13.85</span>.</span> The best order 3, 3, 2, 2, 1, 0 has 14.60. So the NDCG is 0.949.</p>
+    <p><b>b.</b> The first exchange costs <span class="nb"><span class="m">(1 - 0.631)(7 - 3) = 1.48</span>,</span> a tenth of the total. The last one brings <span class="nb"><span class="m">(0.387 - 0.356)(3 - 1) = 0.06</span>.</span></p>
+    <p><b>c.</b> <span class="nb"><span class="m">\frac00</span>.</span> Leave out such questions, or say what you do with them. Some programs count them as 1, and a model looks better the more hopeless questions there are.</p>
+    <p><b>d.</b> For a list, Y. X may be very exact on the many bad results, which nobody ever sees.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. How many neighbours?</h4>
+  <ol>
+    <li>Show that <span class="m">k</span> equally likely neighbours have the perplexity <span class="nb"><span class="m">k</span>.</span></li>
+    <li>What is the perplexity of <span class="nb"><span class="m">\big(\frac12, \frac14, \frac18, \frac18\big)</span>?</span></li>
+    <li>Why does a program complain if one asks for a perplexity of 30 with 25 points?</li>
+    <li>There are ten heaps of 50 points each. What will the map look like with the perplexities 5, 30 and 300?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> <span class="nb"><span class="m">H = \log_2k</span>,</span> and <span class="nb"><span class="m">2^H = k</span>.</span></p>
+    <p><b>b.</b> <span class="m">H = \frac12 + \frac12 + \frac38 + \frac38 = 1.75</span> bits, so 3.4. Two of the four neighbours are taken less seriously.</p>
+    <p><b>c.</b> A distribution on 24 other points has a perplexity of at most 24.</p>
+    <p><b>d.</b> With 5, each heap can break into small pieces, since nobody looks further than a few neighbours. With 30, there are ten islands. With 300, every point must take points of six other heaps for neighbours, and the islands melt together.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. Fill in the stars <span>in practice</span></h4>
+  <p>This table has the rank 1. Every person has one number, and every film has one.</p>
+  <div class="table">
+    <table>
+      <thead><tr><th></th><th>Film A</th><th>Film B</th><th>Film C</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Ana</th><td>4</td><td>2</td><td>?</td></tr>
+        <tr><th scope="row">Ben</th><td>2</td><td>?</td><td>2.5</td></tr>
+        <tr><th scope="row">Cem</th><td>?</td><td>1.5</td><td>?</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ol>
+    <li>Fill in the table.</li>
+    <li>Now Ana’s 2 is unknown, too. What can one still say?</li>
+    <li>Draw a point for each person and each film, and a line for each known cell. When does such a table have exactly one solution, if no number is 0?</li>
+    <li>A new person comes, and has rated nothing. What do you show?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Ben likes everything half as much as Ana (film A). So Ana gives 5 to C, and Ben 1 to B. Cem has <span class="m">\frac34</span> of Ana’s stars (film B), so 3 and 3.75.</p>
+    <p><b>b.</b> Ana’s 5 is still certain. But film B is only connected with Cem, and with nobody else. So nothing links Cem with the others, and Cem’s row and the column B can be multiplied by any number.</p>
+    <p><b>c.</b> If the network is connected. Give one point the number 1. Along each line one can compute the next number, and so one reaches every point. If it falls into parts, each part has a free factor. To connect <span class="m">m + n</span> points one needs at least <span class="m">m + n - 1</span> lines, the number of free numbers of a table with the rank 1.</p>
+    <p><b>d.</b> What most people like. And ask for a few stars, for films on which people disagree. These teach the most.</p>
+  </details>
+</div>
+<h3 id="problems-medium">Medium</h3>
+<p>A few lines each, and one real idea.</p>
+
+<div class="problem">
+  <h4>9. How many clusters? <span>in practice</span></h4>
+  <p>Let <span class="m">J_k</span> be the smallest cost of <span class="m">k</span>-means with <span class="m">k</span> centres.</p>
+  <ol>
+    <li>Show that <span class="m">J_k</span> falls strictly with <span class="nb"><span class="m">k</span>,</span> as long as there are more than <span class="m">k</span> different points.</li>
+    <li><span class="m">n</span> points are spread evenly on an interval of the length 1. What is <span class="nb"><span class="m">J_k</span>,</span> roughly? And for points that are spread evenly over a cube in <span class="m">d</span> dimensions?</li>
+    <li>So how does <span class="m">\log J_k</span> look over <span class="m">\log k</span> for noise? How does it look for four clear heaps in the plane?</li>
+    <li>Turn this into a method that finds <span class="nb"><span class="m">k</span>.</span></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Take the best <span class="m">k</span> centres. Some point doesn’t lie on any of them. Make it the new centre. Its own cost becomes 0, and no other cost rises.</p>
+    <p><b>b.</b> The best centres divide the interval into <span class="m">k</span> equal parts. In each the variance is <span class="nb"><span class="m">\frac1{12k^2}</span>,</span> so <span class="nb"><span class="m">J_k \approx \frac n{12k^2}</span>.</span> In <span class="m">d</span> dimensions the <span class="m">k</span> cells have the volume <span class="nb"><span class="m">\frac1k</span>,</span> so their width is <span class="m">k^{-1/d}</span> and <span class="nb"><span class="m">J_k \propto k^{-2/d}</span>.</span></p>
+    <p><b>c.</b> For noise it is a line with the slope <span class="nb"><span class="m">-\frac2d</span>.</span> For four heaps it falls steeply up to <span class="nb"><span class="m">k = 4</span>,</span> because each new centre frees a whole heap. After that only the inside of the heaps is divided, and it falls like noise.</p>
+    <p><b>d.</b> Make noise in the box around the data, compute its <span class="m">\log J_k</span> several times, and take the difference to that of the data. This gap grows as long as real heaps are separated. Choose the first <span class="m">k</span> from which it doesn’t grow any more, up to the scatter of the noise. This is the gap statistic.<a class="cite" href="#ref-27">[27]</a> It can also answer <span class="nb"><span class="m">k = 1</span>.</span></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. The width that the data choose</h4>
+  <p>Let <span class="m">\hat f</span> be the kernel density estimate with the width <span class="m">h</span> from <span class="m">n</span> points, and <span class="m">\hat f_{-i}</span> the one from all points but <span class="nb"><span class="m">x_i</span>.</span> Let</p>
+  <div class="eq">S(h) = \int\hat f^2 - \frac2n\sum_i\hat f_{-i}(x_i).</div>
+  <ol>
+    <li>Show that <span class="m">\E\,S(h)</span> is the expected error <span class="nb"><span class="m">\E\int(\hat f - f)^2</span>,</span> up to a constant that doesn’t depend on <span class="nb"><span class="m">h</span>.</span> (Use that <span class="m">\E\hat f(x)</span> is the same for <span class="m">n</span> and for <span class="m">n - 1</span> points.)</li>
+    <li>Why can’t one simply choose the <span class="m">h</span> for which the points are the most likely, <span class="nb"><span class="m">\prod_i\hat f(x_i)</span>?</span></li>
+    <li>For normal hills, <span class="m">\int\hat f^2</span> is a double sum. Which one?</li>
+    <li>Try it on two hills of different width, and compare with the rule <span class="nb"><span class="m">1.06\,\sigma n^{-1/5}</span>.</span></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> <span class="nb"><span class="m">\int(\hat f - f)^2 = \int\hat f^2 - 2\int\hat ff + \int f^2</span>,</span> and the last part doesn’t depend on <span class="nb"><span class="m">h</span>.</span> Given the other points, <span class="m">x_i</span> is a fresh point, so <span class="nb"><span class="m">\E\hat f_{-i}(x_i) = \E\int\hat f_{-i}f = \int\E\hat f_{-i}\,f</span>,</span> and this is <span class="nb"><span class="m">\int\E\hat f\,f</span>.</span></p>
+    <p><b>b.</b> For <span class="m">h \to 0</span> every point sits under its own infinitely high hill, and the product grows without limit. The point must not vote for itself. With <span class="m">\hat f_{-i}(x_i)</span> in place of <span class="m">\hat f(x_i)</span> one may do it.</p>
+    <p><b>c.</b> The product of two normal densities, added up over <span class="nb"><span class="m">x</span>,</span> is a normal density of their distance with the variance <span class="nb"><span class="m">2h^2</span>.</span> So <span class="nb"><span class="m">\int\hat f^2 = \frac1{n^2}\sum_{i,j}\varphi_{\sqrt2h}(x_i - x_j)</span>.</span></p>
+    <p><b>d.</b></p>
+    <pre class="code"><code>import numpy as np
+
+rng, n = np.random.default_rng(1), 300
+narrow = rng.random(n) &lt; 0.5
+x = np.where(narrow, rng.normal(0, 0.2, n), rng.normal(3, 1, n))
+hill = lambda u, s: np.exp(-u**2 / (2 * s * s)) / (s * np.sqrt(2 * np.pi))
+u, z = x - x[:, None], np.linspace(-2, 7, 3000)
+
+def S(h):
+    others = (hill(u, h).sum(1) - hill(0, h)) / (n - 1)
+    return hill(u, np.sqrt(2) * h).mean() - 2 * others.mean()
+
+def error(h):
+    truth = (hill(z, 0.2) + hill(z - 3, 1)) / 2
+    return ((hill(z - x[:, None], h).mean(0) - truth)**2).sum() * (z[1] - z[0])
+
+rule = 1.06 * x.std() * n**-0.2
+best = min(np.geomspace(0.02, 2, 60), key=S)
+values = rule, best, error(rule), error(best)
+[round(float(v), 3) for v in values]      # [0.538, 0.111, 0.149, 0.005]</code></pre>
+    <p>The rule thinks of one wide hill and drowns the narrow one. The data see it. (No single width is right for both hills. One can also let every point have a width of its own.)</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. All radii at once</h4>
+  <p>Fix <span class="nb"><span class="m">m</span>.</span> Let <span class="m">c(x)</span> be the distance from <span class="m">x</span> to its <span class="m">m</span>-th nearest point, where <span class="m">x</span> counts itself as the first. Let <span class="m">d^*(x, y) = \max\big(c(x), c(y), \norm{x - y}\big)</span> for <span class="nb"><span class="m">x \ne y</span>.</span></p>
+  <ol>
+    <li>Show that <span class="m">d^*</span> satisfies the triangle inequality.</li>
+    <li>Show that for every radius <span class="nb"><span class="m">\varepsilon</span>,</span> the clusters of core points in DBSCAN are the connected parts of the network with <span class="nb"><span class="m">d^*(x, y) \le \varepsilon</span>.</span></li>
+    <li>So how does one get the results for all <span class="m">\varepsilon</span> in a single run? Why does this cure single linkage of its chains?</li>
+    <li>One crowd is dense and another one thin. What does the tree show that no single <span class="m">\varepsilon</span> can show?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Each of the three numbers in <span class="m">d^*(x, z)</span> is at most <span class="nb"><span class="m">d^*(x, y) + d^*(y, z)</span>:</span> <span class="nb"><span class="m">c(x) \le d^*(x, y)</span>,</span> <span class="nb"><span class="m">c(z) \le d^*(y, z)</span>,</span> and <span class="nb"><span class="m">\norm{x - z} \le \norm{x - y} + \norm{y - z}</span>.</span></p>
+    <p><b>b.</b> <span class="m">x</span> is a core point exactly if <span class="nb"><span class="m">c(x) \le \varepsilon</span>.</span> So <span class="m">d^*(x, y) \le \varepsilon</span> says that both are core points and at most <span class="m">\varepsilon</span> apart. These are the connections of DBSCAN.</p>
+    <p><b>c.</b> By the theorem on trees, single linkage with the distance <span class="m">d^*</span> has exactly these connected parts at the height <span class="nb"><span class="m">\varepsilon</span>.</span> The points of a thin chain have few neighbours, so <span class="m">c</span> is large for them, and the chain breaks.</p>
+    <p><b>d.</b> The dense crowd appears as a branch at a small height and the thin one at a larger height, when the dense one has perhaps swallowed its surroundings already. HDBSCAN takes from each branch the clusters that live the longest.<a class="cite" href="#ref-7">[7]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Does PCA see the groups? <span>in practice</span></h4>
+  <p>Two equally large groups lie around <span class="m">m</span> and <span class="nb"><span class="m">-m</span>.</span> Within each group the covariance is <span class="nb"><span class="m">S</span>.</span></p>
+  <ol>
+    <li>What is the covariance of all data?</li>
+    <li>Show that for <span class="m">S = I</span> the first component points from one group to the other.</li>
+    <li>Now let <span class="m">m = (2, 0)</span> and <span class="nb"><span class="m">S = \diag(1, 9)</span>.</span> What does the first component show?</li>
+    <li>Nobody has labels. How could one find the direction <span class="m">m</span> all the same?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> <span class="m">x = \pm m + e</span> with independent sign and noise, so the covariance is <span class="nb"><span class="m">S + mm\T</span>.</span></p>
+    <p><b>b.</b> <span class="m">I + mm\T</span> has the eigenvalue <span class="m">1 + \norm m^2</span> for <span class="nb"><span class="m">m</span>,</span> and 1 for all directions orthogonal to it.</p>
+    <p><b>c.</b> The covariance is <span class="nb"><span class="m">\diag(5, 9)</span>.</span> So the first component is the second coordinate. In it, both groups are exactly the same. Whoever keeps only this one has thrown the groups away, and kept 64% of the variance.</p>
+    <p><b>d.</b> Look for a direction in which the shadow isn’t a bell curve. Along <span class="m">m</span> it has two humps. For <span class="m">S = I</span> in this direction, the kurtosis is <span class="m">-\frac{2\norm m^4}{(1 + \norm m^2)^2} = -1.28</span> for <span class="nb"><span class="m">\norm m = 2</span>,</span> much flatter than a bell. Whiten, and let ICA search. This idea is older than ICA and is called projection pursuit.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. The arch that isn’t there <span>in practice</span></h4>
+  <p>Somebody saves the weights of a network 300 times during training, and computes the components of these 300 vectors. Two components hold three quarters of the variance, and in their plane the way of the training is a beautiful arch. What has been discovered?</p>
+  <ol>
+    <li>Let the weights take a random walk in a space with very many dimensions. Show that, up to a factor, the matrix of dot products of the points at the times <span class="m">s</span> and <span class="m">t</span> is close to <span class="nb"><span class="m">\min(s, t)</span>.</span></li>
+    <li>Let the time run from 0 to 1. Taking off the mean over time turns <span class="m">\min(s, t)</span> into <span class="nb"><span class="m">K(s, t) = \min(s, t) - a(s) - a(t) + b</span>.</span> Show that <span class="m">g(t) = \cos\pi kt</span> satisfies <span class="nb"><span class="m">\int_0^1K(s, t)\,g(t)\,dt = \frac1{\pi^2k^2}\,g(s)</span>,</span> for <span class="m">k = 1, 2, \dots</span></li>
+    <li>Which share of the variance does the <span class="m">k</span>-th component hold? Why is there an arch?</li>
+    <li>Check it, and draw the moral.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> <span class="m">x_t = e_1 + \dots + e_t</span> with independent steps. In many dimensions <span class="m">e_i\T e_j</span> is small against <span class="nb"><span class="m">\norm{e_i}^2</span>,</span> by the law of large numbers. So <span class="m">x_s\T x_t</span> is about <span class="m">\norm e^2</span> times the number of common steps, <span class="nb"><span class="m">\min(s, t)</span>.</span></p>
+    <p><b>b.</b> Let <span class="m">h(s)</span> be the integral. <span class="m">g</span> has the mean 0, so the terms <span class="m">a(s)</span> and <span class="m">b</span> vanish, and <span class="nb"><span class="m">h(s) = \int_0^1\min(s, t)g(t)\,dt - \text{const}</span>.</span> The derivative of <span class="m">\min(s, t)</span> with respect to <span class="m">s</span> is 1 for <span class="m">t &gt; s</span> and 0 for <span class="nb"><span class="m">t &lt; s</span>.</span> So <span class="nb"><span class="m">h'(s) = \int_s^1g = -\frac{\sin\pi ks}{\pi k}</span>,</span> and <span class="nb"><span class="m">h(s) = \frac{\cos\pi ks}{\pi^2k^2} + \text{const}</span>.</span> The constant is 0, because <span class="m">K</span> has the mean 0 in <span class="nb"><span class="m">s</span>,</span> and so has <span class="nb"><span class="m">h</span>.</span></p>
+    <p><b>c.</b> <span class="nb"><span class="m">\sum\frac1{k^2} = \frac{\pi^2}6</span>,</span> so the shares are <span class="nb"><span class="m">\frac6{\pi^2k^2}</span>,</span> that is 61%, 15%, 7%, 4% and so on. The components of the point at the time <span class="m">t</span> are proportional to <span class="m">\cos\pi t</span> and <span class="nb"><span class="m">\cos2\pi t = 2\cos^2\pi t - 1</span>.</span> So the second one is a parabola of the first.</p>
+    <p><b>d.</b></p>
+    <pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+walk = rng.normal(size=(300, 3000)).cumsum(0)
+s = np.linalg.svd(walk - walk.mean(0), compute_uv=False)**2
+(100 * s[:4] / s.sum()).round(1).tolist()      # [61.4, 14.9, 6.6, 3.7]</code></pre>
+    <p>The arch has been discovered in pure chance. Everything that drifts slowly gives such waves: weights during training, genes along a map, prices over the years.<a class="cite" href="#ref-28">[28]</a> Before you explain a picture, make the same picture from a random walk.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. The price of being popular <span>in practice</span></h4>
+  <p>For a certain person, film A would be chosen with the probability 60% and film B with 40%. But A is watched by everybody. Among the wrong answers from the batch, A makes up 9 of 10 and B 1 of 10.</p>
+  <ol>
+    <li>Which scores does the first stage learn? Which film is on top?</li>
+    <li>Correct it.</li>
+    <li>Why doesn’t one simply draw the wrong answers uniformly from all films?</li>
+    <li>One can also sort by <span class="nb"><span class="m">\ln p(i \mid u) - \tau\ln q(i)</span>,</span> on purpose. What for?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> <span class="m">\ln\frac{0.6}{0.9} = -0.41</span> for A, and <span class="m">\ln\frac{0.4}{0.1} = 1.39</span> for B. So B is on top, though A is more likely.</p>
+    <p><b>b.</b> Add <span class="nb"><span class="m">\ln q</span>:</span> <span class="m">-0.41 - 0.11 = -0.51 = \ln0.6</span> and <span class="nb"><span class="m">1.39 - 2.30 = -0.92 = \ln0.4</span>.</span> In training one does the opposite. Use <span class="m">s - \ln q(i)</span> in the softmax, and then <span class="m">s</span> itself learns <span class="nb"><span class="m">\ln p(i \mid u)</span>.</span> One needs an estimate of <span class="nb"><span class="m">q</span>,</span> for example from how often the item has come lately.</p>
+    <p><b>c.</b> One may, and then <span class="m">q</span> is constant and nothing has to be corrected. But most films are so far from what a person likes that they teach nothing, and one has to compute their vectors in addition. Those from the batch are there already, and they are harder.</p>
+    <p><b>d.</b> To push down what everybody knows anyway. With <span class="m">\tau = 0</span> one shows the most likely films, with <span class="m">\tau = 1</span> those that this person likes more than others do. This is a decision about what the service is for, and it should be made by people and not by an accident of the training.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. Clicks lie <span>in practice</span></h4>
+  <p>A result at the place <span class="m">r</span> is looked at with the probability <span class="nb"><span class="m">\theta_r</span>,</span> whatever it is. If it is looked at, it is clicked with the probability <span class="nb"><span class="m">\varrho_i</span>,</span> its true quality.</p>
+  <ol>
+    <li>Result A with the quality 50% stands at place 3, with <span class="nb"><span class="m">\theta_3 = 0.3</span>.</span> Result B with 30% stands at place 1, with <span class="nb"><span class="m">\theta_1 = 1</span>.</span> How often are they clicked?</li>
+    <li>Show that <span class="m">\frac{\text{click}}{\theta_r}</span> has the mean <span class="nb"><span class="m">\varrho_i</span>.</span> What is its variance?</li>
+    <li>How does one learn <span class="nb"><span class="m">\theta_r</span>?</span></li>
+    <li>What happens if a service trains its order on its own clicks again and again, without any correction?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> 15% and 30%. The worse one looks twice as good.</p>
+    <p><b>b.</b> The mean of the click is <span class="nb"><span class="m">\theta_r\varrho_i</span>.</span> The square of <span class="m">\frac{\text{click}}{\theta_r}</span> has the mean <span class="nb"><span class="m">\frac{\varrho_i}{\theta_r}</span>,</span> so the variance is <span class="nb"><span class="m">\frac{\varrho_i}{\theta_r} - \varrho_i^2</span>.</span> For A it is 1.42, in place of 0.25 if everybody looked. So one needs almost six times as many visitors. This is inverse weighting (<a href="../../uncertainty/experiments-and-causality/">Experiments and causality</a>), and it is the standard cure.<a class="cite" href="#ref-29">[29]</a></p>
+    <p><b>c.</b> Exchange two places at random for a small share of the visitors. The same result then has clicks at both places, and the ratio of the rates is the ratio of the <span class="nb"><span class="m">\theta</span>.</span></p>
+    <p><b>d.</b> What stands on top gets clicks because it stands on top, and so it stays there. The clicks seem to confirm the order, whatever it was. A good new result at place 40 never gets its chance.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. Don’t read that! <span>in practice</span></h4>
+  <p>A paper shows a t-SNE map of cells from a tissue, and draws these conclusions. Which of them does the map support?</p>
+  <ol>
+    <li>There are 14 kinds of cells, because there are 14 islands.</li>
+    <li>Island 3 lies between 1 and 2, so these cells are on the way from one kind to the other.</li>
+    <li>Kind 5 is more varied than kind 6, since its island is larger.</li>
+    <li>These two cells lie side by side, so they are similar.</li>
+    <li>The cells of the islands 7 and 8 differ in 900 genes, with <span class="m">p &lt; 0.001</span> for each.</li>
+    <li>We have put the cells of a new patient on the same map.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Not by itself. With another perplexity it might be 9 or 25. Look if the groups come back in the original space, and in other patients. <b>b.</b> No. The arrangement of islands is partly chance. <b>c.</b> No. The widths <span class="m">\sigma_i</span> make dense and thin crowds alike. Also, island 5 may simply have more cells. <b>d.</b> Mostly yes. That is what the map is made for. But strangers can end up side by side at little cost, so check their distance. <b>e.</b> No. The islands were found with the same genes. Whoever divides noise into two halves by its look will find that the halves differ. (Take the island from one half of the genes, or of the cells, and test with the other half.) <b>f.</b> Ask how. t-SNE gives places, and no rule for new points. One can put each new cell near its neighbours in the original space. Or one trains a network that computes the places.</p>
+  </details>
+</div>
+<h3 id="problems-tough">Tough</h3>
+<p>Take your time with these. Several are small versions of results from research papers.</p>
+
+<div class="problem">
+  <h4>17. A good start is worth a logarithm</h4>
+  <p>Let <span class="m">A_1, \dots, A_k</span> be the groups of the best solution, with the total cost <span class="nb"><span class="m">J_*</span>.</span> In the middle of <span class="m">k</span>-means++, some of these groups already contain a centre. Call them covered. Let <span class="m">X_c</span> be the points of the covered groups, and <span class="m">X_u</span> those of the <span class="m">u</span> other ones, and let <span class="m">J(X)</span> be the present cost of the points <span class="nb"><span class="m">X</span>.</span> Now draw <span class="m">t \le u</span> more centres with <span class="nb"><span class="m">D(x)^2</span>.</span> With <span class="nb"><span class="m">H_t = 1 + \frac12 + \dots + \frac1t</span>,</span> the claim is that afterwards the cost is on average at most</p>
+  <div class="eq">\big(J(X_c) + 8J_*(X_u)\big)(1 + H_t) + \frac{u - t}u\,J(X_u).</div>
+  <ol>
+    <li>Check it for <span class="nb"><span class="m">t = 0</span>,</span> and for <span class="nb"><span class="m">t = u = 1</span>.</span></li>
+    <li>Let it be true for <span class="m">t - 1</span> centres, with <span class="m">u</span> and with <span class="m">u - 1</span> uncovered groups. Bound the cost if the next centre falls into a covered group, and if it falls into the uncovered group <span class="nb"><span class="m">A</span>.</span></li>
+    <li>Put both together. (Use that <span class="m">\sum J(A)^2 \ge \frac1uJ(X_u)^2</span> over the uncovered groups.)</li>
+    <li>Conclude that <span class="m">k</span>-means++ costs at most <span class="m">8(\ln k + 2)J_*</span> on average.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For <span class="m">t = 0</span> it says <span class="nb"><span class="m">J \le J(X_c) + 8J_*(X_u) + J(X_u)</span>.</span> For <span class="m">t = u = 1</span> let <span class="nb"><span class="m">J = J(X_c) + J(X_u)</span>.</span> With the probability <span class="m">\frac{J(X_u)}J</span> the centre falls into the uncovered group, and then the cost is at most <span class="m">J(X_c) + 8J_*(X_u)</span> on average, by the theorem on <span class="m">k</span>-means++. Otherwise it is at most <span class="nb"><span class="m">J</span>.</span> Together at most <span class="nb"><span class="m">J(X_c) + 8J_*(X_u) + \frac{J(X_c)}J\,J = 2J(X_c) + 8J_*(X_u)</span>,</span> and <span class="nb"><span class="m">1 + H_1 = 2</span>.</span></p>
+    <p><b>b.</b> Write <span class="nb"><span class="m">M = J(X_c) + 8J_*(X_u)</span>.</span> The centre falls into a covered group with the probability <span class="nb"><span class="m">\frac{J(X_c)}J</span>.</span> No cost rises, and <span class="m">t - 1</span> centres are left for <span class="m">u</span> groups. So the cost is at most <span class="nb"><span class="m">M(1 + H_{t-1}) + \frac{u - t + 1}uJ(X_u)</span>.</span></p>
+    <p>It falls into <span class="m">A</span> with the probability <span class="nb"><span class="m">\frac{J(A)}J</span>.</span> Now <span class="m">A</span> is covered. Its new cost is at most <span class="m">8J_*(A)</span> on average, and this is just what the group no longer adds to <span class="nb"><span class="m">8J_*(X_u)</span>.</span> So <span class="m">M</span> doesn’t rise, and the cost is at most <span class="nb"><span class="m">M(1 + H_{t-1}) + \frac{u - t}{u - 1}\big(J(X_u) - J(A)\big)</span>.</span></p>
+    <p><b>c.</b> Weigh the second bounds with <span class="m">\frac{J(A)}J</span> and add them up. With the hint, <span class="nb"><span class="m">\sum_AJ(A)\big(J(X_u) - J(A)\big) \le J(X_u)^2\big(1 - \frac1u\big)</span>.</span> This gives <span class="nb"><span class="m">\frac{J(X_u)}J\Big(M(1 + H_{t-1}) + \frac{u - t}uJ(X_u)\Big)</span>.</span> The first bound has the weight <span class="nb"><span class="m">\frac{J(X_c)}J</span>.</span> The sum is <span class="nb"><span class="m">M(1 + H_{t-1}) + \frac{u - t}uJ(X_u) + \frac{J(X_c)}J\cdot\frac{J(X_u)}u</span>.</span> The last term is at most <span class="nb"><span class="m">\frac{J(X_c)}u \le \frac Mt</span>,</span> and <span class="nb"><span class="m">H_{t-1} + \frac1t = H_t</span>.</span></p>
+    <p><b>d.</b> The first centre is a random point, all points alike. If it lies in <span class="nb"><span class="m">A</span>,</span> this group costs <span class="m">2J_*(A)</span> on average. Then <span class="m">t = u = k - 1</span> centres follow, so the cost is at most <span class="nb"><span class="m">\big(2J_*(A) + 8J_* - 8J_*(A)\big)(1 + H_{k-1}) \le 8J_*(2 + \ln k)</span>.</span><a class="cite" href="#ref-5">[5]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. No clustering is perfect</h4>
+  <p>A method <span class="m">f</span> gets the distances <span class="m">d(i, j) &gt; 0</span> between <span class="m">n \ge 2</span> points, and returns a division into groups. (The triangle inequality isn’t needed.) Three wishes seem modest. <em>Scale</em>: <span class="m">f</span> gives the same for <span class="m">d</span> and for <span class="m">\alpha d</span> with <span class="nb"><span class="m">\alpha &gt; 0</span>.</span> <em>Richness</em>: every division is the answer for some <span class="nb"><span class="m">d</span>.</span> <em>Consistency</em>: if one makes distances within the groups of <span class="m">f(d)</span> smaller and those between the groups larger, the answer stays the same.</p>
+  <ol>
+    <li>Let <span class="nb"><span class="m">f(d_1) = \Gamma_1</span>,</span> let <span class="m">a</span> be the smallest and <span class="m">b</span> the largest of all distances in <span class="nb"><span class="m">d_1</span>.</span> Show that <span class="m">f(d) = \Gamma_1</span> for every <span class="m">d</span> with distances of at most <span class="m">a</span> within the groups of <span class="m">\Gamma_1</span> and at least <span class="m">b</span> between them.</li>
+    <li>Let <span class="m">\Gamma_1</span> be finer than <span class="nb"><span class="m">\Gamma_2</span>,</span> so that every group of <span class="m">\Gamma_1</span> lies in a group of <span class="nb"><span class="m">\Gamma_2</span>,</span> and let both be answers of <span class="nb"><span class="m">f</span>.</span> Find a distance <span class="m">d</span> with <span class="m">f(d) = \Gamma_2</span> and <span class="m">f(\alpha d) = \Gamma_1</span> for some <span class="nb"><span class="m">\alpha</span>.</span></li>
+    <li>Conclude that no method grants all three wishes.</li>
+    <li>Which wish does <span class="m">k</span>-means break? Which one DBSCAN? And single linkage that stops when the distance exceeds a tenth of the largest one?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Go from <span class="m">d_1</span> to <span class="nb"><span class="m">d</span>.</span> Every distance within a group was at least <span class="m">a</span> and becomes at most <span class="nb"><span class="m">a</span>.</span> Every distance between groups was at most <span class="m">b</span> and becomes at least <span class="nb"><span class="m">b</span>.</span> By consistency nothing changes.</p>
+    <p><b>b.</b> Let <span class="m">a_1, b_1</span> belong to <span class="m">\Gamma_1</span> and <span class="m">a_2, b_2</span> to <span class="nb"><span class="m">\Gamma_2</span>,</span> as in a. Give the distance <span class="m">a_2</span> to two points that are in the same group of <span class="m">\Gamma_2</span> but not of <span class="nb"><span class="m">\Gamma_1</span>,</span> the distance <span class="m">b_2</span> to two points in different groups of <span class="nb"><span class="m">\Gamma_2</span>,</span> and the tiny distance <span class="m">\frac{a_1a_2}{b_1} \le a_2</span> to two points in the same group of <span class="nb"><span class="m">\Gamma_1</span>.</span> By a., <span class="nb"><span class="m">f(d) = \Gamma_2</span>.</span> Now multiply everything by <span class="nb"><span class="m">\alpha = \frac{b_1}{a_2}</span>.</span> The tiny distances become <span class="nb"><span class="m">a_1</span>,</span> and all others are at least <span class="nb"><span class="m">b_1</span>.</span> So <span class="nb"><span class="m">f(\alpha d) = \Gamma_1</span>,</span> again by a.</p>
+    <p><b>c.</b> With the scale wish, <span class="nb"><span class="m">f(\alpha d) = f(d)</span>,</span> so <span class="nb"><span class="m">\Gamma_1 = \Gamma_2</span>.</span> A method that grants scale and consistency can never answer with two divisions of which one is finer. But by richness it has to give both “everybody alone” and “all together”.<a class="cite" href="#ref-30">[30]</a></p>
+    <p><b>d.</b> <span class="m">k</span>-means has a fixed <span class="nb"><span class="m">k</span>,</span> so it isn’t rich. (It isn’t consistent either.) DBSCAN has a fixed <span class="nb"><span class="m">\varepsilon</span>,</span> so it notices the scale. The third one adapts its limit to the data. It is rich, at least for three points or more, and has no scale. So it can’t be consistent. If one moves the groups apart, the largest distance grows, and suddenly some of them are merged. So every method takes a side. Know which one yours takes.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. How good is the cut?</h4>
+  <p>For a set <span class="m">S</span> of points let <span class="nb"><span class="m">\varphi(S) = \frac{\operatorname{cut}(S, S^c)}{\min(\operatorname{vol}S, \operatorname{vol}S^c)}</span>,</span> and let <span class="m">\varphi</span> be the smallest value. Let <span class="nb"><span class="m">R(u) = \frac{u\T Lu}{u\T Du}</span>,</span> and let <span class="m">y</span> be the second eigenvector, <span class="nb"><span class="m">Ly = \lambda_2Dy</span>.</span> We want <span class="nb"><span class="m">\frac{\lambda_2}2 \le \varphi \le \sqrt{2\lambda_2}</span>.</span></p>
+  <ol>
+    <li>Show the left inequality.</li>
+    <li>Let <span class="m">m</span> be a median of <span class="nb"><span class="m">y</span>,</span> so that <span class="m">\{y &gt; m\}</span> and <span class="m">\{y &lt; m\}</span> each have at most half of the volume. Let <span class="nb"><span class="m">z = y - m</span>,</span> with the positive part <span class="m">z^+</span> and the negative part <span class="nb"><span class="m">z^-</span>,</span> so <span class="nb"><span class="m">z = z^+ - z^-</span>.</span> Show that <span class="nb"><span class="m">R(z) \le \lambda_2</span>,</span> and that one of <span class="m">R(z^+)</span> and <span class="m">R(z^-)</span> is at most <span class="nb"><span class="m">\lambda_2</span>.</span></li>
+    <li>Let <span class="m">u \ge 0</span> be this part, and <span class="nb"><span class="m">S_\tau = \{i : u_i^2 &gt; \tau\}</span>.</span> Show that for some <span class="nb"><span class="m">\tau</span>,</span> <span class="nb"><span class="m">\operatorname{cut}(S_\tau, S_\tau^c) \le \operatorname{vol}(S_\tau)\cdot\frac{\sum_{i&lt;j}w_{ij}|u_i^2 - u_j^2|}{\sum_id_iu_i^2}</span>.</span></li>
+    <li>Finish the proof. How does one find the good cut?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> <span class="nb"><span class="m">\lambda_2 \le \operatorname{Ncut}(S, S^c) = \operatorname{cut}\cdot\big(\frac1{\operatorname{vol}S} + \frac1{\operatorname{vol}S^c}\big) \le \frac{2\operatorname{cut}}{\min}</span>.</span></p>
+    <p><b>b.</b> <span class="m">L</span> doesn’t notice the shift, so <span class="nb"><span class="m">z\T Lz = y\T Ly</span>.</span> And <span class="nb"><span class="m">z\T Dz = y\T Dy + m^2\sum d_i</span>,</span> because <span class="nb"><span class="m">\sum d_iy_i = 0</span>.</span> So the quotient can only have become smaller. For the parts, <span class="nb"><span class="m">(z_i - z_j)^2 \ge (z_i^+ - z_j^+)^2 + (z_i^- - z_j^-)^2</span>:</span> if both have the same sign there is equality, and otherwise the left side is <span class="m">(z_i^+ + z_j^-)^2</span> or the same with <span class="m">i</span> and <span class="m">j</span> exchanged. So <span class="nb"><span class="m">z\T Lz \ge z^{+\mathsf T}Lz^+ + z^{-\mathsf T}Lz^-</span>,</span> while <span class="m">z\T Dz</span> is the sum of both parts exactly. If both quotients were larger than <span class="nb"><span class="m">\lambda_2</span>,</span> so would be <span class="nb"><span class="m">R(z)</span>.</span></p>
+    <p><b>c.</b> Let <span class="m">\tau</span> run from 0 to infinity. A connection <span class="m">ij</span> is cut as long as <span class="m">\tau</span> lies between <span class="m">u_i^2</span> and <span class="nb"><span class="m">u_j^2</span>.</span> So <span class="nb"><span class="m">\int\operatorname{cut}(S_\tau)\,d\tau = \sum_{i &lt; j}w_{ij}|u_i^2 - u_j^2|</span>,</span> and in the same way <span class="nb"><span class="m">\int\operatorname{vol}(S_\tau)\,d\tau = \sum d_iu_i^2</span>.</span> If the cut were larger for all <span class="nb"><span class="m">\tau</span>,</span> so would be its integral.</p>
+    <p><b>d.</b> <span class="nb"><span class="m">|u_i^2 - u_j^2| = |u_i - u_j|(u_i + u_j)</span>.</span> By Cauchy and Schwarz the sum is at most the root of <span class="nb"><span class="m">\sum w_{ij}(u_i - u_j)^2 \cdot \sum w_{ij}(u_i + u_j)^2</span>.</span> The first factor is <span class="nb"><span class="m">R(u)\,u\T Du \le \lambda_2\,u\T Du</span>,</span> and the second at most <span class="nb"><span class="m">2\sum_{i &lt; j}w_{ij}(u_i^2 + u_j^2) = 2u\T Du</span>.</span> So the quotient in c. is at most <span class="nb"><span class="m">\sqrt{2\lambda_2}</span>.</span> And <span class="m">S_\tau</span> has at most half of the volume, so its <span class="m">\varphi</span> is <span class="nb"><span class="m">\frac{\operatorname{cut}}{\operatorname{vol}}</span>.</span> All sets <span class="m">S_\tau</span> are cuts of the sorted second eigenvector. So try all <span class="m">n - 1</span> thresholds, and keep the best. This is the inequality of Cheeger, first found for surfaces and later for networks.<a class="cite" href="#ref-31">[31]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. When does a direction show?</h4>
+  <p><span class="m">n</span> examples have <span class="m">p</span> features of pure noise with the variance 1, and in one direction <span class="m">v</span> in addition a signal with the variance <span class="nb"><span class="m">\theta</span>.</span> So the true covariance is <span class="nb"><span class="m">I + \theta vv\T</span>.</span> Let <span class="m">n</span> and <span class="m">p</span> be large with <span class="nb"><span class="m">\frac pn = \gamma</span>,</span> and let <span class="m">\lambda</span> be the largest eigenvalue of <span class="nb"><span class="m">S = \frac1nX\T X</span>.</span> Turn the axes such that <span class="nb"><span class="m">v = e_1</span>.</span> Then <span class="nb"><span class="m">X = (a, B)</span>,</span> where the column <span class="m">a</span> has the variance <span class="m">1 + \theta</span> and <span class="m">B</span> is pure noise.</p>
+  <ol>
+    <li>Let <span class="m">\lambda</span> be no eigenvalue of <span class="nb"><span class="m">S_B = \frac1nB\T B</span>.</span> Show that <span class="nb"><span class="m">\lambda = \frac{a\T a}n + \frac1{n^2}a\T B(\lambda - S_B)^{-1}B\T a</span>.</span></li>
+    <li>For a large matrix <span class="m">M</span> that is independent of <span class="nb"><span class="m">a</span>,</span> <span class="nb"><span class="m">a\T Ma \approx (1 + \theta)\tr M</span>.</span> Conclude that <span class="nb"><span class="m">\lambda = (1 + \theta)(1 + \gamma T)</span>,</span> where <span class="m">T</span> is the mean of <span class="m">\frac\mu{\lambda - \mu}</span> over all eigenvalues <span class="m">\mu</span> of <span class="nb"><span class="m">S_B</span>.</span></li>
+    <li>For pure noise all diagonal entries of <span class="m">(\lambda - S)^{-1}</span> are alike. Use this to show <span class="nb"><span class="m">\lambda = \frac{(1 + T)(1 + \gamma T)}T</span>.</span> Where does the noise end?</li>
+    <li>Conclude that for <span class="nb"><span class="m">\theta &gt; \sqrt\gamma</span>,</span> <span class="nb"><span class="m">\lambda = (1 + \theta)\big(1 + \frac\gamma\theta\big)</span>,</span> and that a weaker signal doesn’t show at all. What does this mean for the first component?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let <span class="m">(1, w)</span> be the eigenvector. The lower rows of <span class="m">S(1, w)\T = \lambda(1, w)\T</span> say <span class="nb"><span class="m">\frac1nB\T a + S_Bw = \lambda w</span>,</span> so <span class="nb"><span class="m">w = (\lambda - S_B)^{-1}\frac1nB\T a</span>.</span> Put this into the first row, <span class="nb"><span class="m">\frac{a\T a}n + \frac1na\T Bw = \lambda</span>.</span></p>
+    <p><b>b.</b> <span class="nb"><span class="m">\frac{a\T a}n \approx 1 + \theta</span>.</span> For <span class="m">M = \frac1{n^2}B(\lambda - S_B)^{-1}B\T</span> the trace is <span class="nb"><span class="m">\frac1n\tr\big(S_B(\lambda - S_B)^{-1}\big) = \frac pnT</span>.</span></p>
+    <p><b>c.</b> Let <span class="m">G</span> be the mean of <span class="nb"><span class="m">\frac1{\lambda - \mu}</span>.</span> Then <span class="nb"><span class="m">\lambda G = 1 + T</span>.</span> The entry of an inverse matrix at the place <span class="m">(1, 1)</span> is one over what a. and b. leave of <span class="nb"><span class="m">\lambda</span>:</span> <span class="nb"><span class="m">\frac1{\lambda - (1 + \gamma T)}</span>,</span> for <span class="nb"><span class="m">\theta = 0</span>.</span> All diagonal entries are alike, so each is their mean <span class="nb"><span class="m">G</span>.</span> So <span class="nb"><span class="m">G(\lambda - 1 - \gamma T) = 1</span>,</span> that is <span class="nb"><span class="m">\lambda G - 1 = G(1 + \gamma T)</span>,</span> or <span class="nb"><span class="m">T = \frac{1 + T}\lambda(1 + \gamma T)</span>.</span> As a function of <span class="nb"><span class="m">T</span>,</span> <span class="m">\lambda = \frac1T + 1 + \gamma + \gamma T</span> is the smallest for <span class="nb"><span class="m">T = \frac1{\sqrt\gamma}</span>,</span> and there it is <span class="nb"><span class="m">(1 + \sqrt\gamma)^2</span>.</span> Coming from far outside, <span class="m">T</span> grows from 0 to this value. So the noise ends at <span class="nb"><span class="m">(1 + \sqrt\gamma)^2</span>,</span> the edge of the law of Marchenko and Pastur.</p>
+    <p><b>d.</b> Compare b. and c.: <span class="nb"><span class="m">\frac{1 + T}T = 1 + \theta</span>,</span> so <span class="nb"><span class="m">T = \frac1\theta</span>,</span> and <span class="nb"><span class="m">\lambda = (1 + \theta)(1 + \frac\gamma\theta)</span>.</span> Outside of the noise <span class="nb"><span class="m">T &lt; \frac1{\sqrt\gamma}</span>,</span> so this happens only for <span class="nb"><span class="m">\theta &gt; \sqrt\gamma</span>.</span> This is the phase transition of Baik, Ben Arous and Péché.<a class="cite" href="#ref-32">[32]</a> Below it, the largest eigenvalue is that of the noise, and the first component has nothing to do with <span class="nb"><span class="m">v</span>.</span> Above it, with <span class="nb"><span class="m">\frac{d\lambda}{dT} = \gamma - \theta^2</span>,</span> one finds <span class="nb"><span class="m">\norm w^2 \approx -(1 + \theta)\gamma\frac{dT}{d\lambda} = \frac{(1 + \theta)\gamma}{\theta^2 - \gamma}</span>.</span> So the component and <span class="m">v</span> have the angle <span class="m">\alpha</span> with <span class="nb"><span class="m">\cos^2\alpha = \frac1{1 + \norm w^2} = \frac{1 - \gamma/\theta^2}{1 + \gamma/\theta}</span>.</span> A simulation agrees:</p>
+    <pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(1)
+
+def top(theta):
+    X = rng.normal(size=(4000, 1000))                  # gamma = 1/4
+    X[:, 0] *= np.sqrt(1 + theta)
+    values, vectors = np.linalg.eigh(X.T @ X / 4000)
+    return round(float(values[-1]), 2), round(float(vectors[0, -1]**2), 2)
+
+[top(t) for t in (0.3, 1, 3)]      # [(2.23, 0.01), (2.48, 0.63), (4.41, 0.9)]</code></pre>
+    <p>The noise ends at 2.25. The formulas give 2.5 and 0.6 for <span class="nb"><span class="m">\theta = 1</span>,</span> and 4.33 and 0.9 for <span class="nb"><span class="m">\theta = 3</span>.</span> With 0.3, which is below <span class="nb"><span class="m">\sqrt\gamma = 0.5</span>,</span> nothing shows. More features that carry only noise make <span class="m">\gamma</span> larger, and can hide a direction that was clear before.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Soft thresholds for singular values</h4>
+  <p>Let <span class="m">Y = P\Sigma Q\T</span> be a table without holes, and let <span class="nb"><span class="m">\hat X = P(\Sigma - \lambda)_+Q\T</span>.</span> So every singular value is made smaller by <span class="nb"><span class="m">\lambda</span>,</span> and those below <span class="m">\lambda</span> become 0.</p>
+  <ol>
+    <li>Write <span class="nb"><span class="m">Y - \hat X = \lambda G</span>.</span> Show that <span class="m">\norm G_2 \le 1</span> and <span class="nb"><span class="m">\langle G, \hat X\rangle = \norm{\hat X}_*</span>,</span> with <span class="nb"><span class="m">\langle A, B\rangle = \tr A\T B</span>.</span></li>
+    <li>Show that <span class="m">\hat X</span> is the only minimum of <span class="nb"><span class="m">\frac12\norm{X - Y}_F^2 + \lambda\norm X_*</span>.</span> (Use that <span class="nb"><span class="m">\langle G, X\rangle \le \norm G_2\norm X_*</span>.)</span></li>
+    <li>Now some cells are missing. Fill them with the present guess <span class="nb"><span class="m">X_t</span>,</span> apply the soft threshold, and call the result <span class="nb"><span class="m">X_{t+1}</span>.</span> Show that <span class="m">F(X) = \frac12\sum_{\text{known}}(x_{ij} - y_{ij})^2 + \lambda\norm X_*</span> never rises.</li>
+    <li>Try it with a table of rank 2, of which 40% is known.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> <span class="nb"><span class="m">\lambda G = P\min(\Sigma, \lambda)Q\T</span>,</span> so the singular values of <span class="m">G</span> are at most 1. Where <span class="nb"><span class="m">(\sigma_i - \lambda)_+ &gt; 0</span>,</span> that of <span class="m">G</span> is exactly 1. So <span class="nb"><span class="m">\langle G, \hat X\rangle = \sum_i(\sigma_i - \lambda)_+</span>.</span></p>
+    <p><b>b.</b> For any <span class="nb"><span class="m">X</span>,</span> <span class="nb"><span class="m">\frac12\norm{X - Y}^2 - \frac12\norm{\hat X - Y}^2 = \frac12\norm{X - \hat X}^2 - \langle\lambda G, X - \hat X\rangle</span>.</span> And <span class="nb"><span class="m">\lambda\norm X_* - \lambda\norm{\hat X}_* \ge \lambda\langle G, X\rangle - \lambda\langle G, \hat X\rangle</span>.</span> The sum of both is at least <span class="nb"><span class="m">\frac12\norm{X - \hat X}^2</span>.</span></p>
+    <p><b>c.</b> Let <span class="m">Y_t</span> be the filled table. <span class="m">X_{t+1}</span> minimises <span class="m">E(X) = \frac12\norm{X - Y_t}^2 + \lambda\norm X_*</span> by b. This is <span class="m">F(X)</span> plus half of the squared distance to <span class="m">X_t</span> on the missing cells. So <span class="nb"><span class="m">E \ge F</span>,</span> with equality for <span class="nb"><span class="m">X = X_t</span>.</span> Hence <span class="nb"><span class="m">F(X_{t+1}) \le E(X_{t+1}) \le E(X_t) = F(X_t)</span>.</span> It is the same trick as for NMF.<a class="cite" href="#ref-33">[33]</a></p>
+    <p><b>d.</b></p>
+    <pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+Y = rng.normal(size=(60, 2)) @ rng.normal(size=(2, 60))
+known, X = rng.random((60, 60)) &lt; 0.4, np.zeros((60, 60))
+for price in (8, 4, 2, 1, 0.5):
+    for _ in range(150):
+        P, s, Q = np.linalg.svd(np.where(known, Y, X), full_matrices=False)
+        X = P * np.maximum(s - price, 0) @ Q
+off = np.sqrt(((X - Y)[~known]**2).mean() / (Y[~known]**2).mean())
+int((np.linalg.svd(X)[1] > 1e-6).sum()), round(float(off), 2)      # (2, 0.04)</code></pre>
+    <p>Nobody has told the program the rank. It has found it by itself, and the hidden cells are nearly right.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Components with a model</h4>
+  <p>PCA is a recipe. Is there a model of the world behind it? Let <span class="m">z \sim N(0, I_k)</span> be a few hidden numbers, and <span class="m">x = Wz + \mu + \varepsilon</span> with noise <span class="nb"><span class="m">\varepsilon \sim N(0, \sigma^2I_d)</span>.</span> Let <span class="m">S</span> be the covariance of <span class="m">n</span> examples, with the eigenvalues <span class="m">\lambda_1 &gt; \dots &gt; \lambda_d</span> and the eigenvectors <span class="nb"><span class="m">u_j</span>.</span></p>
+  <ol>
+    <li>Show that for the best <span class="m">\mu</span> the log-likelihood is <span class="m">-\frac n2\big(\ln\det M + \tr(M^{-1}S)\big)</span> plus a constant, with <span class="nb"><span class="m">M = WW\T + \sigma^2I</span>.</span></li>
+    <li>Show that the most likely <span class="m">M</span> has the eigenvectors <span class="nb"><span class="m">u_j</span>,</span> with the eigenvalues <span class="m">\lambda_1, \dots, \lambda_k</span> and then <span class="m">d - k</span> times <span class="nb"><span class="m">\sigma^2 = \frac1{d - k}\sum_{j&gt;k}\lambda_j</span>.</span> (You may use that <span class="m">\tr(M^{-1}S)</span> is the smallest, for given eigenvalues of both, if the largest eigenvalues of <span class="m">M</span> and <span class="m">S</span> belong to the same directions.)</li>
+    <li>What is the most likely <span class="nb"><span class="m">W</span>?</span> What is the mean of <span class="nb"><span class="m">z</span>,</span> given <span class="nb"><span class="m">x</span>?</span> What becomes of it for <span class="nb"><span class="m">\sigma \to 0</span>?</span></li>
+    <li>What can this model do that plain PCA can’t?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> <span class="m">x</span> is normal with the mean <span class="m">\mu</span> and the covariance <span class="nb"><span class="m">M</span>.</span> The best <span class="m">\mu</span> is the mean of the examples, and <span class="nb"><span class="m">\sum(x_i - \mu)\T M^{-1}(x_i - \mu) = n\tr(M^{-1}S)</span>.</span></p>
+    <p><b>b.</b> <span class="m">M</span> has the eigenvalues <span class="nb"><span class="m">m_1, \dots, m_k \ge \sigma^2</span>,</span> and <span class="m">\sigma^2</span> in all other directions. With the hint, one has to minimise <span class="nb"><span class="m">\sum_{j \le k}\big(\ln m_j + \frac{\lambda_j}{m_j}\big) + (d - k)\ln\sigma^2 + \frac1{\sigma^2}\sum_{j &gt; k}\lambda_j</span>.</span> The derivatives vanish for <span class="nb"><span class="m">m_j = \lambda_j</span>,</span> and for <span class="m">\sigma^2</span> as the mean of the others. This mean is smaller than <span class="nb"><span class="m">\lambda_k</span>,</span> so the condition <span class="m">m_j \ge \sigma^2</span> holds.</p>
+    <p><b>c.</b> <span class="nb"><span class="m">WW\T = M - \sigma^2I</span>,</span> so <span class="m">W = U_k(\Lambda_k - \sigma^2)^{1/2}Q</span> with any orthogonal <span class="nb"><span class="m">Q</span>.</span> Its columns span the plane of the first <span class="m">k</span> components. Given <span class="nb"><span class="m">x</span>,</span> the mean of <span class="m">z</span> is <span class="m">(W\T W + \sigma^2I)^{-1}W\T(x - \mu)</span> (Bayesian inference). This is ridge regression of <span class="m">x</span> on the columns of <span class="nb"><span class="m">W</span>.</span> For <span class="m">\sigma \to 0</span> it becomes the projection, which is PCA.<a class="cite" href="#ref-34">[34]</a></p>
+    <p><b>d.</b> It gives a probability to new examples. So one can find strange ones, choose <span class="m">k</span> with examples that were put aside, and work with missing values. Several such models can be mixed. And if one replaces the matrix <span class="m">W</span> by a network, one arrives at the variational autoencoder. With a linear network, its best solution is exactly this one.<a class="cite" href="#ref-35">[35]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. How many cells does one need? <span>in practice</span></h4>
+  <p>Each cell of an <span class="m">n \times n</span> table of rank 1 is known with the probability <span class="nb"><span class="m">p</span>,</span> independently. No number is 0.</p>
+  <ol>
+    <li>What is the probability that no row is empty, for large <span class="m">n</span> and <span class="nb"><span class="m">p = c\,\frac{\ln n}n</span>?</span> Show that it tends to 0 for <span class="m">c &lt; 1</span> and to 1 for <span class="nb"><span class="m">c &gt; 1</span>.</span></li>
+    <li>So how many known cells does one need at least? Compare with the <span class="m">2n - 1</span> free numbers.</li>
+    <li>In the data of Netflix, 480,189 people had given 100 million ratings of 17,770 films. How many numbers has a table of rank 50, and how many ratings came from the average person? Was this enough?</li>
+    <li>The names in these data had been replaced by numbers. Why was this not enough to protect the people?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> One row is empty with the probability <span class="nb"><span class="m">(1 - p)^n \approx e^{-pn} = n^{-c}</span>.</span> The rows are independent, so the probability is <span class="nb"><span class="m">(1 - n^{-c})^n \approx e^{-n^{1-c}}</span>.</span> The exponent grows without limit for <span class="nb"><span class="m">c &lt; 1</span>,</span> and tends to 0 for <span class="nb"><span class="m">c &gt; 1</span>.</span></p>
+    <p><b>b.</b> About <span class="nb"><span class="m">n\ln n</span>,</span> and not <span class="nb"><span class="m">2n - 1</span>.</span> The logarithm is the price of chance. If one could choose the cells, one row and one column would do. (For rank 1, the network of Problem 8 must be connected, and this happens at the same border.)</p>
+    <p><b>c.</b> <span class="m">50 \cdot (480{,}189 + 17{,}770 - 50) \approx 25</span> million numbers, a quarter of the ratings. The average person gave 209 ratings, more than 50. So on the whole it was enough, and with the price on the factors it worked well. But the average is made by few people with thousands of ratings. For those with ten ratings, 50 numbers are far too many. There one falls back on the mean, and this is just what the price does.</p>
+    <p><b>d.</b> What you have watched is like a fingerprint. With 8 ratings and their rough dates, 99% of the people in the data could be told from everybody else.<a class="cite" href="#ref-36">[36]</a> Whoever finds a few of your opinions elsewhere, under your name, finds the rest here. A table with many columns can’t be made anonymous by taking away one of them.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. The first minutes of a map</h4>
+  <p>Programs for t-SNE begin with a trick. All <span class="m">p_{ij}</span> are multiplied by a number <span class="nb"><span class="m">\alpha</span>,</span> mostly 12, and the points start very close to each other. What happens in this phase? Let <span class="m">h</span> be the step size.</p>
+  <ol>
+    <li>As long as all <span class="m">y_i</span> are tiny, <span class="nb"><span class="m">w_{ij} \approx 1</span>.</span> Show that a step is about <span class="nb"><span class="m">y \leftarrow (I - 4hB)y</span>,</span> with <span class="m">B = \alpha L_P - \frac1{n-1}I</span> on vectors with the mean 0. Here <span class="m">L_P</span> is the Laplacian of the network with the weights <span class="nb"><span class="m">p_{ij}</span>,</span> and <span class="m">y</span> is a column of the map.</li>
+    <li>Which directions grow, and which ones shrink?</li>
+    <li>The data consist of <span class="m">k</span> groups without any connection between them. What does the map look like after a while?</li>
+    <li>Each row of <span class="m">p</span> has a sum of about <span class="nb"><span class="m">\frac1n</span>.</span> Up to which <span class="m">h</span> is the phase stable? What does this say about spectral clustering and t-SNE?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> With <span class="nb"><span class="m">w = 1</span>,</span> <span class="nb"><span class="m">q_{ij} = \frac1{n(n-1)}</span>.</span> The step is <span class="nb"><span class="m">y_i \leftarrow y_i - 4h\sum_j\big(\alpha p_{ij} - \frac1{n(n-1)}\big)(y_i - y_j)</span>.</span> The first part is <span class="nb"><span class="m">\alpha L_Py</span>.</span> The second is <span class="nb"><span class="m">\frac1{n(n-1)}\big(ny_i - \sum_jy_j\big) = \frac{y_i}{n-1}</span>,</span> if the mean is 0.</p>
+    <p><b>b.</b> Let <span class="nb"><span class="m">L_Pv = \mu v</span>.</span> The part of <span class="m">y</span> along <span class="m">v</span> is multiplied by <span class="nb"><span class="m">1 - 4h\big(\alpha\mu - \frac1{n-1}\big)</span>.</span> It grows for <span class="nb"><span class="m">\mu &lt; \frac1{\alpha(n-1)}</span>,</span> and shrinks for a larger <span class="nb"><span class="m">\mu</span>,</span> as long as <span class="m">h</span> isn’t too large.</p>
+    <p><b>c.</b> For <span class="m">\mu = 0</span> there are <span class="m">k</span> independent solutions, constant on every group. These parts grow, except for the one with the same number everywhere, which is excluded by the mean 0. All others shrink, if the groups themselves are well connected. So every group contracts to a single point, and these points drift apart. Then the approximation ends, the pushing begins, and the program sets <span class="m">\alpha</span> back to 1.</p>
+    <p><b>d.</b> The eigenvalues of <span class="m">L_P</span> are at most twice the largest row sum, so <span class="nb"><span class="m">\mu \le \frac2n</span>.</span> For <span class="m">h = \frac n{4\alpha}</span> the factor is <span class="nb"><span class="m">1 - n\mu + \frac n{\alpha(n-1)}</span>.</span> It lies between about <span class="m">-1</span> and <span class="nb"><span class="m">1 + \frac1\alpha</span>,</span> so nothing explodes. This is the step size that common programs take. And we have seen what the phase does. It multiplies by the same matrix again and again, as in the power iteration, and keeps the smallest eigenvectors of a Laplacian. So t-SNE begins with spectral clustering.<a class="cite" href="#ref-37">[37]</a> This also explains why its islands are often trustworthy, and their places are not.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<p>To read on: the last big chapter of Hastie, Tibshirani and Friedman covers most of this in one long walk.<a class="cite" href="#ref-38">[38]</a> Blum, Hopcroft and Kannan prove what can be proved about clusters, random walks and best subspaces.<a class="cite" href="#ref-39">[39]</a> And before you publish a t-SNE map, play for half an hour with the pictures of Wattenberg, Viégas and Johnson.<a class="cite" href="#ref-40">[40]</a></p>
+<ol class="references">
+  <li id="ref-1">E. Alpaydin and C. Kaynak. <a href="https://doi.org/10.24432/C50P49">Optical Recognition of Handwritten Digits</a>. UCI Machine Learning Repository, 1998. Licence CC BY 4.0. The numbers in the text belong to the 1,797 pictures that come with scikit-learn, and the figures use 500 of them.</li>
+  <li id="ref-2">B. W. Silverman. Density Estimation for Statistics and Data Analysis. Chapman and Hall, 1986.</li>
+  <li id="ref-3">D. Aloise, A. Deshpande, P. Hansen and P. Popat. NP-Hardness of Euclidean Sum-of-Squares Clustering. Machine Learning 75, 2009.</li>
+  <li id="ref-4">S. P. Lloyd. Least Squares Quantization in PCM. IEEE Transactions on Information Theory 28(2), 1982, written in 1957. In constructed cases the number of rounds is enormous: A. Vattani. k-Means Requires Exponentially Many Iterations Even in the Plane. 2009. <a href="https://arxiv.org/abs/0812.0382">arXiv:0812.0382</a></li>
+  <li id="ref-5">D. Arthur and S. Vassilvitskii. k-Means++: The Advantages of Careful Seeding. SODA 2007.</li>
+  <li id="ref-6">M. Ester, H.-P. Kriegel, J. Sander and X. Xu. A Density-Based Algorithm for Discovering Clusters in Large Spatial Databases with Noise. KDD 1996.</li>
+  <li id="ref-7">R. J. G. B. Campello, D. Moulavi and J. Sander. Density-Based Clustering Based on Hierarchical Density Estimates. PAKDD 2013.</li>
+  <li id="ref-8">J. Shi and J. Malik. Normalized Cuts and Image Segmentation. IEEE Transactions on Pattern Analysis and Machine Intelligence 22(8), 2000. The walker is from M. Meilă and J. Shi. A Random Walks View of Spectral Segmentation. AISTATS 2001.</li>
+  <li id="ref-9">U. von Luxburg. A Tutorial on Spectral Clustering. Statistics and Computing 17, 2007. <a href="https://arxiv.org/abs/0711.0189">arXiv:0711.0189</a></li>
+  <li id="ref-10">K. Pearson. On Lines and Planes of Closest Fit to Systems of Points in Space. Philosophical Magazine 2, 1901.</li>
+  <li id="ref-11">A. Kessy, A. Lewin and K. Strimmer. Optimal Whitening and Decorrelation. The American Statistician 72(4), 2018. <a href="https://arxiv.org/abs/1512.00809">arXiv:1512.00809</a></li>
+  <li id="ref-12">A. Hyvärinen and E. Oja. Independent Component Analysis: Algorithms and Applications. Neural Networks 13, 2000.</li>
+  <li id="ref-13">D. D. Lee and H. S. Seung. Learning the Parts of Objects by Non-Negative Matrix Factorization. Nature 401, 1999. The rule and its proof are in their paper Algorithms for Non-Negative Matrix Factorization. NIPS 2000.</li>
+  <li id="ref-14">A. Feuerverger, Y. He and S. Khatri. Statistical Significance of the Netflix Challenge. Statistical Science 27(2), 2012. <a href="https://arxiv.org/abs/1207.5649">arXiv:1207.5649</a></li>
+  <li id="ref-15">Y. Koren, R. Bell and C. Volinsky. Matrix Factorization Techniques for Recommender Systems. Computer 42(8), 2009.</li>
+  <li id="ref-16">E. J. Candès and B. Recht. Exact Matrix Completion via Convex Optimization. Foundations of Computational Mathematics 9, 2009. <a href="https://arxiv.org/abs/0805.4471">arXiv:0805.4471</a>. And E. J. Candès and T. Tao. The Power of Convex Relaxation: Near-Optimal Matrix Completion. IEEE Transactions on Information Theory 56(5), 2010. <a href="https://arxiv.org/abs/0903.1476">arXiv:0903.1476</a></li>
+  <li id="ref-17">K. Järvelin and J. Kekäläinen. Cumulated Gain-Based Evaluation of IR Techniques. ACM Transactions on Information Systems 20(4), 2002.</li>
+  <li id="ref-18">S. Rendle, C. Freudenthaler, Z. Gantner and L. Schmidt-Thieme. BPR: Bayesian Personalized Ranking from Implicit Feedback. UAI 2009. <a href="https://arxiv.org/abs/1205.2618">arXiv:1205.2618</a></li>
+  <li id="ref-19">C. J. C. Burges. From RankNet to LambdaRank to LambdaMART: An Overview. Microsoft Research, 2010.</li>
+  <li id="ref-20">P. Covington, J. Adams and E. Sargin. Deep Neural Networks for YouTube Recommendations. RecSys 2016.</li>
+  <li id="ref-21">X. Yi, J. Yang, L. Hong, et al. Sampling-Bias-Corrected Neural Modeling for Large Corpus Item Recommendations. RecSys 2019.</li>
+  <li id="ref-22">L. van der Maaten and G. Hinton. Visualizing Data Using t-SNE. JMLR 9, 2008.</li>
+  <li id="ref-23">D. Kobak and P. Berens. The Art of Using t-SNE for Single-Cell Transcriptomics. Nature Communications 10, 2019.</li>
+  <li id="ref-24">L. McInnes, J. Healy and J. Melville. UMAP: Uniform Manifold Approximation and Projection for Dimension Reduction. 2018. <a href="https://arxiv.org/abs/1802.03426">arXiv:1802.03426</a></li>
+  <li id="ref-25">T. Chari and L. Pachter. The Specious Art of Single-Cell Genomics. PLOS Computational Biology 19(8), 2023.</li>
+  <li id="ref-26">J. Lause, P. Berens and D. Kobak. The Art of Seeing the Elephant in the Room: 2D Embeddings of Single-Cell Data Do Make Sense. PLOS Computational Biology 20(10), 2024.</li>
+  <li id="ref-27">R. Tibshirani, G. Walther and T. Hastie. Estimating the Number of Clusters in a Data Set via the Gap Statistic. Journal of the Royal Statistical Society B 63(2), 2001.</li>
+  <li id="ref-28">J. M. Antognini and J. Sohl-Dickstein. PCA of High Dimensional Random Walks with Comparison to Neural Network Training. NeurIPS 2018. <a href="https://arxiv.org/abs/1806.08805">arXiv:1806.08805</a></li>
+  <li id="ref-29">T. Joachims, A. Swaminathan and T. Schnabel. Unbiased Learning-to-Rank with Biased Feedback. WSDM 2017. <a href="https://arxiv.org/abs/1608.04468">arXiv:1608.04468</a></li>
+  <li id="ref-30">J. Kleinberg. An Impossibility Theorem for Clustering. NIPS 2002.</li>
+  <li id="ref-31">J. Cheeger. A Lower Bound for the Smallest Eigenvalue of the Laplacian. In Problems in Analysis, Princeton University Press, 1970. For networks see F. R. K. Chung. Spectral Graph Theory. American Mathematical Society, 1997.</li>
+  <li id="ref-32">J. Baik, G. Ben Arous and S. Péché. Phase Transition of the Largest Eigenvalue for Nonnull Complex Sample Covariance Matrices. Annals of Probability 33(5), 2005. <a href="https://arxiv.org/abs/math/0403022">arXiv:math/0403022</a></li>
+  <li id="ref-33">R. Mazumder, T. Hastie and R. Tibshirani. Spectral Regularization Algorithms for Learning Large Incomplete Matrices. JMLR 11, 2010.</li>
+  <li id="ref-34">M. E. Tipping and C. M. Bishop. Probabilistic Principal Component Analysis. Journal of the Royal Statistical Society B 61(3), 1999.</li>
+  <li id="ref-35">J. Lucas, G. Tucker, R. Grosse and M. Norouzi. Don’t Blame the ELBO! A Linear VAE Perspective on Posterior Collapse. NeurIPS 2019. <a href="https://arxiv.org/abs/1911.02469">arXiv:1911.02469</a></li>
+  <li id="ref-36">A. Narayanan and V. Shmatikov. Robust De-Anonymization of Large Sparse Datasets. IEEE Symposium on Security and Privacy, 2008. <a href="https://arxiv.org/abs/cs/0610105">arXiv:cs/0610105</a></li>
+  <li id="ref-37">G. C. Linderman and S. Steinerberger. Clustering with t-SNE, Provably. SIAM Journal on Mathematics of Data Science 1(2), 2019. <a href="https://arxiv.org/abs/1706.02582">arXiv:1706.02582</a></li>
+  <li id="ref-38">T. Hastie, R. Tibshirani and J. Friedman. The Elements of Statistical Learning. Second edition, Springer, 2009. Chapter 14.</li>
+  <li id="ref-39">A. Blum, J. Hopcroft and R. Kannan. Foundations of Data Science. Cambridge University Press, 2020.</li>
+  <li id="ref-40">M. Wattenberg, F. Viégas and I. Johnson. <a href="https://distill.pub/2016/misread-tsne/">How to Use t-SNE Effectively</a>. Distill, 2016.</li>
+</ol>
 <section class="known" data-chapter="learning/unsupervised-learning">
-<p class="unwritten">This chapter isn’t written yet. It will cover the sections below. Tick the ones you already know by heart.</p>
+<h2>What do you know by heart?</h2>
 <ul class="outline">
-  <li id="density-and-clusters"><input type="checkbox" class="tick" id="known-1" data-part="learning/unsupervised-learning/density-and-clusters"><div><label for="known-1">Density and clusters.</label> Kernel density estimation and bandwidth selection; k-means clustering and Lloyd’s algorithm; k-means++ initialisation; Hierarchical clustering and linkage criteria; DBSCAN and density-connected clusters; Spectral clustering and normalised cuts</div></li>
-  <li id="components"><input type="checkbox" class="tick" id="known-2" data-part="learning/unsupervised-learning/components"><div><label for="known-2">Components.</label> Principal component analysis by covariance eigendecomposition; Whitening and decorrelation; Independent component analysis and non-Gaussianity; Nonnegative matrix factorisation</div></li>
-  <li id="recommending-and-ranking"><input type="checkbox" class="tick" id="known-3" data-part="learning/unsupervised-learning/recommending-and-ranking"><div><label for="known-3">Recommending and ranking.</label> Matrix completion and collaborative filtering; Learning to rank and two-stage recommenders</div></li>
-  <li id="maps-of-high-dimensions"><input type="checkbox" class="tick" id="known-4" data-part="learning/unsupervised-learning/maps-of-high-dimensions"><div><label for="known-4">Maps of high dimensions.</label> t-SNE neighbourhood probabilities and perplexity</div></li>
+  <li><input type="checkbox" class="tick" id="known-1" data-part="learning/unsupervised-learning/density-and-clusters"><div><label for="known-1">Density and clusters.</label> Kernel density estimation and bandwidth selection; k-means clustering and Lloyd’s algorithm; k-means++ initialisation; Hierarchical clustering and linkage criteria; DBSCAN and density-connected clusters; Spectral clustering and normalised cuts</div></li>
+  <li><input type="checkbox" class="tick" id="known-2" data-part="learning/unsupervised-learning/components"><div><label for="known-2">Components.</label> Principal component analysis by covariance eigendecomposition; Whitening and decorrelation; Independent component analysis and non-Gaussianity; Nonnegative matrix factorisation</div></li>
+  <li><input type="checkbox" class="tick" id="known-3" data-part="learning/unsupervised-learning/recommending-and-ranking"><div><label for="known-3">Recommending and ranking.</label> Matrix completion and collaborative filtering; Learning to rank and two-stage recommenders</div></li>
+  <li><input type="checkbox" class="tick" id="known-4" data-part="learning/unsupervised-learning/maps-of-high-dimensions"><div><label for="known-4">Maps of high dimensions.</label> t-SNE neighbourhood probabilities and perplexity</div></li>
 </ul>
 <p class="tally" aria-live="polite"></p>
 </section>
@@ -80,7 +1149,7 @@
       <li><a href="https://scholar.google.com/citations?hl=en&user=58uDMx8AAAAJ">Google Scholar</a></li>
       <li><a href="https://x.com/blindlamp">X</a></li>
     </ul>
-    <p class="foot-state"><span>18 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
+    <p class="foot-state"><span>19 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
   </div>
 </footer>
 </body>

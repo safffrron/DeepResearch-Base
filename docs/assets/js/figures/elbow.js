@@ -1,0 +1,27 @@
+// How many groups are there? The cost of k-means for every k, compared with noise in the same box.
+
+import { $, choices, color, line, num, onCanvas, say, slider } from '../kit.js';
+import { axes, plane } from '../plane.js';
+import { normal } from '../linalg.js';
+import { css, hues } from '../hues.js';
+import { lloyd, range, sow } from '../structure.js';
+
+const N = 120, MOST = 10, REFS = 16;
+export const DATA = { heaps: (r) => { const g = normal(r); return [[1.2, 3.2], [4.9, 3.4], [2.4, 0.9], [5.6, 1.1]].flatMap(([x, y]) => range(30).map(() => [x + 0.36 * g(), y + 0.36 * g()])); }, close: (r) => { const g = normal(r); return [[2.1, 2.9], [4.4, 2.7], [3.2, 1.2]].flatMap(([x, y]) => range(40).map(() => [x + 0.46 * g(), y + 0.46 * g()])); }, noise: (r) => range(N).map(() => [0.4 + 6.2 * r(), 0.3 + 3.8 * r()]) };
+/** The best of some runs of k-means with k centres. */
+export const best = (X, k, r, runs = 5) => { let b = null; for (let i = 0; i < (k === 1 ? 1 : runs); i++) { const L = lloyd(X, sow(X, k, r)); if (!b || L.J < b.J) b = L; } return b; };
+/** For k = 1, 2, ...: the groups of the data, ln J, the mean of ln J for noise in the same box, the gap between them, and its error. The rule takes the first k whose gap isn't below the next one by more than its error. */
+export function gaps(X, r) { const low = [0, 1].map((a) => Math.min(...X.map((x) => x[a]))), high = [0, 1].map((a) => Math.max(...X.map((x) => x[a]))), refs = range(REFS).map(() => X.map(() => low.map((l, a) => l + (high[a] - l) * r()))), T = range(MOST).map((i) => { const k = i + 1, run = best(X, k, r), l = refs.map((R) => Math.log(best(R, k, r, 2).J)), m = l.reduce((s, v) => s + v, 0) / REFS, sd = Math.sqrt(l.reduce((s, v) => s + (v - m) ** 2, 0) / REFS); return { run, data: Math.log(run.J), noise: m, gap: m - Math.log(run.J), error: sd * Math.sqrt(1 + 1 / REFS) }; }); let choice = MOST; for (let i = 0; i < MOST - 1; i++) if (T[i].gap >= T[i + 1].gap - T[i + 1].error) { choice = i + 1; break; } return { T, choice }; }
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig); let kind = 'heaps', k = 4, X = null, A = null, ready = false; const fresh = () => { X = DATA[kind](Math.random); A = gaps(X, Math.random); redraw(); };
+  let redraw = () => {};
+  redraw = onCanvas(canvas, (c, w, h) => {
+    if (!A) return; const wide = w >= 560, W = wide ? w * 0.46 : w, H = wide ? h - 30 : (w * 4.4) / 7, P = plane([0, wide ? 15 : 0, W, H], [0, 7, 0, 4.4]), I = hues(), run = A.T[k - 1].run; c.strokeStyle = color('panel-2'); c.lineWidth = 1; c.strokeRect(P.box[0] + 0.5, P.box[1] + 0.5, W - 1, H - 1); c.save(); c.beginPath(); c.rect(...P.box); c.clip(); X.forEach((x, i) => { c.fillStyle = css(I[run.a[i]]); c.beginPath(); c.arc(...P.at(...x), 3.2, 0, 7); c.fill(); }); run.C.forEach((q, i) => { const [x, y] = P.at(...q); c.strokeStyle = color('panel'); c.lineWidth = 6; line(c, [x - 6, y], [x + 6, y]); line(c, [x, y - 6], [x, y + 6]); c.strokeStyle = css(I[i]); c.lineWidth = 3; line(c, [x - 6, y], [x + 6, y]); line(c, [x, y - 6], [x, y + 6]); }); c.restore();
+    const half = wide ? (h - 74) / 2 : 92, x0 = wide ? W + 46 : 34, long = w - x0 - 10, blue = color('one'), grey = color('ink-3'), all = A.T.flatMap((t) => [t.data, t.noise]), lo = Math.floor(Math.min(...all)), hi = Math.ceil(Math.max(...all)), Q = plane([x0, wide ? 22 : H + 34, long, half], [0.6, MOST + 0.4, lo, hi]), G = A.T.map((t) => t.gap), gl = Math.min(-0.25, ...A.T.map((t) => t.gap - t.error)), gh = Math.max(0.5, ...A.T.map((t) => t.gap + t.error)) * 1.05, R = plane([x0, Q.box[1] + half + 34, long, half - 14], [0.6, MOST + 0.4, gl, gh]);
+    say(c, 'ln J', x0 - 28, Q.box[1] - 12, { size: 11 }); axes(c, Q, { ys: range(hi - lo + 1).map((i) => lo + i).filter((v) => hi - lo < 5 || v % 2 === 0) }); const path = (S, f, ink) => { c.strokeStyle = c.fillStyle = ink; c.lineWidth = 2.25; c.beginPath(); A.T.forEach((t, i) => c.lineTo(...S.at(i + 1, f(t)))); c.stroke(); A.T.forEach((t, i) => { c.beginPath(); c.arc(...S.at(i + 1, f(t)), i + 1 === k ? 5.5 : 2.8, 0, 7); c.fill(); }); }; path(Q, (t) => t.noise, grey); path(Q, (t) => t.data, blue); say(c, 'Noise', x0 + long, Q.y(A.T[MOST - 1].noise) - 12, { align: 'right', size: 11, ink: 'ink-2' }); say(c, 'These points', x0 + long, Q.y(A.T[MOST - 1].data) + 14, { align: 'right', size: 11, ink: 'ink-2' });
+    say(c, 'Gap', x0 - 28, R.box[1] - 12, { size: 11 }); axes(c, R, { xs: range(MOST).map((i) => i + 1), ys: [0, 0.5, 1, 1.5, 2].filter((v) => v < gh), fy: (v) => String(v) }); c.strokeStyle = blue; c.lineWidth = 1.25; A.T.forEach((t, i) => line(c, R.at(i + 1, t.gap - t.error), R.at(i + 1, t.gap + t.error))); path(R, (t) => t.gap, blue);
+    const t = A.T[k - 1]; out.innerHTML = `With ${k} ${k === 1 ? 'centre' : 'centres'}, <i>J</i> is ${num(100 * (1 - Math.exp(t.data - A.T[0].data)), 0)}% below that of one centre. For noise in the same box it is ${num(100 * (1 - Math.exp(t.noise - A.T[0].noise)), 0)}%. ${A.choice === 1 ? 'The gap doesn’t grow beyond its error. The rule says: <b>one group</b>, which means none.' : `The rule for the gap chooses <b>${A.choice} groups</b>.`}`;
+  }, (w) => (w >= 560 ? 330 : (w * 4.4) / 7 + 34 + 92 + 34 + 78 + 22));
+  choices($('.seg', fig), kind, (v) => { kind = v; if (ready) fresh(); }); slider($('.slider', fig), (v) => { k = v; if (ready) redraw(); }); $('.fig-controls > .button', fig).addEventListener('click', fresh); ready = true; fresh();
+}
