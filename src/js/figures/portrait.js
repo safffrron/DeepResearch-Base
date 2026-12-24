@@ -1,0 +1,24 @@
+// The paths of x' = Ax, for a movable trace and determinant.
+
+import { $, clamp, color, grip, handles, line, math, num, onCanvas, say, withMath } from '../kit.js';
+import { inside, plane } from '../plane.js';
+import { follow } from '../waves.js';
+
+const SHAPES = [[1, 0, 0, 1], [1, 0.5, 0, 1.2], [0.8, -0.6, 0.6, 0.8], [1.3, 0.3, -0.4, 0.8]];
+/** A matrix [a, b, c, d] with the trace t and the determinant d, seen in one of several bases. */
+export function matrix(t, d, k = 0) { const M = [t / 2, 1, (t * t) / 4 - d, t / 2], [a, b, c, e] = SHAPES[k], q = a * e - b * c, G = [a * M[0] + b * M[2], a * M[1] + b * M[3], c * M[0] + e * M[2], c * M[1] + e * M[3]]; return [(G[0] * e - G[1] * c) / q, (-G[0] * b + G[1] * a) / q, (G[2] * e - G[3] * c) / q, (-G[2] * b + G[3] * a) / q]; }
+export function kind(t, d) { const D = (t * t) / 4 - d; return Math.abs(d) < 0.02 ? 'line' : d < 0 ? 'saddle' : D < -1e-9 ? (Math.abs(t) < 0.02 ? 'centre' : t < 0 ? 'spiral in' : 'spiral out') : t < 0 ? 'node in' : 'node out'; }
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), button = $('.fig-controls > .button', fig); let t = -0.6, d = 1.4, k = 0, P = null;
+  const point = { name: 'Trace and determinant', at: () => (P ? P.at(t, d) : [-999, -999]), move(x, y) { t = clamp(P.u(x), -3.8, 3.8); d = clamp(P.v(y), -2.8, 4.2); if (Math.abs(t) < 0.07) t = 0; if (Math.abs(d) < 0.07) d = 0; redraw(); } };
+
+  let redraw = () => {};
+  redraw = onCanvas(canvas, (c, w, h) => {
+    const wide = w >= 560, D = wide ? Math.min(h - 26, (w - 30) / 2) : Math.min(w, 280), x1 = wide ? 0 : (w - D) / 2, x2 = wide ? w - D : (w - D) / 2, y2 = wide ? 24 : D + 54, blue = color('one'), amber = color('two'), grey = color('ink-3'), ink = color('ink-strong'); P = plane([x1, 24, D, D], [-4, 4, -3, 4.4]); const Q = plane([x2, y2, D, D], [-2, 2, -2, 2]); say(c, 'Trace and determinant', x1, 10, { ink: 'ink-2', size: 13 });
+    inside(c, P, () => { c.fillStyle = amber; c.globalAlpha = 0.18; c.fillRect(P.x(-4), P.y(4.4), P.x(0) - P.x(-4), P.y(0) - P.y(4.4)); c.globalAlpha = 1; c.strokeStyle = grey; c.lineWidth = 1; line(c, P.at(-4, 0), P.at(4, 0)); line(c, P.at(0, -3), P.at(0, 4.4)); c.strokeStyle = ink; c.lineWidth = 1.5; c.beginPath(); for (let i = 0; i <= 200; i++) { const u = -4.2 + (8.4 * i) / 200; c.lineTo(P.x(u), P.y((u * u) / 4)); } c.stroke(); }); c.strokeStyle = color('panel-2'); c.lineWidth = 1.5; c.strokeRect(...P.box); c.strokeRect(...Q.box); say(c, 'spirals', P.x(-1.35), P.y(3.7), { align: 'center', size: 11, ink: 'ink-2' }); say(c, 'spirals', P.x(1.35), P.y(3.7), { align: 'center', size: 11, ink: 'ink-2' }); say(c, 'saddles', P.x(0) + 5, P.y(-2.5), { size: 11, ink: 'ink-2' }); math(c, 'τ', P.x(4) - 12, P.y(0) - 11, { size: 14, ink: grey }); math(c, 'Δ', P.x(0) + 8, P.y(4.4) + 12, { size: 14, ink: grey }); grip(c, point.at(), blue, point.focused);
+    const A = matrix(t, d, k), f = (_, [x, y]) => [A[0] * x + A[1] * y, A[2] * x + A[3] * y], size = Math.max(0.35, Math.hypot(...A)), dt = 0.03 / size; say(c, 'The paths', x2, y2 - 14, { ink: 'ink-2', size: 13 }); inside(c, Q, () => { c.strokeStyle = grey; c.lineWidth = 1; line(c, Q.at(-2, 0), Q.at(2, 0)); line(c, Q.at(0, -2), Q.at(0, 2)); const starts = []; for (let i = 0; i < 12; i++) starts.push([Math.cos((Math.PI * i) / 6 + 0.13), Math.sin((Math.PI * i) / 6 + 0.13)]); if (d >= 0 && Math.abs(t) < 0.02) for (const r of [0.5, 1.5]) starts.push([r, 0]); for (const s of starts) { const all = [...follow(f, 0, s, -dt, 420, 'rk4', 4).slice(1).reverse(), ...follow(f, 0, s, dt, 420, 'rk4', 4)]; c.strokeStyle = blue; c.lineWidth = 1.5; c.beginPath(); all.forEach((q) => c.lineTo(...Q.at(...q[1]))); c.stroke(); const v = f(0, s), l = Math.hypot(...v); if (l > 1e-6) { const [px, py] = Q.at(...s), a = Math.atan2(-v[1], v[0]); c.fillStyle = blue; c.beginPath(); for (const [e, g] of [[0, 7], [2.5, 6], [-2.5, 6]]) c.lineTo(px + g * Math.cos(a + e), py + g * Math.sin(a + e)); c.fill(); } } });
+    const R = (t * t) / 4 - d, m = kind(t, d), n = (v) => num(v, 2), eig = R >= 0 ? `${n(t / 2 + Math.sqrt(R))} and ${n(t / 2 - Math.sqrt(R))}` : `${n(t / 2)} ± ${n(Math.sqrt(-R))}<i>i</i>`; out.innerHTML = `Trace ${n(t)}, determinant ${n(d)}. The eigenvalues are <b>${eig}</b>. ${{ line: 'One of them is 0, so there is a whole line of points of rest.', saddle: 'One direction flows in, another one out: a saddle.', centre: 'The paths are closed. Nothing is lost and nothing gained.', 'spiral in': 'Everything spirals to the middle.', 'spiral out': 'Everything spirals away.', 'node in': 'Everything flows to the middle.', 'node out': 'Everything flows away.' }[m]}`;
+  }, (w) => (w >= 560 ? Math.min(330, (w - 30) / 2 + 28) : 2 * Math.min(w, 280) + 58));
+  handles(canvas, [point]); button.addEventListener('click', () => { k = (k + 1) % SHAPES.length; redraw(); }); withMath(redraw); redraw();
+}

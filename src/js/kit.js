@@ -121,6 +121,17 @@ export function onCanvas(canvas, draw, tall) {
   return redraw;
 }
 
+/**
+ * Calls tick(seconds) before every frame, as long as the canvas is in sight and nobody has stopped it. Returns an object with
+ * on, go() and stop(). If the reader wants less motion, it waits for go().
+ */
+export function motion(canvas, tick) {
+  let seen = false, frame = 0, last = 0;
+  const run = (now) => { frame = 0; if (!m.on || !seen) return; const dt = clamp((now - last) / 1000, 0, 0.05); last = now; frame = requestAnimationFrame(run); tick(dt); }, wake = () => { if (!frame && m.on && seen) { last = performance.now(); frame = requestAnimationFrame(run); } }, m = { on: !still.matches, go() { m.on = true; wake(); }, stop() { m.on = false; } };
+  new IntersectionObserver((list) => { seen = list[list.length - 1].isIntersecting; wake(); }).observe(canvas);
+  return m;
+}
+
 /** A row of choices: <div class="seg" role="radiogroup"><button data-value="a">... Arrow keys move the choice. */
 export function choices(root, value, onChange) {
   const buttons = $$('button', root);

@@ -1,6 +1,6 @@
 // Two groups of points and one direction that is erased. How well can they still be told apart?
 
-import { $, arrow, clamp, color, grip, handles, line, math, onCanvas, slider, withMath } from '../kit.js';
+import { $, arrow, color, grip, handles, line, math, onCanvas, slider, withMath } from '../kit.js';
 import { plane } from '../plane.js';
 
 const bell = (random) => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random()), S = Math.SQRT1_2;

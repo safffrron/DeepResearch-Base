@@ -15,10 +15,10 @@ export function inside(c, P, draw) { c.save(); c.beginPath(); c.rect(...P.box); 
 export function ticks(a, b, n = 5) { const raw = (b - a) / n, ten = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].find((k) => k * ten >= raw * 0.999) * ten, out = []; for (let k = Math.ceil(a / step - 1e-9); k * step <= b + step * 1e-9; k++) out.push(k ? k * step : 0); return out; }
 
 const plain = (v) => String(Math.round(v * 1e6) / 1e6).replace('-', '\u2212');
-/** Pale lines at the places xs and ys, with their numbers along the lower and the left edge. The lines through 0 are stronger. */
+/** Pale lines at the places xs and ys, with their numbers along the lower and the left edge, moved in if they would be cut off. The lines through 0 are stronger. */
 export function axes(c, P, { xs = [], ys = [], fx = plain, fy = plain } = {}) {
   const [X, Y, W, H] = P.box, soft = color('panel-2'), grey = color('ink-3'); c.lineWidth = 1;
-  for (const u of xs) { c.strokeStyle = u ? soft : grey; line(c, [P.x(u), Y], [P.x(u), Y + H]); if (fx) say(c, fx(u), P.x(u), Y + H + 12, { align: 'center', size: 11 }); }
+  for (const u of xs) { c.strokeStyle = u ? soft : grey; line(c, [P.x(u), Y], [P.x(u), Y + H]); if (fx) { const t = fx(u); c.font = '400 11px "IBM Plex Sans", sans-serif'; const half = c.measureText(t).width / 2 + 1; say(c, t, Math.min(c.canvas.clientWidth - half, Math.max(half, P.x(u))), Y + H + 12, { align: 'center', size: 11 }); } }
   for (const v of ys) { c.strokeStyle = v ? soft : grey; line(c, [X, P.y(v)], [X + W, P.y(v)]); if (fy) say(c, fy(v), X - 6, P.y(v), { align: 'right', size: 11 }); }
 }
 
