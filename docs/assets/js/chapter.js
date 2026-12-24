@@ -7,7 +7,7 @@ import { $, $$ } from './kit.js';
 // $x^2$ and $$x^2$$. Parts named with \term{name}{...} light up together with <span class="term" data-term="name">
 // in the text. The rest is shorthand: A\T is a transpose, \norm{x} a norm.
 const macros = {
-  '\\term': '\\htmlClass{term-#1}{#2}', '\\T': '^{\\mathsf{T}}', '\\norm': '\\lVert #1\\rVert', '\\R': '\\mathbb{R}', '\\C': '\\mathbb{C}', '\\E': '\\mathbb{E}', '\\Var': '\\operatorname{Var}', '\\Cov': '\\operatorname{Cov}',
+  '\\term': '\\htmlClass{term-#1}{#2}', '\\T': '^{\\mathsf{T}}', '\\norm': '\\lVert #1\\rVert', '\\N': '\\mathbb{N}', '\\Z': '\\mathbb{Z}', '\\Q': '\\mathbb{Q}', '\\R': '\\mathbb{R}', '\\C': '\\mathbb{C}', '\\E': '\\mathbb{E}', '\\Var': '\\operatorname{Var}', '\\Cov': '\\operatorname{Cov}',
   '\\tr': '\\operatorname{tr}', '\\rank': '\\operatorname{rank}', '\\diag': '\\operatorname{diag}', '\\nul': '\\operatorname{null}', '\\spn': '\\operatorname{span}', '\\vc': '\\operatorname{vec}', '\\bm': '\\begin{pmatrix}#1\\end{pmatrix}',
   '\\pd': '\\frac{\\partial #1}{\\partial #2}', '\\Div': '\\operatorname{div}', '\\curl': '\\operatorname{curl}',
 };

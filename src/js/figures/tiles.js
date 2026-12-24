@@ -1,0 +1,21 @@
+// Golomb's proof as a program: a board with one hole is covered with L-shaped tiles, level by level.
+
+import { $, clamp, color, onCanvas, slider } from '../kit.js';
+
+/** All tiles for a board with 2^n by 2^n squares and the hole [x, y]: { level, cells }. */
+export function cover(n, hole, x0 = 0, y0 = 0, level = 1, out = []) { if (!n) return out; const h = 2 ** (n - 1), cells = [], next = []; for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const x = x0 + i * h, y = y0 + j * h; if (hole[0] >= x && hole[0] < x + h && hole[1] >= y && hole[1] < y + h) next.push([x, y, hole]); else { const q = [x0 + h - 1 + i, y0 + h - 1 + j]; cells.push(q); next.push([x, y, q]); } } out.push({ level, cells }); for (const [x, y, q] of next) cover(n - 1, q, x, y, level + 1, out); return out; }
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), [deeper, end, other] = fig.querySelectorAll('.fig-controls > .button'); let n = 3, hole = [2, 5], level = 1, g = [0, 0, 10], focus = false, ready = false;
+
+  let redraw = () => {};
+  redraw = onCanvas(canvas, (c, w, h) => {
+    const N = 2 ** n, s = Math.min(w, h - 4) / N, inks = ['one', 'two', 'three', 'four', 'ink-3'].map(color), ink = color('ink-strong'), soft = color('panel-2'), panel = color('panel'), T = cover(n, hole).filter((t) => t.level <= level); g = [(w - s * N) / 2, 2, s]; const X = (x) => g[0] + x * s, Y = (y) => g[1] + y * s; for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) { c.fillStyle = soft; c.fillRect(X(x) + 0.5, Y(y) + 0.5, s - 1, s - 1); }
+    for (const t of T) { const has = (x, y) => t.cells.some(([a, b]) => a === x && b === y), m = Math.min(1.5, s * 0.06); c.fillStyle = inks[t.level - 1]; c.globalAlpha = 0.85; for (const [x, y] of t.cells) { const l = has(x - 1, y) ? 0 : m, r = has(x + 1, y) ? 0 : m, u = has(x, y - 1) ? 0 : m, d = has(x, y + 1) ? 0 : m; c.fillRect(X(x) + l, Y(y) + u, s - l - r + (r ? 0 : 0.6), s - u - d + (d ? 0 : 0.6)); } c.globalAlpha = 1; }
+    if (level < n) { c.strokeStyle = ink; c.lineWidth = 1.5; const k = 2 ** level; for (let i = 0; i <= k; i++) { const q = (i * N) / k; c.beginPath(); c.moveTo(X(q), Y(0)); c.lineTo(X(q), Y(N)); c.moveTo(X(0), Y(q)); c.lineTo(X(N), Y(q)); c.stroke(); } } c.fillStyle = ink; c.fillRect(X(hole[0]) + 1, Y(hole[1]) + 1, s - 2, s - 2); if (focus) { c.strokeStyle = panel; c.lineWidth = 2; c.strokeRect(X(hole[0]) + 3, Y(hole[1]) + 3, s - 6, s - 6); }
+    const total = (4 ** n - 1) / 3; out.innerHTML = level >= n ? `Done. ${Array.from({ length: n }, (_, i) => 4 ** i).join(' + ')}${n > 1 ? ` = <b>${total}</b>` : ''} ${total === 1 ? 'tile covers' : 'tiles cover'} all ${4 ** n - 1} squares except the hole.` : `${T.length} ${T.length === 1 ? 'tile lies' : 'tiles lie'} on the board. There are <b>${4 ** level}</b> smaller boards left, and each has exactly one square that is taken care of.`;
+  }, (w) => Math.min(w, 340) + 4);
+  const hit = (e) => { const q = canvas.getBoundingClientRect(), x = Math.floor((e.clientX - q.left - g[0]) / g[2]), y = Math.floor((e.clientY - q.top - g[1]) / g[2]); return x >= 0 && y >= 0 && x < 2 ** n && y < 2 ** n ? [x, y] : null; }; canvas.addEventListener('pointermove', (e) => { canvas.style.cursor = hit(e) ? 'pointer' : ''; }); canvas.addEventListener('click', (e) => { const q = hit(e); if (q) { hole = q; redraw(); } });
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'grip'; b.setAttribute('aria-label', 'Hole. Use the arrow keys to move it.'); b.addEventListener('keydown', (e) => { const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key]; if (!d) return; e.preventDefault(); hole = hole.map((v, i) => clamp(v + d[i], 0, 2 ** n - 1)); redraw(); }); b.addEventListener('focus', () => { focus = true; redraw(); }); b.addEventListener('blur', () => { focus = false; redraw(); }); canvas.after(b);
+  const move = () => { hole = [0, 1].map(() => Math.floor(Math.random() * 2 ** n)); }; slider($('.slider', fig), (v) => { n = v; if (!ready) return; move(); level = 1; redraw(); }, (v) => `${2 ** v} \u00d7 ${2 ** v}`); deeper.addEventListener('click', () => { level = level >= n ? 1 : level + 1; redraw(); }); end.addEventListener('click', () => { level = n; redraw(); }); other.addEventListener('click', () => { move(); redraw(); }); ready = true; redraw();
+}

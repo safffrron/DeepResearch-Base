@@ -1,0 +1,23 @@
+// A table P(x, y), and two statements that differ only in the order of "for every" and "there is".
+
+import { $, clamp, color, line, onCanvas, say } from '../kit.js';
+
+export const SIZE = 7;
+/** Does every row have a filled cell? Is there a full column? */
+export const judge = (P) => ({ rows: P.map((r) => r.some(Boolean)), columns: P[0].map((_, j) => P.every((r) => r[j])) });
+const make = (f) => Array.from({ length: SIZE }, (_, i) => Array.from({ length: SIZE }, (_, j) => !!f(i, j)));
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), buttons = fig.querySelectorAll('.fig-controls > .button'); let P = make((i, j) => i === j), g = [0, 0, 30], at = [0, 0], focus = false; const flip = (i, j) => { P[i][j] = !P[i][j]; redraw(); };
+
+  let redraw = () => {};
+  redraw = onCanvas(canvas, (c, w) => {
+    const wide = w >= 560, s = wide ? 36 : Math.min(36, (w - 82) / SIZE), ink = color('ink-strong'), soft = color('panel-2'), blue = color('one'), green = color('three'), rose = color('four'), J = judge(P), all = J.rows.every(Boolean), one = J.columns.some(Boolean); g = [wide ? 40 : (w - s * SIZE - 64) / 2 + 34, 40, s]; say(c, 'y', g[0] + (s * SIZE) / 2, 9, { align: 'center', ink: 'ink-strong', size: 15, weight: 500 }); say(c, 'x', g[0] - 26, g[1] + (s * SIZE) / 2, { align: 'center', ink: 'ink-strong', size: 15, weight: 500 }); for (let k = 0; k < SIZE; k++) { say(c, String(k + 1), g[0] + (k + 0.5) * s, 27, { align: 'center', size: 11 }); say(c, String(k + 1), g[0] - 9, g[1] + (k + 0.5) * s, { align: 'center', size: 11 }); }
+    const mark = (x, y, good) => { c.strokeStyle = good ? green : rose; c.lineWidth = 2.5; if (good) { c.beginPath(); c.moveTo(x - 6, y); c.lineTo(x - 2, y + 5); c.lineTo(x + 6, y - 5); c.stroke(); } else { line(c, [x - 4.5, y - 4.5], [x + 4.5, y + 4.5]); line(c, [x - 4.5, y + 4.5], [x + 4.5, y - 4.5]); } }; P.forEach((r, i) => r.forEach((v, j) => { c.fillStyle = v ? blue : soft; c.globalAlpha = v && J.columns[j] ? 1 : v ? 0.75 : 1; c.fillRect(g[0] + j * s + 1.5, g[1] + i * s + 1.5, s - 3, s - 3); c.globalAlpha = 1; if (focus && at[0] === i && at[1] === j) { c.strokeStyle = ink; c.lineWidth = 3; c.strokeRect(g[0] + j * s + 2, g[1] + i * s + 2, s - 4, s - 4); } })); J.rows.forEach((v, i) => mark(g[0] + SIZE * s + 15, g[1] + (i + 0.5) * s, v)); J.columns.forEach((v, j) => mark(g[0] + (j + 0.5) * s, g[1] + SIZE * s + 15, v));
+    const x0 = wide ? g[0] + SIZE * s + 60 : 0, y0 = wide ? 70 : g[1] + SIZE * s + 52, put = (y, a, b, good) => { say(c, a, x0, y, { ink: 'ink-strong', size: 16, weight: 500 }); say(c, b, x0, y + 22, { ink: 'ink-2', size: 13 }); say(c, good ? 'true' : 'false', x0 + (wide ? 250 : w - 10), y, { align: 'right', ink: 'ink-strong', size: 15, weight: 500 }); mark(x0 + (wide ? 266 : w - 60), y, good); }; put(y0, 'For every x there is a y', 'Every row has a filled cell.', all); put(y0 + 66, 'There is one y for all x', 'Some column is full.', one);
+    const n = P.flat().filter(Boolean).length; out.innerHTML = `${n} of ${SIZE * SIZE} cells are filled. ${one ? 'One column serves all rows, so of course each row is served.' : all ? `Each row has a cell, but no column serves all.${n === SIZE * SIZE - SIZE ? ' More filled cells are not possible for this.' : ''}` : `Row ${J.rows.indexOf(false) + 1} has nothing. This is the counterexample for both.`}`;
+  }, (w) => (w >= 560 ? 320 : 460));
+  const hit = (e) => { const q = canvas.getBoundingClientRect(), j = Math.floor((e.clientX - q.left - g[0]) / g[2]), i = Math.floor((e.clientY - q.top - g[1]) / g[2]); return i >= 0 && i < SIZE && j >= 0 && j < SIZE ? [i, j] : null; }; canvas.addEventListener('pointermove', (e) => { canvas.style.cursor = hit(e) ? 'pointer' : ''; }); canvas.addEventListener('click', (e) => { const q = hit(e); if (q) { at = q; flip(...q); } });
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'grip'; b.setAttribute('aria-label', 'Cell. Use the arrow keys to choose one and Enter to change it.'); b.addEventListener('keydown', (e) => { const d = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key]; if (!d) return; e.preventDefault(); at = [clamp(at[0] + d[0], 0, SIZE - 1), clamp(at[1] + d[1], 0, SIZE - 1)]; redraw(); }); b.addEventListener('click', () => flip(...at)); b.addEventListener('focus', () => { focus = true; redraw(); }); b.addEventListener('blur', () => { focus = false; redraw(); }); canvas.after(b);
+  const start = [(i, j) => i === j, (i, j) => j === 3 || Math.random() < 0.12, () => Math.random() < 0.3, () => false]; buttons.forEach((q, i) => q.addEventListener('click', () => { P = make(start[i]); redraw(); })); redraw();
+}

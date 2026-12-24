@@ -1,0 +1,28 @@
+// Hasse diagrams: the divisors of a number, or the subsets of a set, in levels.
+
+import { $, choices, color, line, onCanvas, say, slider } from '../kit.js';
+
+export const factor = (n) => { const out = []; for (let p = 2; p * p <= n; p++) while (n % p === 0) { out.push(p); n /= p; } if (n > 1) out.push(n); return out; };
+/** The ordered set: elements with a name, their level, and the direct neighbours above. below(i, j) says whether i <= j. */
+export function lattice(kind, n) {
+  if (kind === 'subsets') { const E = Array.from({ length: 16 }, (_, m) => ({ v: m, name: m ? [...'abcd'].filter((_, k) => (m >> k) & 1).join('') : '\u2205', level: [0, 1, 2, 3].filter((k) => (m >> k) & 1).length, key: [0, 1, 2, 3].reduce((s, k) => s + ((m >> k) & 1) * (k - 1.5 + 0.2 * k * k), 0) })); return { E, below: (i, j) => (E[i].v & E[j].v) === E[i].v }; }
+  const P = [...new Set(factor(n))], E = []; for (let d = 1; d <= n; d++) if (n % d === 0) { const F = factor(d); E.push({ v: d, name: String(d), level: F.length, key: F.reduce((s, p) => s + (P.length > 1 ? (2 * P.indexOf(p)) / (P.length - 1) - 1 + 0.07 * P.indexOf(p) ** 2 : 0), 0) }); } return { E, below: (i, j) => E[j].v % E[i].v === 0 };
+}
+export const covers = (L) => L.E.flatMap((a, i) => L.E.map((b, j) => [i, j]).filter(([, j]) => L.E[j].level === a.level + 1 && L.below(i, j)));
+/** A longest chain, from the bottom to the top. */
+export function chain(L) { const C = covers(L), up = [L.E.findIndex((e) => e.level === 0)]; for (;;) { const next = C.find(([i]) => i === up.at(-1)); if (!next) return up; up.push(next[1]); } }
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), root = $('.slider', fig); let kind = 'divisors', n = 360, L = lattice(kind, n), pick = -1, spot = [], ready = false; const load = () => { L = lattice(kind, n); pick = -1; redraw(); };
+
+  let redraw = () => {};
+  redraw = onCanvas(canvas, (c, w, h) => {
+    const ink = color('ink-strong'), grey = color('ink-3'), soft = color('panel-2'), blue = color('one'), amber = color('two'), panel = color('panel'), top = Math.max(...L.E.map((e) => e.level)), rows = Array.from({ length: top + 1 }, (_, l) => L.E.map((e, i) => i).filter((i) => L.E[i].level === l).sort((a, b) => L.E[a].key - L.E[b].key)), wide = Math.max(...rows.map((r) => r.length)), dx = Math.min(92, (w - 44) / Math.max(1, wide - 1)), Y = (l) => (top ? h - 20 - (l * (h - 40)) / top : h / 2); spot = []; rows.forEach((r, l) => r.forEach((i, k) => { spot[i] = [w / 2 + (k - (r.length - 1) / 2) * dx, Y(l)]; })); const C = covers(L), best = chain(L), state = (i) => (pick < 0 ? 0 : i === pick ? 3 : L.below(i, pick) ? 1 : L.below(pick, i) ? 2 : -1);
+    for (const [i, j] of C) { const on = best.includes(i) && best.includes(j), hot = pick >= 0 && ((state(i) === 1 || i === pick) && (state(j) === 1 || j === pick) || (state(i) === 2 || i === pick) && (state(j) === 2 || j === pick)); c.strokeStyle = hot ? (state(i) === 1 || state(j) === 1 ? blue : amber) : on ? ink : grey; c.globalAlpha = hot || on ? 0.9 : 0.4; c.lineWidth = hot ? 2.25 : on ? 3.5 : 1; line(c, spot[i], spot[j]); } c.globalAlpha = 1;
+    L.E.forEach((e, i) => { const [x, y] = spot[i], s = state(i), size = Math.min(13, dx * 0.32 + 4); c.font = `500 ${size}px "IBM Plex Sans", sans-serif`; const W = Math.max(24, c.measureText(e.name).width + 12), H = 22; c.beginPath(); c.roundRect(x - W / 2, y - H / 2, W, H, 11); c.fillStyle = panel; c.fill(); c.fillStyle = s === 1 ? blue : s === 2 ? amber : s === 3 ? ink : soft; c.globalAlpha = s > 0 ? 0.9 : 1; c.fill(); c.globalAlpha = 1; c.strokeStyle = best.includes(i) && s < 1 ? ink : grey; c.lineWidth = best.includes(i) && s < 1 ? 1.75 : 1; if (s < 1) c.stroke(); say(c, e.name, x, y + 0.5, { align: 'center', ink: s > 0 ? 'panel' : s < 0 ? 'ink-3' : 'ink-strong', size, weight: 500 }); });
+    const count = (f) => (pick < 0 ? 0 : L.E.filter((_, i) => i !== pick && f(i)).length), down = count((i) => L.below(i, pick)), over = count((i) => L.below(pick, i)), all = L.E.length; out.innerHTML = pick >= 0 ? `<b>${L.E[pick].name}</b> has ${down} below it and ${over} above it. With the other ${all - 1 - down - over} it can\u2019t be compared.` : `${kind === 'divisors' ? `${n} has <b>${all}</b> divisors` : 'There are <b>16</b> subsets'} in <b>${top + 1}</b> ${top ? 'levels' : 'level'}. The longest chain has ${top + 1} elements, and the largest level has ${wide}.`;
+  }, (w) => (w >= 560 ? 340 : 360));
+  const hit = (e) => { const q = canvas.getBoundingClientRect(), x = e.clientX - q.left, y = e.clientY - q.top; return spot.findIndex(([a, b]) => Math.abs(a - x) < 17 && Math.abs(b - y) < 14); }; canvas.addEventListener('pointermove', (e) => { canvas.style.cursor = hit(e) >= 0 ? 'pointer' : ''; }); canvas.addEventListener('click', (e) => { const i = hit(e); pick = i === pick ? -1 : i; redraw(); });
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'grip'; b.setAttribute('aria-label', 'Element. Use the arrow keys to choose one.'); b.addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (!d) return; e.preventDefault(); pick = (Math.max(pick, d > 0 ? -1 : 0) + d + L.E.length) % L.E.length; redraw(); }); canvas.after(b);
+  slider(root, (v) => { n = v; if (ready) { kind = 'divisors'; show(); load(); } }); const seg = $('.seg', fig), show = () => { for (const q of seg.querySelectorAll('button')) { const on = q.dataset.value === kind; q.setAttribute('aria-checked', on); q.tabIndex = on ? 0 : -1; } }; choices(seg, kind, (v) => { kind = v; load(); }); ready = true; redraw();
+}
