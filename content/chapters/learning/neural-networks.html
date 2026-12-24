@@ -1,0 +1,1260 @@
+<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>Errors travel back along the same roads.</b> A network is a chain of simple steps. A signal runs through it forwards, and the mistake runs through it backwards. What a weight has to learn is known at its two ends: what came in from the front, times the error that came from behind. <b>Keep the signal alive.</b> In a long chain everything grows or fades like a power. Nearly every invention of the last decades keeps the factor for each layer close to 1, in both directions.</p>
+<p>We build a network that reads handwriting, piece by piece, and we break it in every way in which networks break. The program for it has thirty lines and stands in the third section. Nearly everything is proved, and the text says where it isn’t. There are twenty-four figures to play with, and many of them train real networks while you watch. The 24 problems at the end go from a single step by hand to the question how one tunes a small model so that a large one works.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../supervised-learning/">Supervised learning</a>: logistic and softmax regression, and what overfitting is.</li>
+      <li>From <a href="../../foundations/multivariable-calculus/">Multivariable and matrix calculus</a>: the chain rule and reverse mode.</li>
+      <li>From <a href="../../uncertainty/information-theory/">Information theory</a>: the cross entropy, and Gibbs’ inequality.</li>
+      <li>From <a href="../evaluating-models/">Evaluating models</a>: training, validation and test data.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="tensors-and-layers">Tensors and layers</h2>
+<p>A picture of a digit, 64 grey values, goes in at the front. Ten numbers come out at the end, and the largest one says which digit it is. In between lie layers, and a layer does only two things. It mixes, and it bends. This section looks at both, and first at how the numbers lie in memory.</p>
+
+<h3 data-covers="Tensor shapes, strides, views and broadcasting">One long strip</h3>
+<p>A <b>tensor</b> is a box of numbers with several axes. A picture has the shape $(8, 8)$, and 32 coloured photographs have the shape $(32, 3, 224, 224)$. But the memory of a computer is one long strip. So a tensor is a strip and a rule for finding things in it: a start $o$, a shape $(n_1, \dots, n_k)$, and one <b>stride</b> $s_j$ for each axis. The number with the indices $i_1, \dots, i_k$ lies at the place</p>
+$$o + i_1s_1 + \dots + i_ks_k.$$
+<p>Another rule for the same strip is called a <b>view</b>.</p>
+<div class="statement">
+  <p><b>Theorem (one strip, many views).</b></p>
+  <ol>
+    <li>To exchange two axes, to take every $m$-th index, to run an axis backwards, or to fix an index only changes the start, the shape and the strides. No number moves.</li>
+    <li>With the stride 0, an axis of the length 1 is stretched to any length.</li>
+    <li>Two neighbouring axes with the lengths $n, m > 1$ and the strides $s, t$ can be read as one axis of the length $nm$ exactly if $s = mt$. Otherwise the numbers must be copied.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Put the new indices into the formula. Every $m$-th index is $i = mi'$, with the stride $ms$. Backwards is $i = n - 1 - i'$, with the stride $-s$ and the start $o + (n - 1)s$. A fixed index only moves the start. 2. Every index finds the same number. 3. Along one axis, each step moves by the same amount. The step from $(0, 0)$ to $(0, 1)$ moves by $t$, and the step from $(0, m - 1)$ to $(1, 0)$ moves by $s - (m - 1)t$. Both are equal exactly if $s = mt$, and then $(i, j)$ lies at $o + t(im + j)$.<span class="end"></span></p>
+<p>So to transpose a matrix with a billion entries takes no time at all. To flatten the transposed one takes a copy. And a view shares its numbers with the original. Who writes into one changes both.</p>
+<p>The stride 0 is what lets tensors of different shapes meet. Compare the shapes from the right. Where one of them has the length 1, or no axis at all, it is stretched to the length of the other one. This is <b>broadcasting</b>. All other differences are errors. It saves loops, and it is the source of the quietest bug in deep learning (Problem 9). On the way back, there is a simple rule.</p>
+<div class="statement">
+  <p><b>Theorem (copies forwards, sums backwards).</b> Let $y$ be $x$, stretched along some axes, and let $\bar y$ be the gradient of a loss with respect to $y$. Then the gradient with respect to $x$ is the sum of $\bar y$ over the stretched axes.</p>
+</div>
+<p><b>Proof.</b> If an entry of $x$ changes by $dx$, all its copies change by $dx$. So the loss changes by $dx$ times the sum of their gradients.<span class="end"></span></p>
+
+<figure class="fig" data-figure="strip">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="View"><button type="button" data-value="rows">As it is</button><button type="button" data-value="turned">Transposed</button><button type="button" data-value="second">Every second column</button><button type="button" data-value="back">Rows backwards</button><button type="button" data-value="wide">One row, stretched</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A table of numbers and the strip of memory in which they lie, with a cell that can be moved."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> A table and its memory. Drag the ring over the table, and see where the number lies in the strip. The strip never changes, only the rule. The thin line runs through the numbers in the order in which one reads the table. If it is straight, the table can be flattened without a copy.</figcaption>
+</figure>
+
+<h3 data-covers="Multilayer perceptrons and composition of affine maps">Mix, then bend</h3>
+<p>In this chapter an example is a row. A layer mixes its entries, $z = xW + b$, and then bends every result, $h = \varphi(z)$. Several such layers in a row, with one more mixing at the end, are a <b>multilayer perceptron</b>:</p>
+$$h_0 = x,\qquad h_l = \varphi(h_{l-1}W_l + b_l),\qquad\text{output} = h_{L-1}W_L + b_L.$$
+<p>The entries of $h_1, \dots, h_{L-1}$ are called neurons. The most common bend is the <b>ReLU</b>, $\varphi(z) = \max(0, z)$, which cuts off everything below zero.</p>
+<div class="statement">
+  <p><b>Theorem (without a bend, no depth).</b></p>
+  <ol>
+    <li>Two layers without a bend are one layer: $(xW_1 + b_1)W_2 + b_2 = x(W_1W_2) + (b_1W_2 + b_2)$.</li>
+    <li>With the ReLU, space falls into pieces, on each of which every neuron is either on or off. The pieces are cut out by hyperplanes, and on each of them the network is a single affine map.</li>
+    <li>If one multiplies all incoming weights of a ReLU neuron and its bias by $c > 0$, and divides the outgoing weights by $c$, the network computes the same. The same is true if neurons of a layer change places.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Multiply out. 2. In the first layer, “on” means $xw + b > 0$, one side of a hyperplane. On a piece where all signs are fixed, $\varphi(z) = z \odot m$ with a fixed pattern $m$ of zeros and ones. So $h_1$ is affine in $x$ there, and each neuron of the next layer cuts the piece with a hyperplane again. Go on like this. On the final pieces the network is a chain of affine maps, and by 1. a single one. 3. $\varphi(cz) = c\,\varphi(z)$ for $c > 0$, and the sum in the next layer doesn’t care about the order.<span class="end"></span></p>
+<p>So a ReLU network folds space like paper, and then draws a straight line. How many pieces there can be is counted in <a href="../../foundations/proofs-and-counting/">Proofs and counting</a> (Problem 13). And a single hidden layer can already come close to every continuous function, if it is wide enough (<a href="../../foundations/real-analysis/">Real analysis</a>, Problem 19). What a network can express is hardly ever the trouble. The trouble is to find the weights.</p>
+
+<figure class="fig" data-figure="workshop">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Data"><button type="button" data-value="ring">A ring</button><button type="button" data-value="arms">Two arms</button><button type="button" data-value="spiral">A spiral</button></div><div class="seg" role="radiogroup" aria-label="Bend"><button type="button" data-value="relu">ReLU</button><button type="button" data-value="tanh">tanh</button><button type="button" data-value="none">No bend</button></div><label class="slider"><span>Neurons</span> <input type="range" min="1" max="16" value="8"> <output></output></label><label class="slider"><span>Hidden layers</span> <input type="range" min="1" max="4" value="2"> <output></output></label><button type="button" class="button">Train</button><button type="button" class="button">New start</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Points of two kinds, the ground printed in the colour that a small network gives to each place, and the loss while it learns."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> A small network learns while you watch. The ground shows what it would say at each place, and the curve is its loss. Without a bend it can only draw a straight line, however many layers it has. How few neurons are enough for the ring? With the ReLU you can see the straight edges of the pieces.</figcaption>
+</figure>
+
+<h3 data-covers="Vectorising a minibatch of linear predictions">A whole batch at once</h3>
+<p>For 64 pictures with 784 pixels each and 64 neurons, a layer needs $64 \cdot 784 \cdot 64 = 3.2$ million multiplications. One could write three loops. Or one puts the examples as rows under each other into a table $X$, and writes $Z = XW + b$, where the row $b$ is stretched. The result is the same. On an ordinary laptop the loops in Python take about a second, and the one line half a millisecond, 2,000 times less. The library uses the memory in the right order, several cores, and instructions that multiply many numbers at once.</p>
+<p>The way back is one line, too.</p>
+<div class="statement">
+  <p><b>Theorem (a batch is a sum).</b> Let $z_i = x_iW + b$ be the output for the example $i$, and let the loss be a sum $\sum_i\ell_i(z_i)$. Let $\Delta$ be the table with the rows $\delta_i = \nabla\ell_i(z_i)$. Then the gradient for $W$ is</p>
+  $$\sum_ix_i\T\delta_i = X\T\Delta,$$
+  <p>and the one for $b$ is $\sum_i\delta_i$. The gradient for $W$ costs as many multiplications as the way forward, and its rank is at most the size of the batch. The part of a single example has the length $\norm{x_i}\norm{\delta_i}$.</p>
+</div>
+<p><b>Proof.</b> If $W$ changes by $dW$, then $\ell_i$ changes by $\sum_{k,j}x_{ik}\,dW_{kj}\,\delta_{ij}$. So the entry $(k, j)$ of the gradient is $\sum_ix_{ik}\delta_{ij}$, which is that of $X\T\Delta$. A product has at most the rank of its smaller factor. And the table $x_i\T\delta_i$ with the entries $x_{ik}\delta_{ij}$ has the squared length $\sum_kx_{ik}^2\sum_j\delta_{ij}^2$.<span class="end"></span></p>
+<p>The last sentence is useful. It gives the length of each single gradient without computing it, for example to limit how much one person’s data can change a model. And the low rank means that a gradient tells a lot about the examples it came from (<a href="../../foundations/linear-algebra/">Linear algebra</a>, Problem 6).</p>
+
+<h3 data-covers="Sigmoid, tanh and saturating gradients">Bends that go flat</h3>
+<p>The first networks used the <b>sigmoid</b> $\sigma(z) = \frac1{1 + e^{-z}}$, or $\tanh z = 2\sigma(2z) - 1$. Both are flat far out. On the way back, the error that arrives at a neuron is multiplied by the slope of its bend. For the sigmoid this slope is $\sigma(1 - \sigma)$, at most $\frac14$, and at $z = 10$ it is 0.00005. Such a neuron is <b>saturated</b>. It gets no message, and it can’t get out by itself. For $\tanh$ the slope is $1 - \tanh^2z$, which is 1 in the middle and just as flat outside.</p>
+<p>The sigmoid has a second flaw. All its outputs are positive.</p>
+<div class="statement">
+  <p><b>Theorem (one neuron, one sign).</b> If all inputs of a neuron are positive, then for each example the loss wants all its weights to go up, or all of them to go down.</p>
+</div>
+<p><b>Proof.</b> The gradient for the weight $w_k$ is $x_k\delta$, with the same $\delta$ for all $k$.<span class="end"></span></p>
+<p>If some weights should grow and others shrink, this can only be done in zigzag. After a $\tanh$ or a ReLU with a normalisation behind it, the inputs have both signs. So put a sigmoid only where you need a number between 0 and 1, at the end or in a gate.</p>
+
+<figure class="fig" data-figure="bends">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Bend"><button type="button" data-value="sigmoid">Sigmoid</button><button type="button" data-value="tanh">tanh</button><button type="button" data-value="relu">ReLU</button><button type="button" data-value="leaky">Leaky</button><button type="button" data-value="gelu">GELU</button><button type="button" data-value="silu">SiLU</button></div><label class="slider"><span>Size of the input</span> <input type="range" min="0" max="100" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="An activation function with its slope, a bell of inputs below it, and how large the error is that gets back."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> A bend (blue) and its slope (amber). Below is the bell of the inputs $z$, coloured by how much of an error gets back at each place. The numbers say how much of the differences between the inputs gets through forwards (as standard deviations), and how much of an error backwards (as a root mean square). Try the sigmoid with large inputs.</figcaption>
+</figure>
+
+<h3 data-covers="ReLU, leaky ReLU and dead neurons">On or off</h3>
+<p>The ReLU has the slope 1 where it is on, so an error passes unchanged through any number of active neurons. This is one of the reasons why deep networks became trainable.<a class="cite" href="#ref-1">[1]</a> Where it is off, the slope is 0, and nothing gets through. For a single example this is no harm, since about half of the neurons are on. But a neuron can be off for all examples.</p>
+<div class="statement">
+  <p><b>Theorem (dead stays dead).</b> If a ReLU neuron is off for every example, then the gradients of its weights and its bias are 0. As long as its inputs don’t change, gradient descent leaves it as it is, and it stays off.</p>
+</div>
+<p><b>Proof.</b> The slope of the bend is 0 for every example, and it is a factor of both gradients.<span class="end"></span></p>
+<p>How does a neuron die? Mostly by one step that is too large and throws its hyperplane out of the cloud of the data. In a network with two layers of 64 neurons for our digits, 5% of the neurons were silent for all pictures after training with the step size 0.1 (and momentum). With 0.3 it was 78%, and with 1 it was 99%. The accuracy fell from 95% to 46% and to 9%, which is guessing. The <b>leaky ReLU</b> has a small slope below zero, for example 0.01, so that a silent neuron still hears a whisper. It is more robust, with 63% at the step size 0.3. But the real cure is a smaller step.</p>
+
+<figure class="fig" data-figure="fallen">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Bend"><button type="button" data-value="relu">ReLU</button><button type="button" data-value="leaky">Leaky ReLU</button></div><label class="slider"><span>Step size</span> <input type="range" min="0" max="100" value="60"> <output></output></label><button type="button" class="button">Train</button><button type="button" class="button">New start</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Points in the plane and the lines of the hidden neurons, which leave the cloud if the steps are too large."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> Sixteen neurons, each with the line at which it switches on. The short stroke points to its active side. If the whole cloud lies on the other side, the neuron is dead (rose). Train with small steps, and then with large ones. With the leaky ReLU a line can come back.</figcaption>
+</figure>
+
+<h3 data-covers="GELU, SiLU and gated activations">Softer bends, and gates</h3>
+<p>The ReLU is a doorkeeper. If a number is positive it goes through, otherwise it doesn’t. What if the doorkeeper isn’t so sure?</p>
+<div class="statement">
+  <p><b>Theorem (a coin that looks at the number).</b> Let $Z$ be a standard normal variable. If $x$ is let through for $Z \le x$ and replaced by 0 otherwise, the result is on average</p>
+  $$\text{GELU}(x) = x\,\Phi(x).$$
+  <p>If $Z$ has the logistic distribution, it is $\text{SiLU}(x) = x\,\sigma(x)$. Both functions have the slope $\frac12$ at 0. For $x \to \infty$ the distance to $x$ tends to 0, and for $x \to -\infty$ the value itself. In between they dip below zero, to $-0.17$ at $-0.75$ and to $-0.28$ at $-1.28$.</p>
+</div>
+<p><b>Proof.</b> The number passes with the probability $P(Z \le x)$, which is $\Phi(x)$ or $\sigma(x)$. The slope of $xF(x)$ is $F(x) + xF'(x)$, and at 0 this is $F(0) = \frac12$. The distance to $x$ is $x(1 - F(x))$, and both tails fall faster than $\frac1x$. The lowest point solves $F(x) = -xF'(x)$, which has to be done with a computer.<span class="end"></span></p>
+<p>These bends are smooth, and they let a little of the negative side through.<a class="cite" href="#ref-2">[2]</a><a class="cite" href="#ref-3">[3]</a> The next step is to let one half of a layer watch the door for the other half:</p>
+$$h = (xU) \odot \sigma(xV).$$
+<p>This is a <b>gated linear unit</b>.<a class="cite" href="#ref-4">[4]</a> Through an open gate, the signal and the error pass without any bend. And since two mixtures are multiplied, a single layer can compute products of its inputs. With the SiLU in place of $\sigma$ it is called SwiGLU, and many large language models are built with it.<a class="cite" href="#ref-5">[5]</a><a class="cite" href="#ref-6">[6]</a> It has three matrices in place of two. So one takes the width $\frac83d$ in place of $4d$, and the number of weights stays the same.</p>
+
+<figure class="fig" data-figure="gatekeeper">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Coin"><button type="button" data-value="normal">Normal coin</button><button type="button" data-value="logistic">Logistic coin</button></div><button type="button" class="button">Toss</button><button type="button" class="button">Toss 100 times</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Numbers on a line that are let through or stopped by a random threshold, and the average of what gets through."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> For each number $x$ on the axis a threshold $Z$ is drawn. If $Z \le x$, the number passes (green), and otherwise it becomes 0 (rose). The amber dots are the averages of all tosses so far. They come closer and closer to the curve, GELU or SiLU.</figcaption>
+</figure>
+<h2 id="losses">Losses</h2>
+<p>At the end of the network stand numbers that can be anything, the <b>logits</b>. A loss compares them with the truth. Which loss belongs to which question is a matter of likelihood (<a href="../supervised-learning/">Supervised learning</a>). Here we ask how one computes it so that nothing breaks, and what it sends back.</p>
+
+<h3 data-covers="Binary cross-entropy with logits">Say it in logits</h3>
+<p>Is it spam? The network says $z$, which means the probability $p = \sigma(z)$. With the label $y$, 0 or 1, the loss is $-y\ln p - (1 - y)\ln(1 - p)$. Who types this into a computer gets a program that works for a while. Then a mail comes with $z = 17$ and $y = 0$. In single precision $\sigma(17)$ is rounded to 1, the logarithm of 0 is minus infinity, and after the next step all weights are “not a number”.</p>
+<div class="statement">
+  <p><b>Theorem (the safe form).</b> For every $y$ between 0 and 1, the loss is</p>
+  $$\ell(z, y) = \ln(1 + e^z) - yz = \max(z, 0) - yz + \ln\big(1 + e^{-|z|}\big).$$
+  <p>Its slope is $\sigma(z) - y$, which always lies between $-1$ and 1. Its curvature is $\sigma(z)(1 - \sigma(z))$, so it is convex.</p>
+</div>
+<p><b>Proof.</b> $\ln\sigma(z) = z - \ln(1 + e^z)$ and $\ln(1 - \sigma(z)) = -\ln(1 + e^z)$. Put both in, and the terms with $\ln(1 + e^z)$ add up to one. For $z > 0$, $\ln(1 + e^z) = z + \ln(1 + e^{-z})$. The slope of $\ln(1 + e^z)$ is $\frac{e^z}{1 + e^z} = \sigma(z)$.<span class="end"></span></p>
+<p>In the last form nothing can overflow, because $e^{-|z|}$ is at most 1. The naive form gives an infinite loss from $z = 16.64$ on in single precision, and from $z = 7.63$ on in half precision, where many models are trained today. So give the logits to the loss, and not the probabilities. Every library has a function for this.</p>
+
+<figure class="fig" data-figure="overflow">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Precision"><button type="button" data-value="half">Half</button><button type="button" data-value="single">Single</button><button type="button" data-value="double">Double</button></div><div class="seg" role="radiogroup" aria-label="Formula"><button type="button" data-value="naive">First sigma, then ln</button><button type="button" data-value="safe">From the logit</button></div><label class="slider"><span>Logit $z$</span> <input type="range" min="0" max="100" value="60"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The loss of a confident mistake for every logit, exact and as the computer finds it."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> The loss for the label 0, exact (pale) and as the computer finds it in the chosen precision. The naive formula first goes in steps, because $1 - \sigma(z)$ has only few digits left. Then it jumps to infinity. From the logit, everything is right in every precision.</figcaption>
+</figure>
+
+<h3 data-covers="Log-sum-exp and numerically stable softmax">The smooth maximum</h3>
+<p>With $K$ classes, the network says $z_1, \dots, z_K$, the probabilities are $p_k = \frac{e^{z_k}}{\sum_je^{z_j}}$, and the loss for the right class $y$ is $-\ln p_y = \text{LSE}(z) - z_y$. The function $\text{LSE}(z) = \ln\sum_je^{z_j}$ is called log-sum-exp, and it is worth knowing.</p>
+<div class="statement">
+  <p><b>Theorem (log-sum-exp).</b></p>
+  <ol>
+    <li>$\max_kz_k \le \text{LSE}(z) \le \max_kz_k + \ln K$.</li>
+    <li>For every number $c$, $\text{LSE}(z + c) = \text{LSE}(z) + c$, and the softmax of $z + c$ is that of $z$.</li>
+    <li>Its gradient is the softmax $p$, and it is convex.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. The sum is at least its largest term, and at most $K$ times this term. 2. The factor $e^c$ can be taken out of the sum, and cancels in the softmax. 3. The derivative for $z_k$ is $\frac{e^{z_k}}{\sum_je^{z_j}} = p_k$. The second derivatives are $p_k(\delta_{kj} - p_j)$, and for every vector $v$ this gives $\sum p_kv_k^2 - (\sum p_kv_k)^2$, the variance of $v$ under $p$, which isn’t negative.<span class="end"></span></p>
+<p>So it is a maximum with round edges. The second part is the cure for large logits. In single precision $e^z$ overflows for $z > 88.7$. But one may subtract the largest logit from all of them first. Then the largest exponent is 0, and nothing overflows. Terms that are far below become 0, and this does no harm next to a 1.</p>
+
+<h3 data-covers="Softmax Jacobian and the cross-entropy gradient">What you said minus what was true</h3>
+<div class="statement">
+  <p><b>Theorem (the slope of the softmax).</b> The derivative of $p_j$ with respect to $z_k$ is $p_j(\delta_{jk} - p_k)$, so the Jacobian is $J = \diag(p) - pp\T$. It is symmetric, and $J\mathbf 1 = 0$. For a target $t$ with $\sum t_k = 1$,</p>
+  <ol>
+    <li>the cross entropy $-\sum_kt_k\ln p_k$ has the gradient $p - t$ with respect to $z$,</li>
+    <li>the squared error $\frac12\norm{p - t}^2$ has the gradient $J(p - t)$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> $\ln p_j = z_j - \text{LSE}(z)$ has the derivative $\delta_{jk} - p_k$, and $\pd{p_j}{z_k} = p_j\,\pd{\ln p_j}{z_k}$. The rows of $J$ add up to $p_j(1 - \sum p_k) = 0$. 1. $-\sum_jt_j(\delta_{jk} - p_k) = p_k - t_k$. 2. This is the chain rule with the symmetric matrix $J$.<span class="end"></span></p>
+<p>What a network gets back is just <em>what it said, minus what was true</em>. The entries of $p - t$ add up to 0, and each lies between $-1$ and 1, so a single example can never shout. Now compare the two losses for a network that is wrong and perfectly sure. Let $p$ be 1 for the first class, and let the second one be right. Then $p - t$ is as large as it can be. But $J$ is 0, and the squared error sends back nothing at all. It lets those mistakes sleep that are the worst. The logarithm in the cross entropy is made to cancel the flat ends of the softmax.</p>
+
+<figure class="fig" data-figure="seesaw">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Loss"><button type="button" data-value="entropy">Cross entropy</button><button type="button" data-value="square">Squared error</button></div><button type="button" class="button">One step</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three logits as bars that can be moved, their softmax, and arrows for the step that the loss asks for."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Drag the three logits. The bars below are the probabilities, and the first class is the right one. The arrows show where the loss pushes each logit. Make the network very sure of a wrong class, and compare the two losses. How many steps does each of them need to get out?</figcaption>
+</figure>
+
+<h2 id="backpropagation">Backpropagation</h2>
+<p>We know what comes back at the end. How does it reach the first layer? The general rule for all programs, and the reason why it costs no more than a few forward runs, was proved in <a href="../../foundations/multivariable-calculus/">Multivariable calculus</a>. Here is what it says for our layers. It was made famous for networks in 1986.<a class="cite" href="#ref-7">[7]</a></p>
+
+<h3 data-covers="Backpropagation through a fully connected layer">Backwards through a layer</h3>
+<p>For each table $Y$ in the network, let $\bar Y$ be the table of the same shape with the derivatives of the loss for the entries of $Y$.</p>
+<div class="statement">
+  <p><b>Theorem (the way back).</b> The rows are the examples of a batch.</p>
+  <ol>
+    <li>Mixing: for $Y = XW + b$, $\ \bar W = X\T\bar Y$, $\ \bar b$ is the sum of the rows of $\bar Y$, and $\bar X = \bar YW\T$.</li>
+    <li>Bending: for $H = \varphi(Z)$, $\ \bar Z = \bar H \odot \varphi'(Z)$.</li>
+    <li>At the end: for the mean cross entropy of $n$ examples with the logits $Z$, $\ \bar Z = \frac1n(P - T)$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. The rules for $W$ and $b$ are the theorem on batches, with $\Delta = \bar Y$. If $X$ changes by $dX$, then $Y$ changes by $dX\,W$, and the loss by $\sum_{i,j}\bar Y_{ij}\sum_kdX_{ik}W_{kj}$. The factor of $dX_{ik}$ is $\sum_j\bar Y_{ij}W_{kj}$, the entry of $\bar YW\T$. 2. Each entry of $Z$ only acts on the same entry of $H$. 3. This is the last theorem, for each row.<span class="end"></span></p>
+<p>So the error runs back through the same matrices, transposed. Look at a single weight: $\bar W_{kj} = \sum_iX_{ik}\bar Y_{ij}$, what came in at its front end times the error that came to its back end. This is all of learning, and it is local. Now the network that was promised:</p>
+<pre class="code"><code>import numpy as np
+from sklearn.datasets import load_digits
+
+rng = np.random.default_rng(0)
+X, y = load_digits(return_X_y=True)
+order = rng.permutation(len(y))
+X, y = X[order] / 16, y[order]
+T, sizes = np.eye(10)[y], [64, 64, 64, 10]
+W = [rng.normal(size=(a, b)) * np.sqrt(2 / a) for a, b in zip(sizes, sizes[1:])]
+b = [np.zeros(k) for k in sizes[1:]]
+
+def forward(H):
+    kept = [H]                                     # the input of every layer
+    for w, c in zip(W[:-1], b[:-1]):
+        kept.append(np.maximum(0, kept[-1] @ w + c))
+    return kept, kept[-1] @ W[-1] + b[-1]
+
+for step in range(2000):
+    i = rng.integers(0, 1200, 32)                  # a batch of 32
+    kept, Z = forward(X[i])
+    P = np.exp(Z - Z.max(1, keepdims=True))
+    back = (P / P.sum(1, keepdims=True) - T[i]) / 32      # said minus true
+    for k in (2, 1, 0):
+        came = back
+        back = (came @ W[k].T) * (kept[k] > 0)     # through the layer and the bend
+        W[k] -= 0.3 * kept[k].T @ came
+        b[k] -= 0.3 * came.sum(0)
+
+right = forward(X[1200:])[1].argmax(1) == y[1200:]
+round(float(right.mean()), 3)      # 0.977</code></pre>
+<p>It learns for two seconds, and then it reads 97.7% of the digits that it has never seen. (The digits are those of <a href="../unsupervised-learning/">Unsupervised learning</a>.<a class="cite" href="#ref-8">[8]</a>) Everything else in this chapter is about making such a network deeper, safer and more useful.</p>
+<p>One price is easy to overlook. The way back needs the inputs of all layers, so the way forward has to keep them. This is what fills the memory of graphics cards during training, much more than the weights. One can throw most of them away and compute them again when they are needed (Problem 18).</p>
+
+<figure class="fig" data-figure="relay">
+  <div class="fig-controls"><button type="button" class="button">Next step</button><button type="button" class="button">Learn 10 times</button><button type="button" class="button">New network</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A small network with numbers at every neuron, through which the signal runs forwards and the error backwards."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> A signal runs through a small network (blue), and the error runs back (rose). Each step computes one more column. At the end every connection shows its gradient, the product of the numbers at its two ends. Then the weights take a step.</figcaption>
+</figure>
+
+<h3 data-covers="Finite-difference gradient checking for backpropagation">Trust, but check</h3>
+<p>A network with a wrong gradient often learns all the same, only worse, and nobody notices. So whoever writes a new layer checks it. The slope along a direction $v$ can also be measured, by two runs forwards:</p>
+$$\frac{\mathcal L(w + hv) - \mathcal L(w - hv)}{2h} \approx \nabla\mathcal L(w) \cdot v.$$
+<p>How small $h$ should be is a question of rounding (<a href="../../foundations/numerical-methods/">Numerical methods</a>, Problem 13). In double precision $10^{-5}$ is good, and the two sides should agree to nine digits or so. But must one do this for each of a million weights?</p>
+<div class="statement">
+  <p><b>Theorem (one direction is enough).</b> Let $g$ be the true gradient, and let the program say $\hat g \ne g$. If the entries of $v$ are independent standard normal numbers, then $\hat g \cdot v = g \cdot v$ happens with the probability 0. And with the probability 92%, both differ by more than a tenth of $\norm{\hat g - g}$.</p>
+</div>
+<p><b>Proof.</b> $(\hat g - g) \cdot v$ is normal with the mean 0 and the standard deviation $\norm{\hat g - g}$. It is 0 with the probability 0, and $P(|Z| > 0.1) = 0.92$.<span class="end"></span></p>
+<p>So two runs check a billion weights at once. If the test fails, take directions that move only one layer, and you will soon find the guilty one. Some rules: use double precision, switch dropout off or keep its mask fixed, and use small, random numbers as data. If a ReLU switches between $w - hv$ and $w + hv$, the test complains although everything is right. Then try another point.</p>
+
+<figure class="fig" data-figure="detective">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Mistake"><button type="button" data-value="none">No mistake</button><button type="button" data-value="a">Mistake A</button><button type="button" data-value="b">Mistake B</button><button type="button" data-value="c">Mistake C</button></div><label class="slider"><span>Step $h$</span> <input type="range" min="0" max="100" value="50"> <output></output></label><button type="button" class="button">Another direction</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The difference between the measured and the computed slope for every step size, for all weights and for each layer."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> A real network with three layers, checked along a random direction. The curve shows the relative difference between the measured and the computed slope, for every $h$. On the left it is ruined by rounding, on the right by the curvature. With a mistake in the program it never gets small. Which layer is guilty? The bars check each one by itself.</figcaption>
+</figure>
+<h2 id="keeping-gradients-alive">Keeping gradients alive</h2>
+<p>If a network with two layers is good, one with forty should be better. For a long time it was the other way round. This section shows why, and three cures: the right size at the start, a road past the layers, and in the next section, normalisation.</p>
+
+<h3 data-covers="Vanishing and exploding gradients in deep networks">Every layer multiplies</h3>
+<p>On the way back, the error $\delta_l$ at the layer $l$ becomes $\delta_{l-1} = (\delta_l \odot \varphi'(z_l))\,W_l\T$. So each layer multiplies it by something. And whoever multiplies again and again gets a power. $1.1^{100}$ is 13,781, and $0.9^{100}$ is 0.00003.</p>
+<div class="statement">
+  <p><b>Theorem (powers).</b></p>
+  <ol>
+    <li>If the slope of the bend is at most $s$, then $\norm{\delta_0} \le \norm{\delta_L}\prod_{l=1}^Ls\norm{W_l}_2$.</li>
+    <li>Let $W$ have $n$ columns, with independent entries with the mean 0 and the variance $\frac{\sigma^2}n$. Then $\E\norm{vW}^2 = \sigma^2\norm v^2$ for every row $v$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Bending multiplies each entry by at most $s$, and a matrix stretches by at most its largest singular value. 2. Each entry of $vW$ is $\sum_kv_kW_{kj}$, with the variance $\frac{\sigma^2}n\norm v^2$, and there are $n$ of them.<span class="end"></span></p>
+<p>For the sigmoid, $s = \frac14$. So with matrices of the size 1 the error after ten layers is at most a millionth, and the first layers learn nothing. This is the <b>vanishing gradient</b>. With large weights it <b>explodes</b> instead. In a network with 50 random layers of 300 $\tanh$ neurons, an error of the size 1 came back with $2 \cdot 10^{-8}$ for $\sigma^2 = 0.5$, with 0.1 for $\sigma^2 = 1$, and with 25 for $\sigma^2 = 2.5$. For a gradient that explodes there is a bandage. One cuts it to a fixed length (<a href="../../foundations/optimisation/">Optimisation</a>). For one that has vanished there is none. What isn’t there can’t be enlarged.</p>
+
+<h3 data-covers="Xavier and He initialisation from variance propagation">The right size at the start</h3>
+<p>So choose the random weights at the start such that the factor is 1.</p>
+<div class="statement">
+  <p><b>Theorem (He’s start).</b> Let $h_l = \max(0, h_{l-1}W_l)$ for $l = 1, \dots, L$, where the layer $l$ has $n_l$ neurons. Let the entries of $W_l$ be independent normal numbers with the mean 0 and the variance $\frac2{n_{l-1}}$. Then for every input the mean square of the entries stays the same on average:</p>
+  $$\frac{\E\norm{h_l}^2}{n_l} = \frac{\norm{h_0}^2}{n_0}\qquad\text{for all }l.$$
+</div>
+<p><b>Proof.</b> Let $h = h_{l-1}$ be given. Each entry $z$ of $hW_l$ is normal with the mean 0 and the variance $\frac2{n_{l-1}}\norm h^2$. It is as often positive as negative, so the ReLU keeps half of its mean square, $\E\max(0, z)^2 = \frac1{n_{l-1}}\norm h^2$. There are $n_l$ entries. So $\E\norm{h_l}^2 = \frac{n_l}{n_{l-1}}\norm h^2$. Now average over $h$, layer by layer.<span class="end"></span></p>
+<p>That is why the variance contains a 2: the ReLU throws half of the energy away, and the weights bring it back.<a class="cite" href="#ref-9">[9]</a> Near 0, $\tanh$ does nothing, so there the variance should be $\frac1{n_{l-1}}$.</p>
+<p>And backwards? There each result is a sum over the $n_l$ neurons of the layer $l$. So here the variance should be $\frac2{n_l}$ for the ReLU, and $\frac1{n_l}$ for $\tanh$. (We treat the pattern of the ReLU as coins that don’t depend on the error. That one may do this can be proved, and we quote it.<a class="cite" href="#ref-10">[10]</a>) If the layers have different widths, one can’t have both. Glorot and Bengio took the middle, $\frac2{n_{l-1} + n_l}$ for $\tanh$. This is called Xavier’s start.<a class="cite" href="#ref-11">[11]</a> In practice He’s rule for the way forward is enough. If each layer keeps the size forwards, the factors on the way back are $\frac{n_l}{n_{l-1}}$, and their product is only the ratio of the first and the last width.</p>
+<p>A warning. The theorem speaks about the average over many networks. A single one may be far away from it. With 50 layers of 50 neurons the mean of $\norm{h_{50}}^2$ is 1, but in half of all networks it is below 0.08. A few huge ones make up for many tiny ones. What counts is the depth divided by the width (Problem 17).</p>
+
+<figure class="fig" data-figure="whisper">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Bend"><button type="button" data-value="relu">ReLU</button><button type="button" data-value="tanh">tanh</button><button type="button" data-value="none">No bend</button></div><label class="slider"><span>Weights $\sigma^2$</span> <input type="range" min="0" max="100" value="50"> <output></output></label><label class="slider"><span>Width</span> <input type="range" min="0" max="100" value="50"> <output></output></label><button type="button" class="button">New networks</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The size of the signal and of the error in each of fifty layers, for twenty random networks."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Twenty random networks with 50 layers. The first picture shows the size of the signal on its way forward (blue), and the second one that of the error on its way back (rose), on a scale of powers of ten. The thick line is what the theory says for the mean square. Find the value of $\sigma^2$ at which both stay alive. Then make the layers narrow.</figcaption>
+</figure>
+
+<h3 data-covers="Residual connections and gradient flow">A road past the work</h3>
+<p>In 2015, He and colleagues trained plain networks with 20 and with 56 layers on small photographs. The deeper one was worse, and not only on new pictures. It was worse on the training pictures, too. So this wasn’t overfitting. And the signal wasn’t dead, for all layers had batch normalisation, which comes in the next section. The deep network just didn’t find what the flat one had found, though it only had to do nothing in 36 of its layers. To do nothing, $h \mapsto h$, is hard to learn for a layer that mixes and bends. So they changed the layer. It doesn’t compute the next $h$, but only a correction:<a class="cite" href="#ref-12">[12]</a></p>
+$$h_l = h_{l-1} + f_l(h_{l-1}).$$
+<p>This is a <b>residual connection</b>. The signal has a road past every layer, and the error has the same road back.</p>
+<div class="statement">
+  <p><b>Theorem (sums in place of products).</b> Let $J_l$ be the Jacobian of $f_l$, and $J = (I + J_1)(I + J_2)\cdots(I + J_L)$ that of the whole chain.</p>
+  <ol>
+    <li>$J$ is the sum of $2^L$ products, one for each way through the network that takes some of the layers and passes the others by. $\binom Lk$ of the ways take $k$ layers.</li>
+    <li>If $\norm{J_l}_2 \le \frac cL$ for all $l$, and $L \ge 2c$, then $4^{-c}\norm v \le \norm{vJ} \le e^c\norm v$ for every $v$.</li>
+    <li>If each correction is random, with the mean 0 and $\E\norm{f_l(h)}^2 = s^2\norm h^2$ for given $h$, then $\E\norm{h_L}^2 = (1 + s^2)^L\norm{h_0}^2$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. This is the chain rule, multiplied out. 2. $\norm{v(I + J_l)}$ lies between $(1 - \frac cL)\norm v$ and $(1 + \frac cL)\norm v$. Do this $L$ times. $(1 + \frac cL)^L \le e^c$, and $1 - x \ge 4^{-x}$ for $0 \le x \le \frac12$, because $4^{-x}$ is convex and both sides agree at the two ends. 3. $\norm{h + f}^2 = \norm h^2 + 2h \cdot f + \norm f^2$, and the middle term has the mean 0.<span class="end"></span></p>
+<p>So the error can’t vanish as long as the corrections are small. It can still explode, if they aren’t. By the third part each branch should have the size $s \approx \frac1{\sqrt L}$ at the start, and then the whole grows by at most $e$. Or one sets the last weights of every branch to 0. Then the network begins as the identity, and each layer comes to life when it is needed. In a trained network with 110 layers, most of the gradient came through ways that take only 10 to 34 of them.<a class="cite" href="#ref-13">[13]</a></p>
+<p>Here is what this means for our digits. Each network had layers of 64 ReLU neurons and learned for ten rounds, with the best of three step sizes. The numbers are the percentages of new digits that were read correctly, as the mean of three runs:</p>
+<div class="table">
+  <table>
+    <thead><tr><th>Hidden layers</th><th>2</th><th>10</th><th>20</th><th>40</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Plain, He’s start</th><td>95.8</td><td>93.7</td><td>90.4</td><td>38.2</td></tr>
+      <tr><th scope="row">With batch normalisation</th><td>97.7</td><td>96.7</td><td>91.0</td><td>36.9</td></tr>
+      <tr><th scope="row">With roads past the layers</th><td>96.2</td><td>97.2</td><td>95.1</td><td>93.0</td></tr>
+      <tr><th scope="row">With roads and layer normalisation</th><td>97.0</td><td>97.2</td><td>96.8</td><td>96.8</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Digits don’t need forty layers, so depth can’t win anything here. But with the road it also loses nothing.</p>
+
+<figure class="fig" data-figure="bypass">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Network"><button type="button" data-value="plain">Plain</button><button type="button" data-value="full">With a road</button><button type="button" data-value="small">Road, small branches</button></div><label class="slider"><span>Layers</span> <input type="range" min="1" max="60" value="12"> <output></output></label><button type="button" class="button">New weights</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A circle of errors and what becomes of it on the way back through many layers, and the lengths of the ways through the network."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> All errors of the length 1 form a circle (pale). After the way back through the layers it is an ellipse (rose), always drawn at the same size. The true lengths are given below. In a plain network it soon becomes a needle. All errors look alike, and most of what they said is lost. A road alone doesn’t help much, as long as the branches are as large as the road. With branches of the size $\frac1{\sqrt L}$ it stays round. The second picture shows how many ways take how many layers.</figcaption>
+</figure>
+
+<h2 id="normalisation">Normalisation</h2>
+<p>The right start only helps at the start. When the weights move, the sizes move with them. So why not measure the size in every layer, all the time, and divide by it? The question is: the size of what?</p>
+
+<h3 data-covers="Batch normalisation during training and inference">Ask the batch</h3>
+<p><b>Batch normalisation</b> looks at one neuron and at all examples of the batch.<a class="cite" href="#ref-14">[14]</a> It subtracts their mean $m$ and divides by their standard deviation $s$. Then it lets the network choose a new size $\gamma$ and a new mean $\beta$ for this neuron:</p>
+$$z'_i = \frac{z_i - m}{\sqrt{s^2 + \epsilon}},\qquad\text{output} = \gamma z'_i + \beta.$$
+<p>The $\epsilon$ is tiny and only guards against a division by 0. When the network is used, there may be no batch, only a single example. So during training one keeps running averages of $m$ and $s^2$, and later these take the place of the batch. The layer has two modes, and it is a classic mistake to forget the switch.</p>
+<div class="statement">
+  <p><b>Theorem (what the batch brings along).</b> Let $\epsilon = 0$.</p>
+  <ol>
+    <li>If all $z_i$ are replaced by $az_i + c$ with $a > 0$, the output doesn’t change.</li>
+    <li>The errors $\bar z_i$ that go back add up to 0 over the batch, and $\sum_i\bar z_iz'_i = 0$.</li>
+    <li>If the $z_i$ are independent with the mean $\mu$ and the variance $\sigma^2$, then in a batch of $B$ examples $m$ has the variance $\frac{\sigma^2}B$, and $\E s^2 = \big(1 - \frac1B\big)\sigma^2$.</li>
+    <li>In a batch of two, $z'$ is always $(1, -1)$ or $(-1, 1)$, or $\frac00$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. $m$ becomes $am + c$ and $s$ becomes $as$. 2. By 1., the loss doesn’t change if one adds the same $c$ to all $z_i$, so its derivative in this direction is 0, $\sum\bar z_i = 0$. It doesn’t change either if all $z_i$ are multiplied by $a$, so $\sum\bar z_iz_i = 0$. Subtract $m$ times the first sum from the second, and divide by $s$. 3. This is the variance of a mean and the mean of a variance (<a href="../../uncertainty/statistics/">Statistics</a>). 4. The mean is in the middle between both, and each is at the distance $s$ from it.<span class="end"></span></p>
+<p>The first part is the gain. The size of the weights before the layer doesn’t matter any more, and neither does their bias. This keeps the signal alive, and it also regulates the speed of learning by itself (Multivariable calculus, Problem 10). The third part is the price. The output for one example depends on who else is in the batch, with a noise of the size $\frac1{\sqrt B}$. For large batches this is harmless, and sometimes even useful as a regulariser. For small ones it ruins everything. In three layers for our digits, batches of 2, 4, 8 and 32 examples gave 44%, 92%, 97% and 98% correct answers. Layer normalisation, which comes next, gave 92%, 93%, 96% and 98%.</p>
+<p>Why batch normalisation helps so much is still debated. Its inventors thought that it keeps the inputs of each layer from drifting. Later experiments showed that this isn’t the point, and that it rather makes the loss smoother.<a class="cite" href="#ref-15">[15]</a></p>
+
+<figure class="fig" data-figure="company">
+  <div class="fig-controls"><label class="slider"><span>Batch size</span> <input type="range" min="0" max="100" value="35"> <output></output></label><div class="seg" role="radiogroup" aria-label="Mode"><button type="button" data-value="train">Training</button><button type="button" data-value="use">In use</button></div><button type="button" class="button">Another batch</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="One example among the others of its batch, and what it becomes after normalisation, for many batches."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> The large dot is always the same example. The others are its company, and they change with every batch. Above are the values before normalisation, below the values after it. The histogram collects what our example became in 400 batches. In use, the running averages take the place of the batch, and it always becomes the same. Try a batch of two.</figcaption>
+</figure>
+
+<h3 data-covers="Layer normalisation and RMS normalisation">Each on its own</h3>
+<p>One can also stay with one example, and take the mean and the standard deviation over all its neurons. This is <b>layer normalisation</b>.<a class="cite" href="#ref-16">[16]</a> It needs no batch and no second mode, and it works for texts of any length. That is why nearly all language models use it, or its simpler relative. <b>RMS normalisation</b> doesn’t subtract the mean and only divides by the root mean square, $h\big/\sqrt{\frac1d\norm h^2}$.<a class="cite" href="#ref-17">[17]</a> It is cheaper, and nothing seems to be lost.</p>
+<p>On the way back, layer normalisation takes out the mean of the error and its part along the signal, and divides by the size (Multivariable calculus, Problem 11). The best place for it is inside the branch of a residual connection, before the mixing. Then a deep network can’t explode any more, whatever the weights are.</p>
+<div class="statement">
+  <p><b>Theorem (from a power to a sum).</b> Let $h_l = h_{l-1} + f_l(N(h_{l-1}))$, where $N$ is layer or RMS normalisation for $d$ neurons, and $\norm{f_l(u)} \le c\norm u$ for every $u$. Then $\norm{h_L} \le \norm{h_0} + Lc\sqrt d$.</p>
+</div>
+<p><b>Proof.</b> The entries of $N(h)$ have a mean square of 1 (or 0), so its length is at most $\sqrt d$. So every branch adds at most $c\sqrt d$.<span class="end"></span></p>
+<p>Without $N$ the bound would be $(1 + c)^L\norm{h_0}$. This order, first normalise, then compute, is called <b>pre-norm</b>. The original transformer did it after the sum, and needed a careful warm-up of the step size.<a class="cite" href="#ref-18">[18]</a></p>
+
+<h3 data-covers="Group normalisation and instance normalisation">In groups</h3>
+<p>In a network for pictures, the numbers of a layer have four axes: the example $N$, the channel $C$ (one for each feature), and the place, $H$ and $W$. The methods only differ in the numbers that share one mean and one standard deviation:</p>
+<div class="table words">
+  <table>
+    <thead><tr><th>Method</th><th>One mean for each</th><th>taken over</th></tr></thead>
+    <tbody>
+      <tr><td>Batch normalisation</td><td>channel</td><td>all examples and places</td></tr>
+      <tr><td>Layer normalisation</td><td>example</td><td>all channels and places</td></tr>
+      <tr><td>Instance normalisation<a class="cite" href="#ref-19">[19]</a></td><td>example and channel</td><td>all places</td></tr>
+      <tr><td>Group normalisation<a class="cite" href="#ref-20">[20]</a></td><td>example and group of channels</td><td>the channels of the group, all places</td></tr>
+    </tbody>
+  </table>
+</div>
+<div class="statement">
+  <p><b>Theorem (what each of them forgets).</b> If the numbers that share a mean are all replaced by $ah + c$ with the same $a > 0$ and $c$, the output stays the same. Group normalisation with one group is layer normalisation, and with one channel in each group it is instance normalisation.</p>
+</div>
+<p><b>Proof.</b> The first claim is part 1 of the theorem on batches, for another set of numbers. The second one is the definition.<span class="end"></span></p>
+<p>What is normalised away can’t be seen any more. Instance normalisation forgets the contrast and the brightness of each channel in each picture. This is just right if one wants to paint a photograph in another style, and wrong if one has to tell day from night. Group normalisation keeps the relations between the channels of a group, and it doesn’t need a batch. It is used where only one or two large pictures fit into memory at a time.</p>
+
+<figure class="fig" data-figure="slices">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Method"><button type="button" data-value="batch">Batch</button><button type="button" data-value="layer">Layer</button><button type="button" data-value="instance">Instance</button><button type="button" data-value="group">Group</button></div><button type="button" class="button">Shuffle the batch</button><button type="button" class="button">Turn up one channel</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A block of numbers with the axes example, channel and place, in which the numbers with a common mean have the same colour, before and after normalisation."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> Four examples (blocks) with six channels (rows) and eight places (columns). Drag the ring. All numbers in the frame share one mean with the number under the ring. The second picture shows the numbers after normalisation. Turn up one channel of the first example, and see which of the methods notices.</figcaption>
+</figure>
+<h2 id="regularisation">Regularisation</h2>
+<p>A network with a million weights can learn a thousand examples by heart, even if the labels are nonsense. This section collects four ways to make that harder: noise inside the network, new examples from old ones, modest answers, and an early end. Weight decay, the oldest of them, is ridge regression (<a href="../supervised-learning/">Supervised learning</a>).</p>
+
+<h3 data-covers="Dropout and inverted dropout scaling">Nobody may rely on anybody</h3>
+<p>In every training step, each neuron is switched off with the probability $1 - p$. The others are divided by $p$, so that the next layer gets the same amount as before. This is <b>dropout</b>.<a class="cite" href="#ref-21">[21]</a> With $m_j$ equal to 1 or 0, the neuron $j$ passes on $\frac{m_jh_j}p$. No neuron can rely on one particular neighbour, since tomorrow this neighbour may be missing.</p>
+<div class="statement">
+  <p><b>Theorem (right on average, and ridge in disguise).</b></p>
+  <ol>
+    <li>$\frac{m_jh_j}p$ has the mean $h_j$ and the variance $\frac{1-p}p\,h_j^2$.</li>
+    <li>For a linear model with the squared loss, the average over all masks is</li>
+  </ol>
+  $$\E\sum_i\Big(y_i - \sum_j\frac{m_{ij}}p\,x_{ij}w_j\Big)^2 = \sum_i(y_i - x_iw)^2 + \frac{1-p}p\sum_jw_j^2\sum_ix_{ij}^2.$$
+</div>
+<p><b>Proof.</b> 1. The mean is $p \cdot \frac{h_j}p$, and the mean square is $p \cdot \frac{h_j^2}{p^2} = \frac{h_j^2}p$. 2. For the example $i$ the prediction is random, with the mean $x_iw$ and by 1. the variance $\frac{1-p}p\sum_jx_{ij}^2w_j^2$. And $\E(y - \hat y)^2 = (y - \E\hat y)^2 + \Var\hat y$.<span class="end"></span></p>
+<p>So here dropout is a price on the weights, and a fair one. Each feature pays in its own units, so the scale of the features doesn’t matter.<a class="cite" href="#ref-22">[22]</a> For a deep network there is no such simple formula. When the network is used, nothing is switched off. Because of the division by $p$ during training, nothing has to be changed for this. (Older programs multiplied by $p$ later instead. If one does both, or neither, everything is off by a factor.) The full network then stands for the average of all thinned ones. For a single softmax layer this is exactly true in a certain sense (Problem 19), and otherwise it is a good approximation.</p>
+<p>No medicine without an illness. Our network for the digits with a single layer of 32 neurons had an accuracy of 96.8% without dropout and 96.3% with $p = 0.8$, as the mean of 150 runs. It had no neuron to spare.</p>
+
+<figure class="fig" data-figure="thinned">
+  <div class="fig-controls"><label class="slider"><span>Keep $p$</span> <input type="range" min="10" max="100" value="60"> <output></output></label><div class="seg" role="radiogroup" aria-label="Scaling"><button type="button" data-value="yes">Divide by $p$</button><button type="button" data-value="no">Don’t</button></div><button type="button" class="button">New mask</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A layer of neurons, some of which are switched off, and the histogram of the sum that arrives at the next neuron."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Twelve neurons and the one behind them. Those that are switched off are pale. The histogram shows what arrives for 2,000 masks, and the line is what arrives without dropout. If one forgets to divide by $p$, the next layer gets used to too little, and when the network is used it gets a shock.</figcaption>
+</figure>
+
+<h3 data-covers="Data augmentation with mixup and CutMix">Halfway between two</h3>
+<p>A digit that is moved by one pixel is still the same digit. So one can make many examples from one, by shifting, turning, cropping or recolouring. This is <b>data augmentation</b>, and for pictures it is often the most effective of all regularisers. Why can it only help?</p>
+<div class="statement">
+  <p><b>Theorem (averaging over changes can’t hurt).</b> Let $g_1, \dots, g_m$ be changes of the input that leave the distribution of the examples $(x, y)$ as it is. For a predictor $f$ let $\bar f(x) = \frac1m\sum_if(g_ix)$. If the loss is convex in the prediction, the risk of $\bar f$ is at most that of $f$.</p>
+</div>
+<p><b>Proof.</b> By convexity, $\ell(\bar f(x), y) \le \frac1m\sum_i\ell(f(g_ix), y)$. Take the mean over the examples. By assumption $\ell(f(g_ix), y)$ has the same mean as $\ell(f(x), y)$, for every $i$.<span class="end"></span></p>
+<p>So one loses nothing if one only looks for predictors that don’t notice the changes, and augmentation teaches this by examples. But the assumption matters. A 6 that is turned around is a 9.</p>
+<p>Two methods go further and mix different examples. <b>Mixup</b> takes a random $\lambda$ between 0 and 1, and mixes two pictures and their labels in the same way:<a class="cite" href="#ref-23">[23]</a></p>
+$$\tilde x = \lambda x_i + (1 - \lambda)x_j,\qquad\tilde y = \lambda y_i + (1 - \lambda)y_j.$$
+<p>A picture that is 70% a three and 30% an eight, with the label “70% three, 30% eight”. What does this teach?</p>
+<div class="statement">
+  <p><b>Theorem (mixup doesn’t touch straight lines).</b> For the squared loss and models $f(x) = xw + b$, the average over all pairs and all $\lambda$ has its minimum at the same $w$ and $b$ as the ordinary loss.</p>
+</div>
+<p><b>Proof.</b> Let $r_i = y_i - f(x_i)$. Because $f$ is affine, $\tilde y - f(\tilde x) = \lambda r_i + (1 - \lambda)r_j$. The mean square over all pairs $i, j$ is $\alpha\,\overline{r^2} + \beta\,\bar r^{\,2}$, with $\alpha = \E[\lambda^2 + (1 - \lambda)^2]$ and $\beta = 2\E[\lambda(1 - \lambda)]$. For every $w$ the best $b$ makes $\bar r = 0$, in both cases. Then what is left is $\alpha\,\overline{r^2}$, a multiple of the ordinary loss.<span class="end"></span></p>
+<p>For a curved $f$, the error contains in addition $\lambda f(x_i) + (1 - \lambda)f(x_j) - f(\tilde x)$, the distance between the function and the chord. So mixup asks the network to be straight between the examples, where otherwise it may do what it likes. <b>CutMix</b> cuts a rectangle out of one picture and puts it into the other one, and mixes the labels by the areas.<a class="cite" href="#ref-24">[24]</a> The pictures look more natural, at least piece by piece. With only 300 training examples, mixup raised the accuracy for our digits from 93.9% to 94.8%.</p>
+
+<figure class="fig" data-figure="blend">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Method"><button type="button" data-value="mixup">Mixup</button><button type="button" data-value="cutmix">CutMix</button></div><label class="slider"><span>Share $\lambda$</span> <input type="range" min="0" max="100" value="65"> <output></output></label><button type="button" class="button">Two other digits</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two digits and their mixture, and what two networks say on the way from one to the other."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> Two digits, and the mixture that a network gets to see. The curves show the probability for the first digit on the way from the second one ($\lambda = 0$) to the first ($\lambda = 1$), from two networks that have just been trained on this page. The one without mixup jumps (rose). The one with mixup goes more evenly (blue).</figcaption>
+</figure>
+
+<h3 data-covers="Label smoothing and confidence">Not too sure</h3>
+<p>The cross entropy is never satisfied. Even if the right class has 99.9%, a little more certainty lowers the loss a little more. So the logits grow for ever. <b>Label smoothing</b> tells the network that the truth isn’t quite so sure.<a class="cite" href="#ref-25">[25]</a> In place of 1 for the right class and 0 for the others, the target is $t = (1 - \varepsilon)e_y + \frac\varepsilon K\mathbf 1$.</p>
+<div class="statement">
+  <p><b>Theorem (a finite gap).</b> The smoothed loss is $1 - \varepsilon$ times the ordinary one, plus $\varepsilon$ times the mean loss of all classes. It is the smallest exactly if the logit of the right class is above each of the others by</p>
+  $$\ln\Big(1 + \frac{K(1 - \varepsilon)}\varepsilon\Big).$$
+</div>
+<p><b>Proof.</b> The cross entropy $-\sum t_k\ln p_k$ is linear in $t$. By Gibbs’ inequality it is the smallest for $p = t$. Then $z_y - z_k = \ln\frac{t_y}{t_k} = \ln\frac{1 - \varepsilon + \varepsilon/K}{\varepsilon/K}$.<span class="end"></span></p>
+<p>For ten classes and $\varepsilon = 0.1$ this is 4.5. With 300 training examples for our digits, smoothing raised the accuracy from 93.9% to 95.5%. But look at the <b>confidence</b>, the probability that the network gives to its own answer. Without smoothing it was 97% on average, so it was too sure. With smoothing it was 81%, and now it was far too modest. So don’t read these numbers as probabilities before you have checked them (<a href="../evaluating-models/">Evaluating models</a>). And if a small network shall learn from a large one, don’t smooth the labels of the teacher. The small differences between the wrong classes are what it has to teach, and smoothing wipes them out.<a class="cite" href="#ref-26">[26]</a></p>
+
+<figure class="fig" data-figure="gap">
+  <div class="fig-controls"><label class="slider"><span>Smoothing $\varepsilon$</span> <input type="range" min="0" max="40" value="10"> <output></output></label><label class="slider"><span>Classes $K$</span> <input type="range" min="0" max="100" value="33"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The loss as a function of the gap between the logits, with and without label smoothing."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> The loss for a gap between the logit of the right class and all others. Without smoothing (pale) it falls for ever. With smoothing (blue) it has a lowest point, and a network that is too sure pays for it. Drag the dot along the curve.</figcaption>
+</figure>
+
+<h3 data-covers="Early stopping and validation curves">Stop in time</h3>
+<p>While a network learns, the loss on the training data keeps falling. The loss on the validation data falls, reaches its lowest point, and often rises again. So look at it from time to time, keep a copy of the best weights, and stop when it hasn’t improved for a while. How long this while is, is called the patience.<a class="cite" href="#ref-27">[27]</a> The curve jitters, so a patience of one or two looks is too short. What does one gain, apart from time?</p>
+<div class="statement">
+  <p><b>Theorem (to stop is to shrink).</b> Take least squares, where the features have the covariance $C$ with the eigenvalues $\lambda_j$, and start at $w = 0$. If one goes downhill continuously, then after the time $t$ the part of $w$ along the eigenvector $j$ is that of the best fit, times $1 - e^{-\lambda_jt}$. Ridge regression with the price $\frac1t$ has the factor $\frac{\lambda_jt}{1 + \lambda_jt}$ in the same place. The first factor is never smaller than the second one, and at most 1.30 times as large.</p>
+</div>
+<p><b>Proof.</b> The loss is $\frac12(w - w_*)\T C(w - w_*)$ plus a constant, so along the eigenvector $j$ the way is $\dot w_j = -\lambda_j(w_j - w_{*j})$. The solution is $w_j = (1 - e^{-\lambda_jt})\,w_{*j}$. Ridge regression solves $(C + \frac1tI)w = Cw_*$. Let $x = \lambda_jt$. From $e^x \ge 1 + x$ follows $1 - e^{-x} \ge 1 - \frac1{1 + x} = \frac x{1 + x}$. The ratio $(1 - e^{-x})\frac{1 + x}x$ tends to 1 for $x \to 0$ and for $x \to \infty$. Its largest value is 1.298, at $x = 1.79$ (computed).<span class="end"></span></p>
+<p>So to stop early is nearly ridge regression, with the time as the inverse of the price. Directions in which the data vary a lot are learned first. Those with $\lambda_j \ll \frac1t$ haven’t been touched yet, and these are mostly noise. One can prove that the risk is never more than 1.69 times that of ridge.<a class="cite" href="#ref-28">[28]</a> Two warnings: the lowest point of a curve that one has searched for flatters (Evaluating models). And very large models sometimes get better again after having got worse (<a href="../learning-theory/">Learning theory</a>).</p>
+
+<figure class="fig" data-figure="halt">
+  <div class="fig-controls"><label class="slider"><span>Time</span> <input type="range" min="0" max="100" value="55"> <output></output></label><label class="slider"><span>Patience</span> <input type="range" min="1" max="30" value="5"> <output></output></label><button type="button" class="button">New data</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Training and validation loss over the time, and the shrink factors of gradient descent and of ridge regression."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> A linear model with 40 features learns from 50 noisy examples. The loss on the training data (grey) only falls, the one on the validation data (rose) turns around. The dashed line shows where one stops with the chosen patience. The second picture shows how much of each direction has been learned at the time of the slider (blue), and what ridge regression would do (amber).</figcaption>
+</figure>
+<h2 id="reusing-and-extending-networks">Reusing and extending networks</h2>
+<p>Few people train a network from nothing. One takes a network that has already seen a lot, teaches it several things at once, or lets it work on data that are neither rows nor pictures. Three short stories about what networks can share.</p>
+
+<h3 data-covers="Transfer learning with frozen features and fine-tuning">Borrowed eyes</h3>
+<p>The last layer of a network is a softmax regression. All layers before it, the body, only prepare the features. So one can cut off the last layer and put a new one on the same body, for another question. If only the new layer learns, one calls the features <b>frozen</b>. If the body goes on learning as well, with small steps, this is <b>fine-tuning</b>. When does it pay?</p>
+<div class="statement">
+  <p><b>Theorem (few numbers need few examples).</b> Let $y = xw + \text{noise}$ with the variance $\sigma^2$, where $x$ is normal with $d$ features. A frozen body gives $k$ features $u = xA$, and let $\tau^2$ be the variance of the part of $xw$ that can’t be computed linearly from $u$. Then least squares from $n$ examples has, for new examples, the expected squared error</p>
+  $$\sigma^2\Big(1 + \frac d{n - d - 1}\Big)\ \text{ on }x,\qquad(\sigma^2 + \tau^2)\Big(1 + \frac k{n - k - 1}\Big)\ \text{ on }u.$$
+</div>
+<p><b>Proof.</b> The first formula is the learning curve from <a href="../evaluating-models/">Evaluating models</a>. For the second one, write $xw = uv + r$, where $r$ is what a linear regression on $u$ leaves over. For normal variables $r$ is independent of $u$. So $y = uv + (r + \text{noise})$ is the same problem with $k$ features and the noise $\sigma^2 + \tau^2$.<span class="end"></span></p>
+<p>So the borrowed features win as long as there are few examples, and in the end the raw data win, unless nothing is lost, $\tau = 0$. Everything depends on whether the body has kept what the new question needs. Here are two experiments with our digits. In the first one, a body that has learned to read all ten digits gets a new question: is the digit odd? In the second one, a body that has only learned to tell 0 to 4 apart shall read 5 to 9. The numbers are percentages of right answers on new pictures.</p>
+<div class="table">
+  <table>
+    <thead><tr><th>Odd or even? Examples:</th><th>10</th><th>20</th><th>50</th><th>300</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Frozen body from all ten digits</th><td>80.8</td><td>87.4</td><td>91.5</td><td>95.5</td></tr>
+      <tr><th scope="row">The same, fine-tuned</th><td>80.9</td><td>86.8</td><td>92.4</td><td>96.7</td></tr>
+      <tr><th scope="row">From scratch</th><td>75.1</td><td>79.6</td><td>86.2</td><td>95.6</td></tr>
+      <tr><th scope="row">Only a softmax on the pixels</th><td>74.5</td><td>79.5</td><td>84.6</td><td>90.1</td></tr>
+    </tbody>
+  </table>
+</div>
+<div class="table">
+  <table>
+    <thead><tr><th>Which of 5 to 9? Examples:</th><th>5</th><th>25</th><th>100</th><th>500</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Frozen body from 0 to 4</th><td>56.0</td><td>73.4</td><td>86.9</td><td>93.3</td></tr>
+      <tr><th scope="row">The same, fine-tuned</th><td>62.0</td><td>83.0</td><td>93.8</td><td>97.6</td></tr>
+      <tr><th scope="row">From scratch</th><td>67.6</td><td>89.6</td><td>95.4</td><td>97.6</td></tr>
+      <tr><th scope="row">Only a softmax on the pixels</th><td>71.7</td><td>90.4</td><td>95.1</td><td>97.4</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>The first body has eyes that are worth something. The second one hurts, even against the plain pixels. It has learned to overlook everything that doesn’t matter for 0 to 4. Borrowed eyes see what they were trained to see. In general the first layers can be used for nearly everything, and the last ones only for their own question.<a class="cite" href="#ref-29">[29]</a></p>
+<p>If the body goes on learning, the first steps are dangerous. The new last layer is still random, and it sends large and senseless errors into the body. So train the last layer alone first, and then everything with a small step. On ten data sets with a shift, fine-tuning was on average 2 points better than frozen features for data like those of the training, and 7 points worse for data from elsewhere.<a class="cite" href="#ref-30">[30]</a></p>
+
+<figure class="fig" data-figure="borrowed">
+  <div class="fig-controls"><label class="slider"><span>Examples</span> <input type="range" min="0" max="100" value="30"> <output></output></label><label class="slider"><span>Lost by the body $\tau^2$</span> <input type="range" min="0" max="100" value="20"> <output></output></label><label class="slider"><span>Kept features $k$</span> <input type="range" min="1" max="60" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Learning curves of a regression from scratch and on borrowed features, from the formulas and from simulated data."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> The two formulas of the theorem for $d = 80$ features and $\sigma^2 = 1$: from scratch (rose) and with a frozen body (blue). The dots are averages of simulated regressions. Where the curves cross, it no longer pays to borrow. If the body has lost nothing, they never cross.</figcaption>
+</figure>
+
+<h3 data-covers="Multitask learning and shared representations">Two teachers</h3>
+<p>A car has to see the road, the signs and the pedestrians. One can train three networks. Or one network with a common body and three heads, and the sum of three losses. This is <b>multitask learning</b>.<a class="cite" href="#ref-31">[31]</a> It saves time when it is used. And it can save examples. If $T$ questions about $d$ inputs all depend on the same $k$ features, there are $dk + kT$ numbers to learn in place of $dT$.</p>
+<p>But the body now has two teachers, and they don’t always agree. Let $g_1$ and $g_2$ be the gradients of two losses for the common weights. If $g_1 \cdot g_2 &lt; 0$, a step for one is a step against the other. Is there a step that helps both?</p>
+<div class="statement">
+  <p><b>Theorem (a step that helps both).</b> Let $g$ be the shortest vector on the segment between $g_1$ and $g_2$. If $g \ne 0$, a small step in the direction $-g$ lowers both losses, each at least at the rate $\norm g^2$. If $g = 0$, but $g_1$ and $g_2$ aren’t 0, then no direction lowers both.</p>
+</div>
+<p><b>Proof.</b> Go from $g$ a small way $s$ towards $g_1$. This can’t make the vector shorter, so the derivative of $\norm{g + s(g_1 - g)}^2$ at $s = 0$ isn’t negative, $2g \cdot (g_1 - g) \ge 0$. So $g \cdot g_1 \ge \norm g^2$, and in the same way for $g_2$. The loss $i$ falls at the rate $g \cdot g_i$. If $g = 0$, then $g_1$ and $g_2$ point in opposite directions. What lowers one raises the other.<span class="end"></span></p>
+<p>The shortest vector is easy to find. It is $\alpha g_1 + (1 - \alpha)g_2$ with $\alpha = \frac{(g_2 - g_1) \cdot g_2}{\norm{g_1 - g_2}^2}$, cut off at 0 and 1. With more tasks one takes the shortest vector in the hull of all gradients.<a class="cite" href="#ref-32">[32]</a><a class="cite" href="#ref-33">[33]</a> In most applications people still weigh the losses by hand. This works, too, but watch the units. A loss in millimetres shouts louder than one in metres.</p>
+
+<figure class="fig" data-figure="tugofwar">
+  <div class="fig-controls"><label class="slider"><span>Weight of the first</span> <input type="range" min="0" max="100" value="30"> <output></output></label><button type="button" class="button">Shortest vector</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two gradient arrows that can be moved, their weighted sum, and the directions that lower both losses."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> Two downhill directions, $-g_1$ (blue) and $-g_2$ (amber), that you can drag. The green region contains all steps that lower both losses. The third arrow is the step for the chosen weights. Turn the two against each other, and see for how few weights the sum still helps both.</figcaption>
+</figure>
+
+<h3 data-covers="Graph neural networks and message passing">Ask the neighbours</h3>
+<p>Molecules, roads and friendships are networks of points and connections. Their data are a table $H$ with one row of features for each point, and the matrix $A$ of the connections. A <b>graph neural network</b> lets the points talk.<a class="cite" href="#ref-34">[34]</a> In each layer every point collects messages from its neighbours, adds them up, and computes its new row from the sum and its old row. The simplest version takes the mean over itself and its neighbours, then mixes and bends:<a class="cite" href="#ref-35">[35]</a></p>
+$$H' = \varphi(PHW),\qquad P_{uv} = \frac1{1 + \deg u}\ \text{ for }v = u\text{ and all neighbours }v\text{ of }u.$$
+<div class="statement">
+  <p><b>Theorem (no order, and in the end no difference).</b></p>
+  <ol>
+    <li>If the points are listed in another order, the rows of the result are the same rows in the new order.</li>
+    <li>If the network is connected, then $P^kH$ comes closer and closer to a table with equal rows. The differences shrink like $|\lambda_2|^k$, where $\lambda_2$ is the second largest eigenvalue of $P$ in size.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Let the matrix $\Pi$ exchange the rows. It turns $P$ into $\Pi P\Pi\T$ and $H$ into $\Pi H$. So $PHW$ becomes $\Pi P\Pi\T\Pi HW = \Pi(PHW)$, and $\varphi$ acts on each entry alone. 2. $P$ describes a walker who stays or goes to a random neighbour. This walk is reversible, can reach every point, and can stay where it is. So $P^k$ tends to a matrix with equal rows, with this speed (<a href="../../uncertainty/stochastic-processes/">Stochastic processes</a>).<span class="end"></span></p>
+<p>The first part is why one adds messages up and doesn’t put them in a row. The second part is a warning. In the 1970s, Wayne Zachary watched a karate club with 34 members for three years, until a quarrel split it into two clubs of 17.<a class="cite" href="#ref-36">[36]</a> Suppose that one only knows the 78 friendships, and the side of the two leaders. Give one leader $+1$, the other one $-1$, and everybody else 0. After three rounds of averaging, the sign is right for 33 of the 34 members. After 20 rounds only for 30, and after 40 rounds all have nearly the same number. This is called <b>oversmoothing</b>.<a class="cite" href="#ref-37">[37]</a> So most graph networks have only two to four layers, or roads past them. And with few layers a point can’t know anything about places that are farther away than the number of layers (Problem 22).</p>
+
+<figure class="fig" data-figure="karate">
+  <div class="fig-controls"><label class="slider"><span>Rounds</span> <input type="range" min="0" max="40" value="0"> <output></output></label><div class="seg" role="radiogroup" aria-label="Rule"><button type="button" data-value="plain">Ask and forget</button><button type="button" data-value="keep">Remember the start</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="The friendships of a karate club, with colours that spread from the two leaders, and the number of members that are assigned correctly."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 20.</b> Zachary’s karate club. The two leaders have a colour, and in each round everybody takes the mean over the neighbours and themselves. A ring marks the members whose colour doesn’t fit the club they joined later. The curve counts the right ones for each number of rounds. If one always adds a little of the start again, the colours don’t wash out.</figcaption>
+</figure>
+<h2 id="training-in-practice">Training in practice</h2>
+<p>A program with a mistake usually crashes. A network with a mistake usually learns, only worse than it could. That makes this craft hard. This section is about finding out what is wrong, how much was luck, what really helped, and why the network says what it says.</p>
+
+<h3 data-covers="Debugging a neural network training run">What is wrong with it?</h3>
+<p>Don’t begin with the large model. Begin with the simplest one that can work, and add one thing at a time. After each step you should know what to expect. A list that has saved many weeks:<a class="cite" href="#ref-38">[38]</a></p>
+<ul>
+  <li><b>Look at the data</b>, just before they enter the network, after all changes. Many mistakes are found here, and sometimes all of them.</li>
+  <li><b>Check the first loss.</b> Before training, all classes should be equally likely, so the cross entropy should be $\ln K$. For ten classes this is 2.30. If it is 9, the last weights are too large, or the inputs aren’t scaled (Problem 5).</li>
+  <li><b>Learn one batch by heart.</b> Without regularisation, the loss on 32 examples must go to 0. If it doesn’t, there is a bug, and no amount of data will repair it.</li>
+  <li><b>Shuffle all labels.</b> Then the validation loss must not fall below $\ln K$. If it does, the answer leaks in somewhere.</li>
+  <li><b>Watch the sizes</b> in each layer: the signal, the gradient, the share of silent neurons, and the size of a step compared with the size of the weights. A thousandth is a good start.</li>
+</ul>
+<p>And then read the curves:</p>
+<div class="table words">
+  <table>
+    <thead><tr><th>What you see</th><th>What it may be</th></tr></thead>
+    <tbody>
+      <tr><td>The loss is “not a number”</td><td>a step too large, a logarithm of 0, a division by 0</td></tr>
+      <tr><td>The loss jumps up and stays at $\ln K$</td><td>dead neurons after a step that was too large</td></tr>
+      <tr><td>The loss falls along a very flat line</td><td>a step too small, or a gradient that has vanished</td></tr>
+      <tr><td>Both losses are high and close together</td><td>a model that is too small, too much regularisation, or a bug</td></tr>
+      <tr><td>A large gap between training and validation</td><td>overfitting, or two parts of the data that differ</td></tr>
+      <tr><td>The validation is better than the training</td><td>dropout and augmentation are only used in training, or there is a leak</td></tr>
+      <tr><td>A saw with one tooth per round</td><td>the data aren’t shuffled, or the network remembers them</td></tr>
+      <tr><td>Good in training, nonsense in use</td><td>the switch of batch normalisation or dropout, or another scaling of the inputs</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<figure class="fig" data-figure="clinic">
+  <div class="fig-controls"><button type="button" class="button">Next patient</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The training and validation curves of a network with a hidden fault."></canvas></div>
+  <div class="fig-controls"><button type="button" class="button">All is well</button><button type="button" class="button">Step too large</button><button type="button" class="button">Step too small</button><button type="button" class="button">Shuffled labels</button><button type="button" class="button">Too few examples</button><button type="button" class="button">Weights too large at the start</button></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 21.</b> Each patient is a real network that has just been trained on digits, and most of them have a fault. Grey is the training loss, rose the validation loss, and the dashed line is $\ln10$. What is wrong?</figcaption>
+</figure>
+
+<h3 data-covers="Random seeds, reproducibility and variation across runs">Luck</h3>
+<p>The first weights are random, and so are the order of the examples, the masks of dropout, and the division of the data. All of this hangs on one number, the <b>seed</b>. If one fixes it, the same program gives the same result, at least on the same machine (Numerical methods, Problem 11). This is good for finding mistakes. But a fixed seed doesn’t remove luck. It only makes it repeatable.</p>
+<p>How much luck is there? Our network with 32 neurons was trained 150 times on the same data, and only the seed was different. The accuracy was 96.8% on average, with a standard deviation of 0.6, and went from 94.3% to 98.0%. With another division of the data each time, the deviation was 0.7. The variant with dropout was worse by half a point on average. But if one trains each of them once, the worse one wins or draws in about every third case.</p>
+<div class="statement">
+  <p><b>Theorem (how many runs?).</b> Two methods differ by $\Delta$ on average, and single runs have the standard deviation $\sigma$. With $n$ independent runs for each, the difference of the two means has the standard deviation $\sigma\sqrt{2/n}$. To find a true difference in 80% of the cases, with a test at the level 5%, one needs about</p>
+  $$n = 16\,\Big(\frac\sigma\Delta\Big)^2\text{ runs for each.}$$
+</div>
+<p><b>Proof.</b> The variances of the means add up to $\frac{2\sigma^2}n$. For large $n$ the test asks for a difference of 1.96 standard deviations. This happens in 80% of the cases if the true difference is $1.96 + 0.84 = 2.8$ of them, $\Delta = 2.8\,\sigma\sqrt{2/n}$. And $2 \cdot 2.8^2 = 15.7$.<span class="end"></span></p>
+<p>For half a point and $\sigma = 0.73$ these are 34 runs for each method. Many papers show three. It helps to use the same division and the same seeds for both methods and to compare in pairs, as far as they share their luck. And never report the best of many seeds. Who tries 10,000 of them, surely finds one that shines.<a class="cite" href="#ref-39">[39]</a> Report the mean, the spread, and the number of runs.<a class="cite" href="#ref-40">[40]</a></p>
+
+<figure class="fig" data-figure="dice">
+  <div class="fig-controls"><label class="slider"><span>Runs for each</span> <input type="range" min="1" max="40" value="3"> <output></output></label><button type="button" class="button">Run again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The accuracies of 150 runs of two methods, a few of them drawn at random, and the distribution of the difference of the means."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 22.</b> The accuracies of 150 networks without (blue) and 150 with dropout (rose). Each comparison draws a few of them, and compares the means (lines). The histogram shows the differences in 2,000 such comparisons. To the left of 0 the worse method wins.</figcaption>
+</figure>
+
+<h3 data-covers="Designing ablation studies with matched training budgets">Remove one thing at a time</h3>
+<p>A new model has five new ideas, and it is better. Which of them did it? In an <b>ablation</b> one takes out one idea at a time, and trains again. This is an experiment, with its rules. All variants need the same data, the same training time, the same number of runs, and above all the same care. Whoever has a new idea searches long for its best settings, and takes the settings of the rival from an old paper.</p>
+<div class="statement">
+  <p><b>Theorem (who tries more, wins more).</b> Let two methods be exactly equally good, so that the results of all trials are independent draws from the same distribution without ties. If one reports its best of $m$ trials and the other one its best of $k$, the first one wins with the probability $\frac m{m + k}$.</p>
+</div>
+<p><b>Proof.</b> The best of all $m + k$ trials is equally likely to be any of them, and $m$ of them belong to the first method.<span class="end"></span></p>
+<p>With 50 trials against 5 the new method wins in 91% of the cases, although it is no better at all. This isn’t only theory. In 2017 three researchers gave the same large search to old and new networks for texts. The old one, a well-tuned LSTM, beat the newer ones.<a class="cite" href="#ref-41">[41]</a> So search the settings of every variant anew, with the same number of trials, and say how many there were.<a class="cite" href="#ref-42">[42]</a> And taking out one thing at a time doesn’t see teamwork. If two ideas do the same job, removing either of them changes nothing (Problem 16).</p>
+
+<figure class="fig" data-figure="fairfight">
+  <div class="fig-controls"><label class="slider"><span>Trials for the new one</span> <input type="range" min="1" max="100" value="50"> <output></output></label><label class="slider"><span>Trials for the old one</span> <input type="range" min="1" max="100" value="5"> <output></output></label><label class="slider"><span>True advantage</span> <input type="range" min="-10" max="10" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The distributions of the best result of each method for the chosen numbers of trials."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 23.</b> The trials of both methods scatter with a standard deviation of 1 (pale). The curves show where the best of all trials lies, for the new method (blue) and the old one (amber). With no true advantage, the numbers of trials decide alone. How bad may the new method be, and still win more often than not?</figcaption>
+</figure>
+
+<h3 data-covers="Feature attribution with integrated gradients and SHAP">Who is to blame?</h3>
+<p>Which pixels made the network say “7”? The gradient with respect to the input is the first idea. But it only says what a tiny change would do. Let $f(x) = \min(x, 1)$. At $x = 2$ the gradient is 0, although it is $x$ alone that has raised $f$ from 0 to 1. One has to look at the whole way, and to choose where it begins: a <b>baseline</b> $x'$, for example an empty picture.</p>
+<p><b>Integrated gradients</b> walk in a straight line from $x'$ to $x$, and give to each feature its part of the climb:<a class="cite" href="#ref-43">[43]</a></p>
+$$\phi_j = (x_j - x'_j)\int_0^1\pd f{x_j}\big(x' + t(x - x')\big)\,dt.$$
+<p>The parts add up to $f(x) - f(x')$ exactly, since this is the integral of the slope along the way (Multivariable calculus). The other idea comes from the theory of games. Let the features enter one after the other in a random order, those that are still missing keep their baseline values, and each one gets what it adds at its entry, on average over all orders. These are the <b>Shapley values</b> (Proofs and counting, Problem 12), and programs that estimate them are called SHAP.<a class="cite" href="#ref-44">[44]</a> They add up as well.</p>
+<div class="statement">
+  <p><b>Theorem (when they agree).</b> If $f(x) = b + \sum_jg_j(x_j)$, both methods give $\phi_j = g_j(x_j) - g_j(x'_j)$. For $f = x_1x_2$ and the baseline 0, both give one half to each. But for $f = x_1^2x_2$ at the point $(1, 1)$, integrated gradients give $\frac23$ and $\frac13$, and Shapley values $\frac12$ and $\frac12$.</p>
+</div>
+<p><b>Proof.</b> For a sum, $\pd f{x_j} = g'_j$, and the integral of $g'_j$ along the way is the difference. In Shapley’s game, the entry of $j$ always adds this difference, whoever is there already. For the products, one feature alone gives 0 and both give 1, so in each order the second one gets all. Along the way $x = (t, t)$ the slopes of $x_1x_2$ are $t$ and $t$, with the integrals $\frac12$. Those of $x_1^2x_2$ are $2t^2$ and $t^2$, with the integrals $\frac23$ and $\frac13$.<span class="end"></span></p>
+<p>So there isn’t one true answer to the question who is to blame. If one asks for a few reasonable rules, only Shapley’s answer is left (Problem 23). But already the baseline is a choice. With an empty picture as the baseline, an empty pixel never gets any blame, though the hole in a zero is what makes it a zero. And a picture that looks convincing proves nothing. For some popular methods the picture hardly changed when the weights of the network were replaced by random ones.<a class="cite" href="#ref-45">[45]</a> So try this first.</p>
+
+<figure class="fig" data-figure="blame">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Method"><button type="button" data-value="slope">Gradient</button><button type="button" data-value="path">Integrated</button><button type="button" data-value="shapley">Shapley</button></div><label class="slider"><span>Baseline</span> <input type="range" min="0" max="100" value="0"> <output></output></label><button type="button" class="button">Another digit</button><button type="button" class="button">Random weights</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A digit and the share of each pixel in the answer of a network."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 24.</b> A digit, and what each pixel has contributed to the logit of the network’s answer, blue for it and rose against it. The network has been trained on this page. The baseline is an evenly grey picture, from empty to full. Move it, and see how the holes begin to count. With random weights, does the picture still look convincing?</figcaption>
+</figure>
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="tensors-and-layers">
+    <summary>What are the strides of a tensor? Which operations need no copy?</summary>
+    <p>The steps in memory that belong to one step along each axis. Transposing, slicing, running backwards and stretching only change the start, the shape and the strides.</p>
+  </details>
+  <details data-about="tensors-and-layers">
+    <summary>A tensor was stretched on the way forward. What happens on the way back?</summary>
+    <p>Its gradient is the sum over all copies.</p>
+  </details>
+  <details data-about="tensors-and-layers">
+    <summary>Why does a network need bends?</summary>
+    <p>Without them all layers together are a single affine map. With the ReLU the network is affine on each of many pieces of space.</p>
+  </details>
+  <details data-about="tensors-and-layers">
+    <summary>What does it mean that a sigmoid is saturated? And that a ReLU neuron is dead?</summary>
+    <p>Saturated: the input is far out, where the slope is nearly 0, so no error gets back. Dead: the neuron is off for all examples, its gradient is exactly 0, and it stays off.</p>
+  </details>
+  <details data-about="tensors-and-layers">
+    <summary>What is the idea behind GELU?</summary>
+    <p>$x$ passes if it is larger than a random threshold with a normal distribution. The average is $x\,\Phi(x)$.</p>
+  </details>
+  <details data-about="losses">
+    <summary>Why does one give the logits to the loss, and not the probabilities?</summary>
+    <p>For large logits the probability is rounded to 1, and its complement to 0. The logarithm is then infinite. $\max(z, 0) - yz + \ln(1 + e^{-|z|})$ has no such trouble.</p>
+  </details>
+  <details data-about="losses">
+    <summary>How does one compute a softmax with logits of the size 1,000?</summary>
+    <p>Subtract the largest one from all of them first. This doesn’t change the result, and all exponents are at most 0.</p>
+  </details>
+  <details data-about="losses">
+    <summary>What is the gradient of the cross entropy with respect to the logits? And why not the squared error?</summary>
+    <p>$p - t$, what was said minus what was true. The squared error multiplies this by $\diag(p) - pp\T$, which is 0 for a network that is perfectly sure, even if it is wrong.</p>
+  </details>
+  <details data-about="backpropagation">
+    <summary>$Y = XW + b$. What are $\bar W$, $\bar b$ and $\bar X$?</summary>
+    <p>$X\T\bar Y$, the sum of the rows of $\bar Y$, and $\bar YW\T$.</p>
+  </details>
+  <details data-about="backpropagation">
+    <summary>How does one check a gradient with a million entries?</summary>
+    <p>Along one random direction. Two runs forwards give the slope, and it must be equal to $g \cdot v$. In double precision, without dropout.</p>
+  </details>
+  <details data-about="keeping-gradients-alive">
+    <summary>Why do gradients vanish or explode in deep networks?</summary>
+    <p>Each layer multiplies the error by something. Fifty factors below 1 give nearly 0, and fifty factors above 1 something huge.</p>
+  </details>
+  <details data-about="keeping-gradients-alive">
+    <summary>Which variance do the weights get at the start, for ReLU and for $\tanh$?</summary>
+    <p>$\frac2n$ and $\frac1n$, where $n$ is the number of inputs. The 2 makes up for the half that the ReLU cuts off.</p>
+  </details>
+  <details data-about="keeping-gradients-alive">
+    <summary>What does a residual connection do for the way back?</summary>
+    <p>The Jacobian of a layer is $I + J_l$ in place of $J_l$. The product is a sum over all ways through the network, and one of them passes all layers by.</p>
+  </details>
+  <details data-about="normalisation">
+    <summary>What is different in batch normalisation between training and use?</summary>
+    <p>In training, the mean and the deviation come from the batch, so the output depends on the other examples. In use they are fixed running averages.</p>
+  </details>
+  <details data-about="normalisation">
+    <summary>Batch, layer, instance, group: over what do they average, for pictures?</summary>
+    <p>Batch: all examples and places, for each channel. Layer: all channels and places, for each example. Instance: all places, for each example and channel. Group: a group of channels and all places, for each example.</p>
+  </details>
+  <details data-about="normalisation">
+    <summary>Why can’t a network with pre-norm branches explode?</summary>
+    <p>Every branch gets an input of the length $\sqrt d$ at most, so it adds at most $c\sqrt d$. The signal grows like a sum and not like a power.</p>
+  </details>
+  <details data-about="regularisation">
+    <summary>Why does dropout divide by $p$? What is it in linear regression?</summary>
+    <p>So that the average stays the same, and nothing has to be changed when the network is used. In linear regression it is ridge, with the price $\frac{1-p}p$ in the units of each feature.</p>
+  </details>
+  <details data-about="regularisation">
+    <summary>What does mixup ask of a network?</summary>
+    <p>To be straight between the examples. A model that is straight anyway isn’t changed by it.</p>
+  </details>
+  <details data-about="regularisation">
+    <summary>How are early stopping and ridge regression related?</summary>
+    <p>With the price $\frac1t$, both shrink each direction by nearly the same factor. What varies a lot is learned first.</p>
+  </details>
+  <details data-about="reusing-and-extending-networks">
+    <summary>When do frozen features beat a network from scratch?</summary>
+    <p>When there are few examples, and when the body has kept what the new question needs. With many examples the loss of the body can’t be made up for.</p>
+  </details>
+  <details data-about="reusing-and-extending-networks">
+    <summary>Two losses pull in different directions. Is there a step that lowers both?</summary>
+    <p>Yes, unless their gradients are exactly opposite: along the shortest vector on the segment between the two gradients.</p>
+  </details>
+  <details data-about="reusing-and-extending-networks">
+    <summary>What happens to a graph network with forty layers?</summary>
+    <p>Averaging over the neighbours again and again makes all points alike, at the speed $|\lambda_2|^k$.</p>
+  </details>
+  <details data-about="training-in-practice">
+    <summary>Name three tests to do before the real training.</summary>
+    <p>Look at the data as the network gets them. The first loss must be $\ln K$. The network must learn one batch by heart.</p>
+  </details>
+  <details data-about="training-in-practice">
+    <summary>Two equally good methods. One gets 20 trials and the other one 5. How often does the first one win?</summary>
+    <p>With the probability $\frac{20}{25} = 80\%$.</p>
+  </details>
+  <details data-about="training-in-practice">
+    <summary>Why isn’t the gradient enough to say which pixel mattered?</summary>
+    <p>It only sees a tiny change. Where the function has become flat, it is 0, although the pixel may have done all the work. Integrated gradients add up the slope along the whole way from a baseline.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Work with paper first, and with a computer where the problem asks for it. The ones marked “in practice” come from situations you can run into.</p>
+
+<h3>Easy</h3>
+<p>You can do these in your head, or nearly.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>A network with five layers and no bends can compute more than one with a single layer.</li>
+    <li>The gradient for a tensor has the same shape as the tensor.</li>
+    <li>To transpose a matrix takes as long as to add two of them.</li>
+    <li>If a ReLU neuron is off for an example, its weights learn nothing from this example.</li>
+    <li>With batch normalisation, what training makes of an example depends only on this example.</li>
+    <li>With dropout, the variance of what a neuron gets is larger in training than in use.</li>
+    <li>A residual network can’t have exploding gradients.</li>
+    <li>If the gradient for a pixel is 0, this pixel has nothing to do with the answer.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>False. All of it is one affine map.</li>
+      <li>True. There is one derivative for each entry.</li>
+      <li>False. It only exchanges two strides, and no number moves.</li>
+      <li>True. The slope of the bend is 0.</li>
+      <li>False. The mean and the deviation come from the whole batch.</li>
+      <li>True. The mask adds its own variance, $\frac{1-p}p\sum w_j^2h_j^2$.</li>
+      <li>False. If the branches are large, $(1 + c)^L$ explodes as well. It can’t easily vanish.</li>
+      <li>False. The function may have become flat there. See $\min(x, 1)$ at $x = 2$.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. Do they fit? <span>in practice</span></h4>
+  <p>Which shape does the result have, or is it an error?</p>
+  <ol>
+    <li>$(32, 10) + (10)$</li>
+    <li>$(32, 10) + (32)$</li>
+    <li>$(32, 1) \cdot (1, 10)$, entry by entry</li>
+    <li>32 pictures of the shape $(32, 3, 224, 224)$, minus one mean for each colour, of the shape $(3)$</li>
+    <li>A bias of the shape $(10)$ was added in a. Its error on the way back has the shape $(32, 10)$. What is its gradient?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p>Compare from the right. <b>a.</b> $(32, 10)$. The row is added to each of the 32 rows. <b>b.</b> An error, 10 against 32. To add one number to each row, make it $(32, 1)$. The dangerous case is a square table with $(32, 32) + (32)$. There is no error, and the numbers are added along the wrong axis. <b>c.</b> $(32, 10)$, all products of both. <b>d.</b> An error, 224 against 3. The mean needs the shape $(3, 1, 1)$. <b>e.</b> The sum over the 32 rows, with the shape $(10)$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. One step by hand</h4>
+  <p>The smallest network that has everything: $z = wx$, $h = \max(0, z)$, $\hat y = vh$, and the loss $\frac12(\hat y - y)^2$. Let $x = 2$, $y = 1$, $w = 0.5$ and $v = 3$.</p>
+  <ol>
+    <li>Compute the loss.</li>
+    <li>Compute the gradients for $v$ and $w$.</li>
+    <li>Take a step with the step size 0.05. What is the loss now? What happens in the next step?</li>
+    <li>And with the step size 0.01?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $z = 1$, $h = 1$, $\hat y = 3$, and the loss is 2.</p>
+    <p><b>b.</b> The error at the end is $\hat y - y = 2$. So $\bar v = 2 \cdot h = 2$ and $\bar h = 2 \cdot v = 6$. The neuron is on, so $\bar z = 6$, and $\bar w = 6 \cdot x = 12$.</p>
+    <p><b>c.</b> $v = 2.9$ and $w = 0.5 - 0.6 = -0.1$. Now $z = -0.2$ and $h = 0$. The loss has fallen to 0.5. It looks like progress. But the neuron is off, both gradients are 0, and nothing will ever happen again.</p>
+    <p><b>d.</b> $v = 2.98$ and $w = 0.38$, so $\hat y = 2.98 \cdot 0.76 = 2.26$, with the loss 0.80. This looks worse than c., but it goes on.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. Count the numbers <span>in practice</span></h4>
+  <p>A network has 784 inputs, a hidden layer with 256 neurons, and 10 outputs. The batch has 64 examples.</p>
+  <ol>
+    <li>How many weights and biases are there?</li>
+    <li>How many multiplications does the way forward need? And the way back?</li>
+    <li>How many numbers have to be kept for the way back? Compare with the number of weights. What if the batch has 1,024 examples?</li>
+    <li>In a language model with $d = 512$, a layer with the width $4d$ and two matrices is replaced by SwiGLU with three matrices. Which width gives the same number of weights?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $784 \cdot 256 + 256 = 200{,}960$ and $256 \cdot 10 + 10 = 2{,}570$, together 203,530.</p>
+    <p><b>b.</b> Forwards $64 \cdot (200{,}704 + 2{,}560) = 13$ million. Backwards, $X\T\bar Y$ costs the same again. $\bar YW\T$ is only needed for the second layer, since nobody asks for the gradient of the pixels. So 13.2 million. In a deep network the way back costs about twice as much as the way forward.</p>
+    <p><b>c.</b> The inputs of both layers, $64 \cdot (784 + 256) = 66{,}560$, a third of the weights. With 1,024 examples it is more than a million, five times the weights.</p>
+    <p><b>d.</b> $2 \cdot d \cdot 4d = 8d^2 = 3 \cdot d \cdot m$, so $m = \frac83d = 1{,}365$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. The first loss <span>in practice</span></h4>
+  <ol>
+    <li>Which cross entropy do you expect before the first step, for 10 and for 1,000 classes?</li>
+    <li>Somebody sees 9.2 for ten classes. What does it mean? What do you do?</li>
+    <li>1% of all mails are fraud. The network has one logit, and the last weights are small. What is the first loss? Which bias at the end gives the smallest loss that one can have without knowing anything about the mail?</li>
+    <li>Why should one set this bias at the start?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\ln10 = 2.30$ and $\ln1{,}000 = 6.91$.</p>
+    <p><b>b.</b> The network is worse than guessing. It is sure of something, and mostly wrong. The logits are too large at the start, so make the last weights small or 0, and check if the inputs are scaled.</p>
+    <p><b>c.</b> $\ln2 = 0.69$. The best constant answer is $p = 0.01$, with the bias $\ln\frac{0.01}{0.99} = -4.6$ and the loss $-0.01\ln0.01 - 0.99\ln0.99 = 0.056$.</p>
+    <p><b>d.</b> Otherwise the first hundred steps only learn that fraud is rare. The loss falls from 0.69 to 0.056 in a beautiful curve, and the network hasn’t looked at a single mail yet. And the large first errors shake all layers.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Which normalisation? <span>in practice</span></h4>
+  <ol>
+    <li>Small photographs, 256 in each batch.</li>
+    <li>A language model, with texts of very different lengths.</li>
+    <li>Three-dimensional scans of the lung. Only two of them fit on a graphics card.</li>
+    <li>Photographs that shall look like paintings.</li>
+    <li>A robot that learns from one observation after the other.</li>
+    <li>Satellite pictures. The question is how bright the ground is.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Batch normalisation works very well here. <b>b.</b> Layer or RMS normalisation. Each word stands for itself, and the length doesn’t matter. <b>c.</b> Group normalisation. The statistics of two scans are worthless. <b>d.</b> Instance normalisation. Contrast and colour are what shall be exchanged, so they are taken away first. <b>e.</b> Layer normalisation. There is no batch. <b>f.</b> Not instance normalisation, and be careful with layer normalisation, too. Both forget just what is asked for. Batch normalisation keeps it.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. All alike</h4>
+  <ol>
+    <li>All weights and biases of a ReLU network with two hidden layers start at 0. Which gradients aren’t 0?</li>
+    <li>Now let all weights of a layer start with the same number, $c$. Show that all neurons of the first hidden layer stay equal for ever.</li>
+    <li>So how many neurons does this network have, in truth?</li>
+    <li>Why may the biases start at 0 all the same?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Only that of the last bias. All hidden layers are 0, so the last weights get the gradient $0 \cdot \bar Y$. And nothing comes back through weights that are 0. The network learns how frequent the classes are, and nothing else.</p>
+    <p><b>b.</b> At the start, two neurons of the layer have the same incoming weights and the same outgoing ones. So they compute the same, and get the same error back. So their gradients are equal, and after the step they are still equal. By induction this goes on for ever.</p>
+    <p><b>c.</b> One in each layer, whatever the width is. The random numbers at the start are there to make the neurons different.</p>
+    <p><b>d.</b> If the weights are random, the neurons differ already.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. How lucky? <span>in practice</span></h4>
+  <p>Single runs scatter with the standard deviation $\sigma = 0.5$ points.</p>
+  <ol>
+    <li>A new method was tuned with 20 trials, the old one with 4. Both are equally good. How likely is it that the paper says “the new one is better”?</li>
+    <li>How many runs does each method need to find a true difference of 0.2 points in 80% of the cases?</li>
+    <li>With three runs each, how large must the true difference be?</li>
+    <li>Somebody reports the best of five seeds. By how much does this flatter? (The largest of five standard normal numbers is 1.16 on average.)</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\frac{20}{24} = 83\%$.</p>
+    <p><b>b.</b> $16 \cdot \big(\frac{0.5}{0.2}\big)^2 = 100$.</p>
+    <p><b>c.</b> $\Delta = \sigma\sqrt{16/3} = 1.15$ points. (With so few runs one also has to estimate $\sigma$, so it is even more.)</p>
+    <p><b>d.</b> By $1.16 \cdot 0.5 = 0.58$ points. That is a lot for an improvement that isn’t one.</p>
+  </details>
+</div>
+<h3>Medium</h3>
+<p>A few lines each, and one real idea.</p>
+
+<div class="problem">
+  <h4>9. The bug that learns the mean <span>in practice</span></h4>
+  <p>A network predicts one number for each of $n$ examples. Its output has the shape $(n, 1)$, and the targets have the shape $(n)$. The loss is the mean of the squares of <code>output - target</code>. The program runs without any complaint.</p>
+  <ol>
+    <li>Which shape does the difference have? What is really computed?</li>
+    <li>Show that the loss is $\Var\hat y + \Var y + (\overline{\hat y} - \bar y)^2$, with means and variances over the batch. Which predictions does it reward?</li>
+    <li>What will you see in the curves? Why does nobody find this quickly?</li>
+    <li>Which of the tests from the last section finds it? How can one prevent it?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Compared from the right, 1 meets $n$, and a missing axis meets $n$. Both are stretched, and the difference has the shape $(n, n)$. It contains $\hat y_i - y_j$ for all pairs. Every prediction is compared with every target.</p>
+    <p><b>b.</b> $\frac1{n^2}\sum_{i,j}(\hat y_i - y_j)^2$ is the mean square of the difference of two independent draws, one from the predictions and one from the targets. That is the variance of the difference plus the square of its mean. $\Var y$ can’t be changed. The rest is 0 if all predictions are equal to the mean of the targets. So the network learns to say the same thing to everybody.</p>
+    <p><b>c.</b> The loss falls nicely at first, from a bad guess to the variance of $y$, and stays there. It looks like a hard problem with features that say nothing. The weights move, the gradients have a healthy size, and everything seems to work.</p>
+    <p><b>d.</b> “Learn one batch by heart.” The loss should go to 0, and it stops at $\Var y$. To prevent it, state the shapes in the program and let it stop if they differ. Never let a loss stretch anything.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. Dead for good?</h4>
+  <p>A ReLU neuron in the first layer is off for every example, $x_iw + b \le 0$ for all $i$.</p>
+  <ol>
+    <li>Weight decay multiplies $w$ and $b$ by $c &lt; 1$ in every step. Can the neuron wake up?</li>
+    <li>Usually only $w$ decays, and $b$ doesn’t. What now?</li>
+    <li>Put a batch normalisation before the ReLU, with $\gamma > 0$ and $\beta = 0$. Show that the neuron is on for at least one example of every batch, unless all $z_i$ are equal.</li>
+    <li>What about a neuron in the third layer?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> No. $x_i(cw) + cb = c(x_iw + b) \le 0$. The hyperplane doesn’t even move.</p>
+    <p><b>b.</b> $x_i(cw) + b$ lies between $b$ (for $c = 0$) and $x_iw + b$ (for $c = 1$). If $b \le 0$, both ends are at most 0, and the neuron stays off. If $b > 0$, then after a while $x_iw$ has shrunk so much that $b$ wins, and the neuron is on again.</p>
+    <p><b>c.</b> The normalised values have the mean 0 and aren’t all 0. So at least one of them is positive. This is one more reason why batch normalisation makes training robust.</p>
+    <p><b>d.</b> Its own weights get no gradient either. But the layers below it go on learning, so its inputs change, and one day an example may switch it on. The theorem only speaks about fixed inputs.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. Fold it in <span>in practice</span></h4>
+  <p>A trained network computes $Y = XW + b$, then batch normalisation with the running mean $m$, the running deviation $s$, and $\gamma$ and $\beta$, one of each for every neuron. It shall run on a small device.</p>
+  <ol>
+    <li>Find a single layer $XW' + b'$ that computes the same.</li>
+    <li>Now the normalisation comes first and the mixing afterwards. Find the single layer.</li>
+    <li>Why can’t one do this during training?</li>
+    <li>Can one fold in a layer normalisation as well?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The output for the neuron $j$ is $\gamma_j\frac{x w_j + b_j - m_j}{s_j} + \beta_j$. So $w'_j = \frac{\gamma_j}{s_j}w_j$ and $b'_j = \frac{\gamma_j}{s_j}(b_j - m_j) + \beta_j$.</p>
+    <p><b>b.</b> The feature $k$ becomes $\frac{\gamma_k}{s_k}x_k + \big(\beta_k - \frac{\gamma_km_k}{s_k}\big)$. So the row $k$ of $W$ is multiplied by $\frac{\gamma_k}{s_k}$, and $b' = b + \sum_k\big(\beta_k - \frac{\gamma_km_k}{s_k}\big)W_{k\cdot}$.</p>
+    <p><b>c.</b> There $m$ and $s$ depend on the batch, so the map isn’t affine in $X$. And the two versions learn differently, since the size of $w$ doesn’t matter in one of them.</p>
+    <p><b>d.</b> No. Its mean and deviation depend on the example, also when it is used. The map is not affine.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. In small portions <span>in practice</span></h4>
+  <p>A batch of 256 examples doesn’t fit into memory. So one computes the gradients of four portions of 64, adds them up, and takes one step.</p>
+  <ol>
+    <li>Each portion has the mean loss of its examples. By what must one divide? When is the result exactly the gradient of the large batch?</li>
+    <li>In a language model, the loss is the mean over all words that count. The four portions have 100, 100, 100 and 700 such words. What goes wrong, and how is it done right?</li>
+    <li>The network contains batch normalisation. Is the result still the same?</li>
+    <li>In contrastive learning, every example is compared with all others of the batch. Do small portions help?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The mean over 256 is the mean of the four means, so divide by 4. This is exact, up to rounding, if the loss is a sum over the examples, and no example sees the others.</p>
+    <p><b>b.</b> The mean of the four means gives each portion the weight $\frac14$. A word in the last portion counts one seventh of a word in the others. Add up the sums, and divide by all 1,000 words in the end.</p>
+    <p><b>c.</b> No. Each portion is normalised with its own mean and deviation. In this respect it is a network with batches of 64.</p>
+    <p><b>d.</b> No. With 256 examples each one has 255 others to compare with. In portions it has 63. This is another loss, and an easier one. (One can first compute all vectors without keeping anything, and then go back through each portion.)</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Dropout meets batch normalisation <span>in practice</span></h4>
+  <p>A layer computes $z = \sum_j\frac{m_j}ph_jw_j$ with dropout, and then comes a batch normalisation. Let the $h_j$ be independent, with the mean $\mu$ and the mean square $q$.</p>
+  <ol>
+    <li>What is the variance of $z$ over the examples, in training and in use?</li>
+    <li>Let $h_j = \max(0, g_j)$ with standard normal $g_j$, and $p = \frac12$. By which factor do the normalised values have the wrong size when the network is used?</li>
+    <li>Why does this do harm? What would you do?</li>
+    <li>Does the same happen with layer normalisation?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> In training $\frac{m_jh_j}p$ has the mean square $\frac qp$ and the mean $\mu$. So the variance is $\big(\frac qp - \mu^2\big)\sum w_j^2$. In use there is no mask, and it is $(q - \mu^2)\sum w_j^2$.</p>
+    <p><b>b.</b> $q = \frac12$ and $\mu = \frac1{\sqrt{2\pi}}$, so $\mu^2 = 0.159$. The variances are $0.841$ and $0.341$. The running average remembers the first one. In use one divides by a deviation that is too large, and the values come out 0.64 times as large as they should be.</p>
+    <p><b>c.</b> The layers behind it have never seen such small values. Use dropout only behind the last batch normalisation. Or, after training, compute the running averages once more with dropout switched off.<a class="cite" href="#ref-46">[46]</a></p>
+    <p><b>d.</b> No. It measures the size at the moment when it is used, and has no memory.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. Who shouts loudest? <span>in practice</span></h4>
+  <p>A robot learns two things at once: the distance to a wall, with a squared error, and the kind of floor, with a cross entropy.</p>
+  <ol>
+    <li>Somebody changes the unit of the distance from metres to millimetres. What happens to the sum of the losses?</li>
+    <li>Replace each loss $L_t$ by $\frac{L_t}{2s_t^2} + \ln s_t$, and learn the numbers $s_t > 0$ as well. Which $s_t$ is the best for given $L_t$? What is left of the sum?</li>
+    <li>Show that now the unit doesn’t matter any more.</li>
+    <li>What can go wrong, if one of the two tasks can be solved perfectly?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The first loss is multiplied by a million, and so is its gradient. The floor is forgotten.</p>
+    <p><b>b.</b> The derivative $-\frac{L_t}{s_t^3} + \frac1{s_t}$ is 0 for $s_t^2 = L_t$. Put this in: $\frac12 + \frac12\ln L_t$. So one minimises the sum of the logarithms, that is the product of the losses.</p>
+    <p><b>c.</b> $\ln(cL) = \ln c + \ln L$. A constant doesn’t change the gradient. (Behind this is a likelihood. $s_t$ is the noise of the task $t$, and $\ln s_t$ is the price for blaming everything on the noise.<a class="cite" href="#ref-47">[47]</a>)</p>
+    <p><b>d.</b> For $L_t \to 0$ the weight $\frac1{2L_t}$ grows without limit. The task that is already solved gets all the attention. Put a floor under $s_t$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. The corner that was cut off <span>in practice</span></h4>
+  <p>CutMix draws $\lambda$, cuts a square with the share $1 - \lambda$ of the area out of the second picture, and pastes it into the first one. The middle of the square is a random place of the picture. What sticks out over the edge is cut off.</p>
+  <ol>
+    <li>Let the picture have the side 1 and the square the side $r = \sqrt{1 - \lambda}$. Show that along each axis the square covers on average $r - \frac{r^2}4$.</li>
+    <li>For $\lambda = \frac12$, how large is the area that is really replaced, on average?</li>
+    <li>What must one do with the labels?</li>
+    <li>For pictures of 224 by 224 with a bird in one corner, what else can be wrong with the label?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let the middle be at $c$, uniformly between 0 and 1. If $c &lt; \frac r2$, the length $\frac r2 - c$ sticks out on the left. The mean of this is $\int_0^{r/2}\big(\frac r2 - c\big)dc = \frac{r^2}8$. On the right it is the same. (This holds for $r \le 1$.)</p>
+    <p><b>b.</b> The two axes are independent, so the mean area is $\big(r - \frac{r^2}4\big)^2$. With $r = 0.707$ this is $0.582^2 = 0.34$, and not 0.5.</p>
+    <p><b>c.</b> Measure the area that has really been replaced, and use it for the labels. This is what the original program does.</p>
+    <p><b>d.</b> The square may contain only sky. Then the label says “34% bird”, and there is no bird. CutMix trusts that this happens seldom enough. The mixed labels are noise, and one has to weigh it against the gain.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. Two changes at once <span>in practice</span></h4>
+  <p>A model has 70.0 points. With the idea A alone it has 73.0, with B alone 73.0, and with both 73.5. The numbers are means of many runs.</p>
+  <ol>
+    <li>A paper presents the model with both, and an ablation that takes out one idea at a time. What does the reader learn?</li>
+    <li>Another paper starts from the simple model and adds one at a time. What does its reader learn?</li>
+    <li>Which shares does Shapley’s rule give?</li>
+    <li>With five ideas, how many models must one train to know everything? What do you do?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Without A one loses 0.5, and without B as well. So neither seems to matter. In truth, without both of them one loses 3.5.</p>
+    <p><b>b.</b> Each one brings 3 points. So the reader expects 76, and thinks that both are great.</p>
+    <p><b>c.</b> If A comes first it adds 3.0, and if it comes second 0.5. On average this is 1.75 for each, and together 3.5. This is fair, but it also hides the point: the two ideas do the same job.</p>
+    <p><b>d.</b> $2^5 = 32$ models, each with several runs. If this is too much, show the simple model, the full one, each idea alone, and each idea taken out. That is 12 models. Where the two views disagree, look at the pairs.</p>
+  </details>
+</div>
+<h3>Tough</h3>
+<p>Take your time with these. Several are small versions of results from research papers.</p>
+
+<div class="problem">
+  <h4>17. Width against depth</h4>
+  <p>A network has $L$ layers $h_l = \max(0, h_{l-1}W_l)$, each with $n$ neurons, and He’s start. Let $S_l = \frac{\norm{h_l}^2}{\norm{h_{l-1}}^2}$.</p>
+  <ol>
+    <li>Show that $S_l$ is distributed like $\frac2n\sum_{j=1}^n\max(0, g_j)^2$ with independent standard normal $g_j$, whatever $h_{l-1} \ne 0$ is. Conclude that $S_1, \dots, S_L$ are independent.</li>
+    <li>Show that $\E S_l = 1$ and $\Var S_l = \frac5n$. What is $\E\norm{h_L}^4$?</li>
+    <li>For large $n$, how large is $\norm{h_L}^2$ in a typical network? Compare with the mean.</li>
+    <li>What does this say about the shape of a network?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Given $h = h_{l-1}$, the entries of $hW_l$ are independent and normal, with the variance $\frac2n\norm h^2$. So $\norm{h_l}^2 = \sum_j\max(0, z_j)^2 = \frac2n\norm h^2\sum_j\max(0, g_j)^2$. The distribution of the ratio doesn’t depend on $h$, so $S_l$ is independent of everything that came before.</p>
+    <p><b>b.</b> Only half of the $g_j$ count. So $\max(0, g)^2$ has the mean $\frac12$, and its square the mean $\frac12\E g^4 = \frac32$. The variance is $\frac32 - \frac14 = \frac54$. The sum has $n$ terms, so $\Var S_l = \frac4{n^2} \cdot n \cdot \frac54 = \frac5n$. Then $\E S_l^2 = 1 + \frac5n$, and $\E\norm{h_L}^4 = \big(1 + \frac5n\big)^L\norm{h_0}^4$. For $n = L = 50$ the factor is 117.</p>
+    <p><b>c.</b> $\ln\norm{h_L}^2 = \ln\norm{h_0}^2 + \sum_l\ln S_l$. With $\ln S \approx (S - 1) - \frac12(S - 1)^2$, each term has the mean $-\frac5{2n}$ and the variance $\frac5n$. By the central limit theorem the sum is nearly normal. So the median of $\norm{h_L}^2$ is about $e^{-5L/2n}\norm{h_0}^2$, though the mean stays $\norm{h_0}^2$. It works as with the bets that are fair on average and ruin nearly everybody (<a href="../../uncertainty/stochastic-processes/">Stochastic processes</a>).</p>
+    <pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+
+def after(n, L=50, runs=10000):
+    S = np.ones(runs)
+    for _ in range(L):
+        S *= 2 / n * (np.maximum(0, rng.normal(size=(runs, n)))**2).sum(1)
+    return round(float(np.median(S)), 2), round(float(S.mean()), 2)
+
+after(50), after(200)      # ((0.08, 0.95), (0.55, 1.03))</code></pre>
+    <p>The formula says 0.08 and 0.54 for the medians.</p>
+    <p><b>d.</b> What counts is $\frac Ln$, or $\sum_l\frac1{n_l}$ if the widths differ. A deep network must be wide, or it is dead or wild before it begins. A single narrow layer does nearly all the damage by itself. For the gradients the same is true.<a class="cite" href="#ref-10">[10]</a> With residual connections of the size $\frac1{\sqrt L}$ the trouble is gone, because then each factor is close to 1.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. Forget and compute again <span>in practice</span></h4>
+  <p>A network has $N$ layers. To go back through a layer, one needs the state in front of it. But there isn’t enough memory to keep all states.</p>
+  <ol>
+    <li>Keep every $\sqrt N$-th state on the way forward, and throw the others away. How much memory does the way back need, and how much more has to be computed?</li>
+    <li>Now let there be places for only $c$ states at a time, and the input takes one of them. Let $T(c, r)$ be the largest number of layers for which this is possible if no layer is computed forwards more than $r$ times. (The computation that belongs to the way back itself isn’t counted.) Show that $T(1, r) = r + 1$ and $T(c, 0) = 1$.</li>
+    <li>Show that $T(c, r) = T(c, r - 1) + T(c - 1, r)$, and conclude that $T(c, r) = \binom{c + r}c$.</li>
+    <li>What does this mean for 1,000 layers?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> On the way back, one block of $\sqrt N$ layers is computed again, from the state in front of it, and its states are kept until one is through. So there are never more than $2\sqrt N$ states. Each layer is computed forwards once more. This is what most programs do.<a class="cite" href="#ref-48">[48]</a></p>
+    <p><b>b.</b> With a single place there is only the input. To get to the state in front of the last of $N$ layers, one computes $N - 1$ layers, then $N - 2$ for the next one, and so on. The first layer is computed $N - 1$ times, so $N \le r + 1$. And if no layer may be computed forwards at all, one can only go back through the first one.</p>
+    <p><b>c.</b> Let the first new state that is kept be the one after $m$ layers. While it is kept, one goes back through all layers behind it, with $c - 1$ places, since the input keeps its own. So there are at most $T(c - 1, r)$ of them. After that, $m$ layers in front are left. Each of them has been computed once already, so $m \le T(c, r - 1)$. This proves “at most”. And if one chooses $m = T(c, r - 1)$ and goes on like this in both parts, one reaches it. The numbers $\binom{c + r}c$ obey the same rule, $\binom{c + r}c = \binom{c + r - 1}c + \binom{c + r - 1}{c - 1}$, and they begin with the same values, $\binom{1 + r}1 = r + 1$ and $\binom cc = 1$.</p>
+    <p><b>d.</b> $\binom{14}4 = 1{,}001$. So with ten places, no layer has to be computed forwards more than four times.<a class="cite" href="#ref-49">[49]</a> With the rule from a. one needs 64 places and computes each layer once more. Memory and time can be exchanged, and the exchange rate is excellent.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. All thinned networks at once</h4>
+  <p>A softmax layer gets $d$ inputs, and dropout switches each of them off with the probability $1 - p$. For a mask $m$ it says $p_k(m) \propto \exp\big(b_k + \sum_jm_jx_jW_{jk}\big)$. When it is used, one takes $\tilde p_k \propto \exp\big(b_k + p\sum_jx_jW_{jk}\big)$, a single network with smaller weights.</p>
+  <ol>
+    <li>Show that $\tilde p$ is exactly the geometric mean of all $2^d$ thinned networks, each weighted with its probability, and then scaled to the sum 1.</li>
+    <li>Show that the log loss of $\tilde p$ is, for every example, at most the average log loss of the thinned networks.</li>
+    <li>Does this also hold for the ordinary mean of the probabilities?</li>
+    <li>Why does a. fail with a ReLU layer behind the dropout? What can one do then?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let $z_k(m)$ be the exponent and $Z(m)$ the sum. The logarithm of the weighted geometric mean is $\E\ln p_k(m) = \E z_k(m) - \E\ln Z(m)$. The second part doesn’t depend on $k$, and scaling to the sum 1 removes it. And $\E z_k(m) = b_k + \sum_jp\,x_jW_{jk}$, because $z_k$ is linear in the mask.</p>
+    <p><b>b.</b> With $G_k = \exp\E\ln p_k(m)$ we have $-\ln\tilde p_y = -\E\ln p_y(m) + \ln\sum_kG_k$. A geometric mean is never larger than the arithmetic one, so $\sum_kG_k \le \sum_k\E p_k(m) = 1$. So the last term is at most 0.</p>
+    <p><b>c.</b> Yes, by Jensen’s inequality, $-\ln\E p_y(m) \le -\E\ln p_y(m)$. This committee costs one run for each member. Which of the two is better depends on the example.</p>
+    <p><b>d.</b> Then $z_k(m)$ isn’t linear in the mask any more, and the mean of $\max(0, \cdot)$ isn’t the $\max(0, \cdot)$ of the mean. The one network with smaller weights is then only an approximation. One can also leave dropout switched on, run the network 20 times, and take the mean. The scatter of the 20 answers says something about how unsure the network is.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Stopping against ridge</h4>
+  <p>Take least squares with $n$ examples and the noise variance $\sigma^2$, in the basis of the eigenvectors of the covariance. The best fit for the coordinate $j$ is $w_j$ plus noise with the mean 0 and the variance $\frac{\sigma^2}{n\lambda_j}$. Gradient descent without steps multiplies it by $f = 1 - e^{-x}$ and ridge by $g = \frac x{1 + x}$, where $x = \lambda_jt$.</p>
+  <ol>
+    <li>Find the largest value of $\frac fg$.</li>
+    <li>What is the mean squared error of the coordinate $j$ for a factor $f$? Compare both parts of it, the shift and the noise.</li>
+    <li>Conclude that at every time $t$, the risk of early stopping is at most 1.69 times that of ridge with the price $\frac1t$, whatever the truth and the data are.</li>
+    <li>What about real steps with a step size $\eta \le \frac1{\lambda_{\max}}$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $r(x) = (1 - e^{-x})\big(1 + \frac1x\big)$. The derivative is $e^{-x}\big(1 + \frac1x\big) - \frac{1 - e^{-x}}{x^2}$. It is 0 for $e^{-x}(1 + x + x^2) = 1$, that is $e^x = 1 + x + x^2$. The only solution with $x > 0$ is $x = 1.793$, because $e^x$ is first below $1 + x + x^2$ and then above. There $r = 1.2984$.</p>
+    <p><b>b.</b> The error is $f(w_j + \text{noise}) - w_j$. Its mean square is $(1 - f)^2w_j^2 + f^2\frac{\sigma^2}{n\lambda_j}$. The shift is smaller for early stopping, since $1 - f = e^{-x} \le \frac1{1 + x} = 1 - g$. The noise is larger, by the factor $\big(\frac fg\big)^2 \le 1.2984^2 = 1.686$.</p>
+    <p><b>c.</b> So for each coordinate the mean squared error is at most 1.686 times that of ridge. The risk is the sum over the coordinates, with weights that are the same for both. This is the theorem of Ali, Kolter and Tibshirani.<a class="cite" href="#ref-28">[28]</a> There is no assumption about the features.</p>
+    <p><b>d.</b> After $k$ steps the factor is $f = 1 - (1 - \eta\lambda_j)^k$. Let $x = k\eta\lambda_j$. By $1 - u \le e^{-u}$ the shift is again smaller than that of ridge. And $f \le \min(1, x)$, by Bernoulli’s inequality. So $\frac fg \le \min(1, x)\frac{1 + x}x \le 2$, and the risk is at most 4 times that of ridge. This is a rough bound, but it holds for every number of steps.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. The edge of chaos</h4>
+  <p>A very wide network has the layers $z_l = \varphi(z_{l-1})W_l + b_l$. The weights have the variance $\frac{\sigma_w^2}n$, and the biases $\sigma_b^2$. For $n \to \infty$ the entries of $z_l$ are independent draws from a normal distribution, also jointly for two inputs $x$ and $x'$. (This was the case of one layer in <a href="../../uncertainty/expectation-and-limits/">Expectation, limits and measure</a>, Problem 18.)</p>
+  <ol>
+    <li>Let $q$ be the variance of an entry. Which rule leads from one layer to the next? Let $q^*$ be its fixed point.</li>
+    <li>Two inputs have the variance $q^*$ and the correlation $c$. Show that the new correlation $R(c)$ satisfies $R(1) = 1$, and that its slope there is $\chi = \sigma_w^2\,\E\varphi'(\sqrt{q^*}Z)^2$. (Use from that problem that the derivative of $\E\varphi(u)\varphi(u')$ for the covariance of $u$ and $u'$ is $\E\varphi'(u)\varphi'(u')$.)</li>
+    <li>What happens to two inputs that are nearly the same, for $\chi &lt; 1$ and for $\chi > 1$? What happens to the error on its way back?</li>
+    <li>Where is $\chi = 1$ for the ReLU without biases? Compute it for $\tanh$.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $q_l = \sigma_w^2\,\E\varphi(\sqrt{q_{l-1}}Z)^2 + \sigma_b^2$ with a standard normal $Z$. This is the variance of a sum of $n$ independent terms, plus that of the bias.</p>
+    <p><b>b.</b> The new covariance is $\sigma_w^2\,\E\varphi(u)\varphi(u') + \sigma_b^2$, where $u$ and $u'$ have the variance $q^*$ and the covariance $cq^*$. Divided by $q^*$ this is $R(c)$. For $c = 1$, $u = u'$, and by a. the result is 1. The derivative for $c$ is $\frac1{q^*} \cdot \sigma_w^2\,q^*\,\E\varphi'(u)\varphi'(u')$, and at $c = 1$ this is $\chi$.</p>
+    <p><b>c.</b> $1 - R(c) \approx \chi(1 - c)$. For $\chi &lt; 1$ the two inputs come closer from layer to layer, and in the end the network can’t tell them apart. For $\chi > 1$ a tiny difference grows, and similar inputs are torn apart. The first is called order, the second chaos.<a class="cite" href="#ref-50">[50]</a> The error is multiplied on its way back by the slopes and the weights. Its mean square per layer gets the factor $\sigma_w^2\,\E\varphi'^2 = \chi$, the same number. So in order the gradients vanish, in chaos they explode, and only at the edge a very deep network can be trained.<a class="cite" href="#ref-51">[51]</a></p>
+    <p><b>d.</b> The slope of the ReLU is 1 in half of all cases, so $\chi = \frac{\sigma_w^2}2$. The edge is $\sigma_w^2 = 2$, and this is He’s start. For $\tanh$ one needs a computer, here for $\sigma_b^2 = 0.01$, $0.05$ and $0.1$:</p>
+    <pre class="code"><code>import numpy as np
+z, w = np.polynomial.hermite_e.hermegauss(80)
+mean = lambda f: (w * f).sum() / w.sum()
+
+def chi(s2, b2):
+    q = 1.0
+    for _ in range(300):
+        q = s2 * mean(np.tanh(q**0.5 * z)**2) + b2
+    return s2 * mean((1 - np.tanh(q**0.5 * z)**2)**2)
+
+def edge(b2, low=0.5, high=4.0):
+    for _ in range(40):
+        s2 = (low + high) / 2
+        low, high = (s2, high) if chi(s2, b2) &lt; 1 else (low, s2)
+    return round(float(low), 2)
+
+[edge(b2) for b2 in (0.01, 0.05, 0.1)]      # [1.42, 1.76, 1.99]</code></pre>
+    <p>Without biases the edge for $\tanh$ is at $\sigma_w^2 = 1$, which is Xavier’s start.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Whispers through a bottleneck</h4>
+  <p>A graph network has $k$ layers $H_l = \varphi(PH_{l-1}W_l)$, where $P$ takes the mean over each point and its neighbours, the slope of $\varphi$ is at most 1, and $\norm{W_l}_2 \le c$.</p>
+  <ol>
+    <li>Show that the Jacobian of the final row of the point $v$ with respect to the first row of the point $u$ has a norm of at most $c^k(P^k)_{vu}$.</li>
+    <li>What is this for two points whose distance is larger than $k$?</li>
+    <li>Take a binary tree. Each point but the leaves has two children, and the leaves are $r$ steps below the root. How large is $(P^r)_{vu}$ for the root $v$ and a leaf $u$? How large for $r = 8$?</li>
+    <li>The root shall answer a question that depends on all leaves. Why is this hard, and what helps?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let $J_l(v, u)$ be the Jacobian after $l$ layers. The row of $v$ is $\varphi\big(\sum_tP_{vt}\,h_t\,W_l\big)$, so $\norm{J_l(v, u)} \le \sum_tP_{vt}\norm{J_{l-1}(t, u)}\,c$. By induction this is at most $\sum_tP_{vt}\,c^{l-1}(P^{l-1})_{tu}\,c = c^l(P^l)_{vu}$. At the start the Jacobian is the identity for $v = u$ and 0 otherwise.</p>
+    <p><b>b.</b> It is 0. No walk of $k$ steps leads from $v$ to $u$, so the row of $v$ doesn’t depend on $u$ at all.</p>
+    <p><b>c.</b> There is only one way with $r$ steps. The root has two neighbours, so its first step has the probability $\frac13$. All other points on the way have three neighbours, with the probability $\frac14$. Together $\frac13 \cdot 4^{-(r-1)}$, for $r = 8$ this is $2 \cdot 10^{-5}$.</p>
+    <p><b>d.</b> There are 256 leaves, and all they know has to fit through two rows of numbers, those of the children of the root. This is called <b>over-squashing</b>.<a class="cite" href="#ref-52">[52]</a> More layers don’t help, since they smooth everything. What helps are other roads: one extra point that is connected with all others, a last layer in which everybody sees everybody, or new connections across the bottleneck.<a class="cite" href="#ref-53">[53]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. Only one fair way</h4>
+  <p>A game with the players $1, \dots, n$ gives to each set $S$ of players a value $v(S)$, with $v(\emptyset) = 0$. A rule of sharing gives to each player $j$ a number $\phi_j(v)$. We ask for four things. The shares add up to $v(\text{all})$. Two players who are interchangeable in every set get the same. A player who never changes anything gets 0. And for two games, $\phi(v + v') = \phi(v) + \phi(v')$.</p>
+  <ol>
+    <li>For a set $S \ne \emptyset$ let $u_S(T) = 1$ if $T$ contains all of $S$, and 0 otherwise. What must the rule give for the game $c\,u_S$?</li>
+    <li>Show that every game is a sum $v = \sum_Sc_Su_S$, with exactly one choice of the numbers $c_S$.</li>
+    <li>Conclude that there is only one such rule. Why is it Shapley’s?</li>
+    <li>Compute it for $f(x) = x_1x_2 + x_3$ at the point $(2, 3, 5)$ with the baseline 0. Which of the four wishes would you doubt if the players are features?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> A player outside of $S$ never changes anything and gets 0. Those in $S$ are interchangeable and get the same. Together they get $c$. So each player in $S$ gets $\frac c{|S|}$.</p>
+    <p><b>b.</b> Find the $c_S$ one after the other, small sets first. For the set $T$ the equation is $v(T) = \sum_{S \subseteq T}c_S$, so $c_T = v(T) - \sum_{S \subsetneq T}c_S$, and the right side is known already.</p>
+    <p><b>c.</b> By the fourth wish $\phi_j(v) = \sum_S\phi_j(c_Su_S)$, and by a. this is $\sum_{S \ni j}\frac{c_S}{|S|}$. So there is at most one rule. The average over all orders of what a player adds at the entry satisfies all four wishes: the shares telescope, interchangeable players can be exchanged in the orders, who never adds anything gets 0, and averages can be added. So it is this rule.<a class="cite" href="#ref-54">[54]</a></p>
+    <p><b>d.</b> $c_{\{1,2\}} = 6$ and $c_{\{3\}} = 5$, all others are 0. So the shares are 3, 3 and 5. The doubtful points are hidden in the game itself. What is “the prediction without feature 1”? With a fixed baseline one asks the model about inputs that perhaps never occur, a person with an age of 0 and three children. And if a feature is given twice, both copies share, so each one looks less important than before.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. Tune small, train large <span>in practice</span></h4>
+  <p>A network has one hidden layer, $f(x) = \sum_{j=1}^nv_j\,\varphi(w_j \cdot x)$, with a very large width $n$. Input, slopes and the entries of the $w_j$ have the size 1. Let $\delta = \pd{\mathcal L}f$, also of the size 1. The best step size was found with a small network. Which one does the large network need?</p>
+  <ol>
+    <li>In the usual setting $v_j$ has the size $\frac1{\sqrt n}$, and all weights have the same step size $\eta$. By how much does one step change $f$, through the $v_j$ and through the $w_j$?</li>
+    <li>So how large may $\eta$ be? How far does a single $w_j$ move then?</li>
+    <li>Find a size for $v_j$, and step sizes $\eta_v$ and $\eta_w$ that depend on $n$, such that one step changes $f$ by the same amount for every width, and each neuron $h_j = \varphi(w_j \cdot x)$, too.</li>
+    <li>Try it.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The gradients are $\bar v_j = \delta h_j$ and $\bar w_j = \delta v_j\varphi'_jx$. The step in $v$ changes $f$ by $-\eta\delta\sum_jh_j^2$, of the size $\eta n$. The step in $w$ changes it by about $-\eta\delta\norm x^2\sum_jv_j^2\varphi_j'^2$, of the size $\eta n \cdot \frac1n = \eta$.</p>
+    <p><b>b.</b> For a change of the size 1 at most, $\eta$ must be about $\frac1n$. But then $w_j$ moves by $\eta\delta v_jx$, of the size $n^{-3/2}$. In a very wide network the features stand still, and only the last layer learns. All $w_j$ together move just enough to change $f$ a little, as if the network were linear in its weights (<a href="../learning-theory/">Learning theory</a>).</p>
+    <p><b>c.</b> A neuron changes by $\eta_wv_j$, so we want $\eta_wv_j \sim 1$. Through the $w_j$, $f$ changes by $\eta_wnv_j^2 \sim 1$. Both together say $v_j \sim \frac1n$ and $\eta_w \sim n$. And from $\eta_vn \sim 1$ follows $\eta_v \sim \frac1n$. So the last weights start with the size $\frac1n$ in place of $\frac1{\sqrt n}$, the first layer gets the step size $\eta n$, and the last one $\frac\eta n$. This is the <b>maximal update</b>.</p>
+    <p><b>d.</b> How far do the weights of the first layer move in 100 steps, compared with their size at the start?</p>
+    <pre class="code"><code>import numpy as np
+from sklearn.datasets import load_digits
+
+X, y = load_digits(return_X_y=True)
+X, T = X / 16, np.eye(10)[y]
+
+def moved(n, scaled, steps=100, eta=0.3):
+    rng, r = np.random.default_rng(0), (64 / n if scaled else 1)
+    W, V = rng.normal(size=(64, n)) / 8, rng.normal(size=(n, 10)) / n**0.5
+    V, start = V * r**0.5, W.copy()
+    for _ in range(steps):
+        i = rng.integers(0, len(X), 64)
+        H = np.maximum(0, X[i] @ W)
+        P = np.exp(H @ V - (H @ V).max(1, keepdims=True))
+        back = (P / P.sum(1, keepdims=True) - T[i]) / 64
+        down = X[i].T @ ((back @ V.T) * (H > 0))
+        W, V = W - eta / r * down, V - eta * r * H.T @ back
+    return round(float(np.linalg.norm(W - start) / np.linalg.norm(start)), 2)
+
+usual = [moved(n, False) for n in (64, 256, 1024)]
+scaled = [moved(n, True) for n in (64, 256, 1024)]
+usual, scaled      # ([0.58, 0.23, 0.07], [0.58, 0.59, 0.58])</code></pre>
+    <p>In the usual setting the features move less and less. With the scaled steps, every width behaves like the small network. So does the loss. With $\eta = 0.04$ and widths from 64 to 4,096 it was 0.64, 0.39, 0.21 and 0.10 after 250 steps in the usual setting, and 0.64, 0.61, 0.58 and 0.57 with the scaled steps. What one has learned about $\eta$ from a small model stays true for a large one. In this way the settings for a language model with 6.7 billion weights were found with one of 40 million.<a class="cite" href="#ref-55">[55]</a> (With Adam and with more layers the powers of $n$ are different, but the argument is the same.)</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<p>To read on: the book by Goodfellow, Bengio and Courville is still the classic for the ideas behind it all.<a class="cite" href="#ref-56">[56]</a> Prince is newer and has the best pictures.<a class="cite" href="#ref-57">[57]</a> And Zhang, Lipton, Li and Smola turn every page into a program that you can run.<a class="cite" href="#ref-58">[58]</a></p>
+<ol class="references">
+  <li id="ref-1">X. Glorot, A. Bordes and Y. Bengio. Deep Sparse Rectifier Neural Networks. AISTATS 2011.</li>
+  <li id="ref-2">D. Hendrycks and K. Gimpel. Gaussian Error Linear Units (GELUs). 2016. <a href="https://arxiv.org/abs/1606.08415">arXiv:1606.08415</a></li>
+  <li id="ref-3">S. Elfwing, E. Uchibe and K. Doya. Sigmoid-Weighted Linear Units for Neural Network Function Approximation in Reinforcement Learning. Neural Networks 107, 2018. <a href="https://arxiv.org/abs/1702.03118">arXiv:1702.03118</a></li>
+  <li id="ref-4">Y. N. Dauphin, A. Fan, M. Auli and D. Grangier. Language Modeling with Gated Convolutional Networks. ICML 2017. <a href="https://arxiv.org/abs/1612.08083">arXiv:1612.08083</a></li>
+  <li id="ref-5">N. Shazeer. GLU Variants Improve Transformer. 2020. <a href="https://arxiv.org/abs/2002.05202">arXiv:2002.05202</a></li>
+  <li id="ref-6">H. Touvron, T. Lavril, G. Izacard, et al. LLaMA: Open and Efficient Foundation Language Models. 2023. <a href="https://arxiv.org/abs/2302.13971">arXiv:2302.13971</a></li>
+  <li id="ref-7">D. E. Rumelhart, G. E. Hinton and R. J. Williams. Learning Representations by Back-Propagating Errors. Nature 323, 1986.</li>
+  <li id="ref-8">E. Alpaydin and C. Kaynak. <a href="https://doi.org/10.24432/C50P49">Optical Recognition of Handwritten Digits</a>. UCI Machine Learning Repository, 1998. Licence CC BY 4.0. The experiments of the text use the 1,797 pictures that come with scikit-learn, and the figures 500 of them.</li>
+  <li id="ref-9">K. He, X. Zhang, S. Ren and J. Sun. Delving Deep into Rectifiers: Surpassing Human-Level Performance on ImageNet Classification. ICCV 2015. <a href="https://arxiv.org/abs/1502.01852">arXiv:1502.01852</a></li>
+  <li id="ref-10">B. Hanin and M. Nica. Products of Many Large Random Matrices and Gradients in Deep Neural Networks. Communications in Mathematical Physics 376, 2020. <a href="https://arxiv.org/abs/1812.05994">arXiv:1812.05994</a>. The claim about coins is their Proposition 2.</li>
+  <li id="ref-11">X. Glorot and Y. Bengio. Understanding the Difficulty of Training Deep Feedforward Neural Networks. AISTATS 2010.</li>
+  <li id="ref-12">K. He, X. Zhang, S. Ren and J. Sun. Deep Residual Learning for Image Recognition. CVPR 2016. <a href="https://arxiv.org/abs/1512.03385">arXiv:1512.03385</a></li>
+  <li id="ref-13">A. Veit, M. Wilber and S. Belongie. Residual Networks Behave Like Ensembles of Relatively Shallow Networks. NIPS 2016. <a href="https://arxiv.org/abs/1605.06431">arXiv:1605.06431</a></li>
+  <li id="ref-14">S. Ioffe and C. Szegedy. Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift. ICML 2015. <a href="https://arxiv.org/abs/1502.03167">arXiv:1502.03167</a></li>
+  <li id="ref-15">S. Santurkar, D. Tsipras, A. Ilyas and A. Madry. How Does Batch Normalization Help Optimization? NeurIPS 2018. <a href="https://arxiv.org/abs/1805.11604">arXiv:1805.11604</a></li>
+  <li id="ref-16">J. L. Ba, J. R. Kiros and G. E. Hinton. Layer Normalization. 2016. <a href="https://arxiv.org/abs/1607.06450">arXiv:1607.06450</a></li>
+  <li id="ref-17">B. Zhang and R. Sennrich. Root Mean Square Layer Normalization. NeurIPS 2019. <a href="https://arxiv.org/abs/1910.07467">arXiv:1910.07467</a></li>
+  <li id="ref-18">R. Xiong, Y. Yang, D. He, et al. On Layer Normalization in the Transformer Architecture. ICML 2020. <a href="https://arxiv.org/abs/2002.04745">arXiv:2002.04745</a></li>
+  <li id="ref-19">D. Ulyanov, A. Vedaldi and V. Lempitsky. Instance Normalization: The Missing Ingredient for Fast Stylization. 2016. <a href="https://arxiv.org/abs/1607.08022">arXiv:1607.08022</a></li>
+  <li id="ref-20">Y. Wu and K. He. Group Normalization. ECCV 2018. <a href="https://arxiv.org/abs/1803.08494">arXiv:1803.08494</a></li>
+  <li id="ref-21">N. Srivastava, G. Hinton, A. Krizhevsky, I. Sutskever and R. Salakhutdinov. Dropout: A Simple Way to Prevent Neural Networks from Overfitting. JMLR 15, 2014.</li>
+  <li id="ref-22">S. Wager, S. Wang and P. Liang. Dropout Training as Adaptive Regularization. NIPS 2013. <a href="https://arxiv.org/abs/1307.1493">arXiv:1307.1493</a></li>
+  <li id="ref-23">H. Zhang, M. Cisse, Y. N. Dauphin and D. Lopez-Paz. mixup: Beyond Empirical Risk Minimization. ICLR 2018. <a href="https://arxiv.org/abs/1710.09412">arXiv:1710.09412</a></li>
+  <li id="ref-24">S. Yun, D. Han, S. J. Oh, S. Chun, J. Choe and Y. Yoo. CutMix: Regularization Strategy to Train Strong Classifiers with Localizable Features. ICCV 2019. <a href="https://arxiv.org/abs/1905.04899">arXiv:1905.04899</a></li>
+  <li id="ref-25">C. Szegedy, V. Vanhoucke, S. Ioffe, J. Shlens and Z. Wojna. Rethinking the Inception Architecture for Computer Vision. CVPR 2016. <a href="https://arxiv.org/abs/1512.00567">arXiv:1512.00567</a></li>
+  <li id="ref-26">R. Müller, S. Kornblith and G. Hinton. When Does Label Smoothing Help? NeurIPS 2019. <a href="https://arxiv.org/abs/1906.02629">arXiv:1906.02629</a></li>
+  <li id="ref-27">L. Prechelt. Early Stopping, But When? In Neural Networks: Tricks of the Trade, Springer, 1998.</li>
+  <li id="ref-28">A. Ali, J. Z. Kolter and R. J. Tibshirani. A Continuous-Time View of Early Stopping for Least Squares. AISTATS 2019. <a href="https://arxiv.org/abs/1810.10082">arXiv:1810.10082</a></li>
+  <li id="ref-29">J. Yosinski, J. Clune, Y. Bengio and H. Lipson. How Transferable Are Features in Deep Neural Networks? NIPS 2014. <a href="https://arxiv.org/abs/1411.1792">arXiv:1411.1792</a></li>
+  <li id="ref-30">A. Kumar, A. Raghunathan, R. Jones, T. Ma and P. Liang. Fine-Tuning Can Distort Pretrained Features and Underperform Out-of-Distribution. ICLR 2022. <a href="https://arxiv.org/abs/2202.10054">arXiv:2202.10054</a></li>
+  <li id="ref-31">R. Caruana. Multitask Learning. Machine Learning 28, 1997.</li>
+  <li id="ref-32">J.-A. Désidéri. Multiple-Gradient Descent Algorithm (MGDA) for Multiobjective Optimization. Comptes Rendus Mathématique 350, 2012.</li>
+  <li id="ref-33">O. Sener and V. Koltun. Multi-Task Learning as Multi-Objective Optimization. NeurIPS 2018. <a href="https://arxiv.org/abs/1810.04650">arXiv:1810.04650</a></li>
+  <li id="ref-34">J. Gilmer, S. S. Schoenholz, P. F. Riley, O. Vinyals and G. E. Dahl. Neural Message Passing for Quantum Chemistry. ICML 2017. <a href="https://arxiv.org/abs/1704.01212">arXiv:1704.01212</a></li>
+  <li id="ref-35">T. N. Kipf and M. Welling. Semi-Supervised Classification with Graph Convolutional Networks. ICLR 2017. <a href="https://arxiv.org/abs/1609.02907">arXiv:1609.02907</a>. They divide by the roots of both degrees, which has the same eigenvalues.</li>
+  <li id="ref-36">W. W. Zachary. An Information Flow Model for Conflict and Fission in Small Groups. Journal of Anthropological Research 33(4), 1977.</li>
+  <li id="ref-37">Q. Li, Z. Han and X.-M. Wu. Deeper Insights into Graph Convolutional Networks for Semi-Supervised Learning. AAAI 2018. <a href="https://arxiv.org/abs/1801.07606">arXiv:1801.07606</a></li>
+  <li id="ref-38">Many of these rules can be found in A. Karpathy. <a href="http://karpathy.github.io/2019/04/25/recipe/">A Recipe for Training Neural Networks</a>. 2019.</li>
+  <li id="ref-39">D. Picard. Torch.manual_seed(3407) Is All You Need: On the Influence of Random Seeds in Deep Learning Architectures for Computer Vision. 2021. <a href="https://arxiv.org/abs/2109.08203">arXiv:2109.08203</a></li>
+  <li id="ref-40">X. Bouthillier, P. Delaunay, M. Bronzi, et al. Accounting for Variance in Machine Learning Benchmarks. MLSys 2021. <a href="https://arxiv.org/abs/2103.03098">arXiv:2103.03098</a></li>
+  <li id="ref-41">G. Melis, C. Dyer and P. Blunsom. On the State of the Art of Evaluation in Neural Language Models. ICLR 2018. <a href="https://arxiv.org/abs/1707.05589">arXiv:1707.05589</a></li>
+  <li id="ref-42">J. Dodge, S. Gururangan, D. Card, R. Schwartz and N. A. Smith. Show Your Work: Improved Reporting of Experimental Results. EMNLP 2019. <a href="https://arxiv.org/abs/1909.03004">arXiv:1909.03004</a></li>
+  <li id="ref-43">M. Sundararajan, A. Taly and Q. Yan. Axiomatic Attribution for Deep Networks. ICML 2017. <a href="https://arxiv.org/abs/1703.01365">arXiv:1703.01365</a></li>
+  <li id="ref-44">S. Lundberg and S.-I. Lee. A Unified Approach to Interpreting Model Predictions. NIPS 2017. <a href="https://arxiv.org/abs/1705.07874">arXiv:1705.07874</a></li>
+  <li id="ref-45">J. Adebayo, J. Gilmer, M. Muelly, I. Goodfellow, M. Hardt and B. Kim. Sanity Checks for Saliency Maps. NeurIPS 2018. <a href="https://arxiv.org/abs/1810.03292">arXiv:1810.03292</a></li>
+  <li id="ref-46">X. Li, S. Chen, X. Hu and J. Yang. Understanding the Disharmony between Dropout and Batch Normalization by Variance Shift. CVPR 2019. <a href="https://arxiv.org/abs/1801.05134">arXiv:1801.05134</a></li>
+  <li id="ref-47">A. Kendall, Y. Gal and R. Cipolla. Multi-Task Learning Using Uncertainty to Weigh Losses for Scene Geometry and Semantics. CVPR 2018. <a href="https://arxiv.org/abs/1705.07115">arXiv:1705.07115</a></li>
+  <li id="ref-48">T. Chen, B. Xu, C. Zhang and C. Guestrin. Training Deep Nets with Sublinear Memory Cost. 2016. <a href="https://arxiv.org/abs/1604.06174">arXiv:1604.06174</a></li>
+  <li id="ref-49">A. Griewank. Achieving Logarithmic Growth of Temporal and Spatial Complexity in Reverse Automatic Differentiation. Optimization Methods and Software 1(1), 1992.</li>
+  <li id="ref-50">B. Poole, S. Lahiri, M. Raghu, J. Sohl-Dickstein and S. Ganguli. Exponential Expressivity in Deep Neural Networks through Transient Chaos. NIPS 2016. <a href="https://arxiv.org/abs/1606.05340">arXiv:1606.05340</a></li>
+  <li id="ref-51">S. S. Schoenholz, J. Gilmer, S. Ganguli and J. Sohl-Dickstein. Deep Information Propagation. ICLR 2017. <a href="https://arxiv.org/abs/1611.01232">arXiv:1611.01232</a></li>
+  <li id="ref-52">U. Alon and E. Yahav. On the Bottleneck of Graph Neural Networks and Its Practical Implications. ICLR 2021. <a href="https://arxiv.org/abs/2006.05205">arXiv:2006.05205</a></li>
+  <li id="ref-53">J. Topping, F. Di Giovanni, B. P. Chamberlain, X. Dong and M. M. Bronstein. Understanding Over-Squashing and Bottlenecks on Graphs via Curvature. ICLR 2022. <a href="https://arxiv.org/abs/2111.14522">arXiv:2111.14522</a></li>
+  <li id="ref-54">L. S. Shapley. A Value for n-Person Games. In Contributions to the Theory of Games II, Princeton University Press, 1953.</li>
+  <li id="ref-55">G. Yang, E. J. Hu, I. Babuschkin, et al. Tensor Programs V: Tuning Large Neural Networks via Zero-Shot Hyperparameter Transfer. NeurIPS 2021. <a href="https://arxiv.org/abs/2203.03466">arXiv:2203.03466</a></li>
+  <li id="ref-56">I. Goodfellow, Y. Bengio and A. Courville. <a href="https://www.deeplearningbook.org">Deep Learning</a>. MIT Press, 2016.</li>
+  <li id="ref-57">S. J. D. Prince. <a href="https://udlbook.github.io/udlbook/">Understanding Deep Learning</a>. MIT Press, 2023.</li>
+  <li id="ref-58">A. Zhang, Z. C. Lipton, M. Li and A. J. Smola. <a href="https://d2l.ai">Dive into Deep Learning</a>. Cambridge University Press, 2023.</li>
+</ol>

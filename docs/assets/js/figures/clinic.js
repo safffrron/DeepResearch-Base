@@ -1,0 +1,26 @@
+// Networks with a hidden fault. The reader sees the curves and has to say what is wrong.
+
+import { $$, $, color, line, num, onCanvas, say } from '../kit.js';
+import { plane } from '../plane.js';
+import { LABELS, pictures } from '../handwriting.js';
+import { accuracy, lessons, meanLoss, network } from '../net.js';
+
+export const FAULTS = ['well', 'large', 'small', 'shuffled', 'few', 'start'], ROUNDS = 24;
+const WHY = { well: 'Nothing is wrong. Both losses fall quickly and stay close together.', large: 'The steps were too large. The loss jumped up, and then it stayed at ln 10 or above. Most neurons are dead.', small: 'The steps were too small. Both losses creep down together, and there is no gap.', shuffled: 'The labels were shuffled. The training loss falls because the network learns them by heart, but the validation loss never gets below ln 10.', few: 'There were only 25 training examples. The training loss goes to 0, and the validation loss stays far above it.', start: 'The weights were too large at the start. The first loss was far above ln 10, so the network was sure of nonsense.' };
+let data = null; const digits = () => (data ??= { X: pictures().map((x) => x.map((v) => v / 15)), Y: [...LABELS] });
+/** A patient: a generator that trains a network with the fault and yields the training and the validation loss before the first and after every round. */
+export function* patient(fault, random) {
+  const { X, Y } = digits(), first = Math.floor(random() * 150), n = fault === 'few' ? 25 : 300, take = (a, m) => Array.from({ length: m }, (_, i) => a[(first + i) % 500]), A = take(X, n), V = take(X, 480).slice(330), v = take(Y, 480).slice(330); let a = take(Y, n), b = v; if (fault === 'shuffled') { const mess = (l) => { const o = [...l]; for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o; }; a = mess(a); b = mess(b); }
+  const net = network([64, 24 + Math.floor(24 * random()), 10], 'relu', random, fault === 'start' ? { gain: 40, last: 60 } : { last: 0.3 }), rate = { large: 1.6 + 1.2 * random(), small: 0.0004 + 0.0004 * random() }[fault] ?? 0.03 + 0.03 * random(), get = () => [meanLoss(net, A, a), meanLoss(net, V, b)]; yield get(); const each = fault === 'few' ? 10 : 1; let r = 0; for (const _ of lessons(net, A, a, { rounds: ROUNDS * each, batch: Math.min(25, n), rate, random })) if (++r % each === 0) yield get(); return accuracy(net, V, b);
+}
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), rows = $$('.fig-controls', fig), next = $('.button', rows[0]), answers = $$('.button', rows[1]); let fault = null, curve = [], choice = null, asked = 0, right = 0, timer = 0, job = null; const LN = Math.log(10);
+  const admit = () => { clearTimeout(timer); let f; do f = FAULTS[Math.floor(Math.random() * FAULTS.length)]; while (f === fault); fault = f; curve = []; choice = null; job = patient(fault, Math.random); const go = () => { const end = performance.now() + 14; let r = { done: false }; while (performance.now() < end && !(r = job.next()).done) curve.push(r.value.map((v) => (Number.isFinite(v) ? v : 99))); redraw(); if (!r.done) timer = setTimeout(go, 45); }; go(); };
+  let redraw = () => {};
+  redraw = onCanvas(canvas, (c, w, h) => {
+    if (!curve.length) return; const top = Math.min(9, Math.max(2.9, ...curve.flat()) * 1.05), P = plane([34, 22, w - 48, h - 58], [0, ROUNDS, 0, top]), y = (v) => P.y(Math.min(top, v)); say(c, 'Loss', 8, 9, { size: 11 }); for (let v = 0; v <= top; v += top > 5 ? 2 : 1) { c.strokeStyle = color(v ? 'panel-2' : 'ink-3'); c.lineWidth = 1; line(c, [P.box[0], P.y(v)], [P.box[0] + P.box[2], P.y(v)]); say(c, String(v), P.box[0] - 6, P.y(v), { align: 'right', size: 11 }); } for (const v of [0, 6, 12, 18, 24]) say(c, String(v), P.x(v), P.box[1] + P.box[3] + 13, { align: 'center', size: 11 }); say(c, 'Rounds', P.box[0] + P.box[2], h - 8, { align: 'right', size: 11 }); c.strokeStyle = color('ink-2'); c.lineWidth = 1.25; c.setLineDash([5, 4]); line(c, [P.box[0], y(LN)], [P.box[0] + P.box[2], y(LN)]); c.setLineDash([]); say(c, 'ln 10', P.box[0] + P.box[2] - 2, y(LN) - 9, { align: 'right', size: 11 });
+    [['ink-3', 0], ['four', 1]].forEach(([ink, k]) => { c.strokeStyle = color(ink); c.lineWidth = 3; c.lineJoin = 'round'; c.beginPath(); curve.forEach((v, i) => c.lineTo(P.x(i), y(v[k]))); c.stroke(); }); const score = asked ? ` You have ${right} of ${asked} right.` : ''; answers.forEach((b, i) => { b.disabled = choice !== null; b.setAttribute('aria-pressed', choice === i); }); const last = curve[curve.length - 1]; out.innerHTML = choice === null ? `The first training loss is ${num(curve[0][0], 2)}. After ${curve.length - 1} ${curve.length === 2 ? 'round' : 'rounds'} it is ${num(last[0], 2)}, and the validation loss is ${num(last[1], 2)}. What is your diagnosis?${score}` : `<b>${FAULTS[choice] === fault ? 'Right.' : 'No.'}</b> ${WHY[fault]}${score}`;
+  }, (w) => (w >= 560 ? 290 : 250));
+  answers.forEach((b, i) => b.addEventListener('click', () => { if (choice !== null) return; choice = i; asked++; if (FAULTS[i] === fault) right++; redraw(); })); next.addEventListener('click', admit); admit();
+}
