@@ -1,0 +1,1291 @@
+<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>A good algorithm gives the exact answer to a slightly different question.</b> A computer rounds in every step, and nobody can follow a billion rounding errors. But often one can show that all of them together do no more than a tiny change of the input would do. How much this matters depends only on the question. The number that says how much is called its condition number. <b>Most huge problems are small in disguise.</b> Nobody ever looks at a matrix with a billion rows. One multiplies it by a few vectors, which come from the problem itself or from pure chance, and solves the small problem that is left.</p>
+<p>Nearly everything is proved here, and the text says where it isn’t. There are twenty-four figures to play with. The 24 problems at the end go from a missile defence that failed because of the number 0.1 to the optimiser that makes matrices orthogonal without ever computing a singular value.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../calculus/">Calculus</a>: Taylor’s formula and Newton’s method.</li>
+      <li>From <a href="../linear-algebra/">Linear algebra</a>: elimination, projections, Gram–Schmidt and least squares.</li>
+      <li>From <a href="../eigenvalues-and-svd/">Eigenvalues and the SVD</a>: singular values, and the norm $\norm A = \sigma_1$, the largest stretch.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="floating-point">Floating point</h2>
+<p>Between any two real numbers there are infinitely many others. A computer has 16, 32 or 64 bits for each number, so it knows only finitely many of them. All others are rounded. This sounds harmless, and mostly it is.</p>
+
+<h3 data-covers="IEEE 754 floating-point representation and rounding">A ruler that stretches</h3>
+<p>A computer writes numbers as one does in science, with a fixed number of digits and a power, but with the base 2:</p>
+$$x = \pm\,(1.b_1b_2 \dots b_{p-1})_2 \times 2^e.$$
+<p>These are the <b>floating-point numbers</b> with $p$ binary digits. From $2^e$ to $2^{e+1}$ they all have the same distance, $2^{e-p+1}$. In the next stretch the distance is twice as large. So the ruler has fine marks near 0 and coarse ones far away. Between 1,000,000 and 2,000,000 it has exactly as many marks as between 1 and 2.</p>
+<div class="table words">
+  <table>
+    <thead><tr><th>Format</th><th>Bits</th><th>$p$</th><th>Decimal digits</th><th>Largest</th><th>Smallest normal</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Double</th><td>64</td><td>53</td><td>16</td><td>$1.8 \cdot 10^{308}$</td><td>$2.2 \cdot 10^{-308}$</td></tr>
+      <tr><th scope="row">Single</th><td>32</td><td>24</td><td>7</td><td>$3.4 \cdot 10^{38}$</td><td>$1.2 \cdot 10^{-38}$</td></tr>
+      <tr><th scope="row">Half</th><td>16</td><td>11</td><td>3</td><td>65,504</td><td>$6.1 \cdot 10^{-5}$</td></tr>
+      <tr><th scope="row">bfloat16</th><td>16</td><td>8</td><td>2</td><td>$3.4 \cdot 10^{38}$</td><td>$1.2 \cdot 10^{-38}$</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Even formats with 8 bits are in use, with $p = 4$ or $p = 3$.<a class="cite" href="#ref-1">[1]</a> One rule holds this world together, the standard IEEE 754: <b>the result of $+$, $-$, $\times$, $\div$ and $\sqrt{\phantom x}$ is the exact result, rounded to the nearest floating-point number</b>. (If two are equally near, the one with the even last digit is taken.) We write $\operatorname{fl}(x)$ for this number.</p>
+<p>The number 0.1 has no finite expansion in base 2, as $\frac13$ has none in base 10. So the computer stores $0.1000000000000000055\dots$, and $0.1 + 0.2$ gives $0.30000000000000004$. This is no mistake. Every single step was done as well as possible.</p>
+
+<figure class="fig" data-figure="switches">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Format"><button type="button" data-value="half">Half</button><button type="button" data-value="brain">bfloat16</button></div><button type="button" class="button">0.1</button><button type="button" class="button">Largest</button><button type="button" class="button">Smallest</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Sixteen bits as switches: sign, exponent and digits, and the number that they mean."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> A number in 16 bits. Click the bits: the sign (rose), the exponent (amber) and the digits behind the point (blue). Both formats have the same number of bits. Half precision spends more on digits, bfloat16 more on the exponent.</figcaption>
+</figure>
+
+<h3 data-covers="Machine epsilon, unit roundoff and representable spacing">One number for all sizes</h3>
+<div class="statement">
+  <p><b>Theorem (rounding).</b> Let $u = 2^{-p}$. If $|x|$ lies between the smallest normal number and the largest one, then $\operatorname{fl}(x) = x(1 + \delta)$ with $|\delta| \le u$. So for each of the basic operations $\circ$,</p>
+  $$\operatorname{fl}(a \circ b) = (a \circ b)(1 + \delta) \quad\text{with}\quad |\delta| \le u.$$
+</div>
+<p><b>Proof.</b> Let $2^e \le |x| < 2^{e+1}$. There the numbers have the distance $2^{e-p+1}$. So the nearest one is at most $2^{e-p} = u\,2^e \le u\,|x|$ away.<span class="end"></span></p>
+<p>$u$ is called the <b>unit roundoff</b>. It is $1.1 \cdot 10^{-16}$ in double precision, $6 \cdot 10^{-8}$ in single, $5 \cdot 10^{-4}$ in half, and $4 \cdot 10^{-3}$ in bfloat16. The distance from 1 to the next number is $2u$, and it is called <b>machine epsilon</b>. All the error estimates of this chapter follow from this one line.</p>
+<p>So the <em>relative</em> error is always small. The gaps themselves grow with the numbers. Beyond $2^p$ they are larger than 1, and not even all whole numbers exist. In single precision, $16{,}777{,}216 + 1 = 16{,}777{,}216$. Programs that count in this format come to a stop there (Problem 3).</p>
+
+<figure class="fig" data-figure="floats">
+  <div class="fig-controls"><label class="slider"><span>Digits $p$</span> <input type="range" min="2" max="6" value="3"> <output></output></label><label class="slider"><span>Exponents</span> <input type="range" min="2" max="6" value="4"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="All positive numbers of a tiny floating-point format on a line, with a movable number and its rounded value, and the relative error for every place."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> All positive numbers of a tiny format. Drag the number (rose), and see where it is rounded to. Below is the relative error for every place. It never exceeds $u = 2^{-p}$, except near 0, where the marks are evenly spaced (amber).</figcaption>
+</figure>
+
+<h3 data-covers="Absolute error, relative error and significant digits">How many digits are right?</h3>
+<p>If $\hat x$ is used in place of $x$, $|\hat x - x|$ is the <b>absolute error</b> and $\frac{|\hat x - x|}{|x|}$ the <b>relative error</b>. A relative error of $10^{-k}$ means about $k$ correct digits, wherever the decimal point is. What happens to errors in a long calculation? In a product, the relative errors add up, and that is harmless.</p>
+<div class="statement">
+  <p><b>Theorem (many factors).</b> Let $|\delta_i| \le u$ and $nu < 1$. Then</p>
+  $$\prod_{i=1}^n(1 + \delta_i)^{\pm1} = 1 + \theta_n \quad\text{with}\quad |\theta_n| \le \gamma_n = \frac{nu}{1 - nu}.$$
+</div>
+<p><b>Proof.</b> Each factor lies between $1 - u$ and $\frac1{1-u}$. By Bernoulli’s inequality $(1 - u)^n \ge 1 - nu$. So the product lies between $1 - nu$ and $\frac1{1 - nu} = 1 + \gamma_n$.<span class="end"></span></p>
+<p>So the product of a thousand numbers in double precision still has 13 correct digits. $\gamma_n$ is practically $nu$, and it will accompany us. The danger isn’t in multiplying. It is in adding numbers of opposite signs.</p>
+
+<h3 data-covers="Underflow, overflow and subnormal numbers">Too large, too small</h3>
+<p>The exponent has a limited range, too. What is too large becomes $\infty$. This is <b>overflow</b>. And $\infty - \infty$ or $\frac00$ becomes NaN, “not a number”, which infects everything it touches. One NaN in one gradient, and after the next step all weights are NaN. What is too small becomes 0. This is <b>underflow</b>.</p>
+<p>To make the end less abrupt, the last numbers before 0 may begin with a 0 in place of the 1: $\pm(0.b_1b_2 \dots b_{p-1})_2 \times 2^{e_{\min}}$. These are the <b>subnormal numbers</b>. They fill the hole round 0 evenly, with fewer and fewer correct digits.</p>
+<div class="statement">
+  <p><b>Theorem (gentle underflow).</b> If there are subnormal numbers, then $\operatorname{fl}(x - y) = 0$ only for $x = y$.</p>
+</div>
+<p><b>Proof.</b> All floating-point numbers are whole multiples of the smallest positive one, $\mu$. So $x - y$ is one, too. If it isn’t 0, its size is at least $\mu$, and rounding can’t make 0 out of it.<span class="end"></span></p>
+<p>So a program that asks <code>if x != y</code> may safely divide by <code>x - y</code>. In 16 bits, the limits are met every day. In half precision, everything above 65,504 is infinite, and $e^{12}$ is above it. Everything below $3 \cdot 10^{-8}$ is 0, and many gradients are that small. So one multiplies the loss by a large number before the backward pass, and divides the gradient by it afterwards (Problem 5).<a class="cite" href="#ref-2">[2]</a> The format bfloat16 has the wide range of single precision, with only 2 to 3 digits. For training, a wide range turned out to be more important than many digits.<a class="cite" href="#ref-3">[3]</a></p>
+
+<h3 data-covers="Catastrophic cancellation and stable reformulations">Digits that disappear</h3>
+<p>$1.234567 - 1.234566 = 0.000001$. Before, there were seven digits, and now there is one. The subtraction itself is innocent. It is even exact:</p>
+<div class="statement">
+  <p><b>Theorem (Sterbenz).</b> If $x$ and $y$ are floating-point numbers with $\frac y2 \le x \le 2y$, then $x - y$ is a floating-point number, too. So it is computed without any error.</p>
+</div>
+<p><b>Proof.</b> We may take $x \ge y > 0$, otherwise exchange them. Let $q$ be the distance of the numbers in the stretch from $2^e$ to $2^{e+1}$ in which $y$ lies. $y$ is a multiple of $q$. So is $x$, because it lies in the same stretch or in a higher one. So $x - y$ is a multiple of $q$, and $0 \le x - y \le y < 2^pq$. A whole multiple of $q$ below $2^pq$ fits into $p$ digits.<span class="end"></span></p>
+<p>But the subtraction brings old errors to light. If $\hat x$ and $\hat y$ carry relative errors of the size $u$, their difference has an error of up to $u(|x| + |y|)$. Compared with a tiny $|x - y|$ this can be enormous. The leading digits cancel, and those that remain are the wrong ones. This is called <b>catastrophic cancellation</b>. More digits are no remedy, but another formula is:</p>
+<div class="table words">
+  <table>
+    <thead><tr><th>In place of</th><th>use</th></tr></thead>
+    <tbody>
+      <tr><td>$1 - \cos x$</td><td>$2\sin^2\frac x2$</td></tr>
+      <tr><td>$\sqrt{x + 1} - \sqrt x$</td><td>$\dfrac1{\sqrt{x + 1} + \sqrt x}$</td></tr>
+      <tr><td>$\ln(1 + x)$ and $e^x - 1$ for small $x$</td><td><code>log1p(x)</code> and <code>expm1(x)</code></td></tr>
+      <tr><td>both roots of $x^2 - 2bx + c$, with $b > 0$</td><td>$x_1 = b + \sqrt{b^2 - c}$ and $x_2 = \dfrac c{x_1}$</td></tr>
+      <tr><td>$\ln\sum e^{x_i}$</td><td>$m + \ln\sum e^{x_i - m}$ with $m = \max x_i$</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>For $x^2 - 10^8x + 1$, the usual formula gives the small root $7.45 \cdot 10^{-9}$ in double precision. The right one is $10^{-8}$. A quarter of the result is wrong, after four operations with 16 digits.</p>
+
+<figure class="fig" data-figure="vanish">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Formula"><button type="button" data-value="cos">$\frac{1 - \cos x}{x^2}$</button><button type="button" data-value="exp">$\frac{e^x - 1}x$</button><button type="button" data-value="log">$\frac{\ln(1 + x)}x$</button></div><label class="slider"><span>Zoom</span> <input type="range" min="0" max="100" value="82"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A formula near zero, computed in the obvious way and in a stable way."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> The same function, computed in two ways in double precision, for small $x$. The obvious formula (rose) first gets rough, then it jumps, and then it is completely wrong. The other formula (blue) has all 16 digits everywhere.</figcaption>
+</figure>
+
+<h3 data-covers="Pairwise and Kahan compensated summation">Adding up a million numbers</h3>
+<p>Add 0.1 ten million times in single precision. The result is 1,087,937, and it should be 1,000,000. Each step was rounded only a little, but near the end the sum is so large, and the gaps with it, that most of each 0.1 is lost.</p>
+<div class="statement">
+  <p><b>Theorem (summation).</b> Let $S = x_1 + \dots + x_n$.</p>
+  <ol>
+    <li>If one adds the numbers one after the other, the result is $\sum x_i(1 + \theta_i)$ with $|\theta_i| \le \gamma_{n-1}$. So the error is at most $\gamma_{n-1}\sum|x_i|$.</li>
+    <li>If one adds them in pairs, then the sums in pairs, and so on, it is at most $\gamma_k\sum|x_i|$ with $k = \lceil\log_2n\rceil$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> Every addition multiplies its result by some $1 + \delta$. In the first case, each $x_i$ takes part in at most $n - 1$ additions, and in the second one in at most $k$. Now use the theorem on many factors.<span class="end"></span></p>
+<p>For ten million numbers, 24 rounding errors in place of ten million. This costs nothing, and good libraries do it. But one can do much better. What is lost in an addition isn’t gone. One can catch it.</p>
+<div class="statement">
+  <p><b>Theorem (the lost part).</b> Let $a$ and $b$ be floating-point numbers with $|a| \ge |b|$, and $s = \operatorname{fl}(a + b)$. Then the error $e = (a + b) - s$ is a floating-point number, and $\operatorname{fl}\big(b - \operatorname{fl}(s - a)\big) = e$, without any error.</p>
+</div>
+<details><summary>Proof</summary>
+<p>Let $b \neq 0$, and let $q$ be the distance of the numbers in the stretch of $b$. $a$ and $b$ are multiples of $q$, so also $s$ and $e$. The number $a$ is only $|b|$ away from $a + b$, so the nearest one, $s$, is at most as far away: $|e| \le |b| < 2^pq$. So $e$ fits into $p$ digits.</p>
+<p>Now we show that $s - a$ is computed exactly. Let $a > 0$, otherwise change all signs. If $b > 0$, then $a \le a + b \le 2a$. Both ends are floating-point numbers, so also $a \le s \le 2a$, and $s - a$ is exact by Sterbenz. If $b < 0$ and $a + b \ge \frac a2$, then $\frac a2 \le s \le a$, and again it is exact. The only other case is $\frac a2 < -b \le a$. Then $a + b$ itself is exact by Sterbenz, so $s - a = b$.</p>
+<p>So the last operation computes $b - (s - a) = e$. This is a floating-point number, so it isn’t rounded either.<span class="end"></span></p>
+</details>
+<p>William Kahan had the idea in 1965 to put this lost part into the next addition.<a class="cite" href="#ref-4">[4]</a> (The case in which the new number is larger than the sum so far was added later.)</p>
+<pre class="code"><code>import numpy as np
+
+def careful_sum(numbers):
+    total = lost = np.float32(0)
+    for x in numbers:
+        x = x + lost
+        new = total + x
+        lost = (total - new) + x if abs(total) >= abs(x) else (x - new) + total
+        total = new
+    return total
+
+tenths = np.full(1_000_000, 0.1, np.float32)
+float(np.cumsum(tenths)[-1]), float(careful_sum(tenths))   # (100958.34375, 100000.0)</code></pre>
+<div class="statement">
+  <p><b>Theorem (compensated summation).</b> If $nu \le 1$, the result $\hat S$ of this method satisfies $|\hat S - S| \le (2u + 2nu^2)\sum|x_i|$.</p>
+</div>
+<details><summary>Proof</summary>
+<p>Let $s_i$ be the total and $c_i$ the lost part after $i$ steps. In step $i$ the program computes $y = (x_i + c_{i-1})(1 + \delta_i)$ and then $s_i$, the rounded value of $z_i = s_{i-1} + y$. By the last theorem, $c_i = z_i - s_i$ is exact. So</p>
+$$z_i = s_{i-1} + c_{i-1} + x_i + \delta_i(x_i + c_{i-1}) = z_{i-1} + x_i + \delta_i(x_i + c_{i-1}).$$
+<p>Nothing is ever lost, except by the $\delta_i$. Adding up, $z_n = S + \sum\delta_i(x_i + c_{i-1})$. Moreover $|c_i| \le u|z_i|$, because $c_i$ is the error of a single rounding. Let $X = \sum|x_i|$, and let $Z$ be the largest $|z_i|$. Then $Z \le X + uX + nu^2Z$, so $Z \le \frac{1 + u}{1 - nu^2}X$, which is hardly more than $X$. The result is $s_n = z_n - c_n$. Therefore</p>
+$$|s_n - S| \le |c_n| + u\sum|x_i| + u\sum|c_{i-1}| \le uZ + uX + nu^2Z,$$
+<p>and this is at most $(2u + 2nu^2)X$.<span class="end"></span></p>
+</details>
+<p>So the error is that of two roundings, no matter how many numbers there are, as long as there are fewer than $\frac1u$. The same trick helps when millions of tiny updates are added to a weight (Problem 18).</p>
+
+<figure class="fig" data-figure="pile">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Numbers"><button type="button" data-value="tenth">All 0.1</button><button type="button" data-value="random">Random</button><button type="button" data-value="signs">With signs</button></div><button type="button" class="button">New numbers</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The relative error of a sum in single precision against the number of terms, for three ways of adding."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The relative error of a sum in single precision: one after the other (rose), in pairs (amber), and with the lost parts carried along (blue). Both scales are logarithmic. If the numbers have different signs, the sum is small compared with its terms, and all methods lose digits.</figcaption>
+</figure>
+
+<h2 id="conditioning-and-stability">Conditioning and stability</h2>
+<p>Look once more at the first theorem on summation. It could have said: the result is wrong by so and so much. It says something better. The result is the <em>exact</em> sum of numbers that differ a little from the given ones. And the given ones had been measured or rounded anyway.</p>
+
+<h3 data-covers="Forward error, backward error and numerical stability">The right answer to the wrong question</h3>
+<div class="statement">
+  <p><b>Definition (forward and backward error).</b> An algorithm computes $\hat y$ in place of $y = f(x)$. The <b>forward error</b> is $\frac{\norm{\hat y - y}}{\norm y}$. The <b>backward error</b> is the smallest $\frac{\norm{\Delta x}}{\norm x}$ for which $\hat y = f(x + \Delta x)$. An algorithm is <b>backward stable</b> if its backward error is always a modest multiple of $u$.</p>
+</div>
+<p>One can’t ask for more. A backward stable algorithm answers a question that nobody could tell apart from the one that was asked. To show that an algorithm is of this kind, one takes all rounding errors and pushes them back into the input.</p>
+<div class="statement">
+  <p><b>Theorem (two stable algorithms).</b></p>
+  <ol>
+    <li>The dot product, computed term by term, gives $(x + \Delta x)\T y$ with $|\Delta x_i| \le \gamma_n|x_i|$.</li>
+    <li>Solving a triangular system $Ux = b$ from the last equation upwards gives an $\hat x$ with $(U + \Delta U)\hat x = b$ and $|\Delta U_{ij}| \le \gamma_n|U_{ij}|$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. The term $x_iy_i$ gets one factor $1 + \delta$ from the product and at most $n - 1$ from the additions. Put all of them into $x_i$. 2. The computer finds $\hat x_i = \frac1{U_{ii}}\big(b_i - \sum_{j>i}U_{ij}\hat x_j\big)$, term after term, and each operation brings a factor $1 + \delta$. Multiply by $U_{ii}$, and divide by all factors that $b_i$ has collected. This gives $b_i = U_{ii}\hat x_i(1 + \theta) + \sum_{j>i}U_{ij}\hat x_j(1 + \theta_j)$, and no term has more than $n$ factors of the form $(1 + \delta)^{\pm1}$. Put them into $U_{ij}$.<span class="end"></span></p>
+
+<h3 data-covers="Condition numbers of functions and linear systems">How sensitive is the question?</h3>
+<p>So the computer answered a neighbouring question. How far can the answer be from the right one? That depends on how quickly the answers change from one question to the next.</p>
+<div class="statement">
+  <p><b>Definition (condition number).</b> The <b>condition number</b> of $f$ at $x$ is the largest factor by which small relative changes of $x$ are enlarged,</p>
+  $$\kappa_f(x) = \lim_{\varepsilon \to 0}\;\max_{\norm{\Delta x} \le \varepsilon\norm x}\;\frac{\norm{f(x + \Delta x) - f(x)}}{\varepsilon\,\norm{f(x)}}.$$
+  <p>For a differentiable function of one variable it is $\left|\dfrac{x\,f'(x)}{f(x)}\right|$.</p>
+</div>
+<p>So for small errors</p>
+$$\text{forward error} \;\le\; \text{condition number} \times \text{backward error}.$$
+<p>This line divides the blame. The condition number belongs to the question, and no algorithm can change it. The backward error belongs to the algorithm. A root has the condition number $\frac12$, so it halves the relative error. $x^k$ has $k$, and $e^x$ has $|x|$. The logarithm has $\frac1{|\ln x|}$, which is huge near 1. And $x - a$ has $\frac{|x|}{|x - a|}$, which is the disappearance of digits, seen from another side. What went wrong with $1 - \cos x$? The whole question is harmless. For small $x$ its condition number is about 2. But the obvious formula goes through a step that is ill-conditioned. A good question was asked in a bad way.</p>
+<p>For a system $Ax = b$, the condition number is $\kappa(A) = \norm A\,\norm{A^{-1}} = \frac{\sigma_1}{\sigma_n}$. It says how flat the ellipsoid is into which $A$ turns the unit ball. There is a second way to see it.</p>
+<div class="statement">
+  <p><b>Theorem (the nearest singular matrix).</b> $\dfrac1{\kappa(A)}$ is the smallest relative change $\dfrac{\norm E}{\norm A}$ for which $A + E$ is singular.</p>
+</div>
+<p><b>Proof.</b> If $A + E$ is singular, there is an $x$ of length 1 with $Ex = -Ax$. So $\norm E \ge \norm{Ax} \ge \sigma_n$. For $E = -\sigma_nu_nv_n\T$ this is an equality, since $(A + E)v_n = 0$. And $\frac{\sigma_n}{\norm A} = \frac1{\kappa(A)}$.<span class="end"></span></p>
+<p>So a condition number of $10^{10}$ means that a change in the tenth digit could make the matrix singular.</p>
+
+<h3 data-covers="Perturbation bounds for linear systems">How far can the solution move?</h3>
+<div class="statement">
+  <p><b>Theorem (perturbed systems).</b> Let $Ax = b \neq 0$ and $\kappa = \kappa(A)$.</p>
+  <ol>
+    <li>If $(A + E)y = b + f$ with $\norm E \le \varepsilon\norm A$, $\norm f \le \varepsilon\norm b$ and $\varepsilon\kappa < 1$, then $\dfrac{\norm{y - x}}{\norm x} \le \dfrac{2\varepsilon\kappa}{1 - \varepsilon\kappa}$.</li>
+    <li>For any $\hat x \neq 0$ with the residual $r = b - A\hat x$, $\dfrac{\norm{\hat x - x}}{\norm x} \le \kappa\,\dfrac{\norm r}{\norm b}$. And $\hat x$ solves $(A + E)\hat x = b$ exactly, for an $E$ with $\norm E = \frac{\norm r}{\norm{\hat x}}$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Subtract the equations: $A(y - x) = f - Ey$. Since $\norm b \le \norm A\norm x$, we get $\norm{y - x} \le \norm{A^{-1}}\big(\varepsilon\norm A\norm x + \varepsilon\norm A\norm y\big) \le \varepsilon\kappa\big(2\norm x + \norm{y - x}\big)$. Solve for $\norm{y - x}$. 2. $\hat x - x = -A^{-1}r$ and $\norm b \le \norm A\norm x$. Take $E = \frac{r\hat x\T}{\norm{\hat x}^2}$. Then $(A + E)\hat x = A\hat x + r = b$.<span class="end"></span></p>
+<p>This gives a rule of thumb: <b>if $\kappa$ is $10^k$, one loses $k$ digits</b>. In double precision there are 16 of them, in bfloat16 only two. And a small residual means that the backward error is small. It doesn’t mean that the solution is good. The $12 \times 12$ matrix with the entries $\frac1{i + j - 1}$ has $\kappa = 10^{16}$. In double precision one gets a solution whose residual is about $10^{-16}$, as small as it can be. But the solution itself is wrong by more than a tenth.</p>
+
+<figure class="fig" data-figure="strips">
+  <div class="fig-controls"><label class="slider"><span>Angle</span> <input type="range" min="3" max="90" value="60"> <output></output></label><label class="slider"><span>Uncertainty</span> <input type="range" min="2" max="40" value="16"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two equations as lines with a width, and the region in which their solution can lie."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> Two equations with two unknowns, whose right sides are only known up to an uncertainty. So each line is a strip, and the solution lies somewhere in the amber region. The dots are the solutions for random right sides within the strips. Turn the lines towards each other. The question gets worse, and no algorithm can help.</figcaption>
+</figure>
+
+<h2 id="direct-methods">Direct methods</h2>
+<p>A direct method would give the exact result after a fixed number of steps, if there were no rounding. Elimination is one, and QR is another. What is left of them on a real computer?</p>
+
+<h3 data-covers="Partial pivoting and growth factors in LU factorisation">Take the largest</h3>
+<p>Take the equations $10^{-20}x_1 + x_2 = 1$ and $x_1 + x_2 = 2$. The solution is $(1, 1)$, up to 20 digits, and the condition number is 2.6. This is a harmless question. Subtract $10^{20}$ times the first equation from the second: $(1 - 10^{20})x_2 = 2 - 10^{20}$. Both numbers are rounded to $-10^{20}$. So $x_2 = 1$, and the first equation gives $x_1 = 0$. That is completely wrong. The 2 has disappeared, and the computer has solved the equations without it. If one exchanges the two equations first, everything is right.</p>
+<div class="statement">
+  <p><b>Theorem (backward error of elimination).</b> If elimination runs to its end, the computed factors satisfy $\hat L\hat U = A + \Delta A$ with</p>
+  $$|\Delta A_{ij}| \le \gamma_n\sum_k|\hat L_{ik}|\,|\hat U_{kj}|.$$
+</div>
+<p><b>Proof.</b> For $i \le j$ the computer finds $\hat U_{ij}$ as $A_{ij} - \sum_{k<i}\hat L_{ik}\hat U_{kj}$, and for $i > j$ it finds $\hat L_{ij}$ as $\frac1{\hat U_{jj}}\big(A_{ij} - \sum_{k<j}\hat L_{ik}\hat U_{kj}\big)$, term after term. This is the same calculation as for a triangular system. As there, $A_{ij} = \sum_k\hat L_{ik}\hat U_{kj}(1 + \theta_k)$, and no term has more than $n$ factors.<span class="end"></span></p>
+<p>So elimination is as good as its factors are small. In the example, $\hat L$ and $\hat U$ contain the number $10^{20}$. If one always takes the largest entry of the column as the pivot, no multiplier is larger than 1. Let the <b>growth factor</b> $\varrho$ be the largest entry that ever appears, divided by the largest entry of $A$. Then $|\Delta A_{ij}| \le n\gamma_n\,\varrho\,\max|A_{kl}|$. In each step an entry can at most double, so $\varrho \le 2^{n-1}$. There are matrices that reach this bound (Problem 17). But in decades of computing, hardly anybody has met one by chance. In an experiment with random matrices, $\varrho$ was about 14 for $n = 512$. A proof that random matrices behave well was only found recently.<a class="cite" href="#ref-5">[5]</a></p>
+
+<figure class="fig" data-figure="growth">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Matrix"><button type="button" data-value="random">Random</button><button type="button" data-value="worst">The worst</button><button type="button" data-value="lazy">No exchange</button></div><label class="slider"><span>Steps</span> <input type="range" min="0" max="23" value="12"> <output></output></label><button type="button" class="button">New numbers</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A matrix during elimination, with the size of its entries as shades, and the largest entry after each step."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Elimination for a $24 \times 24$ matrix. The shade shows the size of the entries on a logarithmic scale, and the curve the largest one after each step. With exchanges, random matrices hardly grow at all. Without them, a small pivot can come at any time. In the worst matrix, the last column doubles in every step.</figcaption>
+</figure>
+
+<h3 data-covers="Iterative refinement in mixed precision">Rough tools, exact work</h3>
+<p>The factorisation takes $\frac23n^3$ operations. Modern chips calculate with 16 bits many times faster than with 64. Can one do the hard work roughly, and still get an exact result? Yes. Solve roughly. Compute the residual with many digits. Solve again for the correction, with the same rough factors. Repeat.</p>
+<div class="statement">
+  <p><b>Theorem (iterative refinement).</b> Let $r = b - Ax_k$ be exact, and let the rough solver return the solution of $(A + E)d = r$ for some $E$ with $\norm E \le \varepsilon\norm A$ and $\varepsilon\kappa < 1$. Then $x_{k+1} = x_k + d$ satisfies</p>
+  $$\norm{x_{k+1} - x} \le \frac{\varepsilon\kappa}{1 - \varepsilon\kappa}\,\norm{x_k - x}.$$
+</div>
+<p><b>Proof.</b> $r = A(x - x_k)$, so $x_{k+1} - x = (x_k - x) - (A + E)^{-1}A(x_k - x) = (A + E)^{-1}E\,(x_k - x)$. And $(A + E)^{-1}E = (I + A^{-1}E)^{-1}A^{-1}E$. The norm of $A^{-1}E$ is at most $\varepsilon\kappa$. So $\norm{(I + A^{-1}E)w} \ge (1 - \varepsilon\kappa)\norm w$, and the norm of the inverse is at most $\frac1{1 - \varepsilon\kappa}$.<span class="end"></span></p>
+<p>So as soon as the rough solver has one correct digit, every round wins as many digits as the first one. Only the residual has to be computed with full precision, and this costs $n^2$ operations and not $n^3$. In this way, factors in half precision are enough for condition numbers of up to about $10^4$.<a class="cite" href="#ref-6">[6]</a> A rough solver of any kind will do. This is why the idea comes back again and again: a rough step, and an honest check.</p>
+
+<figure class="fig" data-figure="polish">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Precision of the factors"><button type="button" data-value="8">bfloat16</button><button type="button" data-value="11">Half</button><button type="button" data-value="24">Single</button></div><label class="slider"><span>Condition number</span> <input type="range" min="0" max="80" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The error after each round of refinement on a logarithmic scale, for rough factors of a chosen precision."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Refinement for a system with 12 unknowns. The factors and the corrections are computed with few digits, really rounded in every step, and the residuals in double precision. Each round wins the same number of digits, down to about $u\,\kappa$ (amber), the best that such residuals allow. If the condition number is too large for the rough factors, it doesn’t converge.</figcaption>
+</figure>
+
+<h3 data-covers="Classical versus modified Gram–Schmidt stability">One formula, two programs</h3>
+<p>Gram–Schmidt takes away from $a_k$ its parts along $q_1, \dots, q_{k-1}$. One can compute all these parts from $a_k$ and then subtract them. This is the <b>classical</b> way. Or one subtracts each part at once, and computes the next one from what is left. This is the <b>modified</b> way. Without rounding both are the same, because $q_i\T a_k$ doesn’t change if one takes away parts that are orthogonal to $q_i$. With rounding they aren’t.</p>
+<p>Here is an example that one can calculate by hand. Let $\varepsilon$ be so small that $1 + \varepsilon^2$ is rounded to 1, and let $a_1 = (1, \varepsilon, 0, 0)$, $a_2 = (1, 0, \varepsilon, 0)$, $a_3 = (1, 0, 0, \varepsilon)$. Then $q_1 = a_1$, and $a_2 - a_1 = (0, -\varepsilon, \varepsilon, 0)$ gives $q_2 = \frac1{\sqrt2}(0, -1, 1, 0)$. For $a_3$ the classical way finds $q_1\T a_3 = 1$ and $q_2\T a_3 = 0$. So $q_3 = \frac1{\sqrt2}(0, -1, 0, 1)$, and $q_2\T q_3 = \frac12$. The angle is 60 degrees and not 90. The modified way continues with $a_3 - q_1 = (0, -\varepsilon, 0, \varepsilon)$. Now it sees that $q_2$ has a part in this, $\frac\varepsilon{\sqrt2}$. It takes it away, and $q_3 = \frac1{\sqrt6}(0, -1, -1, 2)$ is orthogonal to $q_2$.</p>
+<p>In general, the modified way loses orthogonality like $\kappa u$, and the classical one up to like $\kappa^2u$. (We don’t prove this here.<a class="cite" href="#ref-7">[7]</a>) There is a simple remedy: do it twice. If one runs the result through Gram–Schmidt once more, the second round corrects what the first one has missed.</p>
+
+<figure class="fig" data-figure="droop">
+  <div class="fig-controls"><label class="slider"><span>Condition number</span> <input type="range" min="0" max="140" value="90"> <output></output></label><button type="button" class="button">New vectors</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="How far the computed vectors are from being orthogonal, against the condition number, for four methods."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> How orthogonal are the results, in double precision? Classical Gram–Schmidt (rose), the modified form (amber), classical twice (blue), and mirrors (green), which come next. Both scales are logarithmic. The slopes are 2, 1 and 0.</figcaption>
+</figure>
+
+<h3 data-covers="Householder reflections for QR factorisation">Mirrors</h3>
+<p>Gram–Schmidt makes the columns orthogonal by triangular steps. One can also go the other way, and make the matrix triangular by orthogonal steps. These don’t change lengths, so they don’t enlarge errors. The simplest orthogonal step is a mirror, $H = I - 2vv\T$ with $\norm v = 1$. It turns $v$ into $-v$, and leaves everything orthogonal to $v$ where it is.</p>
+<div class="statement">
+  <p><b>Theorem (Householder).</b></p>
+  <ol>
+    <li>Let $\norm{a'} = \norm a$ and $w = a - a' \neq 0$. The mirror with $v = \frac w{\norm w}$ sends $a$ to $a'$.</li>
+    <li>For every $m \times n$ matrix $A$ with $m \ge n$ there are mirrors with $H_n \cdots H_2H_1A = R$ upper triangular. So $A = QR$ with $Q = H_1H_2 \cdots H_n$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. $w\T a = \norm a^2 - a'\T a$ and $\norm w^2 = 2\norm a^2 - 2a'\T a$, so $w\T a = \frac12\norm w^2$. Therefore $Ha = a - \frac{2w\T a}{\norm w^2}w = a - w = a'$. 2. Choose $H_1$ such that the first column goes to a multiple of $e_1$. Then do the same with the rest of the matrix, without the first row and column, and so on. The later mirrors leave the finished rows and columns alone, and each $H_j$ is its own inverse.<span class="end"></span></p>
+<p>There are two possible targets, $\norm a\,e_1$ and $-\norm a\,e_1$. One takes the one that lies farther away. Otherwise $a - a'$ could be the difference of two nearly equal vectors, and we know what happens then.</p>
+<div class="statement">
+  <p><b>Theorem (orthogonal steps are stable).</b> Let $A_{j+1} = Q_jA_j + E_j$ for $j = 0, \dots, n - 1$ with orthogonal $Q_j$ and rounding errors $\norm{E_j} \le \varepsilon\norm{A_j}$. Then $A_n = Q_{n-1} \cdots Q_0(A_0 + E)$ with $\norm E \le \big((1 + \varepsilon)^n - 1\big)\norm{A_0}$.</p>
+</div>
+<p><b>Proof.</b> Put each error back to the beginning: $E = \sum_j(Q_j \cdots Q_0)\T E_j$. Orthogonal factors don’t change norms, so $\norm E \le \sum_j\norm{E_j} \le \varepsilon\sum_j\norm{A_j}$. And $\norm{A_{j+1}} \le (1 + \varepsilon)\norm{A_j}$, so the sum is at most $\sum_j\varepsilon(1 + \varepsilon)^j\norm{A_0}$, a geometric series.<span class="end"></span></p>
+<p>So $n$ steps with errors of the size $u$ have a backward error of about $nu$, whatever the condition number is. This is why the best programs for least squares, eigenvalues and singular values are built from orthogonal steps.</p>
+
+<figure class="fig" data-figure="fold">
+  <div class="fig-controls"><button type="button" class="button">Other side</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A movable vector, the mirror that sends it to the first axis, and its image."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Drag the vector $a$. The mirror (pale line) sends it to the first axis, and everything else goes along. There are two mirrors that do this. If $a$ is close to the axis, one of them has to be computed from a tiny difference (rose).</figcaption>
+</figure>
+
+<h3 data-covers="Why normal equations square the condition number">Never square it</h3>
+<p>Least squares can be solved with the normal equations $A\T Ax = A\T b$. They are small and easy to build. What is the price?</p>
+<div class="statement">
+  <p><b>Theorem (squared).</b> $\kappa(A\T A) = \kappa(A)^2$, where $\kappa(A) = \frac{\sigma_1}{\sigma_n}$ for a matrix with independent columns.</p>
+</div>
+<p><b>Proof.</b> From $A = U\Sigma V\T$ follows $A\T A = V\Sigma^2V\T$. So its singular values are the $\sigma_i^2$.<span class="end"></span></p>
+<p>So one loses twice as many digits. And they are lost before the solving even begins. For the three vectors from above, $A\T A$ has $1 + \varepsilon^2$ on the diagonal and ones elsewhere. After rounding, all entries are 1. The matrix is singular, and $\varepsilon$ can’t be found again by any method. Fit a polynomial of degree 12 to 100 points between 0 and 1. The matrix of the powers has $\kappa = 7 \cdot 10^8$. With QR the coefficients have about 8 correct digits, and with the normal equations not a single one.</p>
+<p>If the condition number is small, there is nothing wrong with the normal equations. $A\T A$ can be collected in one pass over the data, row by row. So scale the features, and look at $\kappa$ first (Problem 12).</p>
+
+<figure class="fig" data-figure="squared">
+  <div class="fig-controls"><label class="slider"><span>Degree</span> <input type="range" min="1" max="16" value="11"> <output></output></label><div class="seg" role="radiogroup" aria-label="Basis"><button type="button" data-value="powers">Powers</button><button type="button" data-value="chebyshev">Chebyshev</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="The coefficients of a polynomial that two methods find, and their errors against the degree."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> A polynomial with known coefficients is found again from 60 of its values: with the normal equations (rose) and with QR (blue). The amber lines are $u\,\kappa$ and $u\,\kappa^2$. With a better basis, both methods are perfect. The matrix was the problem, and not the polynomial.</figcaption>
+</figure>
+
+<h3 data-covers="Tikhonov regularisation for ill-posed inverse problems">When the answer is noise</h3>
+<p>A photo is blurred, $b = Ax + e$, with a little noise $e$. One knows $A$ and wants $x$. The singular values of a blur fall quickly towards 0, because fine details hardly get through. $A^{-1}$ multiplies the noise in the direction $u_i$ by $\frac1{\sigma_i}$. So $A^{-1}b$ is a picture of nothing but noise, even if one calculates it with a thousand digits. Such a problem is called <b>ill-posed</b>. Here one has to ask another question: which $x$ fits to the data, and is not too large? Minimise</p>
+$$\norm{Ax - b}^2 + \lambda^2\norm x^2.$$
+<div class="statement">
+  <p><b>Theorem (Tikhonov).</b> Let $A = \sum\sigma_iu_iv_i\T$ have independent columns. The minimum is at $x_\lambda = \sum_i\frac{\sigma_i^2}{\sigma_i^2 + \lambda^2} \cdot \frac{u_i\T b}{\sigma_i}\,v_i$. For $b = Ax + e$ the error is</p>
+  $$x_\lambda - x = -\sum_i\frac{\lambda^2}{\sigma_i^2 + \lambda^2}(v_i\T x)\,v_i + \sum_i\frac{\sigma_i}{\sigma_i^2 + \lambda^2}(u_i\T e)\,v_i.$$
+  <p>The first part grows with $\lambda$. The second one is at most $\frac{\norm e}{2\lambda}$ long.</p>
+</div>
+<p><b>Proof.</b> The gradient is 0 for $(A\T A + \lambda^2I)x = A\T b$. In the basis of the $v_i$ this says $(\sigma_i^2 + \lambda^2)(v_i\T x_\lambda) = \sigma_i(u_i\T b)$. Put in $u_i\T b = \sigma_i(v_i\T x) + u_i\T e$, and subtract $v_i\T x$. And $\sigma^2 + \lambda^2 \ge 2\sigma\lambda$.<span class="end"></span></p>
+<p>So the directions with $\sigma_i \gg \lambda$ stay as they are, and those with $\sigma_i \ll \lambda$ are switched off. A large $\lambda$ gives a wrong but calm answer, and a small one an answer full of noise. In between lies the best one. A good rule is to make $\lambda$ larger until the residual $\norm{Ax_\lambda - b}$ is about as large as the noise. To fit the data better than that would mean to fit the noise. You know this method under other names. In statistics it is ridge regression, in networks weight decay, and stopping early does nearly the same.</p>
+
+<figure class="fig" data-figure="unblur">
+  <div class="fig-controls"><label class="slider"><span>$\lambda$</span> <input type="range" min="0" max="100" value="62"> <output></output></label><label class="slider"><span>Noise</span> <input type="range" min="0" max="50" value="10"> <output></output></label><button type="button" class="button">New noise</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A signal, its blurred and noisy version, and the signal that is found again for a chosen strength of regularisation."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> A signal (pale), what is left of it after a blur, with noise (dots), and what one gets back (blue). The curve below shows the error for every $\lambda$, with its two parts: what was switched off (amber) and what the noise has done (rose). Without noise $\lambda = 0$ would be best. With 1% of noise it is a disaster.</figcaption>
+</figure>
+
+<h2 id="iterative-methods">Iterative methods</h2>
+<p>The web has billions of pages, and a network has billions of weights. For matrices of this size, $n^3$ operations are out of the question, and one can’t even store $n^2$ numbers. But one can often multiply such a matrix by a vector. How far does one get with this alone?</p>
+
+<h3 data-covers="Sparse matrix formats COO, CSR and CSC">Only what isn’t zero</h3>
+<p>Most entries of a huge matrix are 0. A graph with 100 million points and a billion edges would need 40 petabytes as a full table. If one stores only the entries that aren’t 0, 9 gigabytes are enough. The simplest format, <b>COO</b>, is a list of triples: row, column, value. In <b>CSR</b> (compressed sparse rows) the entries are sorted by rows. Then one needn’t write down the row of each entry, but only where each row begins:</p>
+<pre class="code"><code>import numpy as np
+
+# [[5, 0, 0, 1],
+#  [0, 0, 2, 0],
+#  [0, 3, 0, 4]]
+values, columns, start = [5, 1, 2, 3, 4], [0, 3, 2, 1, 3], [0, 2, 3, 5]
+
+def times(x):
+    rows = range(len(start) - 1)
+    entries = lambda i: range(start[i], start[i + 1])
+    return [sum(values[k] * x[columns[k]] for k in entries(i)) for i in rows]
+
+times([1, 1, 1, 1])   # [6, 2, 7]</code></pre>
+<p>A product with a vector takes one multiplication for each stored entry. <b>CSC</b> is the same with rows and columns exchanged. Take CSR if you need rows, and CSC if you need columns. Elimination would fill in the zeros, as we have seen in <a href="../linear-algebra/">Linear algebra</a>. So for the rest of this section the matrix may only be used in one way: $x \mapsto Ax$.</p>
+
+<figure class="fig" data-figure="shelves">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Format"><button type="button" data-value="coo">COO</button><button type="button" data-value="csr">CSR</button><button type="button" data-value="csc">CSC</button></div><button type="button" class="button">New matrix</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A small sparse matrix and the lists in which its entries are stored."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> A sparse matrix and how it is stored. Click a square to set an entry or to delete it. Point at an entry of the lists to see where it belongs. In CSR and CSC the third list says where each row or column begins.</figcaption>
+</figure>
+
+<h3 data-covers="Jacobi and Gauss–Seidel iterations">Ask the neighbours</h3>
+<p>Solve each equation for its own unknown, $x_i = \frac1{A_{ii}}\big(b_i - \sum_{j \neq i}A_{ij}x_j\big)$, and use the old values on the right side. This is the <b>Jacobi method</b>. The <b>Gauss–Seidel method</b> goes through the unknowns one after the other, and uses every new value at once. Both write $A = M - N$ with an easy matrix $M$, the diagonal or the lower triangle of $A$, and repeat $x \leftarrow M^{-1}(Nx + b)$.</p>
+<div class="statement">
+  <p><b>Theorem (splittings).</b></p>
+  <ol>
+    <li>The iteration $x \leftarrow M^{-1}(Nx + b)$ converges to the solution from every start exactly if all eigenvalues of $M^{-1}N$ are smaller than 1 in size.</li>
+    <li>If $|A_{ii}| > \sum_{j \neq i}|A_{ij}|$ for every row, both methods converge.</li>
+    <li>If $A$ is symmetric and positive definite, Gauss–Seidel converges.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. The solution satisfies $Mx = Nx + b$. So the error satisfies $e \leftarrow M^{-1}Ne$, and powers of a matrix tend to 0 exactly if all eigenvalues are smaller than 1 (<a href="../eigenvalues-and-svd/">Eigenvalues and the SVD</a>). 2. Let $q < 1$ be the largest of the numbers $\sum_{j \neq i}\frac{|A_{ij}|}{|A_{ii}|}$, and let $m = \max|e_j|$. For Jacobi, each new error is at most $qm$. For Gauss–Seidel, too: the new errors that are used on the right side are at most $qm \le m$, one after the other. 3. Let $\varphi(x) = \frac12x\T Ax - b\T x$, whose only minimum is the solution. To solve equation $i$ for $x_i$ is to minimise $\varphi$ along $e_i$, and $\varphi$ falls by $\frac{r_i^2}{2A_{ii}}$, where $r = b - Ax$ at this moment. $\varphi$ can’t fall for ever. So all these $r_i$ tend to 0, and the changes of $x$ with them. So in the end the whole residual tends to 0.<span class="end"></span></p>
+<p>These methods are simple, and slow. Take a chain of $n$ points, each of which shall be the mean of its two neighbours: $2x_i - x_{i-1} - x_{i+1} = b_i$. For Jacobi, the largest eigenvalue is $\cos\frac\pi{n + 1}$. For $n = 100$, one correct digit takes 4,759 rounds, and with Gauss–Seidel half as many. With Gauss–Seidel, rough errors vanish at once, because the neighbours correct each other. (Jacobi’s method needs some damping for this.) But a long wave hardly notices that anything happens. This is a weakness, and also a hint (Problem 23).</p>
+
+<figure class="fig" data-figure="relax">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Method"><button type="button" data-value="jacobi">Jacobi</button><button type="button" data-value="seidel">Gauss–Seidel</button><button type="button" data-value="cg">Conjugate gradients</button></div><button type="button" class="button">One round</button><button type="button" class="button">Ten rounds</button><button type="button" class="button">Again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The error of a chain of unknowns, which gets smoother with every round, and its size over the rounds."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> The error for a chain of 40 unknowns. The first rounds make it smooth, with Gauss–Seidel more than with Jacobi. After that it only sinks very slowly. The last method is the subject of the next pages.</figcaption>
+</figure>
+
+<h3 data-covers="Krylov subspaces and Arnoldi iteration">A space that grows by itself</h3>
+<p>With $k - 1$ products one can compute $b, Ab, A^2b, \dots, A^{k-1}b$, and all their combinations. This is everything there is.</p>
+<div class="statement">
+  <p><b>Definition (Krylov space).</b> $K_k(A, b)$ is the span of $b, Ab, \dots, A^{k-1}b$. It consists of all $p(A)b$ with a polynomial $p$ of a degree below $k$.</p>
+</div>
+<p>So the question becomes: how well can one solve the problem inside of this small space? These vectors themselves are a terrible basis. By power iteration, they all turn into nearly the same direction. So one makes them orthonormal on the way. Multiply the newest vector by $A$, and run it through Gram–Schmidt:</p>
+$$h_{ik} = q_i\T Aq_k \;\; (i \le k), \qquad w = Aq_k - \sum_{i \le k}h_{ik}q_i, \qquad h_{k+1,k} = \norm w, \quad q_{k+1} = \frac w{\norm w}.$$
+<div class="statement">
+  <p><b>Theorem (Arnoldi).</b> Begin with $q_1 = \frac b{\norm b}$. As long as no $w$ is 0, $q_1, \dots, q_k$ is an orthonormal basis of $K_k(A, b)$. Let $Q_k$ be the matrix with these columns.</p>
+  <ol>
+    <li>$AQ_k = Q_{k+1}\bar H_k$, where $\bar H_k$ has the entries $h_{ij}$, and zeros where $i > j + 1$. And $H_k = Q_k\T AQ_k$ is $\bar H_k$ without its last row.</li>
+    <li>If $w = 0$ in step $k$, then $AK_k \subseteq K_k$. The eigenvalues of $H_k$ are eigenvalues of $A$, and for an invertible $A$ the solution of $Ax = b$ lies in $K_k$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> By induction, $q_k$ is $p(A)b$ with a polynomial of the degree $k - 1$, so $Aq_k$ is in $K_{k+1}$, and Gram–Schmidt gives the new direction. 1 is the definition of the $h_{ik}$, written with matrices. Multiply it by $Q_k\T$ for the second claim. 2. Then $AQ_k = Q_kH_k$. If $H_ky = \lambda y$, then $AQ_ky = \lambda Q_ky$. If $A$ is invertible, so is $H_k$, since $H_ky = 0$ would give $AQ_ky = 0$. With $H_ky = \norm b\,e_1$ we have $AQ_ky = Q_kH_ky = \norm b\,q_1 = b$.<span class="end"></span></p>
+<p>So $H_k$ is the huge matrix, seen through a small window. Its eigenvalues are soon very close to the outer eigenvalues of $A$. And for $Ax = b$ one takes the $x$ in $K_k$ with the smallest residual. This method is called <b>GMRES</b>. How good is it? Every $x$ in $K_k$ is $q(A)b$, and its residual is $b - Aq(A)b = p(A)b$ with $p(0) = 1$. If $A = V\Lambda V^{-1}$, then</p>
+$$\frac{\norm{r_k}}{\norm b} \le \kappa(V)\,\min_{p(0) = 1}\,\max_i|p(\lambda_i)|,$$
+<p>where $p$ runs over all polynomials of a degree of at most $k$. So the question about a huge matrix has become a question about polynomials: how small can one be at all eigenvalues, if it must be 1 at 0?</p>
+
+<h3 data-covers="The conjugate gradient method for linear systems">Never the same way twice</h3>
+<p>Let $A$ be symmetric and positive definite. Then solving $Ax = b$ is the same as finding the bottom of the bowl $\varphi(x) = \frac12x\T Ax - b\T x$. Gradient descent runs to and fro in a narrow valley, because each step spoils a part of what the last ones have reached. The <b>conjugate gradient method</b> avoids this. It starts at $x_0 = 0$ with $p_0 = r_0 = b$, and repeats</p>
+$$\alpha = \frac{r_k\T r_k}{p_k\T Ap_k}, \quad x_{k+1} = x_k + \alpha p_k, \quad r_{k+1} = r_k - \alpha Ap_k,$$
+$$\beta = \frac{r_{k+1}\T r_{k+1}}{r_k\T r_k}, \quad p_{k+1} = r_{k+1} + \beta p_k.$$
+<p>One product with $A$ per step, and only the last vectors have to be stored. Let $x^*$ be the solution, and measure errors by $\norm e_A = \sqrt{e\T Ae}$. Then $\varphi(x) - \varphi(x^*) = \frac12\norm{x - x^*}_A^2$.</p>
+<div class="statement">
+  <p><b>Theorem (conjugate gradients).</b> As long as $r_k \neq 0$:</p>
+  <ol>
+    <li>The residuals are orthogonal, $r_j\T r_k = 0$ for $j < k$, and the directions are <b>conjugate</b>, $p_j\T Ap_k = 0$. The first $k$ of each span $K_k(A, b)$.</li>
+    <li>Of all points in $K_k(A, b)$, $x_k$ is the one with the smallest $\norm{x - x^*}_A$.</li>
+    <li>With the condition number $\kappa$ of $A$, $\norm{x_k - x^*}_A \le 2\left(\dfrac{\sqrt\kappa - 1}{\sqrt\kappa + 1}\right)^k\norm{x^*}_A$.</li>
+  </ol>
+</div>
+<details><summary>Proof</summary>
+<p>1. By induction on $k$. Let everything be true up to $k$, and let $\alpha$, $\beta$ belong to step $k$. For $j < k$, $r_j\T r_{k+1} = r_j\T r_k - \alpha\,r_j\T Ap_k = 0$, because $r_j$ is a combination of $p_0, \dots, p_j$. For $j = k$, $r_k = p_k - \beta'p_{k-1}$ with the last $\beta'$, so $r_k\T Ap_k = p_k\T Ap_k$, and $r_k\T r_{k+1} = r_k\T r_k - \alpha\,p_k\T Ap_k = 0$ by the choice of $\alpha$. Now the directions. $Ap_j$ is a multiple of $r_j - r_{j+1}$. For $j < k$ this is orthogonal to $r_{k+1}$, so $p_j\T Ap_{k+1} = p_j\T Ar_{k+1} + \beta\,p_j\T Ap_k = 0$. For $j = k$, $p_k\T Ap_{k+1} = \frac1\alpha(r_k - r_{k+1})\T r_{k+1} + \beta\,p_k\T Ap_k = \frac1\alpha\big(-r_{k+1}\T r_{k+1} + \beta\,r_k\T r_k\big) = 0$ by the choice of $\beta$. The vectors $r_0, \dots, r_k$ lie in $K_{k+1}$, and they are orthogonal and not 0. So they span it, and the $p_j$ do, too.</p>
+<p>2. $x_k$ is in $K_k$. The residual $r_k = A(x^* - x_k)$ is orthogonal to $r_0, \dots, r_{k-1}$, so to all of $K_k$. This means that $x^* - x_k$ is orthogonal to $K_k$ in the inner product $x\T Ay$. By the theorem on projections, $x_k$ is the nearest point.</p>
+<p>3. Every $x$ in $K_k$ is $q(A)b = q(A)Ax^*$. So $x^* - x = p(A)x^*$ with $p(\lambda) = 1 - \lambda q(\lambda)$, and every polynomial with $p(0) = 1$ and a degree of at most $k$ is of this form. In the basis of eigenvectors, $\norm{p(A)x^*}_A \le \max_i|p(\lambda_i)|\,\norm{x^*}_A$. Now choose a good $p$. Let $T_k$ be the Chebyshev polynomial, $T_k(\cos\theta) = \cos k\theta$, and let $m$ and $M$ be the smallest and the largest eigenvalue. The polynomial $p(\lambda) = T_k\big(\frac{M + m - 2\lambda}{M - m}\big)\big/T_k\big(\frac{M + m}{M - m}\big)$ has $p(0) = 1$. For $\lambda$ between $m$ and $M$ the numerator is at most 1 in size. For the denominator use $T_k\big(\frac12(t + \frac1t)\big) = \frac12(t^k + t^{-k})$. With $t = \frac{\sqrt\kappa + 1}{\sqrt\kappa - 1}$, $\frac12(t + \frac1t) = \frac{\kappa + 1}{\kappa - 1} = \frac{M + m}{M - m}$. So the denominator is at least $\frac12t^k$.<span class="end"></span></p>
+</details>
+<p>So a digit costs a number of steps like $\sqrt\kappa$ and not like $\kappa$. For the chain with $n = 100$, a digit takes about 74 steps in place of 4,759. And after at most $n$ steps the space is full, and the result would be exact, if there were no rounding. One never sees the matrix, only products. So the method works for the Hessian of a network, where a product costs about as much as two gradients (<a href="../multivariable-calculus/">Multivariable and matrix calculus</a>).</p>
+
+<figure class="fig" data-figure="conjugate">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Method"><button type="button" data-value="descent">Steepest descent</button><button type="button" data-value="cg">Conjugate gradients</button></div><label class="slider"><span>Condition number</span> <input type="range" min="0" max="40" value="24"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="An elongated valley with its level lines, a movable start, and the path of the chosen method to the bottom."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Two unknowns. Drag the start. Steepest descent takes the best possible step along the gradient, again and again, and zigzags. Conjugate gradients begin with the same step. Then they go straight to the bottom, because the second direction respects the first one.</figcaption>
+</figure>
+
+<h3 data-covers="Preconditioning and eigenvalue clustering">Make the valley round</h3>
+<p>The bound with $\kappa$ is only the worst case. What really counts is how small a polynomial can be at the eigenvalues, and it doesn’t matter what it does in between.</p>
+<div class="statement">
+  <p><b>Theorem (clusters).</b> Let $A$ be symmetric and positive definite.</p>
+  <ol>
+    <li>If $A$ has only $m$ different eigenvalues, conjugate gradients are finished after at most $m$ steps.</li>
+    <li>If $m$ eigenvalues are large and all others lie between $a$ and $b$, below them, then the error after $m + k$ steps is at most $2\left(\frac{\sqrt{b/a} - 1}{\sqrt{b/a} + 1}\right)^k\norm{x^*}_A$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Take $p(\lambda) = \prod_j\big(1 - \frac\lambda{\mu_j}\big)$ over the different eigenvalues $\mu_j$. It is 0 at all of them. 2. Multiply this product for the $m$ large ones with the Chebyshev polynomial of the degree $k$ for the interval from $a$ to $b$. In this interval each factor $1 - \frac\lambda{\mu_j}$ lies between 0 and 1.<span class="end"></span></p>
+<p>So one large eigenvalue costs only one step. This suggests a trick. Find a matrix $M$ that is similar to $A$, but easy to invert, and solve $M^{-1}Ax = M^{-1}b$. If $M^{-1}A$ is close to $I$, all its eigenvalues lie close to 1. $M$ is called a <b>preconditioner</b>. (One needs a symmetric problem, but $L^{-1}A(L^{-1})\T$ with $M = LL\T$ has the same eigenvalues.) The simplest one is the diagonal of $A$. If the unknowns are measured in very different units, it does wonders. In an experiment with $\kappa = 10^8$, the number of steps fell from about 1,000 to 8 (Problem 14). Adam does something similar to a loss, with a diagonal that it estimates from the gradients.</p>
+
+<figure class="fig" data-figure="spectra">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Eigenvalues"><button type="button" data-value="even">Even</button><button type="button" data-value="clusters">Three clusters</button><button type="button" data-value="outliers">Two far away</button></div><label class="slider"><span>Steps</span> <input type="range" min="0" max="12" value="4"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Eigenvalues on a line, the polynomial that conjugate gradients have found after some steps, and the error over the steps."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> The polynomial that conjugate gradients have found after some steps (blue). It is 1 at 0, and it tries to be small at all eigenvalues (dots). Drag them. If they lie in groups, a few steps are enough, however far the groups are apart.</figcaption>
+</figure>
+
+<h3 data-covers="Power iteration and eigenvalue gaps">The loudest direction</h3>
+<p>Now for eigenvalues. The simplest method multiplies by $A$ again and again, and scales the vector to the length 1 each time. Everything is stretched, and the direction with the largest eigenvalue wins.</p>
+<div class="statement">
+  <p><b>Theorem (power iteration).</b> Let $A$ be symmetric with $|\lambda_1| > |\lambda_2| \ge \dots \ge |\lambda_n|$, and let $\theta_k$ be the angle between $x_k$ and the eigenvector $v_1$. If $\theta_0$ isn’t a right angle, then</p>
+  $$\tan\theta_k \le \left|\frac{\lambda_2}{\lambda_1}\right|^k\tan\theta_0.$$
+  <p>The error of the Rayleigh quotient $x_k\T Ax_k$ as an estimate of $\lambda_1$ is at most $\max_i|\lambda_1 - \lambda_i|\,\sin^2\theta_k$.</p>
+</div>
+<p><b>Proof.</b> Let $x_0 = \sum c_iv_i$. Then $x_k$ is a multiple of $\sum c_i\lambda_i^kv_i$, and $\tan^2\theta_k = \sum_{i>1}\frac{c_i^2\lambda_i^{2k}}{c_1^2\lambda_1^{2k}} \le \big(\frac{\lambda_2}{\lambda_1}\big)^{2k}\tan^2\theta_0$. For a vector $\sum x_iv_i$ of length 1, $\lambda_1 - \sum\lambda_ix_i^2 = \sum(\lambda_1 - \lambda_i)x_i^2$, and $\sum_{i>1}x_i^2 = \sin^2\theta$.<span class="end"></span></p>
+<p>So the eigenvalue has twice as many correct digits as the vector. And everything depends on the <b>gap</b> between the first two eigenvalues. PageRank is a power iteration for the matrix of the web, with a second eigenvalue of at most 0.85. So each digit takes 14 rounds, for billions of pages. If the gap is small, one can make it larger. The eigenvalues of $(A - \mu I)^{-1}$ are $\frac1{\lambda_i - \mu}$, and the one next to $\mu$ becomes huge. So with a good guess $\mu$, a few steps are enough. This is called <b>inverse iteration</b>.</p>
+
+<h3 data-covers="Lanczos iteration for symmetric matrices">A short memory</h3>
+<p>Power iteration only looks at its last vector, and throws all others away. Arnoldi keeps them, and finds the best answer in the whole space. For symmetric matrices, something wonderful happens.</p>
+<div class="statement">
+  <p><b>Theorem (Lanczos).</b> Let $A$ be symmetric.</p>
+  <ol>
+    <li>Then $H_k = Q_k\T AQ_k$ is tridiagonal. So $Aq_k$ has only to be made orthogonal to $q_k$ and $q_{k-1}$.</li>
+    <li>The largest eigenvalue of $H_k$ is the largest Rayleigh quotient in $K_k(A, b)$. So it is at most $\lambda_1$, and at least as good as the result of $k - 1$ steps of power iteration with the same start.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. $H_k$ is symmetric, and it has zeros where $i > j + 1$. So it also has zeros where $j > i + 1$. 2. For $x = Q_ky$ with $\norm y = 1$, $x\T Ax = y\T H_ky$, and the largest value of this is the largest eigenvalue of $H_k$. The vector $A^{k-1}b$ is in $K_k$.<span class="end"></span></p>
+<p>The eigenvalues of $H_k$ are called <b>Ritz values</b>. They find the outer ends of the spectrum first, and the inside later. Rounding makes trouble here. As soon as a Ritz value has converged, the new vectors lose their orthogonality, and copies of eigenvalues that were already found appear again, like ghosts. One has to clean up from time to time.</p>
+<p>In this way one can look at things that are far too large to be written down. The Hessian of a network with 25 million weights has $6 \cdot 10^{14}$ entries. With some hundred products one still gets a picture of its whole spectrum: most eigenvalues are close to 0, and a few are very large.<a class="cite" href="#ref-8">[8]</a> Problem 21 shows how.</p>
+
+<figure class="fig" data-figure="ritz">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Spectrum"><button type="button" data-value="even">Even</button><button type="button" data-value="network">Like a network</button></div><label class="slider"><span>Steps</span> <input type="range" min="1" max="40" value="14"> <output></output></label><button type="button" class="button">New start</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The Ritz values after each step as columns of dots, beside the true eigenvalues."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> Lanczos for a matrix with 200 eigenvalues (marks on the left edge). Each column shows the Ritz values after one more step. The outer ones settle first. The rose line is the estimate of power iteration for the largest eigenvalue, with the same number of products.</figcaption>
+</figure>
+
+<h2 id="roots-slopes-and-areas">Roots, slopes and areas</h2>
+<p>Often one can’t look inside a function. One can only ask for its value at a place, and each question costs something. Where is it 0? How steep is it? How large is the area below it?</p>
+
+<h3 data-covers="Bisection and secant methods for root finding">Trap it, or aim at it</h3>
+<p>If $f$ is continuous and has different signs at $a$ and $b$, there is a zero in between. Look at the middle, and keep the half in which the sign still changes. This is <b>bisection</b>. Each question gives one more binary digit, neither more nor less, and nothing can go wrong. After 52 questions double precision is exhausted.</p>
+<p>Newton’s method is much faster, but it needs the derivative (<a href="../calculus/">Calculus</a>). The <b>secant method</b> replaces the tangent by the line through the last two points:</p>
+$$x_{n+1} = x_n - f(x_n)\,\frac{x_n - x_{n-1}}{f(x_n) - f(x_{n-1})}.$$
+<div class="statement">
+  <p><b>Theorem (secant method).</b> Let $f(r) = 0$, $f'(r) \neq 0$, and let $f''$ be continuous near $r$. The errors $e_n = x_n - r$ satisfy $e_{n+1} = C_n\,e_n\,e_{n-1}$, and $C_n \to \frac{f''(r)}{2f'(r)}$ if $x_n \to r$. If the first two points are close enough to $r$, the method converges, and the number of correct digits grows at least like the powers of $\frac{1 + \sqrt5}2 = 1.618$.</p>
+</div>
+<p><b>Proof.</b> Write $f[x, y] = \frac{f(x) - f(y)}{x - y}$ for the slope of a secant. Since $f(x_n) = f[x_n, r]\,e_n$,</p>
+$$e_{n+1} = e_n\Big(1 - \frac{f[x_n, r]}{f[x_n, x_{n-1}]}\Big) = e_ne_{n-1}\,\frac1{f[x_n, x_{n-1}]} \cdot \frac{f[x_n, x_{n-1}] - f[x_n, r]}{x_{n-1} - r}.$$
+<p>The slope of the secant is $f[x_n, y] = \int_0^1f'\big(x_n + s(y - x_n)\big)\,ds$. So the last fraction is the mean slope of $y \mapsto f[x_n, y]$ between $r$ and $x_{n-1}$, and it tends to $\int_0^1s\,f''(r)\,ds = \frac12f''(r)$. Close to $r$ we have $|C_n| \le C$. Let $d_n = -\ln(C|e_n|)$, which counts the correct digits. Then $d_{n+1} \ge d_n + d_{n-1}$. If the first two are positive, the $d_n$ grow at least like the Fibonacci numbers.<span class="end"></span></p>
+<p>Newton’s method doubles the digits, but it has to compute $f$ and $f'$. For the price of two questions, the secant method gets a factor of $1.618^2 = 2.618$. So it is even faster. But like Newton’s method it can run away. Good programs combine the two ideas: they aim, but they never leave a trap that is known to hold the zero.</p>
+
+<figure class="fig" data-figure="aim">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Function"><button type="button" data-value="cube">$x^3 - x - 1$</button><button type="button" data-value="exp">$e^{-x} - x$</button><button type="button" data-value="flat">$\arctan(5x - 6)$</button></div><button type="button" class="button">One step</button><button type="button" class="button">Again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A function with its zero, the last points of three methods, and the number of correct digits against the number of evaluations."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> Three ways to a zero: bisection (amber), the secant method (blue) and Newton’s method (rose). The second picture counts the correct digits against the number of evaluations. Bisection climbs a straight stair. The third function sends Newton’s method away.</figcaption>
+</figure>
+
+<h3 data-covers="Finite differences and truncation versus rounding error">Not too small</h3>
+<p>$f'(x)$ is the limit of $\frac{f(x + h) - f(x)}h$. So take $h$ as small as possible? No. For small $h$ the two values are nearly equal, and their digits disappear.</p>
+<div class="statement">
+  <p><b>Theorem (difference quotients).</b> Let every value of $f$ be computed with an error of at most $\eta$.</p>
+  <ol>
+    <li>If $|f''| \le M$, the error of the <b>forward difference</b> $\frac{f(x + h) - f(x)}h$ is at most $\frac{hM}2 + \frac{2\eta}h$. The best $h$ is $2\sqrt{\eta/M}$, and the error is $2\sqrt{\eta M}$.</li>
+    <li>If $|f'''| \le M$, the error of the <b>central difference</b> $\frac{f(x + h) - f(x - h)}{2h}$ is at most $\frac{h^2M}6 + \frac\eta h$. The best $h$ is $\sqrt[3]{3\eta/M}$, and the error is of the size $\eta^{2/3}$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> By Taylor’s formula $f(x + h) = f(x) + hf'(x) + \frac{h^2}2f''(\xi)$. So the exact quotient is wrong by at most $\frac{hM}2$, and the errors of the two values add at most $\frac{2\eta}h$. For the central difference, the terms with $h^2$ cancel, and $\frac{h^3}6f'''$ remains twice. Then set the derivative with respect to $h$ to 0.<span class="end"></span></p>
+<p>If the values are about 1 and $\eta = u$, this gives $h \approx 10^{-8}$ in double precision, and 8 correct digits, half of what there is. Central differences with $h \approx 10^{-5}$ give 11. In single precision only 3 or 4 digits are left. The first error comes from cutting off the series. It is called the <b>truncation error</b>. The second one is the rounding error. This tug-of-war is the most typical one in the whole subject.</p>
+<p>There is a trick that avoids it. If $f$ can also be computed for complex numbers, take a tiny step in the imaginary direction. $f(x + ih) = f(x) + ihf'(x) - \frac{h^2}2f''(x) - \dots$, so $f'(x) = \frac{\operatorname{Im}f(x + ih)}h$ up to terms with $h^2$. Nothing is subtracted, so nothing disappears. With $h = 10^{-20}$ all 16 digits are right.</p>
+
+<figure class="fig" data-figure="vee">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Precision"><button type="button" data-value="53">Double</button><button type="button" data-value="24">Single</button><button type="button" data-value="11">Half</button></div><label class="slider"><span>Step $h$</span> <input type="range" min="0" max="160" value="40"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The error of two difference quotients and of the complex step against the step size, on logarithmic scales."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> The error of $f'(1)$ for $f = \sin$, against the step $h$: forward (amber), central (blue) and with the complex step (green). On the way to small $h$ the error first falls with the slope 1 or 2. Then the rounding errors take over, and it rises again.</figcaption>
+</figure>
+
+<h3 data-covers="Lagrange interpolation and Runge’s phenomenon">Through all points</h3>
+<p>A function is known at a few places. What is it in between? The oldest answer: take the polynomial that goes through all points.</p>
+<div class="statement">
+  <p><b>Theorem (interpolation).</b> For $n + 1$ different places $x_0, \dots, x_n$ and any values $y_i$ there is exactly one polynomial $p$ of a degree of at most $n$ with $p(x_i) = y_i$. It is</p>
+  $$p(x) = \sum_iy_i\prod_{j \neq i}\frac{x - x_j}{x_i - x_j}.$$
+  <p>If the $y_i$ are values of a function $f$ with $n + 1$ continuous derivatives, then for every $x$ there is a $\xi$ between the places and $x$ with</p>
+  $$f(x) - p(x) = \frac{f^{(n+1)}(\xi)}{(n + 1)!}\,\prod_i(x - x_i).$$
+</div>
+<p><b>Proof.</b> Each product is 1 at $x_i$ and 0 at all other places. So $p$ has the right values. The difference of two such polynomials has $n + 1$ zeros, and a degree of at most $n$, so it is 0. For the error, let $\omega$ be the product of all $x - x_i$. For a fixed $x$ that isn’t one of the places, choose $c$ such that $g(t) = f(t) - p(t) - c\,\omega(t)$ is 0 at $t = x$. Then $g$ has $n + 2$ zeros. Between two zeros of a function there is a zero of its derivative. So $g'$ has $n + 1$ zeros, and so on, and $g^{(n+1)}$ has one, $\xi$. There $f^{(n+1)}(\xi) - c\,(n + 1)! = 0$.<span class="end"></span></p>
+<p>More points should be better. In 1901 Carl Runge found that they can be worse. For $\frac1{1 + 25x^2}$ on $[-1, 1]$ and equally spaced places, the largest error is 1.9 for $n = 10$, 60 for $n = 20$, and 2,400 for $n = 30$. The polynomial swings wildly near the ends, because there $\omega$ is huge. The places should lie closer together near the ends. There is a best choice:</p>
+<div class="statement">
+  <p><b>Theorem (Chebyshev points).</b> For any places in $[-1, 1]$, $\max_{[-1, 1]}|\omega| \ge 2^{-n}$. There is equality for $x_i = \cos\frac{(2i + 1)\pi}{2n + 2}$.</p>
+</div>
+<p><b>Proof.</b> The Chebyshev polynomial $T_{n+1}$ has the leading coefficient $2^n$. So $q = 2^{-n}T_{n+1}$ is a product $\prod(x - x_i)$, exactly over these places, and it takes the values $\pm2^{-n}$ in turns at the $n + 2$ points $\cos\frac{k\pi}{n + 1}$. If some $\omega$ were smaller everywhere, $q - \omega$ would have the sign of $q$ at these points. So it would have $n + 1$ zeros. But its degree is at most $n$, because the leading terms cancel.<span class="end"></span></p>
+<p>With these places the errors for Runge’s function are 0.11, 0.015 and 0.002. (Such polynomials should be computed with the barycentric formula, and not from their coefficients.<a class="cite" href="#ref-9">[9]</a>) The lesson is worth remembering. A model that fits all its data perfectly can be useless in between, and whether it is depends on where the data are.</p>
+
+<figure class="fig" data-figure="wiggle">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Places"><button type="button" data-value="even">Even</button><button type="button" data-value="chebyshev">Chebyshev</button></div><div class="seg" role="radiogroup" aria-label="Function"><button type="button" data-value="runge">Runge</button><button type="button" data-value="wave">Wave</button><button type="button" data-value="kink">$|x|$</button></div><label class="slider"><span>Points</span> <input type="range" min="2" max="31" value="11"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A function, the polynomial through some of its points, and the largest error for each number of points."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> A function (pale) and the polynomial through some of its points. The second picture shows the largest error for every number of points, for even places (rose) and for Chebyshev’s (blue). For a wave, both are fine.</figcaption>
+</figure>
+
+<h3 data-covers="Trapezoidal and Simpson’s rules for quadrature">Areas from a few values</h3>
+<p>Cut $[a, b]$ into $n$ pieces of the length $h$, and put a straight line over each. This gives the <b>trapezoidal rule</b>, $T_h = h\big(\frac12f(x_0) + f(x_1) + \dots + f(x_{n-1}) + \frac12f(x_n)\big)$. If one puts a parabola over each pair of pieces, one gets <b>Simpson’s rule</b>, with the weights $\frac h3(1, 4, 2, 4, \dots, 2, 4, 1)$.</p>
+<div class="statement">
+  <p><b>Theorem (trapezoids and parabolas).</b> If the derivatives are continuous, there are points $\xi$ in $[a, b]$ with</p>
+  $$\int_a^bf - T_h = -\frac{b - a}{12}\,h^2f''(\xi), \qquad \int_a^bf - S_h = -\frac{b - a}{180}\,h^4f''''(\xi).$$
+</div>
+<p><b>Proof.</b> By the theorem on interpolation, the error on one piece of the length $h$ is $\int\frac12f''(\xi_x)(x - x_i)(x - x_{i+1})\,dx$. The product has the same sign everywhere, and its integral is $-\frac{h^3}6$. So by the mean value theorem for integrals the error is $-\frac{h^3}{12}f''(\xi_i)$. Add up the $n = \frac{b - a}h$ pieces. The mean of the $f''(\xi_i)$ is itself a value of $f''$. For Simpson’s rule, look at two pieces round a middle point $m$. By symmetry, the rule is also exact for polynomials of degree 3. So one may replace the parabola by the cubic that has also the same slope as $f$ at $m$. Its error is $\frac{f''''(\xi_x)}{24}(x - m + h)(x - m)^2(x - m - h)$, with the same proof as before, where $m$ counts as a double zero. This product doesn’t change its sign either, and its integral is $-\frac{4h^5}{15}$. So each pair has the error $-\frac{h^5}{90}f''''(\xi_i)$, and there are $\frac{b - a}{2h}$ pairs.<span class="end"></span></p>
+<p>Half the $h$, a quarter of the error for the one, and a sixteenth for the other. And there is a surprising connection: $S_{h/2} = \frac{4T_{h/2} - T_h}3$. If one knows how the error of a method depends on $h$, one can combine two results such that the main part of the error cancels. This is <b>Richardson’s extrapolation</b>, and it works for many other methods, too.</p>
+<p>For functions that repeat themselves, nothing beats the simple trapezoidal rule (Problem 15). And in many dimensions all such rules fail. With 10 places in each of 20 directions one needs $10^{20}$ values. There one takes random points (<a href="../../uncertainty/expectation-and-limits/">Expectation, limits and measure</a>).</p>
+
+<figure class="fig" data-figure="panels">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Rule"><button type="button" data-value="trapezoid">Trapezoids</button><button type="button" data-value="simpson">Simpson</button></div><div class="seg" role="radiogroup" aria-label="Function"><button type="button" data-value="bump">Smooth</button><button type="button" data-value="ring">Periodic</button><button type="button" data-value="root">$\sqrt x$</button></div><label class="slider"><span>Pieces</span> <input type="range" min="1" max="16" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The area below a function with the chosen rule, and the error of both rules against the number of pieces."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 20.</b> The rule replaces the function by lines (rose) or by parabolas (blue). The second picture shows the errors of both against the number of pieces between the places, on logarithmic scales. For the periodic function the trapezoids win. For the root, whose slope is infinite at 0, both are slow.</figcaption>
+</figure>
+
+<h2 id="randomised-methods">Randomised methods</h2>
+<p>A random question is a good question. This is the youngest part of the subject, and the one that machine learning uses most. The idea is to replace a huge matrix by its product with a small random one, and to show that nothing important is lost.</p>
+
+<h3 data-covers="Random projections and the Johnson–Lindenstrauss lemma">Throw dimensions away</h3>
+<p>Multiply vectors with a million entries by a random matrix with 1,000 rows. What remains of the geometry? Nearly everything.</p>
+<div class="statement">
+  <p><b>Theorem (random projections).</b> Let $G$ be a $k \times d$ matrix with independent entries from $N\big(0, \frac1k\big)$, and $0 < \varepsilon < 1$.</p>
+  <ol>
+    <li>For every $x$, $P\big(\big|\norm{Gx}^2 - \norm x^2\big| \ge \varepsilon\norm x^2\big) \le 2e^{-k(\varepsilon^2/4 - \varepsilon^3/6)}$.</li>
+    <li>(Johnson and Lindenstrauss.) Given $N$ points and $k > \dfrac{8\ln N}{\varepsilon^2 - \frac23\varepsilon^3}$, there is a $G$ that changes the squares of all distances between them by at most the factor $1 \pm \varepsilon$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. We may take $\norm x = 1$. Then the entries of $\sqrt k\,Gx$ are independent and standard normal, $Z_1, \dots, Z_k$, and we ask how far $\sum Z_i^2$ is from $k$. For $0 < t < \frac12$, $\E[e^{tZ^2}] = \frac1{\sqrt{1 - 2t}}$. By Markov’s inequality</p>
+$$P\Big(\sum Z_i^2 \ge (1 + \varepsilon)k\Big) \le e^{-t(1 + \varepsilon)k}(1 - 2t)^{-k/2} = e^{-\frac k2(\varepsilon - \ln(1 + \varepsilon))} \quad\text{for}\quad t = \frac\varepsilon{2(1 + \varepsilon)}.$$
+<p>And $\ln(1 + \varepsilon) \le \varepsilon - \frac{\varepsilon^2}2 + \frac{\varepsilon^3}3$. In the same way, with $e^{-tZ^2}$, the other side is at most $e^{\frac k2(\varepsilon + \ln(1 - \varepsilon))} \le e^{-k\varepsilon^2/4}$. 2. Take the differences of all pairs for $x$. There are fewer than $\frac{N^2}2$. The probability that some pair is bad is less than $N^2e^{-k(\varepsilon^2/4 - \varepsilon^3/6)} < 1$.<span class="end"></span></p>
+<p>Look at what isn’t in the formula: the dimension $d$. For a million points and errors of up to 20%, about 3,200 numbers per point are enough, whether they came with 10,000 or with a billion. This is why one can compare documents by short sketches, or keep a few numbers of a data stream in place of all of it. (With embeddings one has to look more closely, see Problem 8.)</p>
+
+<figure class="fig" data-figure="squash">
+  <div class="fig-controls"><label class="slider"><span>Dimensions left</span> <input type="range" min="0" max="100" value="50"> <output></output></label><div class="seg" role="radiogroup" aria-label="Data"><button type="button" data-value="cloud">Cloud</button><button type="button" data-value="sparse">Few entries</button></div><button type="button" class="button">Another matrix</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A histogram of the ratios of all distances after and before a random projection."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 21.</b> 60 points with 1,000 entries each are projected at random. The histogram shows how the distances of all 1,770 pairs have changed. The curve is the one that the theory predicts. It doesn’t matter what the points look like.</figcaption>
+</figure>
+
+<h3 data-covers="Randomised SVD and oversampling">A rough sketch first</h3>
+<p>One wants the $k$ largest singular values of a huge matrix $A$, and the directions that belong to them. Multiply $A$ by a few random vectors. Each result is a random mixture of the columns, and the strong directions dominate in all of them. So together they span nearly the right space. The whole method has four lines:</p>
+<pre class="code"><code>import numpy as np
+
+def quick_svd(A, k, extra=10):
+    Y = A @ np.random.default_rng(0).normal(size=(A.shape[1], k + extra))
+    Q = np.linalg.qr(Y)[0]                                  # the sketch
+    U, s, Vt = np.linalg.svd(Q.T @ A, full_matrices=False)  # small
+    return Q @ U[:, :k], s[:k], Vt[:k]
+
+rng = np.random.default_rng(1)
+A = rng.normal(size=(2000, 40)) @ rng.normal(size=(40, 1000))
+exact = np.linalg.svd(A, compute_uv=False)[:40]
+bool(np.allclose(quick_svd(A, 40)[1], exact))   # True</code></pre>
+<p>Why the few extra vectors? A theorem says what they are good for.<a class="cite" href="#ref-10">[10]</a></p>
+<div class="statement">
+  <p><b>Theorem (randomised range finder).</b> Let $A$ have the singular values $\sigma_1 \ge \sigma_2 \ge \dots$, let $\Omega$ have $k + p$ columns with independent standard normal entries, $p \ge 2$, and let the columns of $Q$ be an orthonormal basis of the range of $A\Omega$. Then</p>
+  $$\E\,\norm{A - QQ\T A}_F \le \sqrt{1 + \frac k{p - 1}}\;\Big(\sum_{j>k}\sigma_j^2\Big)^{1/2}.$$
+</div>
+<details><summary>Proof</summary>
+<p>Let $A = U\Sigma V\T$, and split $\Sigma$ into $\Sigma_1$ with the first $k$ singular values and $\Sigma_2$ with the others, and $V\T\Omega$ into $\Omega_1$ (the first $k$ rows) and $\Omega_2$. $V\T$ is a rotation, so all entries of $\Omega_1$ and $\Omega_2$ are again independent and standard normal. $\Omega_1$ is a $k \times (k + p)$ matrix with independent rows, with probability 1. Let $\Omega_1^+$ be its right inverse, and $F = \Omega_2\Omega_1^+$. Then</p>
+$$Z = A\Omega\,\Omega_1^+ = U\begin{pmatrix}\Sigma_1\Omega_1\\\Sigma_2\Omega_2\end{pmatrix}\Omega_1^+ = U\begin{pmatrix}\Sigma_1\\\Sigma_2F\end{pmatrix}.$$
+<p>The columns of $Z$ lie in the range of $A\Omega$. Among all matrices with columns in this range, $QQ\T A$ is the nearest to $A$. So it is at least as near as $Z\begin{pmatrix}I & 0\end{pmatrix}V\T$. The difference of this one from $A$ is $U\begin{pmatrix}0 & 0\\-\Sigma_2F & \Sigma_2\end{pmatrix}V\T$. Therefore</p>
+$$\norm{A - QQ\T A}_F^2 \le \norm{\Sigma_2}_F^2 + \norm{\Sigma_2\Omega_2\Omega_1^+}_F^2.$$
+<p>Now take the mean. For fixed matrices $S$ and $T$, $\E\norm{S\Omega_2T}_F^2 = \norm S_F^2\norm T_F^2$, because the entries of $\Omega_2$ are independent with the variance 1. And $\E\norm{\Omega_1^+}_F^2 = \frac k{p - 1}$. This last formula belongs to the theory of random matrices, and we only quote it. So the mean of the square is at most $\big(1 + \frac k{p - 1}\big)\norm{\Sigma_2}_F^2$, and the mean itself is at most the root of this.<span class="end"></span></p>
+</details>
+<p>The root on the right is the smallest error that any matrix of rank $k$ can have. So with 10 extra vectors and $k = 10$, one is at most 1.45 times as far away as the best possible approximation, on average. In an experiment it was about 1.1 times. If the singular values fall slowly, one can multiply by $AA\T$ once or twice before the QR step. This raises them to the power 3 or 5, and the weak directions fade away. The method looks at $A$ only a few times as a whole. So it also works if $A$ lies on a disk, or on a thousand machines (Problem 22).</p>
+
+<figure class="fig" data-figure="sketch">
+  <div class="fig-controls"><label class="slider"><span>Extra vectors</span> <input type="range" min="0" max="20" value="5"> <output></output></label><label class="slider"><span>Power steps</span> <input type="range" min="0" max="3" value="0"> <output></output></label><div class="seg" role="radiogroup" aria-label="Singular values"><button type="button" data-value="slow">Falling slowly</button><button type="button" data-value="fast">Falling fast</button></div><button type="button" class="button">New sketch</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The true singular values and those that a random sketch has found, with the errors of many sketches."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 22.</b> The ten largest singular values of a $120 \times 80$ matrix (pale) and what a sketch finds (blue). The dots below are the errors of 60 sketches, divided by the smallest possible error of rank 10. (A sketch has more than 10 vectors, so it can even beat this.) The amber line is the bound of the theorem for sketches without power steps.</figcaption>
+</figure>
+
+<h3 data-covers="Compressed sensing and sparse recovery by basis pursuit">Few numbers, few questions</h3>
+<p>A signal has 1,000 entries, and only 20 of them aren’t 0. But you don’t know which. How many linear measurements $b = Ax$ do you need? With 1,000 you can solve for everything. It should be possible with far fewer, because there is so little to know. But a system with 100 equations and 1,000 unknowns has infinitely many solutions. The shortest one spreads the signal over all entries. What is needed is the one with the fewest entries. To search for it directly is hopeless, since there are too many possibilities. But one can do something that sounds nearly the same: <b>basis pursuit</b> takes the solution with the smallest sum of sizes, $\norm x_1 = \sum|x_i|$. This is a linear program, and it can be solved.</p>
+<div class="statement">
+  <p><b>Theorem (null space property).</b> For a matrix $A$ and a number $s$ these are equivalent.</p>
+  <ol>
+    <li>Every $x$ with at most $s$ non-zero entries is the only solution of $\min\norm z_1$ subject to $Az = Ax$.</li>
+    <li>For every $h \neq 0$ with $Ah = 0$ and every set $S$ of $s$ places, $\sum_{i \in S}|h_i| < \sum_{i \notin S}|h_i|$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> $2 \Rightarrow 1$. Let $x$ live on $S$, and let $z = x + h$ be another solution. Then $\norm z_1 = \sum_S|x_i + h_i| + \sum_{\text{not }S}|h_i| \ge \norm x_1 - \sum_S|h_i| + \sum_{\text{not }S}|h_i| > \norm x_1$. $1 \Rightarrow 2$. Let $Ah = 0$, and cut $h$ into its part $h_S$ on $S$ and the rest $h_R$. Then $Ah_S = A(-h_R)$. By 1, $h_S$ is the only cheapest solution, so $\norm{h_S}_1 < \norm{h_R}_1$.<span class="end"></span></p>
+<p>So it works if the null space contains no vector that is concentrated on a few places. For random matrices this is nearly always so, if the number of measurements is at least a small multiple of $s\ln\frac ns$. This is the theorem of Candès, Romberg, Tao and Donoho, from 2004 and the years after, and its proof is beyond this chapter.<a class="cite" href="#ref-11">[11]</a> It has made MRI scans faster: a scanner measures the Fourier coefficients of a picture one after the other, and it can now leave out many of them. The same idea hides in every method that uses $\norm x_1$ to find simple explanations, from the lasso to sparse autoencoders.</p>
+
+<figure class="fig" data-figure="corners">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Measure of size"><button type="button" data-value="1">$|x| + |y|$</button><button type="button" data-value="2">$x^2 + y^2$</button></div><label class="slider"><span>Size</span> <input type="range" min="0" max="100" value="45"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A line of solutions and a growing shape round the origin that touches it."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 23.</b> One equation with two unknowns: all points of the line are solutions. Let the shape grow until it touches the line, and turn the line by dragging its point. The disc touches it anywhere. The square with its corners on the axes nearly always touches it at a corner. There one unknown is 0.</figcaption>
+</figure>
+
+<figure class="fig" data-figure="few">
+  <div class="fig-controls"><label class="slider"><span>Measurements</span> <input type="range" min="4" max="60" value="28"> <output></output></label><label class="slider"><span>Non-zero entries</span> <input type="range" min="1" max="16" value="5"> <output></output></label><button type="button" class="button">New signal</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A sparse signal, what the shortest solution makes of a few measurements, and what basis pursuit finds."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 24.</b> A signal with 60 entries (rings), and two ways to find it again from a few random measurements. The shortest solution (amber) is always blurred. Basis pursuit (blue) is wrong with too few measurements, and suddenly exact with enough of them.</figcaption>
+</figure>
+
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="floating-point">
+    <summary>What does $\operatorname{fl}(a \circ b) = (a \circ b)(1 + \delta)$ say, and how large is $\delta$?</summary>
+    <p>The computed result is the exact one, up to a relative error of at most $u = 2^{-p}$. This is $10^{-16}$ in double precision, $6 \cdot 10^{-8}$ in single, and $4 \cdot 10^{-3}$ in bfloat16.</p>
+  </details>
+  <details data-about="floating-point">
+    <summary>Does a computer make a large error when it subtracts two nearly equal numbers?</summary>
+    <p>No, this subtraction is exact. But the leading digits cancel, and the errors that the two numbers already had become large compared with the result.</p>
+  </details>
+  <details data-about="floating-point">
+    <summary>What is the difference between half precision and bfloat16?</summary>
+    <p>Both have 16 bits. Half precision has 11 digits and a narrow range, up to 65,504. bfloat16 has 8 digits and the range of single precision. For training, the range counts more.</p>
+  </details>
+  <details data-about="floating-point">
+    <summary>How do the errors of the three ways to add $n$ numbers grow?</summary>
+    <p>One after the other: like $nu$. In pairs: like $u\log_2n$. With the lost parts carried along: about $2u$, for any reasonable $n$.</p>
+  </details>
+  <details data-about="floating-point">
+    <summary>How do you compute $\ln\sum e^{x_i}$?</summary>
+    <p>Take out the largest one: $m + \ln\sum e^{x_i - m}$ with $m = \max x_i$. Then nothing can overflow.</p>
+  </details>
+  <details data-about="conditioning-and-stability">
+    <summary>What are forward error and backward error?</summary>
+    <p>The forward error compares the answers. The backward error is the smallest change of the input for which the computed answer would be exact.</p>
+  </details>
+  <details data-about="conditioning-and-stability">
+    <summary>Which one is the algorithm to blame for, and which one the question?</summary>
+    <p>The backward error belongs to the algorithm. The condition number belongs to the question. The forward error is at most their product, for small errors.</p>
+  </details>
+  <details data-about="conditioning-and-stability">
+    <summary>What is $\kappa(A)$? Name three meanings.</summary>
+    <p>$\frac{\sigma_1}{\sigma_n}$. It is the largest factor by which relative errors grow in $Ax = b$, the flatness of the ellipsoid, and the inverse of the relative distance to the nearest singular matrix.</p>
+  </details>
+  <details data-about="conditioning-and-stability">
+    <summary>The residual is tiny. Is the solution good?</summary>
+    <p>Only if $\kappa$ is small. The relative error is at most $\kappa$ times the relative residual.</p>
+  </details>
+  <details data-about="direct-methods">
+    <summary>Why does one exchange rows in elimination, even if no pivot is 0?</summary>
+    <p>A small pivot gives huge multipliers and huge entries, and the original numbers disappear in them. The backward error is $\gamma_n$ times the entries of $|\hat L||\hat U|$.</p>
+  </details>
+  <details data-about="direct-methods">
+    <summary>How does iterative refinement work?</summary>
+    <p>Factorise with few digits. Compute the residual with many digits, solve for the correction with the rough factors, and repeat. The error shrinks by a factor of about $\varepsilon\kappa$ per round.</p>
+  </details>
+  <details data-about="direct-methods">
+    <summary>What is a Householder reflection, and what is it good for?</summary>
+    <p>A mirror $I - 2vv\T$ that sends a vector to a multiple of $e_1$. With $n$ mirrors a matrix becomes triangular. This is QR by orthogonal steps, which don’t enlarge errors.</p>
+  </details>
+  <details data-about="direct-methods">
+    <summary>Why is $A\T A$ dangerous?</summary>
+    <p>$\kappa(A\T A) = \kappa(A)^2$. One loses twice as many digits, and they are lost when the product is formed.</p>
+  </details>
+  <details data-about="direct-methods">
+    <summary>What does Tikhonov’s regularisation do to the singular directions?</summary>
+    <p>It multiplies the direction $i$ by $\frac{\sigma_i^2}{\sigma_i^2 + \lambda^2}$. Those with $\sigma_i \gg \lambda$ stay, and those with $\sigma_i \ll \lambda$ are switched off, together with their noise.</p>
+  </details>
+  <details data-about="iterative-methods">
+    <summary>When does $x \leftarrow M^{-1}(Nx + b)$ converge?</summary>
+    <p>From every start exactly if all eigenvalues of $M^{-1}N$ are smaller than 1 in size.</p>
+  </details>
+  <details data-about="iterative-methods">
+    <summary>What is a Krylov space, and what does Arnoldi’s method build?</summary>
+    <p>The span of $b, Ab, \dots, A^{k-1}b$. Arnoldi builds an orthonormal basis $Q_k$ of it, and $H_k = Q_k\T AQ_k$, a small picture of $A$.</p>
+  </details>
+  <details data-about="iterative-methods">
+    <summary>What is so good about conjugate gradients?</summary>
+    <p>One product per step, a short memory, and $x_k$ is the best point of the whole Krylov space. A digit costs about $\sqrt\kappa$ steps.</p>
+  </details>
+  <details data-about="iterative-methods">
+    <summary>What is a preconditioner?</summary>
+    <p>A matrix $M$ that is similar to $A$ and easy to invert. One solves $M^{-1}Ax = M^{-1}b$, whose eigenvalues lie closer together.</p>
+  </details>
+  <details data-about="iterative-methods">
+    <summary>How fast is power iteration? And what does Lanczos do better?</summary>
+    <p>Each step multiplies the error by $\left|\frac{\lambda_2}{\lambda_1}\right|$. Lanczos uses all vectors of the past, not only the last one, and finds the best answer in their span. For symmetric matrices it only has to keep the last two for this.</p>
+  </details>
+  <details data-about="roots-slopes-and-areas">
+    <summary>Compare bisection, the secant method and Newton’s method.</summary>
+    <p>Bisection wins one binary digit per evaluation and never fails. The secant method multiplies the correct digits by 1.618 per evaluation. Newton’s method doubles them, but needs the derivative as well. Both can run away.</p>
+  </details>
+  <details data-about="roots-slopes-and-areas">
+    <summary>Which $h$ is best for a difference quotient in double precision?</summary>
+    <p>About $10^{-8}$ for forward differences, with 8 correct digits, and $10^{-5}$ for central ones, with 11. Below that, rounding errors take over.</p>
+  </details>
+  <details data-about="roots-slopes-and-areas">
+    <summary>What is Runge’s phenomenon, and what helps?</summary>
+    <p>The polynomial through many evenly spaced points can swing wildly near the ends. Chebyshev points lie closer together there, and make $\max|\prod(x - x_i)|$ as small as possible.</p>
+  </details>
+  <details data-about="roots-slopes-and-areas">
+    <summary>How do the errors of the trapezoidal rule and of Simpson’s rule depend on $h$?</summary>
+    <p>Like $h^2$ and $h^4$, for smooth functions. For smooth periodic functions the trapezoidal rule is much better still.</p>
+  </details>
+  <details data-about="randomised-methods">
+    <summary>What does the lemma of Johnson and Lindenstrauss say?</summary>
+    <p>$N$ points can be mapped to about $\frac{8\ln N}{\varepsilon^2}$ dimensions such that the squares of all distances change by at most the factor $1 \pm \varepsilon$. The old dimension doesn’t matter.</p>
+  </details>
+  <details data-about="randomised-methods">
+    <summary>Describe the randomised SVD in three steps.</summary>
+    <p>Multiply $A$ by $k + p$ random vectors. Make the results orthonormal, which gives $Q$. Take the SVD of the small matrix $Q\T A$. Some extra vectors, $p = 5$ to 10, make it reliable.</p>
+  </details>
+  <details data-about="randomised-methods">
+    <summary>What is basis pursuit, and when does it find a sparse signal?</summary>
+    <p>It takes the solution of $Az = b$ with the smallest $\sum|z_i|$. It finds every signal with $s$ entries exactly if no vector of the null space has half of its weight or more on $s$ places.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Work with paper first, and with a computer where the problem asks for it. The ones marked “in practice” come from situations you can run into.</p>
+
+<h3>Easy</h3>
+<p>You can do these in your head, or nearly.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>In double precision, every result has about 16 correct digits.</li>
+    <li>In floating-point numbers, $x + y = y + x$, but not always $(x + y) + z = x + (y + z)$.</li>
+    <li>A backward stable algorithm gives an accurate result.</li>
+    <li>If the determinant is tiny, the matrix is nearly singular.</li>
+    <li>For a difference quotient, one takes the smallest $h$ that the computer knows.</li>
+    <li>Without rounding, conjugate gradients solve $n$ equations in at most $n$ steps.</li>
+    <li>Whoever wants the ten largest singular values has to compute all of them.</li>
+    <li>A polynomial through more points of a smooth function is a better approximation.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>False. $(1 + 10^{-20}) - 1$ gives 0, and not one digit is right. Only each single operation is this exact.</li>
+      <li>True. Both sides of the first equation are the same exact number, rounded once. In the second one, different things are rounded.</li>
+      <li>False. It gives the exact answer to a neighbouring question. If the question is badly conditioned, this can be far away.</li>
+      <li>False. The matrix $\frac1{10}I$ of size 100 has the determinant $10^{-100}$, and it is as harmless as $I$. What counts is $\kappa$.</li>
+      <li>False. For tiny $h$ only rounding errors are left.</li>
+      <li>True. After $n$ steps there would be $n$ non-zero orthogonal residuals. The next one has no place left, so it is 0.</li>
+      <li>False. A sketch or a few steps of Lanczos are enough.</li>
+      <li>False. See Runge’s function. It depends on the places, and on how fast the derivatives grow.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. A toy computer</h4>
+  <p>A format has $p = 3$ binary digits and the exponents $-2$ to 2. So its positive normal numbers are $(1.b_1b_2)_2 \times 2^e$.</p>
+  <ol>
+    <li>How many are there? Which is the smallest, and which the largest?</li>
+    <li>What are $\operatorname{fl}(5.5)$ and $\operatorname{fl}\big(\frac13\big)$? How large is the relative error of the second one?</li>
+    <li>Compute $\big(4 + \frac12\big) + \frac12$ and $4 + \big(\frac12 + \frac12\big)$.</li>
+    <li>Which subnormal numbers are there? What is $\frac5{16} - \frac14$ with them, and without them?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Four for each of the five exponents, so 20. The smallest is $\frac14$, the largest $1.75 \cdot 4 = 7$.</p>
+    <p><b>b.</b> Between 4 and 7 there are only whole numbers. 5.5 lies in the middle between $5 = (1.01)_2 \cdot 4$ and $6 = (1.10)_2 \cdot 4$. The even last digit wins, so 6. And $\frac13 = (1.0101\dots)_2 \cdot \frac14$ is rounded to $(1.01)_2 \cdot \frac14 = \frac5{16}$. The relative error is $\frac1{16}$, and the theorem allows $u = \frac18$.</p>
+    <p><b>c.</b> $4.5$ lies in the middle between 4 and 5, and it is rounded to 4. The second time the same happens. So the first result is 4. The second one is 5.</p>
+    <p><b>d.</b> $\frac1{16}, \frac18, \frac3{16}$. The difference is $\frac1{16}$. Without subnormal numbers it would be rounded to 0, although the two numbers are different.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. The counter that stops <span>in practice</span></h4>
+  <ol>
+    <li>A program counts tokens in a single-precision number, and adds 1 for each. Where does it stop, and why?</li>
+    <li>Another one adds 1,000 for each batch. Where does this one stop? Does it count correctly until then?</li>
+    <li>A library computes the mean of 1,000 numbers in bfloat16, one after the other. All of them are 1. What is the result?</li>
+    <li>What should one do?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> At $2^{24} = 16{,}777{,}216$. From there on, the gap between neighbours is 2. $2^{24} + 1$ lies in the middle, and it is rounded to the even one, which is $2^{24}$ again.</p>
+    <p><b>b.</b> It stops as soon as 1,000 is less than half a gap. From $2^{34}$ on the gap is $2^{34-23} = 2{,}048$. So it stops at $2^{34}$, about 17 billion. Long before, it is wrong. From $2^{29}$ on the gap is 64 or more. The multiple of it that is nearest to 1,000 is 1,024, so the counter runs too fast by 2.4%.</p>
+    <p><b>c.</b> The sum stops at $2^8 = 256$. So the mean is 0.256.</p>
+    <p><b>d.</b> Count with whole numbers. Add in a format with more digits than the data have. Programs for training do this for sums and norms, even if everything else has 16 bits.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. The same formula, but better <span>in practice</span></h4>
+  <p>What goes wrong, and what does one compute instead? $\sigma(x) = \frac1{1 + e^{-x}}$ is the logistic function.</p>
+  <ol>
+    <li>$\sqrt{1 + x} - 1$ for tiny $x$.</li>
+    <li>$1 - \sigma(x)$ for $x = 40$, in double precision.</li>
+    <li>The loss $-\ln(1 - \sigma(x))$ of a classifier that is wrong and very sure.</li>
+    <li>The length $\sqrt{x^2 + y^2}$ for $x = 3 \cdot 10^{200}$ and $y = 4 \cdot 10^{200}$.</li>
+    <li>The softmax of the scores 1000, 999 and 0.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The digits cancel. $\dfrac x{\sqrt{1 + x} + 1}$ is the same and has no subtraction.</p>
+    <p><b>b.</b> $\sigma(40)$ is rounded to 1, so the result is 0. But $1 - \sigma(x) = \sigma(-x)$, and this gives $4.2 \cdot 10^{-18}$.</p>
+    <p><b>c.</b> This would be $-\ln0 = \infty$. The loss is $\ln(1 + e^x) = \max(x, 0) + \ln(1 + e^{-|x|})$. So for $x = 40$ it is 40. This is why libraries have a loss that takes the scores themselves, and not the probabilities.</p>
+    <p><b>d.</b> $x^2 = 9 \cdot 10^{400}$ is infinite. Divide by the larger one first: $|y|\sqrt{1 + (x/y)^2} = 4 \cdot 10^{200} \cdot 1.25 = 5 \cdot 10^{200}$.</p>
+    <p><b>e.</b> $e^{1000}$ is infinite, and $\frac\infty\infty$ is not a number. Subtract the largest score from all of them. This doesn’t change the softmax. $e^0$, $e^{-1}$ and $e^{-1000} = 0$ give 0.731, 0.269 and 0.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. Gradients that vanish <span>in practice</span></h4>
+  <p>In half precision, the smallest normal number is $2^{-14}$, and the smallest one at all is $2^{-24}$. The largest is 65,504.</p>
+  <ol>
+    <li>A gradient has entries of the size $10^{-8}$. What is stored?</li>
+    <li>Now the loss is multiplied by $2^{16}$ before the backward pass. What is stored now? How does one get the right update?</li>
+    <li>What happens if the factor is too large? Think of a rule that finds a good one by itself.</li>
+    <li>The weights themselves are kept in single precision, and only a rounded copy is used for the passes. Why? A weight is about 1, and an update about $10^{-4}$.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> 0. Everything up to $2^{-25} = 3 \cdot 10^{-8}$ is rounded to 0.</p>
+    <p><b>b.</b> By the chain rule, all gradients are multiplied by the same factor. So the entries are $6.6 \cdot 10^{-4}$, a normal number with all its digits. Convert to single precision, and then divide by $2^{16}$.</p>
+    <p><b>c.</b> Some gradients become infinite. The rule that is used: if there is an $\infty$ or a NaN anywhere, skip this step and halve the factor. If all went well for some thousand steps, double it.<a class="cite" href="#ref-2">[2]</a> So it always stays near the largest one that works. One lost step in thousands does no harm.</p>
+    <p><b>d.</b> Below 1, the gap in half precision is $2^{-11} = 4.9 \cdot 10^{-4}$. An update of $10^{-4}$ is less than half of it, so the weight would never change. In single precision the update still has more than 3 digits. (Problem 18 has more ways out.)</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. How sensitive?</h4>
+  <ol>
+    <li>Compute the condition numbers of $x^{100}$, of $\ln x$ at $x = 1.001$, and of $\sin x$ at $x = 3.14$.</li>
+    <li>How sensitive is the mean of 1,000 positive numbers to relative errors in the data?</li>
+    <li>$x^2 - 2x + 1 = 0$ has the double root 1. Change the last coefficient from 1 to $1 - 10^{-10}$. How far do the roots move? What does this say about the condition number?</li>
+    <li>Show that $\kappa_{g \circ f}(x) = \kappa_g(f(x)) \cdot \kappa_f(x)$ for functions of one variable. $x = e^{\ln x}$ is perfectly conditioned. Is it a good idea to compute it like this?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> 100, by $\frac{x \cdot 100x^{99}}{x^{100}}$. Then $\frac1{\ln1.001} = 1{,}000.5$. And $\left|\frac{x\cos x}{\sin x}\right| = 1{,}972$ at 3.14, because $\sin x$ is nearly 0 there.</p>
+    <p><b>b.</b> Not at all. If each number changes by at most the factor $1 \pm \varepsilon$, so does the sum. The condition number is 1. If there are different signs, it is $\frac{\sum|x_i|}{|\sum x_i|}$.</p>
+    <p><b>c.</b> $(x - 1)^2 = 10^{-10}$, so $x = 1 \pm 10^{-5}$. In general a change of $\varepsilon$ moves the roots by $\sqrt\varepsilon$. This is $\frac1{\sqrt\varepsilon}$ times as much, and this factor tends to infinity. The condition number is infinite. Of a double root, one can never get more than half of all digits.</p>
+    <p><b>d.</b> By the chain rule, $\frac{x\,g'(f(x))f'(x)}{g(f(x))} = \frac{f(x)g'(f(x))}{g(f(x))} \cdot \frac{xf'(x)}{f(x)}$. For the example this is $|\ln x| \cdot \frac1{|\ln x|} = 1$. But the rounding error of the logarithm only meets the second step, whose condition number is $|\ln x|$. For $x = 10^{300}$ this is 691, and three digits are lost. So a good question can become a bad calculation, if one goes through a badly chosen point in between.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. A graph with a billion edges <span>in practice</span></h4>
+  <p>A graph has $10^8$ nodes and $10^9$ directed edges, each with a weight. All numbers have 4 bytes.</p>
+  <ol>
+    <li>How much memory do a full table, COO and CSR need?</li>
+    <li>How many multiplications does one product with a vector take? Where does this appear in a graph neural network?</li>
+    <li>PageRank multiplies the error by at most 0.85 in each round. How many rounds are needed for 8 digits?</li>
+    <li>Row $i$ lists the edges that leave node $i$. Which format is good for the question “who points to node $j$?”</li>
+    <li>In practice, the product runs far below the peak speed of the chip. Why?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The full table has $10^{16}$ entries, or 40 petabytes. COO: 12 bytes per edge, 12 GB. CSR: 8 bytes per edge and 4 per node, 8.4 GB.</p>
+    <p><b>b.</b> $10^9$. In a graph neural network, every node adds up the messages of its neighbours. This is the product of the sparse matrix with a table of features, so one such product for each feature.</p>
+    <p><b>c.</b> $\frac{8\ln10}{-\ln0.85} = 113.3$, so 114.</p>
+    <p><b>d.</b> CSC, because there the entries of column $j$ lie next to each other.</p>
+    <p><b>e.</b> The entries of $x$ are read in the order <code>x[columns[k]]</code>, which jumps wildly through the memory. The chip waits for data most of the time. It helps to number the nodes such that neighbours have close numbers.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. How many dimensions? <span>in practice</span></h4>
+  <p>You have a million embeddings with 1,536 entries each, and want to make them shorter with a random projection.</p>
+  <ol>
+    <li>How many dimensions does the lemma ask for, if the squares of all distances shall be right up to 10%, 20% or 30%? What do you think about it?</li>
+    <li>And for ten million embeddings?</li>
+    <li>You can live with it if a few pairs are wrong. Show that for one pair the relative error of the square of the distance has the standard deviation $\sqrt{2/k}$. What do you get with $k = 256$?</li>
+    <li>Principal component analysis finds the best subspace for these data. Why would one ever use a random one?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\frac{8\ln10^6}{\varepsilon^2 - \frac23\varepsilon^3}$ gives 11,842, 3,188 and 1,535. So for these vectors the lemma is of no use. One would make them longer, or gain nothing. It is a statement about all pairs and about any data, even the worst.</p>
+    <p><b>b.</b> 13,816, 3,720 and 1,791. Ten times as many points cost only a few dimensions more, because of the logarithm. No other method can do essentially better for all data.<a class="cite" href="#ref-12">[12]</a></p>
+    <p><b>c.</b> $\norm{Gx}^2 = \frac1k\sum Z_i^2$ for $\norm x = 1$, and $\Var(Z^2) = \E[Z^4] - 1 = 2$. So the variance is $\frac2k$. For $k = 256$ the standard deviation is 8.8%, and for the distance itself about half of this, 4.4%. So 95% of all distances are right up to 9%, with a sixth of the memory.</p>
+    <p><b>d.</b> It needs no look at the data. So it also works for data that come later, or that are spread over many machines. It treats all pairs alike, while principal components may ignore a small group of unusual points completely. But if the data are fixed and lie near a small subspace, principal components are better.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>A few lines each, and one real idea.</p>
+
+<div class="problem">
+  <h4>9. A clock that runs slow <span>in practice</span></h4>
+  <p>On 25 February 1991 a Patriot battery in Dhahran failed to intercept a Scud missile, and 28 soldiers died. The report names the cause: a rounding error.<a class="cite" href="#ref-13">[13]</a> The clock counted tenths of seconds as a whole number. To get seconds, the program multiplied the count by $\frac1{10}$. But this number was stored with a limited number of binary places, and the rest was cut off. What was stored was $\frac{209{,}715}{2^{21}}$.</p>
+  <ol>
+    <li>Show that this is $\frac1{10}$, cut off after 21 binary places, and that the error is $9.5 \cdot 10^{-8}$.</li>
+    <li>The battery had been running for 100 hours. By how much was the time wrong?</li>
+    <li>A Scud flies about 1,676 metres in a second. How far off was the place where the radar looked for it?</li>
+    <li>If all parts of the program had used the same wrong number, hardly anything would have happened. Why?</li>
+    <li>How should such a clock work?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\frac{2^{21}}{10} = 209{,}715.2$. So $\frac1{10}$ is $\frac{209{,}715}{2^{21}}$ and a rest of $\frac{0.2}{2^{21}} = 9.5 \cdot 10^{-8}$.</p>
+    <p><b>b.</b> 100 hours are 3,600,000 tenths. So $3{,}600{,}000 \cdot 9.5 \cdot 10^{-8} = 0.34$ seconds.</p>
+    <p><b>c.</b> $0.343 \cdot 1{,}676 = 575$ metres. That was too far.</p>
+    <p><b>d.</b> The radar needs the time between two moments that lie close together. If both times are wrong by the same factor, their difference is, too, and one second is wrong by a millionth. But a better conversion had been built into some parts of the program, and not into the others.<a class="cite" href="#ref-14">[14]</a> So a right time was compared with a wrong one, and the errors didn’t cancel.</p>
+    <p><b>e.</b> Subtract the whole numbers first, and convert the difference. Or count in units that a computer knows exactly, such as $\frac1{1024}$ of a second. The rule behind it: an error that is made again and again in the same direction grows like $n$, however small it is.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. Variance in one pass <span>in practice</span></h4>
+  <p>The variance of $x_1, \dots, x_n$ is $\frac S{n - 1}$ with $S = \sum(x_i - m)^2$ and the mean $m$. To save a second pass over the data, one often uses $S = \sum x_i^2 - \frac1n\big(\sum x_i\big)^2$.</p>
+  <ol>
+    <li>The numbers lie around $10^9$, with a standard deviation of 1. What goes wrong with $n = 10{,}000$ of them in double precision?</li>
+    <li>Let $m_k$ and $S_k$ belong to the first $k$ numbers. Show that $m_k = m_{k-1} + \frac1k(x_k - m_{k-1})$ and $S_k = S_{k-1} + (x_k - m_{k-1})(x_k - m_k)$. (Welford found this in 1962.<a class="cite" href="#ref-15">[15]</a>)</li>
+    <li>Two machines have the results $(n_a, m_a, S_a)$ and $(n_b, m_b, S_b)$ for their parts of the data. What is $S$ for all data together?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Both terms are about $10^{22}$. There the gap between neighbours is 2 million. But the difference should be about 10,000. Not one digit of it is right:</p>
+<pre class="code"><code>import numpy as np
+
+def variance(numbers):
+    mean = total = 0.0
+    for k, x in enumerate(numbers, 1):
+        old, mean = mean, mean + (x - mean) / k
+        total += (x - old) * (x - mean)
+    return total / (k - 1)
+
+xs, n = 1e9 + np.random.default_rng(0).normal(size=10_000), 10_000
+direct = (np.sum(xs**2) - np.sum(xs)**2 / n) / (n - 1)
+round(float(direct), 3), round(variance(xs), 3)   # (0.0, 0.996)</code></pre>
+    <p><b>b.</b> The first formula follows from $km_k = (k - 1)m_{k-1} + x_k$. Let $d = x_k - m_{k-1}$, so $m_k = m_{k-1} + \frac dk$. The first $k - 1$ numbers have the sum of squares $S_{k-1} + (k - 1)\frac{d^2}{k^2}$ around the new mean, since their own mean is $m_{k-1}$. The new number adds $\big(d - \frac dk\big)^2 = \frac{(k-1)^2}{k^2}d^2$. Together this is $S_{k-1} + \frac{k-1}kd^2$. And $(x_k - m_{k-1})(x_k - m_k) = d \cdot \frac{k-1}kd$.</p>
+    <p><b>c.</b> With $n = n_a + n_b$ and $m = \frac{n_am_a + n_bm_b}n$, each part contributes $S_a + n_a(m_a - m)^2$. Since $m_a - m = \frac{n_b}n(m_a - m_b)$, the sum is $S_a + S_b + \frac{n_an_b}n(m_a - m_b)^2$. Batch normalisation over several machines needs just this.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. The same sum, another result <span>in practice</span></h4>
+  <p>You ask a language model the same question twice. The temperature is 0, so there is no chance in it. But the answers are different.</p>
+  <ol>
+    <li>Find three single-precision numbers with $(a + b) + c \neq a + (b + c)$.</li>
+    <li>1,000 random numbers were added one after the other in 1,000 different orders, in single precision. There were 35 different results, all between $-48.02834$ and $-48.02818$. Why is the spread so small?</li>
+    <li>What does the order of additions depend on, inside of a server that answers many questions at once? Why can a tiny difference change a whole answer?</li>
+    <li>Assume that at each word, the two best candidates lie closer together than the rounding errors with a probability of $10^{-4}$. How likely is it that an answer with 1,000 words can change?</li>
+    <li>What can one do about it?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $a = 10^8$, $b = -10^8$, $c = 1$. The left side is 1. On the right, $-10^8 + 1$ is rounded to $-10^8$, since the gap there is 8. So the result is 0.</p>
+    <p><b>b.</b> By the theorem on summation, every order gives the exact sum of numbers that are changed by at most $999u$. And as a rule the errors have different signs, and are far smaller than the bound.</p>
+    <p><b>c.</b> On how many questions are processed together, and on how the work is cut into pieces. This changes with the load of the server.<a class="cite" href="#ref-16">[16]</a> At temperature 0, the largest score decides. If two are nearly equal, the last digit may exchange them. Then the model writes another word, and everything after it depends on this word.</p>
+    <p><b>d.</b> $1 - (1 - 10^{-4})^{1000} = 9.5\%$.</p>
+    <p><b>e.</b> Make the order of the additions the same for all batch sizes. This costs some speed. More digits make changes rarer, but not impossible. And in tests one shouldn’t ask if two floating-point results are equal, but if they are close.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Fit without squaring <span>in practice</span></h4>
+  <p>You fit $y = c_0 + c_1t + c_2t^2$ to values for the years $t = 2000, \dots, 2025$.</p>
+  <ol>
+    <li>The matrix with the columns $1, t, t^2$ has $\kappa = 3 \cdot 10^{11}$. Where does this come from? With $s = \frac{t - 2012.5}{7.5}$ and the columns $1, s, s^2$, it is 2.8. Why?</li>
+    <li>Here are the largest errors of the fitted curve for data that lie exactly on a parabola. Explain the numbers.</li>
+  </ol>
+  <div class="table words"><table>
+    <thead><tr><th>Columns</th><th>Method</th><th>Single</th><th>Double</th></tr></thead>
+    <tbody>
+      <tr><td>$1, t, t^2$</td><td>normal equations</td><td>5</td><td>$4 \cdot 10^{-6}$</td></tr>
+      <tr><td>$1, t, t^2$</td><td>orthogonal steps</td><td>$8 \cdot 10^{-3}$</td><td>$1 \cdot 10^{-7}$</td></tr>
+      <tr><td>$1, s, s^2$</td><td>normal equations</td><td>$2 \cdot 10^{-6}$</td><td>$5 \cdot 10^{-15}$</td></tr>
+    </tbody>
+  </table></div>
+  <ol start="3">
+    <li>Show that both sets of columns give the same curve, if there is no rounding. Is this still true with a penalty $\lambda^2\norm c^2$?</li>
+    <li>In machine learning one standardises features before gradient descent. What has this to do with it?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For $t$ between 2000 and 2025 the three columns are nearly parallel, because $t$ is nearly a constant. And they have very different lengths, 5, 10,000 and 20 million. In $s$ the columns have similar lengths and large angles between them.</p>
+    <p><b>b.</b> The normal equations see $\kappa^2 = 10^{23}$. This is hopeless in both formats, and the coefficients are completely wrong. The curve is much better than its coefficients, because the errors go into those directions that hardly change it. In single precision this doesn’t help either. Orthogonal steps only see $\kappa$. After centring, the simplest method is as good as it can be. The best improvement wasn’t a better algorithm, but a better question.</p>
+    <p><b>c.</b> $1, s, s^2$ are combinations of $1, t, t^2$, and the other way round. So both span the same space, and the nearest point in it is the same. With a penalty it isn’t: $\norm c$ measures different things in the two cases. So one should scale before one penalises.</p>
+    <p><b>d.</b> Gradient descent needs about $\kappa(A\T A) = \kappa(A)^2$ steps for the same loss. Standardising makes the valley rounder. It is a preconditioner.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. How small is $h$? <span>in practice</span></h4>
+  <p>You check the gradient of a loss with central differences. The loss is about 1, its third derivative along the chosen line is about 1, too, and it is computed with an error of $\eta = 5 \cdot 10^{-7}$ in single precision.</p>
+  <ol>
+    <li>Which $h$ is best? How many digits can you hope for?</li>
+    <li>And in double precision, with $\eta = 5 \cdot 10^{-16}$?</li>
+    <li>Let $D_h$ be the central difference. Show that $\frac{4D_{h/2} - D_h}3$ has an error of the order $h^4$.</li>
+    <li>The network has a million ReLU units. Your gradient is right, but the check fails. What could be the reason, and what helps?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $h = \sqrt[3]{3\eta} = 0.011$. The error is at most $\frac{h^2}6 + \frac\eta h = 6.6 \cdot 10^{-5}$, so about 4 digits. A check that asks for 6 digits must fail.</p>
+    <p><b>b.</b> $h \approx 10^{-5}$, with an error of $7 \cdot 10^{-11}$. So check gradients in double precision.</p>
+    <p><b>c.</b> By Taylor’s formula $D_h = f' + \frac{h^2}6f''' + c\,h^4 + \dots$, because all even derivatives cancel. In $4D_{h/2} - D_h$ the terms with $h^2$ cancel, and $3f'$ is left. This is Richardson’s trick once more.</p>
+    <p><b>d.</b> ReLU has a kink. If the input of a unit changes its sign between $w - h$ and $w + h$, the difference quotient mixes the two slopes, and it is wrong for this unit. The number of such units is proportional to $h$. With $h = 0.01$ there may be thousands, with $h = 10^{-6}$ in double precision hardly any. Or compare the two sides: if the forward and the backward quotient disagree much, there was a kink.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. A preconditioner from the diagonal <span>in practice</span></h4>
+  <p>In many problems the unknowns have very different units. Let $A$ be symmetric and positive definite, $D$ its diagonal, and $B = D^{-1/2}AD^{-1/2}$.</p>
+  <ol>
+    <li>Let $M = LL\T$. Show that $L^{-1}A(L^{-1})\T$ has the same eigenvalues as $M^{-1}A$.</li>
+    <li>Change the units of the unknowns: replace $A$ by $SAS$ with a positive diagonal matrix $S$. Show that $B$ stays the same. What does this mean for conjugate gradients with the preconditioner $D$?</li>
+    <li>Write a program for this method. Compare it with the method without a preconditioner.</li>
+    <li>Adam divides each entry of the gradient by the root of an average of its squares. In which way is this the same idea? Where does the comparison end?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $L\T\big(M^{-1}A\big)(L\T)^{-1} = L\T(L\T)^{-1}L^{-1}A(L\T)^{-1} = L^{-1}A(L^{-1})\T$. Similar matrices have the same eigenvalues.</p>
+    <p><b>b.</b> The diagonal of $SAS$ is $S^2D$. So the new $B$ is $S^{-1}D^{-1/2}\,SAS\,D^{-1/2}S^{-1} = B$. The number of steps depends on the eigenvalues of $B$, and these don’t depend on the units any more.</p>
+    <p><b>c.</b> Only one line is new, the one with <code>z</code>:</p>
+<pre class="code"><code>import numpy as np
+
+def steps(A, b, scale):
+    x, r = np.zeros(len(b)), b.copy()
+    z = r / scale
+    p, rz, count = z, r @ z, 0
+    while np.linalg.norm(r) > 1e-6 * np.linalg.norm(b):
+        Ap = A @ p
+        x, r = x + rz / (p @ Ap) * p, r - rz / (p @ Ap) * Ap
+        z = r / scale                      # solve with the preconditioner
+        rz, old = r @ z, rz
+        p, count = z + rz / old * p, count + 1
+    return count
+
+rng = np.random.default_rng(0)
+Z, units = rng.normal(size=(300, 300)), 10.0 ** rng.uniform(-2, 2, 300)
+A = units[:, None] * (np.eye(300) + Z @ Z.T / 1000) * units
+b = A @ rng.normal(size=300)
+steps(A, b, 1.0), steps(A, b, np.diag(A))   # (1013, 8)</code></pre>
+    <p>The condition number of $A$ is $10^8$, and that of $B$ about 2. By the theory, 300 steps should always be enough. With rounding errors they aren’t.</p>
+    <p><b>d.</b> Both divide each coordinate by its own scale, so the units of the parameters don’t matter. But Adam doesn’t know the diagonal of the Hessian. It uses the size of the gradients, and takes a root. And neither of the two sees a valley that lies diagonally to the axes.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. The trapezoidal rule on a ring</h4>
+  <p>Let $f(t) = \sum_mc_me^{2\pi imt}$ with $\sum|c_m| < \infty$. This function has the period 1. The trapezoidal rule with $n$ points is simply the mean $T_n = \frac1n\sum_{j<n}f\big(\frac jn\big)$.</p>
+  <ol>
+    <li>Show that $T_n - \int_0^1f = \sum_{k \neq 0}c_{kn}$.</li>
+    <li>For which functions is the rule exact?</li>
+    <li>Take $f(t) = e^{\cos2\pi t}$. Show that $c_m = \sum_j\frac{(1/2)^{m+2j}}{j!\,(m + j)!}$ for $m \ge 0$. How large are the errors for $n = 4$, 8 and 12?</li>
+    <li>Explain why $\sum_{k \in \Z}e^{-k^2/2}$ agrees with $\sqrt{2\pi}$ in 8 digits.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The mean of $e^{2\pi imj/n}$ over $j = 0, \dots, n - 1$ is 1 if $n$ divides $m$, and 0 otherwise. So $T_n = \sum_kc_{kn}$, and $c_0$ is the integral. (This is the aliasing from <a href="../fourier-and-differential-equations/">Fourier analysis</a>.)</p>
+    <p><b>b.</b> For all sums of waves with frequencies below $n$. With $n$ points one integrates a trigonometric polynomial of degree $n - 1$ exactly. No other rule with $n$ points can do better.</p>
+    <p><b>c.</b> With $z = e^{2\pi it}$ this is $e^{z/2}e^{1/(2z)}$. Multiply the two exponential series, and collect what belongs to $z^m$. The error is about $2c_n \approx \frac2{2^nn!}$: $5 \cdot 10^{-3}$, $2 \cdot 10^{-7}$ and $1 \cdot 10^{-12}$. With each point the number of correct digits grows faster. For a function that isn’t periodic, one would need some hundred thousand points for the last one.</p>
+    <p><b>d.</b> This is the trapezoidal rule with $h = 1$ for the integral of $e^{-x^2/2}$. By Poisson’s formula the sum is $\sum_k\hat f(k)$, where $\hat f(\xi) = \sqrt{2\pi}\,e^{-2\pi^2\xi^2}$. The term for $k = 0$ is the integral. The next two add $2e^{-2\pi^2} = 5 \cdot 10^{-9}$ of it.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. Eight bits, four bits <span>in practice</span></h4>
+  <p>The weights of a network shall be stored with $b$ bits. One chooses a largest value $c$, and stores each weight as one of the whole numbers $-K, \dots, K$, times $\frac cK$, with $K = 2^{b-1} - 1$. What is larger than $c$ becomes $c$. Take weights from $N(0, 1)$.</p>
+  <ol>
+    <li>Explain why the mean squared error is about $\frac{c^2}{12K^2} + 2\int_c^\infty(x - c)^2\varphi(x)\,dx$, with the density $\varphi$. Compute the integral.</li>
+    <li>With a million weights, the largest is about 5.3. Compare $c = 5.3$ with the best $c$, for $b = 8$ and $b = 4$. (Use a computer.)</li>
+    <li>One single weight is 10, and one doesn’t want to clip it. What happens to all others with 4 bits?</li>
+    <li>What helps?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The gap is $\Delta = \frac cK$. The error of rounding is spread evenly over an interval of the length $\Delta$, and its mean square is $\frac{\Delta^2}{12}$. The second term is what clipping costs, on both sides. With $\int_c^\infty x\varphi = \varphi(c)$ and $\int_c^\infty x^2\varphi = c\varphi(c) + 1 - \Phi(c)$ it is $2\big((1 + c^2)(1 - \Phi(c)) - c\varphi(c)\big)$.</p>
+    <p><b>b.</b> With 8 bits the best $c$ is 3.9, and the error is $9 \cdot 10^{-5}$ of the mean square of the weights. For $c = 5.3$ it is $1.5 \cdot 10^{-4}$, not much worse. With 4 bits the best is $c = 2.5$, with an error of 1.3%. For $c = 5.3$ it is nearly 5%, almost four times as much. The fewer bits, the more it pays to cut off the ends.</p>
+    <p><b>c.</b> Then the gap is $\frac{10}7 = 1.43$. Everything below 0.71 becomes 0, which is half of all weights. The error is 17%.</p>
+    <p><b>d.</b> Give each group of, say, 64 weights a scale of its own. Then an outlier only spoils its own group, and the largest of 64 weights is mostly about 2.5 anyway. This costs a quarter of a bit per weight, if a scale has 16 bits. In the inputs of the layers of large language models, there are a few columns with huge values. One can compute these in 16 bits, and all others in 8.<a class="cite" href="#ref-17">[17]</a></p>
+  </details>
+</div>
+
+<h3>Tough</h3>
+<p>Take your time with these. Several are small versions of results from research papers.</p>
+
+<div class="problem">
+  <h4>17. The worst matrix</h4>
+  <p>Let $W$ be the $n \times n$ matrix with 1 on the diagonal, $-1$ below it, 1 in the last column, and 0 everywhere else.</p>
+  <ol>
+    <li>Show that elimination with partial pivoting exchanges no rows, and that the last pivot is $2^{n-1}$.</li>
+    <li>For $n = 60$, $\kappa(W)$ is only 27. Solve $Wx = b$ in double precision with elimination and with QR, for a known $x$. What do you get, and why?</li>
+    <li>Add random numbers of the size $10^{-8}$ to all entries, and use elimination again. Why is everything fine now?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> All entries of the first column have the size 1, so the first row may stay. The multipliers are $-1$, so the first row is added to every other row. Between the first and the last column it has only zeros. So only the last column changes, from 1 to 2. What is left is the same problem with $n - 1$ rows, and with 2 in the last column. After $n - 1$ steps it is $2^{n-1}$.</p>
+    <p><b>b.</b></p>
+<pre class="code"><code>import numpy as np
+
+n = 60
+W = np.eye(n) - np.tril(np.ones((n, n)), -1)
+W[:, -1] = 1
+x = np.random.default_rng(0).normal(size=n)
+Q, R = np.linalg.qr(W)
+shaken = W + 1e-8 * np.random.default_rng(1).normal(size=(n, n))
+error = lambda y: f'{np.linalg.norm(y - x) / np.linalg.norm(x):.0e}'
+b, solve = W @ x, np.linalg.solve
+answers = solve(W, b), solve(R, Q.T @ b), solve(shaken, b)
+[error(y) for y in answers]   # ['3e+00', '2e-15', '5e-08']</code></pre>
+    <p>Elimination is wrong by more than the solution itself. The entries grow to $2^{59}$, and double precision has only 53 digits. So the original numbers disappear, as in the example with $10^{-20}$. QR consists of orthogonal steps and can’t have this problem.</p>
+    <p><b>c.</b> The third error is that of the changed matrix, and not of elimination. In the first column the largest entry is now a random one, so most likely one of the rows with $-1$ becomes the pivot row. Then the multipliers of the other rows with $-1$ are about $+1$, and in the last column $1 - 1$ remains and not $1 + 1$. The doubling needs that all signs work together. In experiments the growth factor of the shaken matrix was 2, in place of $2^{59}$. This is why nobody meets such matrices by chance.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. Updates that get lost <span>in practice</span></h4>
+  <p>You want to train with bfloat16 only, to save memory. A weight is 1, and each step shall add $d = 10^{-3}$.</p>
+  <ol>
+    <li>How large must an update be at least to change this weight at all, upwards and downwards? What is the weight after 1,000 steps?</li>
+    <li><b>Stochastic rounding</b>: if $x$ lies between the neighbours $a$ and $b$, take $b$ with the probability $\frac{x - a}{b - a}$, and $a$ otherwise. Show that the mean is $x$. What do you get after 1,000 steps, and with which spread?<a class="cite" href="#ref-18">[18]</a></li>
+    <li>Another idea: store a second bfloat16 number $c$ for each weight, with what was lost so far. Write down one step. What does the weight do now?</li>
+    <li>Compare the memory of the two ideas with the usual solution, a copy of the weights in single precision.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $p = 8$. Above 1 the gap is $2^{-7}$, and below 1 it is $2^{-8}$. An update must be larger than half of it, so larger than 0.0039 upwards and 0.002 downwards. $d$ is smaller. So after 1,000 steps the weight is still 1, and it should be 2.</p>
+    <p><b>b.</b> $b \cdot \frac{x-a}{b-a} + a \cdot \frac{b-x}{b-a} = x$. So the mean grows by $d$ in each step, and it is 2 at the end. With the gap $g = 2^{-7}$ and $q = \frac dg = 0.128$, one step has the variance $g^2q(1 - q)$. For 1,000 steps the standard deviation is $g\sqrt{1000\,q(1 - q)} = 0.08$. In an experiment with 400 runs, the mean was 2.00, and the spread 0.08. The errors are still there, but they don’t all go in the same direction any more.</p>
+    <p><b>c.</b> $y = d + c$, then $w' = \operatorname{fl}(w + y)$, and $c' = y - (w' - w)$. This is Kahan’s sum. The lost parts collect in $c$, until they are large enough for one gap. So $w + c$ follows the exact value closely.</p>
+    <p><b>d.</b> Stochastic rounding needs nothing more, only random numbers. Two bfloat16 numbers need 32 bits, like single precision. But all calculations can run on hardware for 16 bits.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. Orthogonal without an SVD <span>in practice</span></h4>
+  <p>The optimiser Muon replaces a gradient matrix $G = U\Sigma V\T$ by $UV\T$, in every step and for every layer.<a class="cite" href="#ref-19">[19]</a> It never computes a singular value.</p>
+  <ol>
+    <li>Why $UV\T$? Show that among all matrices $D$ with $\norm D \le 1$, it has the largest inner product with $G$. So it is the steepest direction, if one measures steps by their largest stretch.</li>
+    <li>Let $X_0 = \frac G{\norm G_F}$ and $X \leftarrow \frac32X - \frac12XX\T X$. Show that $U$ and $V$ stay the same, and that each singular value follows $s \leftarrow \frac12(3s - s^3)$.</li>
+    <li>Show that $1 - s$ becomes $\frac12(1 - s)^2(2 + s)$. So all $s$ in $(0, 1]$ tend to 1, and near the end the number of correct digits doubles. How long does it take from $s = 0.01$?</li>
+    <li>Muon uses $3.4445s - 4.7750s^3 + 2.0315s^5$ in place of this, and only 5 steps. What is gained, and what is lost?</li>
+    <li>Why is this faster than an SVD?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\langle G, D\rangle = \sum\sigma_i\,u_i\T Dv_i \le \sum\sigma_i$, because $|u_i\T Dv_i| \le \norm D \le 1$. For $D = UV\T$ there is equality.</p>
+    <p><b>b.</b> With $X = USV\T$ we have $XX\T X = US^3V\T$. The new $X$ is $U\big(\frac32S - \frac12S^3\big)V\T$. And $\sigma_1 \le \norm G_F$, so all singular values begin in $[0, 1]$.</p>
+    <p><b>c.</b> $1 - \frac12(3s - s^3) = \frac12(2 - 3s + s^3) = \frac12(1 - s)^2(2 + s)$. For $s$ in $(0, 1)$ this is positive, and smaller than $1 - s$, since $(1 - s)(2 + s) < 2$. So $s$ grows and stays below 1, and the limit must be a fixed point, 1. As long as $s$ is small, it only grows by the factor $\frac32$. From 0.01 it takes 10 steps to 0.53, and 14 to 0.9996.</p>
+    <p><b>d.</b> Small singular values grow by 3.4445 in each step, so by 485 in five steps, and not by 7.6. But 1 isn’t a fixed point any more:</p>
+<pre class="code"><code>import numpy as np
+
+s = np.linspace(0.01, 1, 100_000)
+for _ in range(5):
+    s = 3.4445 * s - 4.7750 * s**3 + 2.0315 * s**5
+round(float(s.min()), 2), round(float(s.max()), 2)   # (0.68, 1.13)</code></pre>
+    <p>The singular values end anywhere in this range. For an update this is good enough. What counts is that no direction is a hundred times stronger than another one.</p>
+    <p><b>e.</b> Each step consists of two or three matrix products, and nothing runs faster on a graphics chip. An SVD is a long chain of small steps that depend on each other.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Sketch and solve <span>in practice</span></h4>
+  <p>A least-squares problem $\min\norm{Ax - b}$ has $m$ rows and $n$ unknowns, with $m$ much larger than $n$. Multiply it by a random $k \times m$ matrix $S$, and solve $\min\norm{SAx - Sb}$.</p>
+  <ol>
+    <li>Assume that $(1 - \varepsilon)\norm y^2 \le \norm{Sy}^2 \le (1 + \varepsilon)\norm y^2$ for all $y$ in the span of $b$ and the columns of $A$. Let $x^*$ be the true solution and $\tilde x$ that of the small problem. Show that $\norm{A\tilde x - b}^2 \le \frac{1 + \varepsilon}{1 - \varepsilon}\norm{Ax^* - b}^2$.</li>
+    <li>Let $V$ be a space of the dimension $d$. Show that a Gaussian $S$ with $k$ of the order $\frac d{\varepsilon^2}$ rows has the property of a. for all of $V$. Use that the unit sphere of $V$ has a set $N$ of at most $9^d$ points such that every point of the sphere is at most $\frac14$ away from one of them.</li>
+    <li>A dense $S$ costs $kmn$ operations, more than the whole problem. What could one use instead?</li>
+    <li>An error of 5% isn’t good enough for you. Compute $SA = QR$, and use $R$ as a preconditioner. Show that $\kappa(AR^{-1}) \le \sqrt{\frac{1 + \varepsilon}{1 - \varepsilon}}$. What follows?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $(1 - \varepsilon)\norm{A\tilde x - b}^2 \le \norm{S(A\tilde x - b)}^2 \le \norm{S(Ax^* - b)}^2 \le (1 + \varepsilon)\norm{Ax^* - b}^2$. The step in the middle holds because $\tilde x$ is best for the small problem.</p>
+    <p><b>b.</b> Let $Q$ be an orthonormal basis of $V$, and $B = Q\T S\T SQ - I$. We want $\norm B \le \varepsilon$. Let $x$ be a unit vector with $|x\T Bx| = \norm B$, and $y$ a point of $N$ with $\norm{x - y} \le \frac14$. Then $|x\T Bx - y\T By| = |x\T B(x - y) + (x - y)\T By| \le \frac12\norm B$. So $|y\T By| \ge \frac12\norm B$, and it is enough to control the points of $N$ up to $\frac\varepsilon2$. By the theorem on random projections, the probability that one of them fails is at most $9^d \cdot 2e^{-k(\varepsilon^2/16 - \varepsilon^3/48)}$. This is small as soon as $k$ is a certain multiple of $\frac d{\varepsilon^2}$. (Why $9^d$? Take as many points as possible with distances above $\frac14$. The balls round them with the radius $\frac18$ don’t meet, and they all lie in a ball with the radius $\frac98$.)</p>
+    <p><b>c.</b> A sparse one. Add each row of $A$, with a random sign, to one randomly chosen row of the sketch. This needs one pass over the data, and one operation for each entry. One can show that it works, too, with more rows.<a class="cite" href="#ref-20">[20]</a> In an experiment with $m = 20{,}000$ and $n = 50$, 500 rows gave a residual that was 4 to 7% too large.</p>
+    <p><b>d.</b> For every $y$, $\norm{SAR^{-1}y} = \norm{Qy} = \norm y$. So $\norm{AR^{-1}y}^2$ lies between $\frac{\norm y^2}{1 + \varepsilon}$ and $\frac{\norm y^2}{1 - \varepsilon}$, and the singular values of $AR^{-1}$ lie between the roots of these factors. So conjugate gradients for the normal equations with this preconditioner need only a few steps, whatever $\kappa(A)$ was. In the experiment, $\kappa$ fell from 7,000 to 1.9. This is the same pattern again: a rough tool, and exact work.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. The trace of something huge <span>in practice</span></h4>
+  <p>Let $A$ be a symmetric matrix with $n$ rows that can only be multiplied by vectors, for example the Hessian of a network. Let $z$ have independent entries $\pm1$.</p>
+  <ol>
+    <li>Show that $\E[z\T Az] = \tr A$, and $\Var(z\T Az) = 2\sum_{i \neq j}A_{ij}^2$.</li>
+    <li>Let $A$ be positive semidefinite, and take the mean of $m$ such numbers. Show that the relative standard deviation is at most $\sqrt{\frac2m} \cdot \frac{\norm A_F}{\tr A}$. How large is this if all $n$ eigenvalues are about equal?</li>
+    <li>Now start Lanczos at $q_1 = \frac z{\norm z}$. After $k$ steps let $\theta_j$ be the eigenvalues of $H_k$, and $\tau_j$ the first entries of its eigenvectors. Show that $q_1\T p(A)q_1 = \sum_j\tau_j^2p(\theta_j)$ for every polynomial $p$ of a degree of at most $2k - 1$.</li>
+    <li>How does one get a picture of all eigenvalues of the Hessian from this? What does it cost?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $z\T Az = \sum_{i,j}A_{ij}z_iz_j$. For $i \neq j$ the mean of $z_iz_j$ is 0, and $z_i^2 = 1$. So the mean is the trace. The rest is $2\sum_{i < j}A_{ij}z_iz_j$. The products $z_iz_j$ of different pairs are uncorrelated and have the variance 1. So the variance is $4\sum_{i < j}A_{ij}^2$.</p>
+    <p><b>b.</b> The variance is at most $\frac2m\norm A_F^2$. If all eigenvalues are equal, $\frac{\norm A_F}{\tr A} = \frac1{\sqrt n}$. For 25 million weights, a single probe is right up to 0.03%. The larger the matrix, the easier it gets. If a few eigenvalues dominate, one first takes them out with a sketch, and this makes the method much better.<a class="cite" href="#ref-21">[21]</a></p>
+    <p><b>c.</b> We have $AQ_k = Q_kH_k + h_{k+1,k}\,q_{k+1}e_k\T$. Since $H_k$ is tridiagonal, the last entry of $H_k^je_1$ is 0 for $j < k - 1$. So by induction $A^jq_1 = Q_kH_k^je_1$ for $j \le k - 1$. For $i, j \le k - 1$ this gives $q_1\T A^{i+j}q_1 = e_1\T H_k^{i+j}e_1$. And with one more factor $A$ in the middle, $q_1\T A^{2k-1}q_1 = e_1\T H_k^{k-1}\,Q_k\T AQ_k\,H_k^{k-1}e_1 = e_1\T H_k^{2k-1}e_1$. Now write $H_k$ in its eigenvectors. (This is Gauss’s rule for integrals, in disguise. $k$ places integrate polynomials up to the degree $2k - 1$ exactly.)</p>
+    <p><b>d.</b> For any function $f$, $\E[z\T f(A)z] = \tr f(A) = \sum f(\lambda_i)$. So on average the weights $\norm z^2\tau_j^2$ at the places $\theta_j$ describe where the eigenvalues lie. Take some random $z$, and draw all $\theta_j$ as small bumps with these weights. With 10 vectors and 80 steps, this takes 800 products with the Hessian, so about as much as 1,600 gradients. In this way one has looked at the spectra of large networks.<a class="cite" href="#ref-8">[8]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Compress the gradients <span>in practice</span></h4>
+  <p>Many machines train a network together. In every step they have to compute the mean $G$ of their gradients $G_1, \dots, G_W$, each of them an $n \times m$ matrix. The connection between the machines is slow. So they only want to send something of the rank $r$.<a class="cite" href="#ref-22">[22]</a></p>
+  <ol>
+    <li>How much is saved for $n = m = 4{,}096$ and $r = 4$?</li>
+    <li>All machines know the same $m \times r$ matrix $Q$. How can they compute $GQ$, an orthonormal basis $P$ of its range, and $G\T P$, without anybody ever having seen $G$? Which method from this chapter is this?</li>
+    <li>For the next step they don’t take a new random $Q$, but the last $G\T P$. Why is this a good idea?</li>
+    <li>What has been cut off isn’t thrown away. Each step compresses $g_t + e_t$ to $u_t$, and keeps the rest $e_{t+1} = g_t + e_t - u_t$ for the next time. Show that after $T$ steps the sum of all $u_t$ differs from the sum of all $g_t$ only by $e_T$. Where have you seen this before?</li>
+    <li>Assume that the compression leaves at most $\norm{x - C(x)} \le q\norm x$, with $q < 1$. Show that $e_t$ stays bounded.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> 16.8 million numbers against $r(n + m) = 32{,}768$. That is 512 times less.</p>
+    <p><b>b.</b> $GQ$ is the mean of the $G_wQ$, because this is linear. So each machine computes its $G_wQ$, and they exchange these small matrices. Each of them makes the mean orthonormal, with the same result $P$. Then the same with $G_w\T P$. The result $PP\T G$ is the projection of $G$ from the randomised SVD.</p>
+    <p><b>c.</b> The gradient changes slowly from step to step. So this is power iteration, spread over time. $Q$ turns more and more towards the strongest directions.</p>
+    <p><b>d.</b> $u_t = g_t + e_t - e_{t+1}$. Add this up for $t = 0, \dots, T - 1$ with $e_0 = 0$. Everything in the middle cancels, and $\sum u_t = \sum g_t - e_T$. This is Kahan’s idea again. Carry along what was lost, and the total stays right.</p>
+    <p><b>e.</b> $\norm{e_{t+1}} \le q(\norm{g_t} + \norm{e_t})$. If all $\norm{g_t} \le M$, then by induction $\norm{e_t} \le \frac q{1 - q}M$, because $q\big(M + \frac q{1-q}M\big) = \frac q{1 - q}M$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. Smooth on a coarser grid <span>in practice</span></h4>
+  <p>Take the chain $2x_i - x_{i-1} - x_{i+1} = b_i$ with $n$ unknowns, and $x_0 = x_{n+1} = 0$. Jacobi’s method with the damping $\omega$ is $x \leftarrow x + \frac\omega2(b - Ax)$.</p>
+  <ol>
+    <li>Show that the waves $\sin(i\theta_k)$ with $\theta_k = \frac{\pi k}{n + 1}$ are the eigenvectors, and that each round multiplies the wave $k$ in the error by $1 - \omega(1 - \cos\theta_k)$.</li>
+    <li>Let $\omega = \frac23$. Show that all waves with $\theta_k \ge \frac\pi2$ shrink at least by the factor 3 in each round, for every $n$. What about the longest one?</li>
+    <li>So after two rounds the error is smooth. Then every second point is enough to describe it. Turn this into a method. What does it cost?</li>
+    <li>Write a program. How much does one round of the whole method gain, for $n = 63$ and for $n = 4{,}095$?</li>
+    <li>Which networks have the same shape?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $2\sin i\theta - \sin(i - 1)\theta - \sin(i + 1)\theta = (2 - 2\cos\theta)\sin i\theta$, and the waves are 0 at $i = 0$ and $i = n + 1$. The error satisfies $e \leftarrow e - \frac\omega2Ae$.</p>
+    <p><b>b.</b> There $1 - \cos\theta$ lies between 1 and 2, so the factor lies between $\frac13$ and $-\frac13$. For the longest wave it is $1 - \frac23(1 - \cos\theta_1) \approx 1 - \frac{\theta_1^2}3$, nearly 1.</p>
+    <p><b>c.</b> Smooth twice. Compute the residual $r$. Solve $Ae = r$ for the error on every second point, with the same method, and so on, down to a single unknown. Fill in the points between by straight lines, and add $e$ to $x$. Smooth twice again. On the coarse grid a wave has twice the angle, so each wave is rough on one of the grids, and there it is removed. The work is $n + \frac n2 + \frac n4 + \dots < 2n$, times a constant.</p>
+    <p><b>d.</b></p>
+<pre class="code"><code>import numpy as np
+
+def residual(x, b):
+    r = b - 2 * x
+    r[1:] += x[:-1]
+    r[:-1] += x[1:]
+    return r
+
+def cycle(x, b):
+    if len(b) == 1:
+        return b / 2
+    for _ in range(2):
+        x = x + residual(x, b) / 3
+    r = residual(x, b)
+    e = cycle(np.zeros(len(b) // 2), r[:-2:2] + 2 * r[1:-1:2] + r[2::2])
+    e = np.concatenate([[0], e, [0]])
+    x[1::2] += e[1:-1]
+    x[::2] += (e[:-1] + e[1:]) / 2
+    for _ in range(2):
+        x = x + residual(x, b) / 3
+    return x
+
+def gain(n):
+    x = np.random.default_rng(0).normal(size=n)     # the solution is 0
+    for _ in range(8):
+        last, x = np.linalg.norm(x), cycle(x, np.zeros(n))
+    return round(float(np.linalg.norm(x) / last), 2)
+
+gain(63), gain(4095)   # (0.09, 0.09)</code></pre>
+    <p>More than one digit per round, for any $n$. For $n = 4{,}095$, Jacobi’s method needs 7.8 million rounds for one digit, and conjugate gradients up to 3,000 steps. This is called <b>multigrid</b>. (For a chain, elimination is just as fast, because the matrix has so few entries. But on grids in two and three dimensions it isn’t, and there multigrid still needs only a fixed amount of work for each unknown.)</p>
+    <p><b>e.</b> U-Nets. They go down to a coarse picture and up again, and at each level they add what was there before. The networks behind many image generators look like this.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. Why the corner? <span>in practice</span></h4>
+  <ol>
+    <li>Minimise $\frac12(x - a)^2 + \lambda|x|$ and $\frac12(x - a)^2 + \frac\lambda2x^2$ for a number $a$ and $\lambda > 0$. For which $a$ is the minimum at 0?</li>
+    <li>Now minimise $F(x) = \frac12\norm{Ax - b}^2 + \lambda\norm x_1$. Let $L = \norm A^2$, and let $S_t$ be the function from a. that belongs to $|x|$ with $\lambda = t$, for each entry. Show that $x \leftarrow S_{\lambda/L}\big(x - \frac1LA\T(Ax - b)\big)$ never increases $F$.</li>
+    <li>Let $A$ have $m$ rows. Show that among the solutions of $\min\norm z_1$ subject to $Az = b$, there is one with at most $m$ entries that aren’t 0.</li>
+    <li>A sparse autoencoder writes an activation $a$ of a language model as a sum of few features, $a \approx Df$, by minimising $\norm{a - Df}^2$ plus a multiple of $\norm f_1$.<a class="cite" href="#ref-23">[23]</a> What does a. say about the strengths that it finds?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For $x > 0$ the derivative of the first one is $x - a + \lambda$. So the minimum is at $a - \lambda$ if $a > \lambda$, at $a + \lambda$ if $a < -\lambda$, and otherwise at 0. This is called soft thresholding. For the second one it is at $\frac a{1 + \lambda}$, which is 0 only for $a = 0$. The kink of $|x|$ at 0 holds the solution there, a parabola doesn’t.</p>
+    <p><b>b.</b> Let $y$ be the old point, and $g = A\T(Ay - b)$. For every $x$, $\frac12\norm{Ax - b}^2 = \frac12\norm{Ay - b}^2 + g\T(x - y) + \frac12\norm{A(x - y)}^2$. The last term is at most $\frac L2\norm{x - y}^2$. So $F(x) \le M(x)$, where $M$ has $\frac L2\norm{x - y}^2$ in this place, and $M(y) = F(y)$. Completing the square, $M(x) = \frac L2\norm{x - (y - \frac1Lg)}^2 + \lambda\norm x_1 + \text{const}$. By a., its minimum is the new point, entry by entry. There $F \le M \le M(y) = F(y)$.</p>
+    <p><b>c.</b> Take a solution $z$ with as few non-zero entries as possible. Assume that the columns of $A$ that belong to these entries are dependent. Then there is an $h \neq 0$ with $Ah = 0$ that lives on the same places. As long as no entry of $z + th$ changes its sign, $\norm{z + th}_1$ is a linear function of $t$. At $t = 0$ it has a minimum, so it is constant. Move on until an entry becomes 0. This is another solution with fewer entries, a contradiction. So the columns are independent, and there can’t be more than $m$ of them.</p>
+    <p><b>d.</b> The features that aren’t needed become exactly 0, as one wants. But the others are pulled towards 0, too. In the simplest case the columns of $D$ are orthonormal. Then each feature is a problem like the one in a., and all strengths come out too small by the same amount. A way out is to decide in two separate steps if a feature is there, and how strong it is.<a class="cite" href="#ref-24">[24]</a></p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<p>To read on: Trefethen and Bau explain numerical linear algebra in forty short lectures, each of them a pleasure.<a class="cite" href="#ref-25">[25]</a> Higham’s book has the exact bound for nearly every algorithm that exists.<a class="cite" href="#ref-26">[26]</a> Goldberg’s article tells what everybody who uses floating-point numbers should know.<a class="cite" href="#ref-27">[27]</a> And Martinsson and Tropp have written the story of the randomised methods, with all proofs.<a class="cite" href="#ref-28">[28]</a></p>
+<ol class="references">
+  <li id="ref-1">P. Micikevicius, D. Stosic, N. Burgess, et al. FP8 Formats for Deep Learning. 2022. <a href="https://arxiv.org/abs/2209.05433">arXiv:2209.05433</a></li>
+  <li id="ref-2">P. Micikevicius, S. Narang, J. Alben, et al. Mixed Precision Training. ICLR 2018. <a href="https://arxiv.org/abs/1710.03740">arXiv:1710.03740</a></li>
+  <li id="ref-3">D. Kalamkar, D. Mudigere, N. Mellempudi, et al. A Study of BFLOAT16 for Deep Learning Training. 2019. <a href="https://arxiv.org/abs/1905.12322">arXiv:1905.12322</a></li>
+  <li id="ref-4">W. Kahan. Further Remarks on Reducing Truncation Errors. Communications of the ACM 8(1), 1965. The case distinction is from A. Neumaier, 1974.</li>
+  <li id="ref-5">H. Huang and K. Tikhomirov. Average-Case Analysis of the Gaussian Elimination with Partial Pivoting. 2022. <a href="https://arxiv.org/abs/2206.01726">arXiv:2206.01726</a>. With high probability, the growth is at most a power of $n$.</li>
+  <li id="ref-6">E. Carson and N. J. Higham. <a href="https://eprints.maths.manchester.ac.uk/2562/">Accelerating the Solution of Linear Systems by Iterative Refinement in Three Precisions</a>. SIAM Journal on Scientific Computing 40(2), 2018.</li>
+  <li id="ref-7">L. Giraud, J. Langou, M. Rozložník and J. van den Eshof. Rounding Error Analysis of the Classical Gram–Schmidt Orthogonalization Process. Numerische Mathematik 101, 2005. It also shows that twice is enough. The bound for the modified form is from Å. Björck, 1967.</li>
+  <li id="ref-8">B. Ghorbani, S. Krishnan and Y. Xiao. An Investigation into Neural Net Optimization via Hessian Eigenvalue Density. ICML 2019. <a href="https://arxiv.org/abs/1901.10159">arXiv:1901.10159</a></li>
+  <li id="ref-9">J.-P. Berrut and L. N. Trefethen. Barycentric Lagrange Interpolation. SIAM Review 46(3), 2004.</li>
+  <li id="ref-10">N. Halko, P.-G. Martinsson and J. A. Tropp. Finding Structure with Randomness: Probabilistic Algorithms for Constructing Approximate Matrix Decompositions. SIAM Review 53(2), 2011. <a href="https://arxiv.org/abs/0909.4061">arXiv:0909.4061</a></li>
+  <li id="ref-11">E. Candès, J. Romberg and T. Tao. Robust Uncertainty Principles: Exact Signal Reconstruction from Highly Incomplete Frequency Information. IEEE Transactions on Information Theory 52(2), 2006. <a href="https://arxiv.org/abs/math/0409186">arXiv:math/0409186</a></li>
+  <li id="ref-12">K. G. Larsen and J. Nelson. Optimality of the Johnson–Lindenstrauss Lemma. FOCS 2017. <a href="https://arxiv.org/abs/1609.02094">arXiv:1609.02094</a></li>
+  <li id="ref-13">U.S. General Accounting Office. <a href="https://www.gao.gov/products/imtec-92-26">Patriot Missile Defense: Software Problem Led to System Failure at Dhahran, Saudi Arabia</a>. IMTEC-92-26, 1992.</li>
+  <li id="ref-14">D. N. Arnold. <a href="https://www-users.cse.umn.edu/~arnold/disasters/patriot.html">The Patriot Missile Failure</a>. University of Minnesota, 2000.</li>
+  <li id="ref-15">B. P. Welford. Note on a Method for Calculating Corrected Sums of Squares and Products. Technometrics 4(3), 1962.</li>
+  <li id="ref-16">H. He. Defeating Nondeterminism in LLM Inference. Thinking Machines Lab, 2025.</li>
+  <li id="ref-17">T. Dettmers, M. Lewis, Y. Belkada and L. Zettlemoyer. LLM.int8(): 8-bit Matrix Multiplication for Transformers at Scale. NeurIPS 2022. <a href="https://arxiv.org/abs/2208.07339">arXiv:2208.07339</a></li>
+  <li id="ref-18">S. Gupta, A. Agrawal, K. Gopalakrishnan and P. Narayanan. Deep Learning with Limited Numerical Precision. ICML 2015. <a href="https://arxiv.org/abs/1502.02551">arXiv:1502.02551</a></li>
+  <li id="ref-19">The method is by K. Jordan and others, 2024. The numbers are given in J. Liu, J. Su, X. Yao, et al. Muon Is Scalable for LLM Training. 2025. <a href="https://arxiv.org/abs/2502.16982">arXiv:2502.16982</a></li>
+  <li id="ref-20">D. P. Woodruff. Sketching as a Tool for Numerical Linear Algebra. Foundations and Trends in Theoretical Computer Science 10, 2014. <a href="https://arxiv.org/abs/1411.4357">arXiv:1411.4357</a></li>
+  <li id="ref-21">R. A. Meyer, C. Musco, C. Musco and D. P. Woodruff. Hutch++: Optimal Stochastic Trace Estimation. SOSA 2021. <a href="https://arxiv.org/abs/2010.09649">arXiv:2010.09649</a></li>
+  <li id="ref-22">T. Vogels, S. P. Karimireddy and M. Jaggi. PowerSGD: Practical Low-Rank Gradient Compression for Distributed Optimization. NeurIPS 2019. <a href="https://arxiv.org/abs/1905.13727">arXiv:1905.13727</a></li>
+  <li id="ref-23">H. Cunningham, A. Ewart, L. Riggs, R. Huben and L. Sharkey. Sparse Autoencoders Find Highly Interpretable Features in Language Models. ICLR 2024. <a href="https://arxiv.org/abs/2309.08600">arXiv:2309.08600</a></li>
+  <li id="ref-24">S. Rajamanoharan, A. Conmy, L. Smith, et al. Improving Dictionary Learning with Gated Sparse Autoencoders. 2024. <a href="https://arxiv.org/abs/2404.16014">arXiv:2404.16014</a></li>
+  <li id="ref-25">L. N. Trefethen and D. Bau. Numerical Linear Algebra. SIAM, 1997.</li>
+  <li id="ref-26">N. J. Higham. Accuracy and Stability of Numerical Algorithms. Second edition, SIAM, 2002.</li>
+  <li id="ref-27">D. Goldberg. What Every Computer Scientist Should Know About Floating-Point Arithmetic. ACM Computing Surveys 23(1), 1991.</li>
+  <li id="ref-28">P.-G. Martinsson and J. A. Tropp. Randomized Numerical Linear Algebra: Foundations and Algorithms. Acta Numerica 29, 2020. <a href="https://arxiv.org/abs/2002.01387">arXiv:2002.01387</a></li>
+</ol>
