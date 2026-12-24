@@ -1,0 +1,1150 @@
+<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>What has been looked at is used up.</b> Data that helped with a decision can’t judge it any more, and whoever picks a winner picks some luck with it. <b>Every score is an average over decisions.</b> A forecast is made for people who have to act on it. Say what their mistakes cost, and the right threshold follows. The usual scores are averages over many such people.</p>
+<p>Nearly everything is proved here, and the text says where it isn’t. There are twenty-four figures to play with, and in one of them you dive for treasure against a machine. The 24 problems at the end go from a leak in a hospital to a forecaster who is calibrated to the last digit and knows nothing.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../supervised-learning/">Supervised learning</a>: least squares, logistic regression, and why the error on the examples flatters.</li>
+      <li>From <a href="../../uncertainty/probability/">Probability</a>: Bayes’ rule for odds, mean and variance.</li>
+      <li>From <a href="../../uncertainty/expectation-and-limits/">Expectation, limits and measure</a>: the conditional mean as a projection, and Jensen’s inequality.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="clean-splits">Clean splits</h2>
+<p>A model learns from the past and works in the future. So the number that counts is its mean loss on examples that nobody has seen yet, $e(f) = \E\,\ell(f(x), y)$. It is called the <b>error</b> of $f$. Nobody can compute it. One can only estimate it, and there are many ways to do this wrong. Nearly all of them err on the same side. They make the model look better than it is.</p>
+
+<h3 data-covers="Training, validation and test splits and data leakage">A number about the future</h3>
+<p>The error on the training examples flatters, and <a href="../supervised-learning/">Supervised learning</a> has shown by how much. So put some examples aside, and don’t touch them until the model is finished.</p>
+<div class="statement">
+  <p><b>Theorem (put some aside).</b> Let $f$ be made without the $n$ examples that were put aside, and let these be drawn independently from the distribution of the future. Let $\hat e$ be the mean loss of $f$ on them. Then $\E\,\hat e = e$, the error of $f$. If every loss is 0 or 1, the standard deviation of $\hat e$ is $\sqrt{\frac{e(1 - e)}n}$, and $P(|\hat e - e| \ge t) \le 2e^{-2nt^2}$.</p>
+</div>
+<p><b>Proof.</b> For a fixed $f$ the $n$ losses are independent, and each has the mean $e$. If they are 0 or 1, each has the variance $e(1 - e)$. The last bound is Hoeffding’s inequality, which <a href="../learning-theory/">Learning theory</a> proves.<span class="end"></span></p>
+<p>With an error of 10% and 1,000 examples, the standard deviation is 0.95 points. So “90% right” means something between 88% and 92%. To know the error up to one point, one needs 3,500 examples. If two models are to be compared, give both the same examples, and look only at those on which they differ (<a href="../../uncertainty/statistics/">Statistics</a>, Problem 10).</p>
+<p>But usually there are more than two. One tries many models, and keeps the one that does best on the examples that were put aside. What is its measured error worth?</p>
+<div class="statement">
+  <p><b>Theorem (the winner flatters).</b> Let $k$ finished models with the errors $e_1, \dots, e_k$ be measured on the same $n$ examples, and let $w$ be the one with the smallest measured error. Then</p>
+  $$\E\,\hat e_w \;\le\; \min_ie_i \;\le\; \E\,e_w.$$
+  <p>For losses between 0 and 1, $\E[e_w - \hat e_w] \le \sqrt{\frac{\ln k}{2n}}$.</p>
+</div>
+<p><b>Proof.</b> $\hat e_w \le \hat e_i$ for every $i$, so $\E\,\hat e_w \le e_i$. And $e_w$ is one of the errors, so it is never below the smallest. For the last claim let $M$ be the largest of all $e_i - \hat e_i$. Each of these is a mean of $n$ independent numbers that have the mean 0 and lie in an interval of length 1. By Hoeffding’s lemma $\E\,e^{s(e_i - \hat e_i)} \le e^{s^2/8n}$. With Jensen’s inequality,</p>
+$$e^{s\,\E M} \le \E\,e^{sM} \le \sum_i\E\,e^{s(e_i - \hat e_i)} \le k\,e^{s^2/8n},$$
+<p>so $\E M \le \frac{\ln k}s + \frac s{8n}$. This is $\sqrt{\frac{\ln k}{2n}}$ for $s = \sqrt{8n\ln k}$.<span class="end"></span></p>
+<p>So the winner is worse than its score, and it is not even sure that it is the best. That’s why one makes three parts. The <b>training</b> part is for fitting. The <b>validation</b> part is for choosing. The <b>test</b> part is for judging, once, at the very end. Nobody has chosen anything with it, so the first theorem holds. Whoever looks at the test, changes something and looks again, has turned it into a second validation part.</p>
+<p>The bound also contains good news. The flattery grows only like the root of a logarithm. With 1,000 examples, a hundred models cost at most 4.8 points, and ten thousand 6.8. One may choose among very many.</p>
+
+<figure class="fig" data-figure="podium">
+  <div class="fig-controls"><label class="slider"><span>Models</span> <input type="range" min="0" max="100" value="60"> <output></output></label><label class="slider"><span>Examples</span> <input type="range" min="0" max="100" value="35"> <output></output></label><button type="button" class="button">New examples</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Lines that join the measured errors of many models with their true errors, and the flattery of the winner for every number of models."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Many models. Each line joins the error that was measured (above) with the true one (below). The winner is amber, and the model that is really the best is green. The second picture shows the averages for every number of models: the measured error of the winner (amber), its true error (rose), and the best one there is (green).</figcaption>
+</figure>
+
+<p>There is a condition in the theorem that one easily reads over. The models have to be <em>finished</em> before the judging begins. In practice the next model depends on the scores of the last ones, and then the bound is no longer true. A test can be learned by heart without ever being seen. Send in random guesses, note which ones did a little better than one half, and let these vote. With 1,000 questions and 1,000 guesses, this scores 79%, and it knows nothing (Problem 17).<a class="cite" href="#ref-1">[1]</a></p>
+<p>Has this happened to the great tests of our field? In 2019 a group built new test sets for two famous collections of pictures, following the old recipe step by step. All models did worse, on ImageNet by 11 to 14 points. But the better models were still the better ones. So the old test hadn’t been learned by heart. The new pictures were just a little harder.<a class="cite" href="#ref-2">[2]</a></p>
+
+<figure class="fig" data-figure="blindfold">
+  <div class="fig-controls"><label class="slider"><span>Guesses sent in</span> <input type="range" min="0" max="1000" value="300"> <output></output></label><button type="button" class="button">Begin again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The score of a vote of random guesses, on the questions of a leaderboard and on new questions."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> A thousand questions with two answers. Somebody sends in random guesses, and learns each time only how many were right. The guesses that were worse than one half are turned round, and then all of them vote. The score of the vote climbs (blue), as the formula of Problem 17 says (dashed). On a thousand new questions it stays at one half (rose). The squares are the first of the thousand questions, blue if the vote is right.</figcaption>
+</figure>
+
+<h3>How a test leaks</h3>
+<p>One can also spoil a test without looking at any score. <b>Leakage</b> is everything that carries knowledge about the test into the training. A review found it in 17 fields of science, from medicine to political science, and 294 papers were affected.<a class="cite" href="#ref-3">[3]</a> There are four usual ways.</p>
+<ul>
+  <li><b>Twins.</b> The same patient, the same text or nearly the same picture is in both parts. Then the model can recognise where it should understand. So split by patients, by authors, by documents, and never by rows.</li>
+  <li><b>The answer in disguise.</b> “Takes antibiotics” predicts pneumonia very well, because it was written down after the diagnosis. Ask of every column when it was filled in, and whether it will be there when the model has to work.</li>
+  <li><b>A look at everything.</b> Somebody scales the columns, fills the holes or picks the best features with all the data, and splits afterwards.</li>
+  <li><b>Tomorrow’s newspaper.</b> The training part contains days that come after those of the test. We’ll look at this one <a href="#validation-and-search">below</a>.</li>
+</ul>
+<p>The third way looks harmless. It isn’t. Here are 50 people, 5,000 columns of pure noise, and labels that mean nothing. We keep the 20 columns that differ the most between the two groups, and let cross-validation (five parts, each of them is judged once) measure the error.</p>
+<pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+X, y = rng.normal(size=(50, 5000)), np.arange(50) % 2        # nothing to learn
+
+def best(X, y):
+    gap = X[y == 1].mean(0) - X[y == 0].mean(0)
+    return np.argsort(-abs(gap))[:20]
+
+def error(look_first):
+    fold, wrong, everything = rng.permutation(50) % 5, 0, best(X, y)
+    for k in range(5):
+        A, a, B, b = X[fold != k], y[fold != k], X[fold == k], y[fold == k]
+        c = everything if look_first else best(A, a)
+        one, two = A[a == 1][:, c].mean(0), A[a == 0][:, c].mean(0)
+        wrong += (((B[:, c] - (one + two) / 2) @ (one - two) > 0) != b).sum()
+    return wrong / 50
+
+float(error(True)), float(error(False))   # (0.04, 0.42)</code></pre>
+<p>If the columns are chosen first, the model seems to be nearly perfect. Chosen inside of each part, they give an error of 42%, and with 50 people nobody can tell this from one half. The columns had been picked because they fit these people, and the people of the test were among them. This happened in many studies of genes, where there are thousands of columns and a few dozen patients.<a class="cite" href="#ref-4">[4]</a> The cure is a single rule. <b>Everything that learns from data belongs inside the training part</b>: the scale, the filling, the choice of the features, the threshold.</p>
+
+<figure class="fig" data-figure="peephole">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="When are the columns chosen?"><button type="button" data-value="before">Chosen before the split</button><button type="button" data-value="inside">Chosen inside each part</button></div><label class="slider"><span>Columns</span> <input type="range" min="0" max="100" value="80"> <output></output></label><button type="button" class="button">New noise</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Fifty people in the plane of two columns of noise that were chosen because they separate the groups, and the error that is measured."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Fifty people in two groups (blue and amber), and columns of pure noise, of which the ten best are kept. The first picture shows the two best ones for one of the five parts. The people of this part are ringed. The second picture shows the measured error for more and more columns, if one chooses before the split (rose) or inside of each part (green). The truth is one half.</figcaption>
+</figure>
+
+<h3 data-covers="Feature normalisation and standardisation">The same scale for all</h3>
+<p>The units of a feature are an accident. But nearest neighbours, ridge regression, the lasso, support vector machines and networks notice them (Supervised learning, Problem 9). So one <b>standardises</b>: $z = \frac{x - m}s$, with the mean $m$ and the standard deviation $s$ of each feature. Both are learned from the training part. After that they are fixed, and every new example gets the same two numbers.</p>
+<p>There is one more reason. The number of steps that gradient descent needs grows with the condition number $\kappa$ of the problem (<a href="../../foundations/optimisation/">Optimisation</a>). For least squares with standardised features, this is the $\kappa$ of their correlation matrix. Could some cleverer choice of units do much better?</p>
+<div class="statement">
+  <p><b>Theorem (nearly the best scale).</b> Let $R$ be the correlation matrix of $p$ features, and let $D$ be any other scaling, a diagonal matrix with positive entries. Then $\kappa(R) \le p\cdot\kappa(DRD)$.<a class="cite" href="#ref-5">[5]</a></p>
+</div>
+<p><b>Proof.</b> $R$ has ones on its diagonal, so its largest eigenvalue is at most its trace $p$. Let $B = DRD$, and let $d$ be the largest entry of $D$. Then $d^2$ stands on the diagonal of $B$, so $\lambda_{\max}(B) \ge d^2$. For any $x$ let $u = D^{-1}x$. Then $x\T Rx = u\T Bu \ge \lambda_{\min}(B)\norm u^2 \ge \lambda_{\min}(B)\frac{\norm x^2}{d^2}$. So $\lambda_{\min}(R) \ge \frac{\lambda_{\min}(B)}{\lambda_{\max}(B)}$, and $\kappa(R) \le p\,\frac{\lambda_{\max}(B)}{\lambda_{\min}(B)}$.<span class="end"></span></p>
+<p>So no units are better by more than the factor $p$. What standardising can’t repair is features that say nearly the same.</p>
+<p>Two warnings. A single wild value can spoil $m$ and $s$. Then use the median and the quartiles, or take logarithms first. And don’t scale the new examples with their own mean. If they have moved, you want to see it, and not to hide it.</p>
+
+<figure class="fig" data-figure="units">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Scale"><button type="button" data-value="raw">As it is</button><button type="button" data-value="same">Standardised</button></div><label class="slider"><span>Unit</span> <input type="range" min="-100" max="100" value="55"> <output></output></label><label class="slider"><span>Correlation</span> <input type="range" min="0" max="95" value="40"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Lines of equal error over two weights, and the way of gradient descent."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The error of a linear model over its two weights, and the way of gradient descent with the best fixed step. Change the unit in which the second feature is measured, and the round bowl turns into a gorge. Standardising undoes this, whatever the unit was. The correlation is still there.</figcaption>
+</figure>
+
+<h3 data-covers="Missing value imputation within a training fold">Fill the holes</h3>
+<p>Real tables have holes. Why a value is missing is a deep question, and <a href="../../uncertainty/experiments-and-causality/">Experiments and causality</a> asks it. Here we only want to predict, and this is easier. The simplest filling is the mean of the column.</p>
+<div class="statement">
+  <p><b>Theorem (filling with the mean).</b> Let every value of $x$ be missing with the probability $q$, by the flip of a coin, and fill the holes with the mean of $x$. Then the variance of $x$ and its covariance with any other variable are multiplied by $1 - q$. So the slope of a line for $y$ over $x$ stays the same, and the correlation is multiplied by $\sqrt{1 - q}$.</p>
+</div>
+<p><b>Proof.</b> Let $r$ be 1 if $x$ is seen, and 0 if not. The filled value is $\mu + r(x - \mu)$. The coin $r$ is independent of everything else, and $\E r = \E r^2 = 1 - q$. So the variance is $\E[r^2(x - \mu)^2] = (1 - q)\sigma^2$, and the covariance with $y$ is $\E[r(x - \mu)(y - \E y)] = (1 - q)\Cov(x, y)$. Divide.<span class="end"></span></p>
+<p>With several features the weights change. Let $y = x_1$, and let $x_2$ have the correlation 0.8 with $x_1$, but no effect of its own. If half of the values of $x_1$ are missing and filled in, least squares gives the weight 0.53 to $x_1$ and 0.59 to $x_2$. For a prediction this is right. Where $x_1$ is missing, $x_2$ knows something about it. As an explanation it is nonsense.</p>
+<p>One can fill better, with a prediction from the other features. But then the filling is a model of its own. It is trained on the training part, and in every round of cross-validation again.</p>
+<p>And one can lose nothing at all. Fill the holes with any constant, and add a column that says where they were, a <b>flag</b>. From the filled value and the flag one can read exactly what was seen and what wasn’t. So the best prediction from these two is the best prediction from what was seen. Trees and other flexible models find it if there are enough examples.<a class="cite" href="#ref-6">[6]</a> A linear model can’t, and it is grateful for a good filling.</p>
+<p>Often the flag is the best feature of all. In two hospitals in Boston, for 118 of 174 laboratory tests, the time at which the test was ordered told more about the survival of a patient than its result.<a class="cite" href="#ref-7">[7]</a> A doctor had been worried. Such a model has learned the habits of these doctors. In another hospital the same hole can mean something else.</p>
+
+<figure class="fig" data-figure="patches">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="How to fill"><button type="button" data-value="drop">Leave out</button><button type="button" data-value="mean">Mean</button><button type="button" data-value="line">Line</button><button type="button" data-value="noise">Line and noise</button></div><label class="slider"><span>Missing</span> <input type="range" min="0" max="90" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two features as a cloud of dots, where missing values have been filled in different ways."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> Two features of 300 people. The second one is missing for some of them, and was filled in (amber). With the mean, the cloud gets a flat streak, and the correlation falls. With the line, it gets too strong. A line with some noise restores the shape of the cloud, and yet each single value is less good as a guess.</figcaption>
+</figure>
+<h2 id="judging-a-classifier">Judging a classifier</h2>
+<p>How good is a classifier? It depends on who asks. We’ll take storms as the example, and a harbour in which everybody reads the forecast in the morning.</p>
+
+<h3 data-covers="Confusion matrices, precision, recall and F1">Right 97% of the time</h3>
+<p>In March 1884 John Finley, a sergeant of the American weather service, began to forecast tornadoes, twice a day for eighteen regions. After three months his table looked like this:<a class="cite" href="#ref-8">[8]</a></p>
+<div class="table">
+  <table>
+    <thead><tr><th></th><th>Tornado</th><th>No tornado</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Warned</th><td>28</td><td>72</td></tr>
+      <tr><th scope="row">Not warned</th><td>23</td><td>2,680</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>He had been right in 96.6% of all cases, and said so. A critic pointed out that whoever never warns of a tornado is right in 98.2%.</p>
+<p>So the share of right answers, the <b>accuracy</b>, says little if one class is rare. The table is called a confusion matrix. Its four numbers have dull names, true positives (TP, 28), false positives (FP, 72), false negatives (FN, 23) and true negatives (TN, 2,680), and there are better questions to ask them:</p>
+<ul>
+  <li><b>Precision</b>, $\frac{\text{TP}}{\text{TP} + \text{FP}}$. How many of the warnings were right? 28%.</li>
+  <li><b>Recall</b>, $\frac{\text{TP}}{\text{TP} + \text{FN}}$. How many of the tornadoes had a warning? 55%.</li>
+  <li>The <b>false alarm rate</b>, $\frac{\text{FP}}{\text{FP} + \text{TN}}$. How many of the quiet days had a warning? 2.6%.</li>
+  <li>$F_1 = \frac{2\,\text{TP}}{2\,\text{TP} + \text{FP} + \text{FN}}$, the harmonic mean of precision and recall, 37%. It lies near the smaller of the two, and it doesn’t count the quiet days at all.</li>
+</ul>
+<p>Precision needs care. By Bayes’ rule it depends on how rare the thing is. A test that was good in a hospital, where every second patient has the disease, gives mostly false alarms in the street.</p>
+
+<figure class="fig" data-figure="warnings">
+  <div class="fig-controls"><label class="slider"><span>Share of storms</span> <input type="range" min="0" max="100" value="60"> <output></output></label><label class="slider"><span>Recall</span> <input type="range" min="0" max="100" value="80"> <output></output></label><label class="slider"><span>False alarm rate</span> <input type="range" min="0" max="100" value="55"> <output></output></label><button type="button" class="button">Finley, 1884</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="All days as a square, divided into storms and quiet days, with and without a warning."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> All days as an area. Storms are on the left and quiet days on the right. The strong colours are the days with a warning: hits in amber, false alarms in rose. Precision is the amber part of all strong colours. Make storms rare, and watch it fall, while recall and false alarm rate stay as they are.</figcaption>
+</figure>
+
+<p>Many tasks are scored with $F_1$. Where should one put the threshold then?</p>
+<div class="statement">
+  <p><b>Theorem (half of the best).</b> Let $\eta(x)$ be the probability of a storm on a day with the features $x$, and $\pi$ the share of storms. Whoever warns on the days of a set $A$ gets $F(A) = \frac{2\,\E[\eta\,1_A]}{\pi + P(A)}$. Let $F^*$ be the best value that can be reached. Then it is reached by warning exactly where $\eta(x) > \frac{F^*}2$.<a class="cite" href="#ref-9">[9]</a></p>
+</div>
+<p><b>Proof.</b> $F(A) \le F^*$ says that $\E[(2\eta - F^*)\,1_A] \le F^*\pi$, for every $A$. The left side is the largest for the set $A^*$ that collects all positive values, $\eta > \frac{F^*}2$. And it comes as close to $F^*\pi$ as one likes, because $F(A)$ comes as close to $F^*$ as one likes. So for $A^*$ both sides are equal, and $F(A^*) = F^*$.<span class="end"></span></p>
+<p>So the threshold for $F_1$ is never above one half, and for hard problems it is far below. If nobody knows anything, every day has $\eta = \pi$. Then it is best to warn always, and this gives $F_1 = \frac{2\pi}{1 + \pi}$. On Finley’s days it would be 3.6%, so his 37% were worth something.</p>
+
+<figure class="fig" data-figure="halfway">
+  <div class="fig-controls"><label class="slider"><span>Skill</span> <input type="range" min="0" max="100" value="55"> <output></output></label><label class="slider"><span>Share of storms</span> <input type="range" min="2" max="60" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The probabilities of a storm for many days, sorted, and the F1 score for every threshold."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> A year of forecasts, sorted by the probability of a storm (blue). Drag the threshold. The curve in the second picture is the $F_1$ score that it gives (green), and the straight line is twice the threshold. The curve has its top exactly where it meets this line.</figcaption>
+</figure>
+
+<h3 data-covers="ROC curves versus precision–recall curves">All thresholds at once</h3>
+<p>Most classifiers give a score, and somebody else has to say from which score on it counts as a yes. Go through all thresholds from the top, and draw recall over false alarm rate. This is the <b>ROC curve</b>. We have met it in Statistics, as the power of a test over its level. The area under it has a simple meaning.</p>
+<div class="statement">
+  <p><b>Theorem (the area counts pairs).</b> The area under the ROC curve (AUC) is the probability that a random positive example has a higher score than a random negative one. Ties count one half.</p>
+</div>
+<p><b>Proof.</b> Sort $n_+$ positive and $n_-$ negative examples by their scores, and begin at the top, in the lower left corner of the square. Every positive example is a step up of the length $\frac1{n_+}$, every negative one a step to the right of the length $\frac1{n_-}$. These steps cut the square into $n_+n_-$ equal cells, one for each pair. The cell of a pair lies under the curve exactly if the positive one came first. If both have the same score, the curve crosses the cell from corner to corner, and half of it lies below. For whole distributions, the area is $\int\text{recall}\,d(\text{false alarm rate})$. This is the mean, over all negative examples, of the share of the positive ones with a higher score.<span class="end"></span></p>
+
+<figure class="fig" data-figure="pairs">
+  <div class="fig-controls"><button type="button" class="button">Shuffle</button><button type="button" class="button">Sort</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Six storms and eight quiet days on a scale of scores, and the staircase that they give."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> Six storms (amber) and eight quiet days (blue) with their scores. Drag them along the scale. In the staircase each storm is a step up, and each quiet day a step to the right. A cell is green if its storm has the higher score. The green cells are the area under the curve.</figcaption>
+</figure>
+
+<p>So the AUC only knows the order. It is $\frac12$ for guessing and 1 for a perfect order. It says nothing about the threshold, and nothing about the probabilities. It also doesn’t notice how rare the positive examples are. This can be a strength, but it can hide what matters. Let there be a storm on one day in 1,000, and let 90% of the storms and 1% of the quiet days get a warning. That is a splendid point of a ROC curve. But of 100 warnings, 8 are right. The <b>precision–recall curve</b> shows this at once.</p>
+<div class="statement">
+  <p><b>Theorem (the same winner in both pictures).</b> Let $\pi$ be the share of positive examples, $R$ the recall and $F$ the false alarm rate. Then the precision is</p>
+  $$P = \frac{\pi R}{\pi R + (1 - \pi)F}.$$
+  <p>So if the ROC curve of one classifier is nowhere below that of another one, then its precision–recall curve isn’t either, and the other way round.<a class="cite" href="#ref-10">[10]</a></p>
+</div>
+<p><b>Proof.</b> The formula is Bayes’ rule. For a fixed $R > 0$, the precision falls strictly when $F$ grows. “Nowhere below” means in the first picture that the classifier needs at most the same $F$ for every $R$. In the second it means that it has at least the same $P$ for every $R$. By the formula this is the same.<span class="end"></span></p>
+<p>If the curves cross, the two areas can disagree. The area under the precision–recall curve gives more weight to the first warnings. For guessing it is $\pi$, and not $\frac12$. So never compare it between data sets that have different shares of positive examples.</p>
+
+<figure class="fig" data-figure="rarity">
+  <div class="fig-controls"><label class="slider"><span>Share of storms</span> <input type="range" min="0" max="100" value="35"> <output></output></label><label class="slider"><span>Skill</span> <input type="range" min="0" max="100" value="60"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The ROC curve and the precision-recall curve of the same classifier."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> One classifier in two pictures. Drag the point along the ROC curve. The same threshold is marked in the second picture. If storms get rare, the first picture doesn’t change at all, and the second one collapses.</figcaption>
+</figure>
+
+<h3 data-covers="Cost-sensitive classification and decision thresholds">What does a mistake cost?</h3>
+<p>In the harbour, the skippers read “storm: 30%”. Who stays in for nothing loses a day. Who goes out into the storm loses more. For a big ship these losses are different from those for a small one.</p>
+<div class="statement">
+  <p><b>Theorem (when to stay in).</b> Let a false alarm cost $a$ and a miss $b$, both in comparison with the right action. If the probability of a storm is $p$, then it is best to stay in exactly if $p > c$, with $c = \frac a{a + b}$.</p>
+</div>
+<p><b>Proof.</b> Staying in costs $(1 - p)\,a$ on average, and going out $p\,b$. The first is smaller exactly if $a < p(a + b)$.<span class="end"></span></p>
+<p>If a miss is 19 times as bad as a false alarm, the threshold is 5%, and not 50%. Nothing has to be trained again when the costs change. That’s why a probability is worth more than a yes or no. A yes or no is a decision that somebody has made who doesn’t know your ship.</p>
+<p>Now measure all costs in units of $a + b$. Then a skipper with the threshold $c$ loses $c$ in a false alarm and $1 - c$ in a miss. Call this loss $L_c(p, y)$, if the forecast was $p$, and $y$ is 1 for a storm and 0 for a quiet day. The harbour is full of skippers with all kinds of thresholds. How much do they lose together?</p>
+<div class="statement">
+  <p><b>Theorem (every score is an average over skippers).</b></p>
+  <ol>
+    <li>If all thresholds are equally frequent, the loss is $\int_0^1L_c(p, y)\,dc = \frac12(p - y)^2$. Twice this is the <b>Brier score</b>.</li>
+    <li>If the threshold $c$ has the weight $\frac1{c(1 - c)}$, the loss is $-\ln p$ after a storm and $-\ln(1 - p)$ after a quiet day. This is the <b>log loss</b>.</li>
+    <li>For any weights $w(c) \ge 0$, the score $S(p, y) = \int_0^1w(c)L_c(p, y)\,dc$ is <b>proper</b>: if the true probability is $q$, no forecast is better on average than $p = q$.</li>
+    <li>Every proper score that can be differentiated, and that is 0 for a certain and right forecast, has this form.<a class="cite" href="#ref-11">[11]</a></li>
+  </ol>
+</div>
+<details><summary>Proof</summary>
+<p>1. and 2. After a quiet day, exactly the skippers with $c < p$ have lost, and each has lost $c$. After a storm, those with $c \ge p$ have lost $1 - c$. So the integrals are $\int_0^pc\,dc = \frac{p^2}2$ and $\int_p^1(1 - c)\,dc = \frac{(1 - p)^2}2$. With the weights they are $\int_0^p\frac{dc}{1 - c} = -\ln(1 - p)$ and $\int_p^1\frac{dc}c = -\ln p$.</p>
+<p>3. A forecast is only used to decide. By the last theorem, the skipper $c$ decides best by staying in exactly for $q > c$, and the forecast $p = q$ makes every single one of them do so. Then the average is as small as it can be, too.</p>
+<p>4. Let $u(p)$ be the score after a storm and $v(p)$ that after a quiet day, so $u(1) = v(0) = 0$. For each $q$ the function $q\,u(p) + (1 - q)\,v(p)$ has a minimum at $p = q$. So $q\,u'(q) + (1 - q)\,v'(q) = 0$. Let $w(q) = \frac{v'(q)}q = -\frac{u'(q)}{1 - q}$. Then $v(p) = \int_0^pc\,w(c)\,dc$ and $u(p) = \int_p^1(1 - c)\,w(c)\,dc$, and these are the losses in 3. The weights aren’t negative. The slope of $q\,u(p) + (1 - q)\,v(p)$ is $(p - q)\,w(p)$, and if $w$ were negative around $q$, then $p = q$ would be a maximum.<span class="end"></span></p>
+</details>
+<p>So accuracy, Brier score and log loss are the same thing for different harbours. For accuracy there is a single skipper, with $c = \frac12$. The Brier score asks all kinds equally often. The log loss gives more weight to the extreme ones, for whom a single mistake is a catastrophe. That’s why it punishes a wrong certainty without any limit. If you know who is going to use your forecasts, average over them.</p>
+
+<figure class="fig" data-figure="skippers">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Which skippers?"><button type="button" data-value="even">All kinds</button><button type="button" data-value="log">Many extreme ones</button><button type="button" data-value="one">Only one half</button></div><button type="button" class="button">Storm or not</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Skippers with all thresholds, who stay in or go out after a forecast, and what each of them loses."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> A harbour with skippers of all thresholds $c$. Drag the forecast. All to the left of it stay in, and all to the right go out. The dashed curve shows what each one loses after a wrong decision, and the coloured area is what all of them lose together. Change the weather, and the skippers.</figcaption>
+</figure>
+
+<p>A score that isn’t proper invites lies. Take the plain distance $|p - y|$. If one believes in $q = 0.7$, the best forecast for this score is 1. A forecaster who is paid for it will never say anything but 0 or 1.</p>
+
+<figure class="fig" data-figure="bluff">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Score"><button type="button" data-value="brier">Brier</button><button type="button" data-value="log">Log loss</button><button type="button" data-value="distance">Distance</button><button type="button" data-value="right">Accuracy</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="The average loss for every forecast, if one believes in another probability."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> You believe that the probability of a storm is $q$ (dashed, drag it). The curve shows the loss that you have to expect if you say $p$ instead. With a proper score, honesty is the lowest point.</figcaption>
+</figure>
+
+<h3 data-covers="Probability calibration, reliability diagrams and Brier score">When it says 70%</h3>
+<p>On all the days with the forecast “70%”, there should be a storm on 70 out of 100. Such a forecast is called <b>calibrated</b>. Let $r(p)$ be the real share of storms on the days with the forecast $p$. The picture of $r(p)$ over $p$ is a <b>reliability diagram</b>, and for a calibrated forecast it is the diagonal.</p>
+<div class="statement">
+  <p><b>Theorem (three parts of the Brier score).</b> With the share of storms $\pi$,<a class="cite" href="#ref-12">[12]</a></p>
+  $$\E(p - y)^2 = \underbrace{\E(p - r(p))^2}_{\text{calibration error}} - \underbrace{\Var(r(p))}_{\text{resolution}} + \underbrace{\pi(1 - \pi)}_{\text{uncertainty}}.$$
+</div>
+<p><b>Proof.</b> $r(p)$ is the conditional mean of $y$, given the forecast. So $y - r(p)$ is orthogonal to every function of $p$ (<a href="../../uncertainty/expectation-and-limits/">Expectation, limits and measure</a>). By Pythagoras $\E(p - y)^2 = \E(p - r(p))^2 + \E(r(p) - y)^2$. Do the same with the constant $\pi$ in place of $p$: $\pi(1 - \pi) = \E(\pi - r(p))^2 + \E(r(p) - y)^2$. The first term on the right is $\Var(r(p))$. Take the difference.<span class="end"></span></p>
+<p>The first part says how much the words are off. The second says how much the forecast tells the days apart. The third is the weather itself, and nobody can be blamed for it. A forecaster who says the average of the year every day is perfectly calibrated, and useless. So calibration alone is worth nothing. One wants the sharpest forecast among the calibrated ones.<a class="cite" href="#ref-13">[13]</a></p>
+<p>To measure it, one sorts the forecasts into bins, and compares the mean forecast in each bin with the share of storms. The mean of the differences, weighted with the size of the bins, is the <b>expected calibration error</b> (ECE). It has two faults.</p>
+<div class="statement">
+  <p><b>Theorem (what bins see).</b> Let a bin hold $m$ days with the same forecast $p$, and let $\bar y$ be the share of storms on them.</p>
+  <ol>
+    <li>They see too much. Even if the forecast is perfect, $|\bar y - p|$ is about $0.8\sqrt{\frac{p(1 - p)}m}$ on average.</li>
+    <li>They see too little. If different forecasts share a bin, then with endless data the difference is at most the mean of all $|r(p) - p|$, and it can be 0 although this isn’t.</li>
+    <li>The noise can be taken off. $(\bar y - p)^2 - \frac{\bar y(1 - \bar y)}{m - 1}$ is $(r(p) - p)^2$ on average.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. $\bar y$ is nearly normal, with the mean $p$ and the variance $\frac{p(1 - p)}m$, and a standard normal number has the mean size 0.80. 2. The difference is the size of a mean, and this is at most the mean of the sizes. If half of the bin is too high and half too low by the same amount, it is 0. 3. Let $r = r(p)$. Then $\E(\bar y - p)^2 = (r - p)^2 + \frac{r(1 - r)}m$. And $\E\,\bar y(1 - \bar y) = r - r^2 - \frac{r(1 - r)}m = \frac{m - 1}m\,r(1 - r)$.<span class="end"></span></p>
+<p>So in a small test everybody looks badly calibrated. With 1,000 days and ten bins, a perfect forecaster gets an ECE of 3%. Never report it without saying what a perfect forecaster would have got with the same number of days.<a class="cite" href="#ref-14">[14]</a></p>
+
+<figure class="fig" data-figure="reliable">
+  <div class="fig-controls"><label class="slider"><span>Boldness</span> <input type="range" min="0" max="100" value="75"> <output></output></label><label class="slider"><span>Skill</span> <input type="range" min="0" max="100" value="60"> <output></output></label><label class="slider"><span>Days</span> <input type="range" min="0" max="100" value="45"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A reliability diagram with ten bins, and the three parts of the Brier score."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> A reliability diagram. The line is the true $r(p)$, and the dots are what ten bins show. In the pale band lie 90% of the dots of a perfect forecaster. A boldness above 1 pushes all forecasts towards 0 and 1, and below 1 towards one half. The bars show the Brier score with its three parts.</figcaption>
+</figure>
+
+<p>Repair is easy. Take examples that weren’t used for training, and learn a curve from the old forecast to the real share. If one only divides the log odds by a number, this is <b>temperature scaling</b>. For big networks this single number often is enough.<a class="cite" href="#ref-15">[15]</a> With a line through the log odds it is Platt’s method.<a class="cite" href="#ref-16">[16]</a> With any rising staircase it is <b>isotonic regression</b>, and there is a staircase that is the best for all skippers at once (Problem 19).<a class="cite" href="#ref-17">[17]</a> If the curve rises everywhere, the order of the days stays the same, and so does the AUC. A staircase has flat steps, so it makes ties.</p>
+<p>Here are real numbers. The data are 569 tumours, of which 37% are malignant, with 30 measurements for each. All forecasts come from cross-validation.<a class="cite" href="#ref-18">[18]</a></p>
+<div class="table">
+  <table>
+    <thead><tr><th>Method</th><th>Right</th><th>AUC</th><th>Brier</th><th>Log loss</th><th>ECE</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Logistic regression</th><td>98.0%</td><td>99.5%</td><td>0.019</td><td>0.07</td><td>1.6%</td></tr>
+      <tr><th scope="row">Random forest</th><td>96.0%</td><td>99.0%</td><td>0.031</td><td>0.12</td><td>3.2%</td></tr>
+      <tr><th scope="row">5 neighbours</th><td>96.6%</td><td>98.4%</td><td>0.030</td><td>0.13</td><td>2.4%</td></tr>
+      <tr><th scope="row">One tree</th><td>92.6%</td><td>92.2%</td><td>0.074</td><td>0.51</td><td>7.4%</td></tr>
+      <tr><th scope="row">Naive Bayes</th><td>93.9%</td><td>98.7%</td><td>0.057</td><td>0.32</td><td>5.8%</td></tr>
+      <tr><th scope="row">Naive Bayes, repaired</th><td>93.9%</td><td>98.2%</td><td>0.044</td><td>0.16</td><td>2.3%</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Naive Bayes sorts the patients nearly as well as the forest. But it takes features that say the same for independent witnesses, so its probabilities are far too bold. A rising staircase halves its log loss. A single tree only knows 0% and 100%, and is wrong for 7 patients in 100. For the log loss, all forecasts were moved into the range from 0.1% to 99.9%. Without this, every method but the first would have got $\infty$ in some of the runs, for a 0% that happened after all.</p>
+
+<figure class="fig" data-figure="pooling">
+  <div class="fig-controls"><button type="button" class="button">Merge two</button><button type="button" class="button">Merge all</button><button type="button" class="button">New days</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Days sorted by their score, a rising staircase through them, and the curve of counts with the string below it."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> Isotonic regression. Forty days, sorted by their score, with a storm (above) or without (below). At first every day has its own step. Neighbours that are in the wrong order are merged, and get their common share, until the staircase rises. The second picture counts the storms from the left. The result is a string that is pulled tight below this curve, and its slope is the new forecast.</figcaption>
+</figure>
+
+<h3 data-covers="Class imbalance, reweighting and resampling">One in a thousand</h3>
+<p>Storms are rare, and so are frauds and many diseases. One often hears that classifiers can’t learn from such data. What happens is mostly harmless. All probabilities are small, as they should be. None of them is above one half, so with this threshold the answer is always no. That isn’t a fault of the classifier. It’s the wrong threshold.</p>
+<p>Two cures are popular. Give the rare examples more weight, or repeat them until both classes are equally large.</p>
+<div class="statement">
+  <p><b>Theorem (a weight is a threshold).</b> Give all positive examples the weight $\omega$ in a proper score. If the true probability at $x$ is $p$, the best forecast there becomes the one with the odds $\omega\,\frac p{1 - p}$. It is above one half exactly if $p > \frac1{1 + \omega}$.</p>
+</div>
+<p><b>Proof.</b> The weighted loss of a forecast $s$ is $\omega p\,S(s, 1) + (1 - p)\,S(s, 0)$. Divide by $\omega p + 1 - p$. This is the average loss in a world where a storm has the probability $p' = \frac{\omega p}{\omega p + 1 - p}$. The score is proper, so $s = p'$ is the best. Its odds are $\frac{\omega p}{1 - p}$.<span class="end"></span></p>
+<p>To repeat the positive examples $\omega$ times is the same, and so is, on average, to throw away all but one in $\omega$ of the negative ones. So the cures do what another threshold does, and they break the probabilities. A study with data on ovarian cancer found just this. The corrections spoiled the calibration, they didn’t improve the AUC, and moving the threshold did the same job.<a class="cite" href="#ref-19">[19]</a></p>
+<p>When do weights help? If the model is too simple to be right everywhere. Then it has to choose where to be right, and the weights tell it. Afterwards divide the odds by $\omega$, or the probabilities stay much too high.</p>
+<p>The real problem of rare classes is another one. With 20 storms in the test, nothing that one says about storms is precise, however many million quiet days there are (Problem 20). This can’t be weighed away. And if you repeat examples, then only after the split (Problem 13).</p>
+
+<figure class="fig" data-figure="heavier">
+  <div class="fig-controls"><label class="slider"><span>Weight of a storm</span> <input type="range" min="0" max="100" value="0"> <output></output></label><label class="slider"><span>Threshold</span> <input type="range" min="2" max="98" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Rare storms among many quiet days in the plane of two features, with the border of a logistic regression."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> 20 storms (amber) among 380 quiet days (blue), and logistic regression. The strong line is the border for the weight and the threshold that you choose. The dashed one uses no weights, and the threshold that belongs to them by the theorem. Both nearly agree. The colour of the ground shows the forecast, and with weights it is much too high.</figcaption>
+</figure>
+<h2 id="validation-and-search">Validation and search</h2>
+<p>To choose well, one has to judge often. This section is about judging with few examples, about looking for good settings, and about the order of time.</p>
+
+<h3 data-covers="K-fold and nested cross-validation">Everybody takes a turn</h3>
+<p>With few examples it hurts to put any aside. <b>Cross-validation</b> uses each of them for both jobs, but never at the same time. Cut the data into $K$ parts, called folds. Train on all but one of them, judge the model on the one that was left out, and go round. In the end every example has been judged once, by a model that had never seen it.</p>
+<div class="statement">
+  <p><b>Theorem (what cross-validation estimates).</b> Let $K$ divide $n$. Then the mean of the cross-validation error is the mean error of models that were trained with $n - \frac nK$ examples.</p>
+</div>
+<p><b>Proof.</b> The mean loss on one fold has the mean $e(f)$ for the model $f$ that was made without it, by the first theorem of this chapter. This model has seen $n - \frac nK$ examples. Average over the examples and over the folds.<span class="end"></span></p>
+<p>So the number belongs to the recipe, and not to a model.<a class="cite" href="#ref-20">[20]</a> At the end one follows the same recipe with all the data. This last model has seen a little more, and is mostly a little better. Five or ten folds are usual. With $K = n$ one leaves out one example after the other, and for ridge regression this costs nothing (Supervised learning).</p>
+<p>How precise is the number? Many people take the standard deviation of the $K$ results and divide by $\sqrt K$. This is too small. Any two of the models were trained on mostly the same examples, so their mistakes go together. In an experiment with 100 examples and 20 features, five-fold cross-validation scattered by 5.4 points, and this formula said 4.1. How much is missing? The folds can’t tell:</p>
+<div class="statement">
+  <p><b>Theorem (no honest error bar).</b> There is no formula of the form $\sum_{i,j}a_{ij}\,\ell_i\ell_j$ in the $n$ losses $\ell_i$ that gives the variance of the cross-validation error on average, for every problem.<a class="cite" href="#ref-21">[21]</a></p>
+</div>
+<details><summary>Proof</summary>
+<p>Let each fold have $m = \frac nK$ examples. Nothing changes if one renames the examples in a fold, or the folds. So there are only four numbers: the mean $\mu$ and the variance $\sigma^2$ of a loss, the covariance $\omega$ of two losses in the same fold, and the covariance $\gamma$ of two losses in different folds. The variance of the mean of all losses is the mean of all $n^2$ covariances,</p>
+$$\frac1n\sigma^2 + \frac{m - 1}n\omega + \frac{n - m}n\gamma.$$
+<p>On average, the formula gives $\alpha(\sigma^2 + \mu^2) + \beta(\omega + \mu^2) + \delta(\gamma + \mu^2)$. Here $\alpha$ is the sum of all $a_{ii}$, $\beta$ is the sum of those $a_{ij}$ that belong to pairs in the same fold, and $\delta$ the sum of the rest. If the four numbers can take all values in some region, both sides agree only for $\alpha = \frac1n$, $\beta = \frac{m - 1}n$, $\delta = \frac{n - m}n$ and $\alpha + \beta + \delta = 0$. But the sum of the first three is 1.<span class="end"></span></p>
+</details>
+<p>And there is the winner again. If cross-validation has chosen the price $\lambda$, its best value is the score of a winner. We took 60 people with random labels and 200 settings that were all useless. The best one had a cross-validation error of 33%, in place of 50%. To judge the recipe “choose $\lambda$ by cross-validation and then train”, one has to run the whole recipe inside the training part of an outer round. This is <b>nested cross-validation</b>.<a class="cite" href="#ref-22">[22]</a> The inner round chooses, and the outer round judges.</p>
+
+<figure class="fig" data-figure="rota">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Plan"><button type="button" data-value="folds">Folds</button><button type="button" data-value="groups">Whole groups</button><button type="button" data-value="nested">Nested</button><button type="button" data-value="time">In order of time</button></div><label class="slider"><span>Parts</span> <input type="range" min="2" max="10" value="5"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A plan that shows for every round which examples are used for training, for choosing and for judging."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> Four plans for sixty examples. Each row is one round. Pale examples train the model, green ones choose the settings, and amber ones judge. Small numbers in the second plan mark the patients to whom the examples belong. In the last plan the test always comes after the training, with a gap (empty).</figcaption>
+</figure>
+
+<p>Often the curve over $\lambda$ is flat around its lowest point, and which $\lambda$ wins is luck. Then a simple rule helps. Take the simplest model whose error is within one standard error of the best one.</p>
+
+<figure class="fig" data-figure="tryout">
+  <div class="fig-controls"><label class="slider"><span>Folds</span> <input type="range" min="2" max="20" value="5"> <output></output></label><label class="slider"><span>Measurements</span> <input type="range" min="16" max="80" value="36"> <output></output></label><button type="button" class="button">New measurements</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Cross-validation errors for polynomials of growing degree, fold by fold, their mean and the truth."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> Which degree should a polynomial have that describes the temperature of a day? The thin lines are the errors on the single folds, the blue line is their mean, and the bars are one standard error. The rose line is the true error, which one doesn’t know in practice. Take new measurements, and see how far the lowest point moves.</figcaption>
+</figure>
+
+<h3 data-covers="Hyperparameter search with random search and Bayesian optimisation">Search in the dark</h3>
+<p>How large should the step be, how deep the tree, how high the price? Each answer costs hours of training. A grid with five values for each of six settings needs 15,625 runs, and tries each setting only at five places. It is better to throw the points at random. Then every run tries a new value of every setting, and usually only one or two of them matter.<a class="cite" href="#ref-23">[23]</a> The number of settings plays no role in the following sum. If one tries $k$ random points, one of them is among the best 5% of all points with the probability $1 - 0.95^k$. For $k = 59$ this is 95%.</p>
+<p>One can also stop the bad ones early. Train 81 settings for one epoch, keep the best 27 and train them up to 3 epochs, keep the best 9 up to 9, and so on. This is <b>successive halving</b>.<a class="cite" href="#ref-24">[24]</a> It costs 297 epochs in place of 6,561. In half of our simulations it found one of the three best of the 81. The danger is a setting that starts slowly and would have won.</p>
+
+<figure class="fig" data-figure="knockout">
+  <div class="fig-controls"><label class="slider"><span>Keep one in</span> <input type="range" min="2" max="9" value="3"> <output></output></label><label class="slider"><span>First round</span> <input type="range" min="1" max="27" value="1"> <output></output></label><button type="button" class="button">New settings</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The errors of 81 training runs over the epochs, where the worse ones are stopped early."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> The errors of 81 settings over the epochs. After each round only the best ones go on (blue), and the others are stopped (pale). The one that would have been the best in the end is green. Slow starters can be thrown out too early. A longer first round helps, and costs more.</figcaption>
+</figure>
+
+<p>And one can learn from the points that one has tried. Put a Gaussian process on the unknown curve (<a href="../../uncertainty/bayesian-inference/">Bayesian inference</a>). For every place $x$ it says what it expects, $m(x)$, and how unsure it is, $s(x)$. Where should one look next, at a place that seems good, or at one that nobody knows?</p>
+<div class="statement">
+  <p><b>Theorem (expected improvement).</b> Let $b$ be the lowest error so far, and let the error at a new place be normal with the mean $m$ and the standard deviation $s$. With $z = \frac{b - m}s$, the improvement has the mean<a class="cite" href="#ref-25">[25]</a></p>
+  $$\E\max(b - \text{error}, 0) = (b - m)\,\Phi(z) + s\,\varphi(z).$$
+  <p>Its slope is $-\Phi(z)$ with respect to $m$, and $\varphi(z)$ with respect to $s$.</p>
+</div>
+<p><b>Proof.</b> Write the error as $m + sZ$. There is an improvement exactly for $Z < z$. So the mean is $\int_{-\infty}^z(b - m - st)\,\varphi(t)\,dt$. The first part gives $(b - m)\,\Phi(z)$. The second gives $s\,\varphi(z)$, because $-t\varphi(t)$ is the derivative of $\varphi$. For the slopes, look at the integral again. At its upper end the integrand is 0, so only the integrand has to be differentiated, by $m$ to $-\varphi(t)$ and by $s$ to $-t\varphi(t)$.<span class="end"></span></p>
+<p>So a place becomes more attractive if one expects less error there, and also if one is less sure. The formula settles the question. This is <b>Bayesian optimisation</b>:</p>
+<pre class="code"><code>import numpy as np
+from scipy.stats import norm
+
+x = np.linspace(0, 1, 500)
+error = np.sin(9 * x) + 0.6 * np.sin(23 * x + 1)          # nobody knows this curve
+near = lambda a, b: np.exp(-(a[:, None] - b)**2 / (2 * 0.08**2))
+tried = [60, 440]                                         # the first two tries
+for _ in range(8):
+    K, k = near(x[tried], x[tried]) + 1e-6 * np.eye(len(tried)), near(x, x[tried])
+    W = np.linalg.solve(K, k.T)
+    m, s = error[tried] @ W, np.sqrt(np.maximum(1 - (k.T * W).sum(0), 1e-12))
+    gain = error[tried].min() - m
+    tried.append(int(np.argmax(gain * norm.cdf(gain / s) + s * norm.pdf(gain / s))))
+round(float(error[tried].min() - error.min()), 3)         # 0.0</code></pre>
+<p>On random landscapes over two settings, this missed the lowest point by 0.03 after 20 tries, and random search by 0.42, in units of the height of the hills. Its advantage shrinks if there are many settings, or if a hundred computers want to try at the same time.</p>
+
+<figure class="fig" data-figure="treasure">
+  <div class="fig-controls"><button type="button" class="button">Dive here</button><button type="button" class="button">Let the machine dive</button><button type="button" class="button">New sea</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The bottom of a sea that is only known at the places where somebody has dived, with a band of doubt."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> A chest lies at the deepest place of this sea. You have eight dives. Move the boat, and go down where you like. The band shows what a Gaussian process believes about the bottom, and the green curve below is the expected improvement. Then let the machine dive in the same sea. It always goes where the green curve is highest.</figcaption>
+</figure>
+
+<p>A word on fairness. Whoever tunes a new method for a week and the old one for an hour will win. So say how many runs each method got (Problem 16).</p>
+
+<h3 data-covers="Learning curves and sample efficiency in supervised learning">More data or a better model?</h3>
+<p>The model isn’t good enough. Should one pay for more examples, or think about a better model? Draw two curves over the number of examples: the error on the training examples and the error on new ones. For least squares one can calculate both.</p>
+<div class="statement">
+  <p><b>Theorem (the two curves of least squares).</b> Let $y = w\T x + \varepsilon$, with $p$ normal features and normal noise of the variance $\sigma^2$, and let $n > p + 1$. Then the mean squared error of least squares is on average</p>
+  $$\sigma^2\Big(1 - \frac pn\Big)\ \text{ on the examples, and }\quad\sigma^2\Big(1 + \frac p{n - p - 1}\Big)\ \text{ on new ones.}$$
+</div>
+<details><summary>Proof</summary>
+<p>The first number is the theorem on flattery in Supervised learning. For the second let $\Sigma$ be the covariance of the features. The weights are off by $\hat w - w$, with the covariance $\sigma^2(X\T X)^{-1}$, given $X$. A new example has the error $\sigma^2 + \E(\hat w - w)\T\Sigma(\hat w - w) = \sigma^2 + \sigma^2\,\E\tr\big(\Sigma(X\T X)^{-1}\big)$. Write $X = Z\Sigma^{1/2}$, where $Z$ has independent standard normal entries. Then this trace is $\tr(Z\T Z)^{-1}$.</p>
+<p>A number on the diagonal of $(Z\T Z)^{-1}$ is $\frac1{\norm r^2}$, where $r$ is what is left of one column of $Z$ after the projection onto the others (<a href="../../foundations/linear-algebra/">Linear algebra</a>). The column is a round cloud in $n$ dimensions, and $r$ is its shadow on a space of $k = n - p + 1$ dimensions. So $\norm r^2$ is a $\chi^2$ variable with $k$ degrees of freedom, and</p>
+$$\E\frac1{\chi_k^2} = \frac{\int_0^\infty x^{-1}\,x^{k/2 - 1}e^{-x/2}\,dx}{\int_0^\infty x^{k/2 - 1}e^{-x/2}\,dx} = \frac{2^{k/2 - 1}\,\Gamma(\frac k2 - 1)}{2^{k/2}\,\Gamma(\frac k2)} = \frac1{k - 2} = \frac1{n - p - 1}.$$
+<p>There are $p$ numbers on the diagonal.<span class="end"></span></p>
+</details>
+<p>Both curves run towards $\sigma^2$, one from below and one from above, and the gap between them is about $\frac{2\sigma^2p}n$. So look at the gap. If it is large, more examples help, and so do fewer features or a price on the weights. If the curves have nearly met and are still too high, more examples are wasted. Then the model lacks something. Everything that it can’t explain counts as noise.</p>
+
+<figure class="fig" data-figure="lessons">
+  <div class="fig-controls"><label class="slider"><span>Features used</span> <input type="range" min="1" max="20" value="6"> <output></output></label><label class="slider"><span>Examples</span> <input type="range" min="0" max="100" value="40"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The error on the training examples and on new ones for a growing number of examples."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> Learning curves for least squares. The truth has 20 features with smaller and smaller weights, and the model may use the first few. The curves are the theorem, the dots a single experiment: the error on the examples (blue) and on new ones (rose). The dashed line is the noise that nobody can avoid. With few examples a small model wins, with many a large one.</figcaption>
+</figure>
+
+<p>Networks have learning curves, too. Over a wide range many of them follow a power, error $\approx e_\infty + a\,n^{-b}$.<a class="cite" href="#ref-26">[26]</a> This can be measured with small $n$, and then one knows what ten times the data would bring, before one pays for them. With $b = 0.3$, ten times the data halve the part of the error that can be learned away. And one can read the picture sideways. How many examples does a method need for a given error? This is its <b>sample efficiency</b>.</p>
+
+<h3 data-covers="Time series validation and temporal leakage">Tomorrow’s newspaper</h3>
+<p>Days aren’t drawn independently. Tomorrow resembles today. If one mixes all days and splits them at random, then nearly every day of the test has its neighbours in the training part, the day before and the day after.</p>
+<div class="statement">
+  <p><b>Theorem (mixing the days flatters).</b> Let $x_1, x_2, \dots$ be normal with the mean 0 and the variance 1, where $x_t = \varrho\,x_{t-1} + \text{fresh noise}$. The best prediction of $x_t$ has the mean squared error</p>
+  $$1 - \varrho^{2h}\ \text{ from all days up to } t - h,\qquad\frac{1 - \varrho^2}{1 + \varrho^2}\ \text{ from all other days.}$$
+</div>
+<p><b>Proof.</b> $x_t$ is $\varrho^hx_{t-h}$ plus noise that is independent of everything up to $t - h$. The variances add up to 1, so the noise has the variance $1 - \varrho^{2h}$. In the second case only the two neighbours count (<a href="../../uncertainty/stochastic-processes/">Stochastic processes</a>). By symmetry the best weights are equal. The error of $x_t - a(x_{t-1} + x_{t+1})$ is $1 - 4a\varrho + 2a^2(1 + \varrho^2)$. The best $a$ is $\frac\varrho{1 + \varrho^2}$, and it gives $1 - \frac{2\varrho^2}{1 + \varrho^2}$.<span class="end"></span></p>
+<p>Take $\varrho = 0.95$ and a forecast for a week ahead. Its error can’t be below 0.51. In a test with mixed days one can measure 0.05. This is ten times better, and nobody will ever see it again.</p>
+<p>So the test comes after the training. Train on the first years, judge on the next month, move on by a month, and repeat. If an answer is only known after a week, leave a gap of a week between the two parts. And use every number as it was known on that day. Figures on the economy are corrected later, and today’s table contains the corrections.</p>
+
+<figure class="fig" data-figure="yesterday">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Split"><button type="button" data-value="mixed">Days mixed</button><button type="button" data-value="order">In order of time</button></div><label class="slider"><span>Days ahead</span> <input type="range" min="1" max="14" value="7"> <output></output></label><label class="slider"><span>Memory $\varrho$</span> <input type="range" min="0" max="99" value="95"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A series of days with training and test days, and the predictions for the test days."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 20.</b> A series of days. The model may use the pale days, and is judged on the amber ones (rose: its predictions). With mixed days it looks at the neighbours on both sides, and the test is easy. In the order of time it has to predict several days ahead, as in real life.</figcaption>
+</figure>
+<h2 id="when-the-data-shifts">When the data shifts</h2>
+<p>Until now the future looked like the past. But a model is built in one harbour and used in another one, or in the next year. Then even an honest test says nothing about the place where the model works.</p>
+
+<h3 data-covers="Covariate shift, label shift and concept drift">Three ways to change</h3>
+<p>The distribution of an example can be written in two ways, $p(x, y) = p(x)\,p(y \mid x) = p(y)\,p(x \mid y)$. So there are three simple ways in which it can change:</p>
+<ul>
+  <li><b>Covariate shift.</b> $p(x)$ changes, and $p(y \mid x)$ stays. The other harbour sees other skies, but the same sky means the same.</li>
+  <li><b>Label shift.</b> $p(y)$ changes, and $p(x \mid y)$ stays. There are more storms, and they announce themselves as before.</li>
+  <li><b>Concept drift.</b> $p(y \mid x)$ changes. The same sky means something else.</li>
+</ul>
+
+<figure class="fig" data-figure="whatmoved">
+  <div class="fig-controls"><button type="button" class="button">Other skies</button><button type="button" class="button">More or fewer storms</button><button type="button" class="button">Another meaning</button><button type="button" class="button">Next</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two clouds of days, then and now, with storms and quiet days."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 21.</b> What has changed? The first picture shows the days of last year, the second one those of this year, with storms (amber) and quiet days (blue). The border that was learned last year is drawn in both. Exactly one of the three shifts has happened. Which one?</figcaption>
+</figure>
+
+<p>If only $p(x)$ has changed, one can repair the past with weights.</p>
+<div class="statement">
+  <p><b>Theorem (weights for another place).</b> Let $p(y \mid x)$ be the same in both places, and let $w(x) = \frac{p_{\text{new}}(x)}{p_{\text{old}}(x)}$ be finite everywhere.</p>
+  <ol>
+    <li>For every model, the mean loss in the new place is $\E_{\text{old}}[w(x)\,\ell(f(x), y)]$.</li>
+    <li>With these weights, $n$ old examples are worth about $\frac n{\E_{\text{old}}[w^2]}$.</li>
+    <li>Mix equally many old and new $x$, and let $s(x)$ be the probability that $x$ is a new one. Then $w(x) = \frac{s(x)}{1 - s(x)}$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. The mean loss at a fixed $x$ is the same in both places. Average it with $p_{\text{new}}(x) = w(x)\,p_{\text{old}}(x)$. 2. This is the effective sample size of Bayesian inference, $\frac{(\sum w_i)^2}{\sum w_i^2}$, since $w$ has the mean 1. 3. This is Bayes’ rule with even odds before.<span class="end"></span></p>
+<p>Part 3 is a gift. Train a classifier that tells old $x$ from new ones, and you have the weights, without a single new label. If it can’t tell them apart, nothing has moved that it could see (Problem 14). But the price is high. If a normal feature moves by one standard deviation, only 37% of the examples are left, and with two it’s 2%.</p>
+<p>Often one needs no weights at all. A model that knows $p(y \mid x)$ is right for every $p(x)$. Weights help a model that is too simple, like a line through a curve. They tell it where to be right.<a class="cite" href="#ref-27">[27]</a> But if the two places have little in common, a handful of examples at the edge decides everything, and the weights do more harm than good.</p>
+
+<figure class="fig" data-figure="elsewhere">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Weights"><button type="button" data-value="none">Without weights</button><button type="button" data-value="with">With weights</button></div><label class="slider"><span>Distance</span> <input type="range" min="0" max="100" value="40"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A line through a curve, learned from old examples that are weighted for a new place."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 22.</b> The truth is a curve (pale), and the model is a line. The old examples are the dots, and the hills below show where the old examples (blue) and the new ones (amber) lie. With weights the line serves the new place, but few examples carry it. If the new place is too far away, the weights do harm.</figcaption>
+</figure>
+
+<p>If only $p(y)$ has changed, a classifier can find the new shares by itself, even if it makes mistakes.</p>
+<div class="statement">
+  <p><b>Theorem (count with a faulty counter).</b> Let $p(x \mid y)$ be the same in both places. Let $C_{ij}$ be the probability that the classifier says $i$ if the truth is $j$, and let $\mu_i$ be the share of the new examples for which it says $i$. If $C$ is invertible, the new shares of the classes are $\nu = C^{-1}\mu$.<a class="cite" href="#ref-28">[28]</a> And if $\pi_y$ are the old shares, then $p_{\text{new}}(y \mid x)$ is proportional to $\frac{\nu_y}{\pi_y}\,p_{\text{old}}(y \mid x)$.</p>
+</div>
+<p><b>Proof.</b> The classifier only sees $x$. Given $y$, this has the same distribution as before, so $C$ is the same. By total probability $\mu = C\nu$. The second claim is Bayes’ rule: $p(x \mid y)$ is proportional to $\frac{p_{\text{old}}(y \mid x)}{\pi_y}$, and it has to be multiplied by $\nu_y$ now.<span class="end"></span></p>
+<p>Let a classifier find 80% of all storms and give 10% false alarms. In the new harbour it warns on 31% of the days. If $\nu$ is the share of storms there, then $0.31 = 0.8\,\nu + 0.1\,(1 - \nu)$, so $\nu = 30\%$. Nobody has looked at the sea for this.</p>
+
+<figure class="fig" data-figure="newshares">
+  <div class="fig-controls"><label class="slider"><span>Storms there</span> <input type="range" min="0" max="100" value="60"> <output></output></label><label class="slider"><span>Days counted</span> <input type="range" min="0" max="100" value="50"> <output></output></label><button type="button" class="button">New days</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The share of storms in a new harbour: the truth, a plain count of the warnings, and the corrected count."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 23.</b> A classifier with a recall of 80% and 10% false alarms comes to a new harbour. The line shows how often it warns for each share of storms. Go from the share of warnings (rose) back along this line, and you get the share of storms (green). The dots are repeated counts with as many days as you have chosen.</figcaption>
+</figure>
+
+<p>Concept drift is the hard case. No look at the new $x$ can show it. For every $p(x)$, the meaning $p(y \mid x)$ can be anything. So one needs fresh labels, a few of them all the time. And there is a choice to make. How much of the past should one still believe? A long memory averages the noise away, and a short one follows the change (Problem 15).</p>
+
+<figure class="fig" data-figure="lately">
+  <div class="fig-controls"><label class="slider"><span>Days in memory</span> <input type="range" min="0" max="100" value="45"> <output></output></label><label class="slider"><span>Drift</span> <input type="range" min="0" max="100" value="50"> <output></output></label><button type="button" class="button">New year</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A quantity that drifts, noisy measurements, and the mean over a window of the last days, with the error for every length of the window."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 24.</b> A quantity that drifts (pale), daily measurements with noise (dots), and the mean of the last days (blue). The second picture shows the mean squared error for every length of the memory, as it is expected (line) and as it was in this year (dots). It has two parts, the noise (falling) and the delay (rising).</figcaption>
+</figure>
+
+<h3>The model changes the world</h3>
+<p>There is a fourth way, and it is the model’s own doing. The warning was right, the ships stayed in, and nobody was hurt. In the logbook this looks like a false alarm. A model that learns from this logbook will stop warning. In the same way, a bank only learns about those to whom it has lent money, and a feed only about the posts that it has shown.</p>
+<p>So write down what the model advised, and not only what happened. If it can be afforded, leave a small share of the decisions to a coin. Then the data can still say what would have happened without the model (Experiments and causality). And if one trains again and again on data that the last model has shaped, does this come to rest? If the world reacts weakly enough, yes (Problem 24).<a class="cite" href="#ref-29">[29]</a></p>
+
+<h3>Before you believe a number</h3>
+<p>Each number answers one question. It misleads if one has another question in mind.</p>
+<div class="table words">
+  <table>
+    <thead><tr><th>The question</th><th>The number</th><th>It misleads if</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">How often is it right?</th><td>Accuracy</td><td>one class is rare</td></tr>
+      <tr><th scope="row">Can a warning be trusted?</th><td>Precision</td><td>the share of positive examples is another one where it is used</td></tr>
+      <tr><th scope="row">How much does it miss?</th><td>Recall</td><td>it stands alone; “always yes” has 100%</td></tr>
+      <tr><th scope="row">Does it sort well?</th><td>AUC</td><td>the class is rare, or different groups are mixed (Problem 10)</td></tr>
+      <tr><th scope="row">Can the probabilities be taken at their word?</th><td>Reliability diagram</td><td>there are few examples in each bin</td></tr>
+      <tr><th scope="row">Is it good for everybody who has to decide?</th><td>Brier score, log loss</td><td>it is compared between data with different $\pi$</td></tr>
+      <tr><th scope="row">What does it cost us?</th><td>The mean loss with your own $c$</td><td>the costs are guessed</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>And seven questions for every number that you read, or are about to publish. What does guessing score (Problem 8)? How many examples stand behind it? How many models were tried before this one? Was everything that learned inside the training part? Does the test come after the training? Are there twins? And does the test look like the place where the model will work?</p>
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="clean-splits">
+    <summary>Why does one need three parts, and not two?</summary>
+    <p>The training part is for fitting and the validation part for choosing. The one that wins there was also lucky, so its score flatters. The test part has chosen nothing, and it judges once.</p>
+  </details>
+  <details data-about="clean-splits">
+    <summary>How precise is an accuracy measured on $n$ examples?</summary>
+    <p>Its standard deviation is $\sqrt{\frac{e(1 - e)}n}$. For 90% right and 1,000 examples this is about one point.</p>
+  </details>
+  <details data-about="clean-splits">
+    <summary>How much does the best of $k$ models flatter?</summary>
+    <p>At most $\sqrt{\frac{\ln k}{2n}}$ on average, if all models were finished before the judging began.</p>
+  </details>
+  <details data-about="clean-splits">
+    <summary>Name four ways in which a test leaks.</summary>
+    <p>Twins in both parts. A feature that was written down after the answer. Scaling, filling or choosing features with all the data. Training days that come after the test.</p>
+  </details>
+  <details data-about="clean-splits">
+    <summary>Is there a much better scale than the standardised one?</summary>
+    <p>No. For $p$ features no other choice of units has a condition number that is smaller by more than the factor $p$.</p>
+  </details>
+  <details data-about="clean-splits">
+    <summary>What does filling holes with the mean do to variance, slope and correlation?</summary>
+    <p>If the share $q$ is missing at random, the variance is multiplied by $1 - q$ and the correlation by $\sqrt{1 - q}$. The slope over this feature alone stays the same.</p>
+  </details>
+  <details data-about="clean-splits">
+    <summary>How can one fill holes without losing anything?</summary>
+    <p>Fill in a constant, and add a flag that says where the holes were. A flexible model can read from both exactly what was seen.</p>
+  </details>
+  <details data-about="judging-a-classifier">
+    <summary>What are precision and recall? Which one changes when positive examples get rarer?</summary>
+    <p>Precision is the share of the warnings that are right, recall the share of the positive examples that are found. Precision falls. Recall and false alarm rate stay.</p>
+  </details>
+  <details data-about="judging-a-classifier">
+    <summary>Where is the best threshold for $F_1$?</summary>
+    <p>At half of the best $F_1$ that can be reached, if the scores are true probabilities. So never above one half.</p>
+  </details>
+  <details data-about="judging-a-classifier">
+    <summary>What is the area under the ROC curve, in words?</summary>
+    <p>The probability that a random positive example has a higher score than a random negative one.</p>
+  </details>
+  <details data-about="judging-a-classifier">
+    <summary>What does guessing score under the ROC curve, and under the precision–recall curve?</summary>
+    <p>$\frac12$ and $\pi$, the share of positive examples.</p>
+  </details>
+  <details data-about="judging-a-classifier">
+    <summary>A false alarm costs $a$ and a miss $b$. From which probability on does one act?</summary>
+    <p>From $c = \frac a{a + b}$ on.</p>
+  </details>
+  <details data-about="judging-a-classifier">
+    <summary>In which sense are Brier score and log loss averages over decisions?</summary>
+    <p>Each is the total loss of many skippers with all thresholds $c$. For the Brier score all $c$ count the same, for the log loss with the weight $\frac1{c(1 - c)}$.</p>
+  </details>
+  <details data-about="judging-a-classifier">
+    <summary>What is a proper score? Give one that isn’t.</summary>
+    <p>One for which it is best on average to say what one believes. The distance $|p - y|$ isn’t proper. It asks for 0 or 1.</p>
+  </details>
+  <details data-about="judging-a-classifier">
+    <summary>Into which three parts does the Brier score fall?</summary>
+    <p>Calibration error minus resolution plus uncertainty, $\E(p - r(p))^2 - \Var(r(p)) + \pi(1 - \pi)$.</p>
+  </details>
+  <details data-about="judging-a-classifier">
+    <summary>What does the weight $\omega$ for the positive class do to a probability $p$?</summary>
+    <p>It multiplies the odds by $\omega$. So it does the same as the threshold $\frac1{1 + \omega}$, and it breaks the calibration.</p>
+  </details>
+  <details data-about="validation-and-search">
+    <summary>What does $K$-fold cross-validation estimate?</summary>
+    <p>The mean error of models that the recipe makes from $n - \frac nK$ examples. Not the error of one particular model.</p>
+  </details>
+  <details data-about="validation-and-search">
+    <summary>Why is the scatter of the $K$ results a bad error bar?</summary>
+    <p>The models share most of their training examples, so the results aren’t independent. No formula that is quadratic in the losses can repair this for every problem.</p>
+  </details>
+  <details data-about="validation-and-search">
+    <summary>What is nested cross-validation for?</summary>
+    <p>For judging a recipe that contains a choice. The inner round chooses, the outer round judges with examples that had no part in the choice.</p>
+  </details>
+  <details data-about="validation-and-search">
+    <summary>Write down the expected improvement. What makes a place attractive?</summary>
+    <p>$(b - m)\,\Phi(z) + s\,\varphi(z)$ with $z = \frac{b - m}s$. A low expected error $m$, and a large doubt $s$.</p>
+  </details>
+  <details data-about="validation-and-search">
+    <summary>How does one see in a learning curve whether more data will help?</summary>
+    <p>Look at the gap between the error on the examples and the error on new ones. If it is large, yes. If the curves have met and are still too high, the model has to change.</p>
+  </details>
+  <details data-about="validation-and-search">
+    <summary>Why must days not be mixed before the split?</summary>
+    <p>Then the test days have neighbours in the training part, before and after them. The measured error belongs to filling a gap, and not to a forecast.</p>
+  </details>
+  <details data-about="when-the-data-shifts">
+    <summary>What stays the same in a covariate shift, a label shift and a concept drift?</summary>
+    <p>$p(y \mid x)$ in the first, $p(x \mid y)$ in the second. In the third, $p(y \mid x)$ is what changes.</p>
+  </details>
+  <details data-about="when-the-data-shifts">
+    <summary>How does one get the weights for a covariate shift without knowing any density?</summary>
+    <p>Train a classifier to tell old $x$ from new ones, equally many of both. With its probability $s$ for “new”, $w = \frac s{1 - s}$.</p>
+  </details>
+  <details data-about="when-the-data-shifts">
+    <summary>How can a classifier that makes mistakes count the classes in a new place?</summary>
+    <p>If $p(x \mid y)$ is the same, the shares of its answers are $\mu = C\nu$, with its confusion matrix $C$. So $\nu = C^{-1}\mu$.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Work with paper first, and with a computer where the problem asks for it. The ones marked “in practice” come from situations you can run into.</p>
+
+<h3>Easy</h3>
+<p>You can do these in your head, or nearly.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>A test part may be used as often as one likes, as long as no model is trained on it.</li>
+    <li>If one squares all scores (they are positive), the AUC stays the same.</li>
+    <li>A calibrated forecast is a good forecast.</li>
+    <li>The precision–recall curve of a useless classifier has the area $\frac12$.</li>
+    <li>If more examples help, ten-fold cross-validation gives an error that is a little too high on average.</li>
+    <li>A model that gives the true $p(y \mid x)$ needs no weights after a covariate shift.</li>
+    <li>If two models have the same AUC, one can take either of them.</li>
+    <li>Among 100 people, 50 have the label 1 and 50 the label 0. The classifier always says what is more frequent in its training part. Leaving one out gives an error of 100%.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>False. Each look that leads to a decision uses it up a little.</li>
+      <li>True. Only the order counts.</li>
+      <li>False. Saying $\pi$ every day is calibrated, too.</li>
+      <li>False. It is about $\pi$.</li>
+      <li>True. The models have seen only 90% of the examples.</li>
+      <li>True. It is right for every $x$, however often each $x$ appears.</li>
+      <li>False. The curves can cross. One may be better at the top, where the warnings are, and the other one further down.</li>
+      <li>True. Without a person with the label 1, the label 0 is more frequent, 50 to 49. So every answer is wrong. The true error is 50%. Leaving one out can go badly wrong if a model reacts to every single example.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. A thousand frauds <span>in practice</span></h4>
+  <p>Among a million payments are 1,000 frauds. A model flags 2,000 payments, and 800 of them are frauds.</p>
+  <ol>
+    <li>Compute accuracy, precision, recall, $F_1$ and the false alarm rate.</li>
+    <li>What accuracy has the rule “never flag anything”?</li>
+    <li>To look at a flagged payment costs 5 euros. A fraud that nobody finds costs 100. What does the model save?</li>
+    <li>From which probability on is it worth to look? How does this fit to $c = \frac a{a + b}$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> TP = 800, FP = 1,200, FN = 200, TN = 997,800. Accuracy 99.86%, precision 40%, recall 80%, $F_1 = \frac{1600}{3000} = 53\%$, false alarm rate 0.12%.</p>
+    <p><b>b.</b> 99.9%. It is higher.</p>
+    <p><b>c.</b> With the model, $2{,}000 \cdot 5 + 200 \cdot 100 = 30{,}000$ euros. Without it, 100,000.</p>
+    <p><b>d.</b> If $100\,p > 5$, so from 5% on. The costs $a$ and $b$ have to be compared with the right action. A false alarm costs 5 more than it should. For a fraud, the right action costs 5 and the wrong one 100, so $b = 95$, and $c = \frac5{100}$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Count the pairs</h4>
+  <p>The storms have the scores 0.9, 0.7 and 0.4, the quiet days 0.8, 0.5, 0.3 and 0.2.</p>
+  <ol>
+    <li>What is the AUC?</li>
+    <li>Which threshold has the best $F_1$ on these days?</li>
+    <li>Somebody adds 100 quiet days with the score 0.01. What happens to the AUC, to the accuracy and to the precision–recall curve?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The three storms beat 4, 3 and 2 quiet days. That is 9 of 12 pairs, so 0.75.</p>
+    <p><b>b.</b> Warn on the first day only: $\frac24 = 0.5$. On the first three: $\frac46 = 0.67$. On the first five: $\frac68 = 0.75$, the best. So the threshold is just below 0.4.</p>
+    <p><b>c.</b> The AUC becomes $\frac{9 + 300}{3 \cdot 104} = 0.99$. The accuracy also comes close to 1. The precision–recall curve doesn’t change, because the new days are never warned of. Easy negative examples make the first two numbers look splendid, and nothing has got better.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. Find the leak <span>in practice</span></h4>
+  <p>Each of these studies reports a splendid test. What is wrong, if anything?</p>
+  <ol>
+    <li>X-ray pictures were split at random. There are about eight pictures of each patient.</li>
+    <li>The 200 most useful words were chosen from all texts. Then came cross-validation.</li>
+    <li>Pictures were rotated and mirrored to have more of them, and then split.</li>
+    <li>The mean and the standard deviation for scaling were taken from the training part, and used for the test part, too.</li>
+    <li>A model forecasts whether a customer will leave. One feature is the number of calls to the hotline for cancellations.</li>
+    <li>A language model was trained on the internet up to today, and tested with a famous exam of last year.</li>
+    <li>A model forecasts tomorrow’s demand. One feature is the mean demand of the week, from Monday to Sunday.</li>
+    <li>Among 40 random seeds, the one with the best result on the test was reported.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Twins. Split by patients. <b>b.</b> A look at everything. The words must be chosen in every fold. <b>c.</b> Twins again. Split first, and rotate only the training part. <b>d.</b> Nothing. This is how it should be. <b>e.</b> The answer in disguise. Those who call there are already leaving. <b>f.</b> The exam and its solutions are probably in the training text. Test with questions that were written afterwards. <b>g.</b> Tomorrow’s newspaper. On Wednesday nobody knows the mean up to Sunday. <b>h.</b> No leak, but a winner. Report the mean and the scatter over all seeds.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. Who acts? <span>in practice</span></h4>
+  <ol>
+    <li>Compute the threshold $c$. To carry an umbrella for nothing costs 1, to get wet costs 4. A good message that lands in the spam folder is 50 times as bad as spam that gets through. An unnecessary further examination costs 1, a tumour that nobody finds 200.</li>
+    <li>A calibrated model says 3%, in each of the three cases. Who acts?</li>
+    <li>In another country the examination is ten times as expensive. What has to be trained again?</li>
+    <li>You can only get the answers “yes” or “no” from the model, with the threshold $\frac12$. Is this of any use in the three cases?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\frac15 = 20\%$. $\frac{50}{51} = 98\%$. $\frac1{201} = 0.5\%$.</p>
+    <p><b>b.</b> Only the doctor.</p>
+    <p><b>c.</b> Nothing. The threshold becomes $\frac{10}{210} = 4.8\%$.</p>
+    <p><b>d.</b> Each of them can use one half of it. For the umbrella and the tumour, $\frac12$ is above the threshold. So a “yes” is clear, and a “no” is worthless, because it can mean 40%. For the spam folder it’s the other way round. Ask for the probability.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. How many fits?</h4>
+  <ol>
+    <li>Nested cross-validation has 5 outer and 5 inner folds, and 40 settings to choose from. How many models are trained?</li>
+    <li>And how many more, until there is a model that can be used? Which setting does it have?</li>
+    <li>The five outer rounds have chosen five different settings. Has something gone wrong?</li>
+    <li>How many random settings do you need, to be among the best 10% with a probability of 99%?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> In each outer round $40 \cdot 5$, and one more with the winner on the whole training part. Together $5 \cdot 201 = 1{,}005$.</p>
+    <p><b>b.</b> The inner recipe once more, with all the data, $40 \cdot 5 + 1 = 201$. It has the setting that wins there.</p>
+    <p><b>c.</b> No. The outer rounds judge the recipe, and the recipe contains the choice. But it tells you that the choice hangs on a few examples, or that the setting hardly matters.</p>
+    <p><b>d.</b> $0.9^k \le 0.01$, so 44.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. Read the curves <span>in practice</span></h4>
+  <p>Four teams have trained with 10,000, 20,000 and 40,000 examples, and report these errors:</p>
+  <div class="table">
+    <table>
+      <thead><tr><th>Team</th><th>Training</th><th>Validation</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">A</th><td>1%, 2%, 3%</td><td>25%, 21%, 18%</td></tr>
+        <tr><th scope="row">B</th><td>14%, 15%, 15%</td><td>17%, 16%, 16%</td></tr>
+        <tr><th scope="row">C</th><td>0%, 0%, 0%</td><td>0.2%, 0.1%, 0.1%</td></tr>
+        <tr><th scope="row">D</th><td>8%, 9%, 9%</td><td>5%, 5%, 5%</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ol>
+    <li>What do you advise each of them?</li>
+    <li>Assume that the validation error of A follows $e_\infty + a\,n^{-b}$. Find $e_\infty$ and $b$.</li>
+    <li>How many examples does A need for an error of 12%?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> A has a large gap that closes slowly. More data, stronger regularisation, or a start from a pretrained model. B has no gap. More data won’t help, it needs a better model or better features. C is too good to be true. Look for a leak, before you do anything else. D is judged on easier examples than it is trained on. This is normal if noise, dropout or distorted pictures are only used in training. Otherwise the validation part doesn’t look like the training part.</p>
+    <p><b>b.</b> With every doubling, the excess is multiplied by $2^{-b}$. The steps are 4 and 3, so this factor is $\frac34$. The steps still to come add up to $3 \cdot \frac{3/4}{1 - 3/4} = 9$. So $e_\infty = 9\%$, and $b = -\log_2\frac34 = 0.42$.</p>
+    <p><b>c.</b> The excess must fall from 9 to 3. This takes $\frac{\ln3}{\ln(4/3)} = 3.8$ doublings, 14 times 40,000, or 560,000 examples. (With three points, this is a rough guess.)</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. What does guessing score? <span>in practice</span></h4>
+  <p>The share of positive examples is $\pi$.</p>
+  <ol>
+    <li>Which constant forecast is the best for a proper score? What does it score for Brier and log loss?</li>
+    <li>What are accuracy, AUC, the area under the precision–recall curve and $F_1$ for somebody who knows nothing?</li>
+    <li>A paper reports for $\pi = 2\%$: accuracy 98.1%, Brier score 0.018, AUC 0.85, $F_1$ 0.21. What do these numbers say?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For a constant forecast the days are all alike, with the probability $\pi$ of a storm. So the best one is $\pi$. The Brier score is $\pi(1 - \pi)$, and the log loss is the entropy $-\pi\ln\pi - (1 - \pi)\ln(1 - \pi)$.</p>
+    <p><b>b.</b> Accuracy $\max(\pi, 1 - \pi)$ and AUC $\frac12$. A random order has the precision $\pi$ on average for every number of warnings, so the area is $\pi$. The best $F_1$ is $\frac{2\pi}{1 + \pi}$, by warning always.</p>
+    <p><b>c.</b> Guessing scores 98%, 0.0196, 0.5 and 0.039. So the accuracy says next to nothing. The Brier score is better by $1 - \frac{0.018}{0.0196} = 8\%$. The model sorts quite well, and it finds something. But few warnings will be right.</p>
+  </details>
+</div>
+<h3>Medium</h3>
+<p>A few lines each, and one real idea.</p>
+
+<div class="problem">
+  <h4>9. The best of a thousand strategies <span>in practice</span></h4>
+  <p>The Sharpe ratio of a trading strategy is the mean of its yearly returns, divided by their standard deviation. One measures it with $T$ years of daily data. Assume that the days are independent.</p>
+  <ol>
+    <li>A strategy is worth nothing, so its true ratio is 0. Show that the measured ratio scatters by about $\frac1{\sqrt T}$.</li>
+    <li>You try 1,000 worthless strategies on the last five years. The largest of 1,000 standard normal numbers is 3.24 on average. What does the best strategy show?</li>
+    <li>How many years of data are needed until the best of these 1,000 shows only 1 on average?</li>
+    <li>A colleague has found a strategy with the ratio 1.5 over five years, “$p = 0.0004$”. What do you ask?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let there be $D$ trading days in a year, with the standard deviation $s$ for one day. The mean of $DT$ days scatters by $\frac s{\sqrt{DT}}$. For a year, the mean is multiplied by $D$ and the standard deviation by $\sqrt D$. So the ratio scatters by $\frac{D}{\sqrt D\,s}\cdot\frac s{\sqrt{DT}} = \frac1{\sqrt T}$.</p>
+    <p><b>b.</b> $\frac{3.24}{\sqrt5} = 1.45$. It looks like a very good strategy. In five years, about 45 worthless strategies are enough to expect a 1.<a class="cite" href="#ref-30">[30]</a></p>
+    <p><b>c.</b> $\sqrt T = 3.24$, so ten and a half years.</p>
+    <p><b>d.</b> How many did you try? For one strategy the number is right. The best of 1,000 worthless ones reaches 1.5 with the probability $1 - (1 - 0.0004)^{1000} = 33\%$. Then: what did it earn after the day on which you found it? Were the costs of trading taken off? And were the shares chosen that still exist today?</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. Sorted by hospital <span>in practice</span></h4>
+  <p>A network looks for pneumonia in X-ray pictures. The data come from two hospitals. In the first, 34.2% of 42,396 pictures show pneumonia, in the second 1.2% of 112,120.</p>
+  <ol>
+    <li>A classifier can only say “yes” or “no”. Show that its AUC is $\frac{1 + R - F}2$, with recall $R$ and false alarm rate $F$.</li>
+    <li>Now let it recognise nothing but the hospital, and say “yes” for the first one. What is its AUC?</li>
+    <li>What is its AUC within each hospital?</li>
+    <li>How do you find out if a network with an AUC of 0.93 knows more than this?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The ROC curve goes from $(0, 0)$ to $(F, R)$ and on to $(1, 1)$. The area below is $\frac{FR}2 + (1 - F)\frac{R + 1}2 = \frac{1 + R - F}2$.</p>
+    <p><b>b.</b> There are 14,499 and 1,345 pictures with pneumonia, so $R = 0.915$. Without it there are 27,897 and 110,775, so $F = 0.201$. The AUC is 0.857. In the study on which this problem is based, sorting by hospital gave 0.861, and a network could tell the hospital from the picture in 99.95% of the cases.<a class="cite" href="#ref-31">[31]</a></p>
+    <p><b>c.</b> $\frac12$. All pictures of a hospital get the same answer.</p>
+    <p><b>d.</b> Compute the AUC within each hospital, and test in a third hospital that wasn’t in the training. Whenever a data set is put together from several sources, first ask how well the source alone predicts the answer.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. “I don’t know” <span>in practice</span></h4>
+  <p>In an exam a right answer gives 1 point. A wrong answer costs $\frac t{1 - t}$ points, and “I don’t know” gives 0.</p>
+  <ol>
+    <li>A model believes in its best answer with the probability $p$. When should it answer?</li>
+    <li>What does it learn from an exam with $t = 0$, as most exams have it?</li>
+    <li>Model A answers everything, and 60% is right. Model B answers half of the questions, and 90% of its answers are right. For which $t$ is B better?</li>
+    <li>Which skipper is this exam?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The answer is worth $p - (1 - p)\frac t{1 - t}$ on average. This is positive exactly for $p > t$.</p>
+    <p><b>b.</b> Never to say “I don’t know”. A guess can only win. So exams that only count right answers reward models that make things up.<a class="cite" href="#ref-32">[32]</a></p>
+    <p><b>c.</b> With $x = \frac t{1 - t}$, A has $0.6 - 0.4x$ and B has $0.45 - 0.05x$. They are equal for $x = \frac{0.15}{0.35}$, that is $t = 0.3$. Above this, B is better.</p>
+    <p><b>d.</b> The one with the threshold $c = t$. To answer is to act. The points are this skipper’s loss with a minus sign, up to a factor and a term that the decision doesn’t change. An exam with several values of $t$ asks several skippers, and an average over all $t$ is a proper score for the confidence $p$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. One number for all logits <span>in practice</span></h4>
+  <p>A network gives the logits $z \in \R^K$. Temperature scaling uses $\operatorname{softmax}(uz)$ with $u = \frac1T$, and chooses $u$ such that the log loss on held-out examples is the smallest.</p>
+  <ol>
+    <li>Show that the loss is convex in $u$.</li>
+    <li>Show that at the minimum, the mean logit that the model expects is equal to the mean logit of the true classes.</li>
+    <li>What happens to the accuracy?</li>
+    <li>Try it with a network that is much too sure of itself. What can this method not repair?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For one example the loss is $\ln\sum_je^{uz_j} - uz_y$. Its derivative is $\sum_jq_jz_j - z_y$, with the probabilities $q$ of the softmax. Its second derivative is the variance of the logit $z_j$ under $q$ (<a href="../../uncertainty/statistics/">Statistics</a>, on exponential families), and so it isn’t negative.</p>
+    <p><b>b.</b> The mean of all these derivatives is 0.</p>
+    <p><b>c.</b> Nothing. For $u > 0$ the largest logit stays the largest.</p>
+    <p><b>d.</b></p>
+    <pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+truth = 1.6 * rng.normal(size=(4000, 10))
+share = np.exp(truth) / np.exp(truth).sum(1, keepdims=True)
+y = (share.cumsum(1) > rng.random((4000, 1))).argmax(1)
+z = 2.5 * truth + 0.8 * rng.normal(size=(4000, 10))       # too bold, and a bit wrong
+
+def look(T, rows):                             # log loss, confidence, accuracy
+    q = np.exp(z[rows] / T - (z[rows] / T).max(1, keepdims=True))
+    q, right = q / q.sum(1, keepdims=True), y[rows]
+    loss = -np.log(q[range(len(q)), right]).mean()
+    return np.array([loss, q.max(1).mean(), (q.argmax(1) == right).mean()])
+
+held, test = slice(0, 2000), slice(2000, 4000)
+T = min(np.arange(0.5, 6, 0.05), key=lambda t: look(t, held)[0])
+both = np.array([look(1, test), look(T, test)]).round(2)
+round(float(T), 2), both.tolist()  # (2.7, [[2.3, 0.75, 0.45], [1.6, 0.45, 0.45]])</code></pre>
+    <p>The network was right in 45% of the cases and believed in 75%. After the division it believes in 45%, too. But a single number treats all inputs alike. If the network is too sure for one group of patients and too careful for another one, the temperature can’t see it. And it can’t correct a wrong order.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Copies before the split <span>in practice</span></h4>
+  <p>Only 50 of 1,000 examples are positive. Somebody copies each of them until there are 19 of each, and then uses five-fold cross-validation.</p>
+  <ol>
+    <li>What is the probability that a positive test example has a twin in the training part?</li>
+    <li>What does the nearest neighbour say about it?</li>
+    <li>Measure the recall with the copies made before the split, and without any copies.</li>
+    <li>Where else does this happen?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $1 - \big(\frac15\big)^{18}$. This is practically 1.</p>
+    <p><b>b.</b> It is the twin, at the distance 0, and it knows the answer.</p>
+    <p><b>c.</b></p>
+    <pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+y = np.arange(1000) &lt; 50
+X = rng.normal(size=(1000, 5)) + 0.5 * y[:, None]          # the classes hardly differ
+
+def recall(rows):
+    fold, found = rng.integers(0, 5, len(rows)), []
+    for k in range(5):
+        train = rows[fold != k]
+        for i in rows[(fold == k) &amp; y[rows]]:
+            nearest = ((X[train] - X[i])**2).sum(1).argmin()
+            found.append(y[train[nearest]])
+    return round(float(np.mean(found)), 2)
+
+copies = np.concatenate([np.repeat(np.arange(50), 19), np.arange(50, 1000)])
+recall(copies), recall(np.arange(1000))      # (1.0, 0.1)</code></pre>
+    <p>The classifier is worthless, and the test says that it finds every single one.</p>
+    <p><b>d.</b> With artificial examples that lie between two real ones. With turned and mirrored pictures. With several sentences from the same text, several windows from the same recording, or a data set into which two older ones have flown that share examples. First split, then multiply.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. Is it still the same data? <span>in practice</span></h4>
+  <p>You mix $n$ old examples with $n$ new ones, without their labels, and train a classifier to tell which is which.</p>
+  <ol>
+    <li>Show that the best one is right with the probability $\frac12 + \frac12d$. Here $d = \frac12\int|p_{\text{new}} - p_{\text{old}}|$ is the total variation distance.</li>
+    <li>You judge it on 1,000 examples that were put aside, half old and half new. Which accuracy is reached by luck in only 5% of all cases, if nothing has changed?</li>
+    <li>It is right in 95% of the cases. What do you do first?</li>
+    <li>It is right in 50%. Can you be calm?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> At each $x$ the best one chooses the larger density. So it is right with the probability $\frac12\int\max(p_{\text{new}}, p_{\text{old}})$. And $\max(u, v) = \frac{u + v}2 + \frac{|u - v|}2$, where the first part has the integral 1.</p>
+    <p><b>b.</b> The number of right answers is binomial with $\frac12$, whatever the classifier is. Its share has the standard deviation $\frac1{2\sqrt{1000}} = 1.6\%$. So $50\% + 1.64 \cdot 1.6\% = 52.6\%$. This is a complete test for “nothing has changed”, for pictures and texts as well.</p>
+    <p><b>c.</b> Look at which features it uses. Often it is a number that grows with time, a new format, or a unit that has changed. This is harmless if your model doesn’t use it, and deadly if it does. Then compare the losses on the old examples that look the newest.</p>
+    <p><b>d.</b> No. The classifier can be too weak to see the change. And it only sees $x$. If $p(y \mid x)$ has changed, nothing shows it but new labels.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. How much of the past?</h4>
+  <p>Every day you measure a quantity $\theta_t$ with noise of the variance $\sigma^2$. It moves steadily by $\delta$ per day. You estimate today’s value with the mean of the last $W$ days.</p>
+  <ol>
+    <li>What is the mean squared error?</li>
+    <li>Which $W$ is the best? By what factor does it change if the drift is eight times as fast?</li>
+    <li>Compute it for $\sigma = 1$ and $\delta = 0.02$.</li>
+    <li>How does one choose $W$ if nobody knows $\delta$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The mean of the noise has the variance $\frac{\sigma^2}W$. The days are on average $\frac{W - 1}2$ days old, so the estimate lags behind by $\frac{\delta(W - 1)}2$. Together $\frac{\sigma^2}W + \frac{\delta^2(W - 1)^2}4$.</p>
+    <p><b>b.</b> For large $W$ the derivative of $\frac{\sigma^2}W + \frac{\delta^2W^2}4$ is 0 at $W = \big(\frac{2\sigma^2}{\delta^2}\big)^{1/3}$. If $\delta$ is eight times as large, $W$ gets smaller by $8^{2/3} = 4$. The error grows with $\delta^{2/3}$, so also by 4.</p>
+    <p><b>c.</b> $5000^{1/3} = 17$ days. The error is 0.084, so one is off by 0.29 in place of 1 for a single day.</p>
+    <p><b>d.</b> Walk through the past, and forecast each next day with several $W$. The one with the smallest error so far is the best guess. This is validation in the order of time. If the quantity wanders at random and doesn’t move steadily, weights that fall exponentially are the best, and this is the Kalman filter (<a href="../../uncertainty/bayesian-inference/">Bayesian inference</a>).</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. The budget of the others <span>in practice</span></h4>
+  <p>Somebody has tried five random settings for each of two methods, with these validation scores: X has 70, 71, 72, 73 and 88, and Y has 78, 79, 80, 80 and 81.</p>
+  <ol>
+    <li>Let $v_1 \le \dots \le v_B$ be the scores of $B$ random settings. Draw $k$ of them, with replacement. Show that the best of these is on average $\sum_iv_i\Big[\big(\frac iB\big)^k - \big(\frac{i - 1}B\big)^k\Big]$.</li>
+    <li>Which method is better if one can afford one run, and which one for four?</li>
+    <li>What should a paper report?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The best of $k$ draws is at most $v_i$ with the probability $\big(\frac iB\big)^k$. The difference of two neighbours is the probability that it is exactly the $i$-th.<a class="cite" href="#ref-33">[33]</a></p>
+    <p><b>b.</b> For $k = 1$ these are the means, 74.8 and 79.6. For $k = 3$ they are 80.0 and 80.4, and for $k = 4$ already 81.7 and 80.6. So Y is better for small purses, and X for large ones.</p>
+    <p><b>c.</b> How many settings were tried for each method, out of which range they were drawn, and this curve over $k$. A table with a single best number for each method hides who had the larger budget.</p>
+  </details>
+</div>
+<h3>Tough</h3>
+<p>Take your time with these. Several are small versions of results from research papers.</p>
+
+<div class="problem">
+  <h4>17. Climb without looking <span>in practice</span></h4>
+  <p>A leaderboard has $n$ questions with the answers $y_i = \pm1$. For every submission it says how many answers are right. You know nothing. You send in $k$ random guesses, each a list of $n$ signs. You turn round those that were right in fewer than half of the cases, and let all of them vote.</p>
+  <ol>
+    <li>Show that such a guess, turned round if necessary, is right on each question with the probability $\frac12 + \frac1{\sqrt{2\pi n}}$, if $n$ is large.</li>
+    <li>Show that the vote is right with the probability of about $\Phi\Big(\sqrt{\frac{2k}{\pi n}}\Big)$.</li>
+    <li>How much is this for $n = 1{,}000$ and $k = 100$, and for $k = 1{,}000$? And on new questions?</li>
+    <li>What can the owner of the leaderboard do?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For the guess $g$ let $S = \sum_ig_iy_i$, a sum of $n$ fair signs. After turning round, the sum is $|S|$. All questions are alike, so $\E[g_iy_i] = \frac{\E|S|}n$. $S$ is nearly normal with the variance $n$, so this is $\sqrt{\frac2{\pi n}}$. And $P(g_i = y_i) = \frac12 + \frac12\E[g_iy_i]$.</p>
+    <p><b>b.</b> The votes for the right answer minus those against it are a sum of $k$ independent signs, with the mean $k\sqrt{\frac2{\pi n}}$ and the variance of about $k$. It is positive with the probability $\Phi\big(\sqrt k\sqrt{\frac2{\pi n}}\big)$.</p>
+    <p><b>c.</b> 60%, and 79%. On new questions 50%:</p>
+    <pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+truth = rng.choice([-1, 1], size=2000)                    # the board sees 1,000
+guesses = rng.choice([-1, 1], size=(1000, 2000))
+board = guesses[:, :1000] @ truth[:1000]                  # one number for each guess
+vote = np.sign(np.sign(board) @ guesses + 0.5)
+right = (vote == truth).reshape(2, 1000).mean(1)
+right.round(2).tolist()                      # [0.78, 0.48]</code></pre>
+    <p><b>d.</b> Allow few submissions, and show few digits. Make the final ranking with examples for which nobody has ever seen a score. Or show a new score only if it is clearly better than the last one. The next problem shows that this helps.<a class="cite" href="#ref-1">[1]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. A ladder with wide rungs</h4>
+  <p>A leaderboard has $n$ examples, and all losses lie between 0 and 1. After every submission it shows a single number: the smallest measured error so far, rounded to a multiple of $\eta$. The player may use everything that was shown to choose the next model.</p>
+  <ol>
+    <li>There are $M = \frac1\eta + 1$ numbers that can be shown. Show that at most $(t + 1)^M$ different histories of $t$ rounds are possible.</li>
+    <li>The player follows a fixed rule. Show that all models that can ever be sent in during $k$ rounds belong to a list of at most $k^{M+1}$ models, and that this list doesn’t depend on the examples.</li>
+    <li>Show that with a probability of at least $1 - \delta$, the number shown is always close to the error of the best model so far, up to $\sqrt{\frac{\ln(2k^{M+1}/\delta)}{2n}} + \frac\eta2$.</li>
+    <li>Find the best $\eta$, roughly. What do 1,000 submissions cost for $n = 10^6$, and what a million?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The numbers shown never rise. So the history is known if one knows for each of the $M$ values how many of the $t$ numbers are at least as large. Each of these counts lies between 0 and $t$.</p>
+    <p><b>b.</b> The model of round $t$ depends only on the $t - 1$ numbers shown before. By a. there are at most $t^M$ possibilities, and $\sum_{t \le k}t^M \le k \cdot k^M$. Imagine that the rule is run through all histories, before anybody has drawn an example. (If the player flips coins, take them as given.)</p>
+    <p><b>c.</b> These $N \le k^{M+1}$ models are fixed. By Hoeffding’s inequality, the probability that the measured error of any of them is off by more than $\varepsilon$ is at most $2Ne^{-2n\varepsilon^2}$. This is $\delta$ for $\varepsilon = \sqrt{\frac{\ln(2N/\delta)}{2n}}$. If none is off by more, then the smallest measured error is off by at most $\varepsilon$, too, and rounding adds at most $\frac\eta2$.</p>
+    <p><b>d.</b> The root is about $\sqrt{\frac{\ln k}{2n\eta}}$. The sum with $\frac\eta2$ is the smallest for $\eta = \big(\frac{\ln k}{2n}\big)^{1/3}$, and it is $\frac32\big(\frac{\ln k}{2n}\big)^{1/3}$. This is 2.3 points for 1,000 submissions and 2.9 for a million. A board that shows every digit can be climbed by 29 points with a million guesses. What helps is not that the numbers are vague. It is that the board says so little, so that the player can only go a few ways.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. The best repair for everybody</h4>
+  <p>$n$ days are sorted by their score, from the lowest to the highest, and $y_i$ is 1 after a storm. You look for new forecasts $p_1 \le p_2 \le \dots \le p_n$ that fit best. Let $G_k = y_1 + \dots + y_k$.</p>
+  <ol>
+    <li>With a rising forecast, a skipper goes out on the first $k$ days and stays in on all others. Show that the total loss of the skipper $c$ is $G_k - ck$, up to a constant.</li>
+    <li>Draw the points $(k, G_k)$ for $k = 0, \dots, n$, and pull a string tight below them, from the first to the last. Let $p_i$ be the slope of the string between $i - 1$ and $i$. Show that no other rising forecast is better, for any skipper.</li>
+    <li>Conclude that it is the best for every proper score.</li>
+    <li>What does this do to the ROC curve?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> There are $G_k$ misses, each for $1 - c$, and $n - k - (G_n - G_k)$ false alarms, each for $c$. The sum is $G_k - ck + c(n - G_n)$.</p>
+    <p><b>b.</b> Let $H_k$ be the height of the string at $k$. It lies nowhere above the points, so $G_k - ck \ge H_k - ck$. The string gets steeper and steeper. So $H_k - ck$ falls as long as the slope is at most $c$, and rises afterwards. With the forecasts $p_i$ the skipper goes out exactly on the days with $p_i \le c$, so $k$ is the lowest point of $H_k - ck$. There the string has a bend, or an end, and so it touches a point: $H_k = G_k$. So $G_k - ck$ is as small as it can be.</p>
+    <p><b>c.</b> A proper score is an average over skippers with weights that aren’t negative. The forecast is the best for each of them, so also for the average. It is the best for the Brier score and for the log loss at the same time. Two repairs that seem to follow different aims are the same.</p>
+    <p><b>d.</b> If one warns on all days after $k$, the recall is $\frac{G_n - G_k}{G_n}$, and the false alarm rate is $\frac{n - k - G_n + G_k}{n - G_n}$. Both are linear in $k$ and $G_k$. So the ROC curve is the same picture, stretched and turned round, and the string below the points becomes the string above the ROC curve, its convex hull.<a class="cite" href="#ref-34">[34]</a> The dents are filled. But this is so on the days from which the repair has learned. On new days it can be worse.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. How sure is the area?</h4>
+  <p>Measure the AUC with $n_+$ storms and $n_-$ quiet days, $\hat A = \frac1{n_+n_-}\sum_{i,j}[s_i > t_j]$. The true value is $A$, and there are no ties. Let $Q_1$ be the probability that two random storms both have a higher score than the same quiet day, and $Q_2$ the probability that one storm beats two quiet days.</p>
+  <ol>
+    <li>Show that $n_+n_-\Var\hat A = A(1 - A) + (n_+ - 1)(Q_1 - A^2) + (n_- - 1)(Q_2 - A^2)$.</li>
+    <li>Conclude that $\Var\hat A \le A(1 - A)\big(\frac1{n_+} + \frac1{n_-}\big)$.</li>
+    <li>A test with 20 storms and 10,000 quiet days gives 0.90. How sure is this? What do a million more quiet days bring?</li>
+    <li>On the same days another model gets 0.93. Is it better?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The variance of the sum is the sum of all covariances of two pairs. Two pairs with nothing in common are independent. A pair with itself has $A(1 - A)$, and there are $n_+n_-$ of these. Two pairs with the same quiet day have $Q_1 - A^2$, and there are $n_+n_-(n_+ - 1)$. Two pairs with the same storm have $Q_2 - A^2$, and there are $n_+n_-(n_- - 1)$. Divide by $(n_+n_-)^2$.</p>
+    <p><b>b.</b> $Q_1$ and $Q_2$ are at most $A$, since both comparisons have to succeed. So the right side is at most $A(1 - A)(n_+ + n_- - 1)$.</p>
+    <p><b>c.</b> The standard deviation is at most $\sqrt{0.09 \cdot \big(\frac1{20} + \frac1{10{,}000}\big)} = 6.7$ points. (If the scores of both classes are normal with the same spread, it is 3.3, by simulation.) More quiet days bring nothing. The rare class decides, and it has 20 examples.</p>
+    <p><b>d.</b> From the two numbers alone one can’t tell. But both have seen the same days, and much of the luck is common to both. Draw storms and quiet days with replacement, compute the difference of the two areas each time, and see how often it is negative. This is the bootstrap for pairs (<a href="../../uncertainty/statistics/">Statistics</a>).</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Diving with a plan</h4>
+  <p>An unknown function $f$ on a finite set $D$ is drawn from a Gaussian process with variances $k(x, x) \le 1$. In every round you choose a point $x_t$ and measure $f(x_t)$ with independent normal noise of the variance $\sigma^2$. Let $m_t(x)$ and $s_t(x)$ be the mean and the standard deviation of $f(x)$ after $t$ rounds. You look for large values, and always choose the point where $m_{t-1}(x) + \sqrt{\beta_t}\,s_{t-1}(x)$ is the largest. Let $x^*$ be the best point, and $r_t = f(x^*) - f(x_t)$ what you miss in round $t$.<a class="cite" href="#ref-35">[35]</a></p>
+  <ol>
+    <li>Let $\beta_t = 2\ln\frac{|D|\pi^2t^2}{6\delta}$, with the number $\pi = 3.14\dots$ Show that with a probability of at least $1 - \delta$, $|f(x) - m_{t-1}(x)| \le \sqrt{\beta_t}\,s_{t-1}(x)$ for all $x$ and all $t \ge 1$.</li>
+    <li>Show that then $r_t \le 2\sqrt{\beta_t}\,s_{t-1}(x_t)$.</li>
+    <li>The measurements give the information $\frac12\sum_t\ln\big(1 + \frac{s_{t-1}(x_t)^2}{\sigma^2}\big)$ about $f$. Let $\gamma_T$ be the most that $T$ points can give. Show that $\sum_{t \le T}r_t \le \sqrt{\frac{8\,T\beta_T\gamma_T}{\ln(1 + \sigma^{-2})}}$.</li>
+    <li>Let $f(x) = w\T x$ with $\norm x \le 1$ in $d$ dimensions, and $w$ standard normal. Show that $\gamma_T \le \frac d2\ln\big(1 + \frac T{d\sigma^2}\big)$. What does this mean?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Given the first $t - 1$ measurements, $f(x)$ is normal with this mean and this standard deviation. A normal number is off by more than $\sqrt\beta$ standard deviations with a probability of at most $e^{-\beta/2}$. For $\beta_t$ this is $\frac{6\delta}{|D|\pi^2t^2}$. The sum over all $x \in D$ and all $t$ is $\delta$, because $\sum\frac1{t^2} = \frac{\pi^2}6$.</p>
+    <p><b>b.</b> $f(x^*) \le m_{t-1}(x^*) + \sqrt{\beta_t}\,s_{t-1}(x^*) \le m_{t-1}(x_t) + \sqrt{\beta_t}\,s_{t-1}(x_t)$, by the choice of $x_t$. And $f(x_t) \ge m_{t-1}(x_t) - \sqrt{\beta_t}\,s_{t-1}(x_t)$.</p>
+    <p><b>c.</b> (The information of round $t$ is the entropy of a normal number with the variance $\sigma^2 + s^2$, minus that of the noise. The rounds add up by the chain rule.) The function $u \mapsto \ln(1 + \sigma^{-2}u)$ is concave and 0 at 0. So for $0 \le u \le 1$ it is at least $u\ln(1 + \sigma^{-2})$. With $u = s_{t-1}(x_t)^2 \le 1$ this gives $\sum_ts_{t-1}(x_t)^2 \le \frac{2\gamma_T}{\ln(1 + \sigma^{-2})}$. And by Cauchy and Schwarz, $\sum r_t \le 2\sqrt{\beta_T}\sqrt{T\sum_ts_{t-1}(x_t)^2}$.</p>
+    <p><b>d.</b> The information is $\frac12\ln\det\big(I + \sigma^{-2}\sum_tx_tx_t\T\big)$. The eigenvalues of this matrix have the sum $d + \sigma^{-2}\sum\norm{x_t}^2 \le d + \frac T{\sigma^2}$. Their product is the largest if all are equal, so it is at most $\big(1 + \frac T{d\sigma^2}\big)^d$. So what one misses per round falls like $\sqrt{\frac dT}$, up to logarithms. One comes as close to the best point as one likes, and the number of points in $D$ only appears in a logarithm. What counts is how much there is to learn about $f$. For the radial kernel, $\gamma_T$ also grows only like a power of $\ln T$. (We quote this.)</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Another sea <span>in practice</span></h4>
+  <p>Let $e_{\text{old}}(h)$ and $e_{\text{new}}(h)$ be the errors of a classifier $h$ in two places, and $\mathcal H$ the set of classifiers that you consider. For two of them, $P(h \ne h')$ is the probability that they disagree. Let $\Delta$ be the largest difference between $P_{\text{new}}(h \ne h')$ and $P_{\text{old}}(h \ne h')$ in $\mathcal H$, and $\lambda$ the smallest value of $e_{\text{old}}(h) + e_{\text{new}}(h)$.<a class="cite" href="#ref-36">[36]</a></p>
+  <ol>
+    <li>Show that $e_{\text{new}}(h) \le e_{\text{old}}(h) + \Delta + \lambda$ for every $h \in \mathcal H$.</li>
+    <li>Which of these three numbers can one measure without labels from the new place?</li>
+    <li>Give an example with $\Delta = 0$ and $e_{\text{old}}(h) = 0$, in which $h$ is always wrong in the new place.</li>
+    <li>Somebody trains features that look the same in both places, so that $\Delta = 0$ for all classifiers. In the old place there are storms on 10% of the days, in the new one on 40%. Show that $e_{\text{old}}(h) + e_{\text{new}}(h) \ge 30\%$ for every classifier on these features.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let $h^*$ be the classifier that has the sum $\lambda$. If $h$ is wrong, then $h^*$ is wrong or they disagree. So $e_{\text{new}}(h) \le e_{\text{new}}(h^*) + P_{\text{new}}(h \ne h^*) \le e_{\text{new}}(h^*) + P_{\text{old}}(h \ne h^*) + \Delta$. In the old place they disagree only if one of them is wrong, so $P_{\text{old}}(h \ne h^*) \le e_{\text{old}}(h) + e_{\text{old}}(h^*)$.</p>
+    <p><b>b.</b> The first one needs only old labels. $\Delta$ needs no labels at all. It says how well the sets “$h$ and $h'$ disagree” can tell old $x$ from new ones, as in Problem 14. $\lambda$ needs new labels.</p>
+    <p><b>c.</b> The same skies in both places, but in the new one all labels are turned round. Then $\Delta = 0$, and $\lambda = 1$. This is concept drift at its worst. No theorem helps without an assumption about $\lambda$.</p>
+    <p><b>d.</b> If the features have the same distribution in both places, $h$ warns equally often in both, on a share $q$ of the days. If the share of storms is $\pi$, it is wrong on at least $|q - \pi|$ of the days. And $|q - 0.1| + |q - 0.4| \ge 0.3$.<a class="cite" href="#ref-37">[37]</a> So to make both places look alike can destroy just what one needs.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. Calibrated without knowing anything</h4>
+  <p>Every day you say one of the numbers $0, \frac1N, \frac2N, \dots, 1$ as the probability of a storm. An enemy makes the weather. The enemy knows everything that has happened, and also with which chances you will choose today’s number, but not how your coin falls. Let $E_i$ be the sum of $y - \frac iN$ over all days on which you have said $\frac iN$.<a class="cite" href="#ref-38">[38]</a></p>
+  <ol>
+    <li>Show that there is always an $i$ with $E_i \ge 0$ and $E_{i+1} \le 0$.</li>
+    <li>Say $\frac iN$ with the probability $\frac{|E_{i+1}|}{|E_i| + |E_{i+1}|}$, and $\frac{i+1}N$ otherwise. (If both are 0, choose as you like.) Let $\Phi = \sum_jE_j^2$. Show that $\Phi$ grows by at most $1 + \frac{\sqrt\Phi}{\sqrt2\,N}$ on average, whatever the enemy does.</li>
+    <li>Conclude that after $T$ days $\sqrt{\E\Phi} \le \sqrt T + \frac T{2\sqrt2\,N}$, and that the calibration error $\frac1T\sum_j|E_j|$ is on average at most $\sqrt{N + 1}\,\Big(\frac1{\sqrt T} + \frac1{2\sqrt2\,N}\Big)$.</li>
+    <li>What does this say about a forecaster with a perfect reliability diagram? And what if you had no coin?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $E_0$ is a sum of numbers $y \ge 0$, and $E_N$ is a sum of numbers $y - 1 \le 0$. Go from 0 to $N$. Somewhere a number that is at least 0 is followed by one that is at most 0.</p>
+    <p><b>b.</b> If you say $\frac jN$, then $E_j^2$ grows by $2E_j\big(y - \frac jN\big) + \big(y - \frac jN\big)^2$, and the last part is at most 1. Let $a = E_i$ and $b = -E_{i+1}$, both at least 0. The mean of the first part is</p>
+    $$\frac{2ab\big(y - \frac iN\big) - 2ab\big(y - \frac{i+1}N\big)}{a + b} = \frac{2ab}{(a + b)N}.$$
+    <p>The weather $y$ has disappeared. And $\frac{ab}{a + b} \le \frac{a + b}4 \le \frac{\sqrt{2(a^2 + b^2)}}4 \le \frac{\sqrt{2\Phi}}4$.</p>
+    <p><b>c.</b> Let $v_t^2$ be the mean of $\Phi$ after $t$ days, and $g = \frac1{2\sqrt2\,N}$. By Jensen $\E\sqrt\Phi \le v_t$, so $v_{t+1}^2 \le v_t^2 + 1 + 2gv_t \le (v_t + g)^2 + 1$. If $v_t \le \sqrt t + tg$, then with $u = (t + 1)g$ this is at most $(\sqrt t + u)^2 + 1 = t + 1 + 2u\sqrt t + u^2 \le (\sqrt{t + 1} + u)^2$. So the bound holds for all $t$. By Cauchy and Schwarz $\sum_j|E_j| \le \sqrt{N + 1}\sqrt\Phi$. If $N$ grows with $\sqrt T$, the calibration error goes to 0.</p>
+    <p><b>d.</b> Nothing. This one knows nothing about the weather, and will be calibrated against any enemy. Let us send a storm whenever the mean forecast is below $\frac12$:</p>
+    <pre class="code"><code>import numpy as np
+
+rng, N, T = np.random.default_rng(0), 20, 100_000
+E, brier = np.zeros(N + 1), 0
+for _ in range(T):
+    i = np.flatnonzero((E[:-1] >= 0) &amp; (E[1:] &lt;= 0))[0]
+    a, b = E[i], -E[i + 1]
+    lower = b / (a + b) if a + b else 0.5                 # the chance to say i / N
+    y = lower * i + (1 - lower) * (i + 1) &lt; N / 2         # the enemy
+    j = i if rng.random() &lt; lower else i + 1
+    E[j] += y - j / N
+    brier += (y - j / N)**2
+round(float(abs(E).sum() / T), 3), round(float(brier / T), 3)   # (0.002, 0.25)</code></pre>
+    <p>The calibration error is 0.2 points. But the Brier score is 0.25, just as if one had said one half every day. The resolution is 0. So a perfect diagram proves nothing. Always ask how sharp the forecast is. Without a coin it doesn’t work: the enemy sends a storm exactly if your number is below $\frac12$, and it is off by at least one half every day.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. A forecast that changes the weather <span>in practice</span></h4>
+  <p>A model $\theta$ is used, and the world reacts to it. After that, the examples $z$ come from a distribution $D(\theta)$. One trains again with these, uses the new model, and so on. Let $G(\theta)$ be the model that minimises $\E_{z \sim D(\theta)}\,\ell(z; \cdot)$. Assume three things. In $\theta$ the loss is strongly convex with the constant $\gamma$. If $z$ moves by a distance $r$, the gradient $\nabla_\theta\ell(z; \theta)$ changes by at most $\beta r$. And the world reacts weakly: if a function $g(z)$ never changes faster than with the slope 1, its means under $D(\theta)$ and $D(\theta')$ differ by at most $\varepsilon\norm{\theta - \theta'}$.</p>
+  <ol>
+    <li>Show that $\norm{G(\theta) - G(\theta')} \le \frac{\varepsilon\beta}\gamma\norm{\theta - \theta'}$.</li>
+    <li>What does this mean for training again and again, if $\varepsilon\beta &lt; \gamma$?</li>
+    <li>A service says how many minutes the way through the town will take. If it says $\theta$, some drivers change their plans, and the way takes $30 + a\theta$ minutes on average. The loss is $\frac12(z - \theta)^2$. What happens for $a = -0.5$ and for $a = -1.2$?</li>
+    <li>What can one do if it doesn’t come to rest?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let $f$ be the mean loss under $D(\theta)$ and $f'$ that under $D(\theta')$, with the minima $u = G(\theta)$ and $u' = G(\theta')$. Strong convexity and $\nabla f(u) = 0$ give $\gamma\norm{u' - u}^2 \le \nabla f(u')\T(u' - u)$. Since $\nabla f'(u') = 0$, the right side is $\big(\nabla f(u') - \nabla f'(u')\big)\T(u' - u)$. This is the difference of the means of one function, $g(z) = \nabla\ell(z; u')\T(u' - u)$, under the two distributions. Its slope is at most $\beta\norm{u' - u}$. So the difference is at most $\varepsilon\norm{\theta - \theta'}\,\beta\norm{u' - u}$. Divide by $\gamma\norm{u' - u}$.</p>
+    <p><b>b.</b> $G$ is a contraction. By Banach’s theorem (<a href="../../foundations/real-analysis/">Real analysis</a>) there is exactly one model that stays the same if it is trained again, and one gets there from everywhere, at a geometric rate.<a class="cite" href="#ref-29">[29]</a></p>
+    <p><b>c.</b> The best constant forecast is the mean, $G(\theta) = 30 + a\theta$. Here $\beta = \gamma = 1$ and $\varepsilon = |a|$. For $a = -0.5$ one gets 30, 15, 22.5, 18.75, … and ends at 20, a forecast that comes true because everybody has read it. For $a = -1.2$ there is a resting point, too, at $\frac{30}{2.2} = 13.6$. But who begins with 14 gets 14, 13.2, 14.2, 13.0, 14.4, … and swings more and more. If too many people believe the forecast, it is always wrong.</p>
+    <p><b>d.</b> Take only a part of each step, $\theta + s\,(G(\theta) - \theta)$. In the example the distance to the resting point is multiplied by $1 - 2.2s$ each time, so every $s &lt; 0.9$ calms it down. Better still, find out how the world reacts. Give a few people another forecast, chosen by a coin, and learn $a$. Then one can compute the resting point at once. And remember that a model that rests isn’t always the best one. Perhaps another one would bring the world into a better state.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<p>To read on: Raschka’s overview compares the ways to split, to choose and to test.<a class="cite" href="#ref-39">[39]</a> Hardt and Recht ask what our test sets can say, and what they can’t.<a class="cite" href="#ref-40">[40]</a> And the book of Jolliffe and Stephenson shows how the weather services judge themselves. They have had more than a hundred years to learn it.<a class="cite" href="#ref-41">[41]</a></p>
+<ol class="references">
+  <li id="ref-1">A. Blum and M. Hardt. The Ladder: A Reliable Leaderboard for Machine Learning Competitions. ICML 2015. <a href="https://arxiv.org/abs/1502.04585">arXiv:1502.04585</a></li>
+  <li id="ref-2">B. Recht, R. Roelofs, L. Schmidt and V. Shankar. Do ImageNet Classifiers Generalize to ImageNet? ICML 2019. <a href="https://arxiv.org/abs/1902.10811">arXiv:1902.10811</a></li>
+  <li id="ref-3">S. Kapoor and A. Narayanan. Leakage and the Reproducibility Crisis in Machine-Learning-Based Science. Patterns 4(9), 2023. <a href="https://arxiv.org/abs/2207.07048">arXiv:2207.07048</a></li>
+  <li id="ref-4">C. Ambroise and G. J. McLachlan. Selection Bias in Gene Extraction on the Basis of Microarray Gene-Expression Data. PNAS 99(10), 2002.</li>
+  <li id="ref-5">A. van der Sluis. Condition Numbers and Equilibration of Matrices. Numerische Mathematik 14, 1969.</li>
+  <li id="ref-6">J. Josse, J. M. Chen, N. Prost, E. Scornet and G. Varoquaux. On the Consistency of Supervised Learning with Missing Values. 2019. <a href="https://arxiv.org/abs/1902.06931">arXiv:1902.06931</a>. And M. Le Morvan, J. Josse, E. Scornet and G. Varoquaux. What’s a Good Imputation to Predict with Missing Values? NeurIPS 2021. <a href="https://arxiv.org/abs/2106.00311">arXiv:2106.00311</a></li>
+  <li id="ref-7">D. Agniel, I. S. Kohane and G. M. Weber. <a href="https://www.bmj.com/content/361/bmj.k1479">Biases in Electronic Health Record Data Due to Processes within the Healthcare System</a>. BMJ 361, 2018.</li>
+  <li id="ref-8">A. H. Murphy. The Finley Affair: A Signal Event in the History of Forecast Verification. Weather and Forecasting 11(1), 1996. The table is also on the <a href="https://cawcr.gov.au/projects/verification/Finley/Finley_Tornados.html">pages of the Australian weather service</a>.</li>
+  <li id="ref-9">Z. C. Lipton, C. Elkan and B. Narayanaswamy. Thresholding Classifiers to Maximize F1 Score. 2014. <a href="https://arxiv.org/abs/1402.1892">arXiv:1402.1892</a></li>
+  <li id="ref-10">J. Davis and M. Goadrich. The Relationship Between Precision-Recall and ROC Curves. ICML 2006.</li>
+  <li id="ref-11">M. J. Schervish. A General Method for Comparing Probability Assessors. Annals of Statistics 17(4), 1989. The score itself is from G. W. Brier. Verification of Forecasts Expressed in Terms of Probability. Monthly Weather Review 78(1), 1950.</li>
+  <li id="ref-12">A. H. Murphy. A New Vector Partition of the Probability Score. Journal of Applied Meteorology 12(4), 1973.</li>
+  <li id="ref-13">T. Gneiting, F. Balabdaoui and A. E. Raftery. Probabilistic Forecasts, Calibration and Sharpness. Journal of the Royal Statistical Society B 69(2), 2007.</li>
+  <li id="ref-14">A. Kumar, P. Liang and T. Ma. Verified Uncertainty Calibration. NeurIPS 2019. <a href="https://arxiv.org/abs/1909.10155">arXiv:1909.10155</a></li>
+  <li id="ref-15">C. Guo, G. Pleiss, Y. Sun and K. Q. Weinberger. On Calibration of Modern Neural Networks. ICML 2017. <a href="https://arxiv.org/abs/1706.04599">arXiv:1706.04599</a></li>
+  <li id="ref-16">J. C. Platt. Probabilistic Outputs for Support Vector Machines and Comparisons to Regularized Likelihood Methods. Advances in Large Margin Classifiers, MIT Press, 1999.</li>
+  <li id="ref-17">B. Zadrozny and C. Elkan. Transforming Classifier Scores into Accurate Multiclass Probability Estimates. KDD 2002.</li>
+  <li id="ref-18">The data and the programs are those of scikit-learn. F. Pedregosa, G. Varoquaux, A. Gramfort, et al. Scikit-learn: Machine Learning in Python. JMLR 12, 2011. <a href="https://arxiv.org/abs/1201.0490">arXiv:1201.0490</a></li>
+  <li id="ref-19">R. van den Goorbergh, M. van Smeden, D. Timmerman and B. Van Calster. The Harm of Class Imbalance Corrections for Risk Prediction Models. Journal of the American Medical Informatics Association 29(9), 2022. <a href="https://arxiv.org/abs/2202.09101">arXiv:2202.09101</a></li>
+  <li id="ref-20">S. Bates, T. Hastie and R. Tibshirani. Cross-Validation: What Does It Estimate and How Well Does It Do It? 2021. <a href="https://arxiv.org/abs/2104.00673">arXiv:2104.00673</a></li>
+  <li id="ref-21">Y. Bengio and Y. Grandvalet. <a href="https://www.jmlr.org/papers/v5/grandvalet04a.html">No Unbiased Estimator of the Variance of K-Fold Cross-Validation</a>. JMLR 5, 2004. They also show that the four numbers can vary freely, and that no other formula does better.</li>
+  <li id="ref-22">G. C. Cawley and N. L. C. Talbot. On Over-Fitting in Model Selection and Subsequent Selection Bias in Performance Evaluation. JMLR 11, 2010.</li>
+  <li id="ref-23">J. Bergstra and Y. Bengio. <a href="https://jmlr.org/papers/v13/bergstra12a.html">Random Search for Hyper-Parameter Optimization</a>. JMLR 13, 2012.</li>
+  <li id="ref-24">K. Jamieson and A. Talwalkar. Non-Stochastic Best Arm Identification and Hyperparameter Optimization. AISTATS 2016. <a href="https://arxiv.org/abs/1502.07943">arXiv:1502.07943</a>. And L. Li, K. Jamieson, G. DeSalvo, A. Rostamizadeh and A. Talwalkar. Hyperband. JMLR 18, 2018. <a href="https://arxiv.org/abs/1603.06560">arXiv:1603.06560</a></li>
+  <li id="ref-25">D. R. Jones, M. Schonlau and W. J. Welch. Efficient Global Optimization of Expensive Black-Box Functions. Journal of Global Optimization 13, 1998.</li>
+  <li id="ref-26">J. Hestness, S. Narang, N. Ardalani, et al. Deep Learning Scaling Is Predictable, Empirically. 2017. <a href="https://arxiv.org/abs/1712.00409">arXiv:1712.00409</a></li>
+  <li id="ref-27">H. Shimodaira. Improving Predictive Inference under Covariate Shift by Weighting the Log-Likelihood Function. Journal of Statistical Planning and Inference 90(2), 2000.</li>
+  <li id="ref-28">Z. C. Lipton, Y.-X. Wang and A. Smola. Detecting and Correcting for Label Shift with Black Box Predictors. ICML 2018. <a href="https://arxiv.org/abs/1802.03916">arXiv:1802.03916</a></li>
+  <li id="ref-29">J. C. Perdomo, T. Zrnic, C. Mendler-Dünner and M. Hardt. Performative Prediction. ICML 2020. <a href="https://arxiv.org/abs/2002.06673">arXiv:2002.06673</a></li>
+  <li id="ref-30">D. H. Bailey, J. M. Borwein, M. López de Prado and Q. J. Zhu. Pseudo-Mathematics and Financial Charlatanism: The Effects of Backtest Overfitting on Out-of-Sample Performance. Notices of the American Mathematical Society 61(5), 2014.</li>
+  <li id="ref-31">J. R. Zech, M. A. Badgeley, M. Liu, A. B. Costa, J. J. Titano and E. K. Oermann. Variable Generalization Performance of a Deep Learning Model to Detect Pneumonia in Chest Radiographs. PLOS Medicine 15(11), 2018. <a href="https://arxiv.org/abs/1807.00431">arXiv:1807.00431</a></li>
+  <li id="ref-32">A. T. Kalai, O. Nachum, S. S. Vempala and E. Zhang. Why Language Models Hallucinate. 2025. <a href="https://arxiv.org/abs/2509.04664">arXiv:2509.04664</a></li>
+  <li id="ref-33">J. Dodge, S. Gururangan, D. Card, R. Schwartz and N. A. Smith. Show Your Work: Improved Reporting of Experimental Results. EMNLP 2019. <a href="https://arxiv.org/abs/1909.03004">arXiv:1909.03004</a></li>
+  <li id="ref-34">T. Fawcett and A. Niculescu-Mizil. PAV and the ROC Convex Hull. Machine Learning 68(1), 2007.</li>
+  <li id="ref-35">N. Srinivas, A. Krause, S. M. Kakade and M. Seeger. Gaussian Process Optimization in the Bandit Setting: No Regret and Experimental Design. ICML 2010. <a href="https://arxiv.org/abs/0912.3995">arXiv:0912.3995</a></li>
+  <li id="ref-36">S. Ben-David, J. Blitzer, K. Crammer, A. Kulesza, F. Pereira and J. W. Vaughan. A Theory of Learning from Different Domains. Machine Learning 79, 2010.</li>
+  <li id="ref-37">H. Zhao, R. Tachet des Combes, K. Zhang and G. J. Gordon. On Learning Invariant Representations for Domain Adaptation. ICML 2019. <a href="https://arxiv.org/abs/1901.09453">arXiv:1901.09453</a></li>
+  <li id="ref-38">D. P. Foster. A Proof of Calibration via Blackwell’s Approachability Theorem. Games and Economic Behavior 29, 1999. That such a forecaster exists was first shown by D. P. Foster and R. V. Vohra. Asymptotic Calibration. Biometrika 85(2), 1998.</li>
+  <li id="ref-39">S. Raschka. Model Evaluation, Model Selection, and Algorithm Selection in Machine Learning. 2018. <a href="https://arxiv.org/abs/1811.12808">arXiv:1811.12808</a></li>
+  <li id="ref-40">M. Hardt and B. Recht. Patterns, Predictions, and Actions: Foundations of Machine Learning. Princeton University Press, 2022. <a href="https://arxiv.org/abs/2102.05242">arXiv:2102.05242</a></li>
+  <li id="ref-41">I. T. Jolliffe and D. B. Stephenson, editors. Forecast Verification: A Practitioner’s Guide in Atmospheric Science. Second edition, Wiley, 2012.</li>
+</ol>
