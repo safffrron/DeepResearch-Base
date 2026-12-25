@@ -1,0 +1,1314 @@
+<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>One promise for all.</b> A model is judged by its error on examples. For a rule that was fixed before, this is an honest measurement. But learning picks the rule that looks best, and the best of many always looks better than it is. So one needs a promise that holds for all rules at the same time. It costs the logarithm of the number of rules that really differ on the data. <b>Small is simple.</b> A large network could learn any nonsense by heart, so counting alone can’t explain why it learns something. What matters is not how many weights there are, but how large they are and how much room they leave. And training finds such small solutions by itself.</p>
+<p>Nearly everything is proved here, from one inequality about averages up to the theorem that says exactly which classes of rules can be learned. The text says so where a fact is only quoted. Then we ask what all this says about neural networks, what is explained and what isn’t, and we put numbers into the bounds for a real classifier to see what they are worth. There are twenty-six figures to play with. The 24 problems at the end go from counting labels to small versions of recent papers.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../../uncertainty/expectation-and-limits/">Expectation, limits and measure</a>: Markov’s inequality, Jensen’s inequality and moment-generating functions.</li>
+      <li>From <a href="../supervised-learning/">Supervised learning</a>: linear classifiers, the widest street and kernels.</li>
+      <li>From <a href="../evaluating-models/">Evaluating models</a>: data that were put aside, and why the winner flatters.</li>
+      <li>From <a href="../../uncertainty/information-theory/">Information theory</a>: the divergence, for one theorem.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="what-is-being-minimised">What is being minimised</h2>
+<p>Somebody prepares for an exam with the questions of the last ten years. After a week they know every old answer by heart, and score 100% on the old questions. What will they score tomorrow, on new ones? That depends on how they have learned. Learning theory tries to say something about tomorrow when one has only seen yesterday.</p>
+
+<h3 data-covers="Hypothesis classes, losses and population risk; Empirical risk minimisation (ERM)">Old exams and new ones</h3>
+<p>An example $z = (x, y)$ is a question with its answer. The examples $z_1, \dots, z_n$ are drawn independently from one unknown distribution, and those of the future will come from the same one. A rule $h$ gives an answer $h(x)$ to every question. The loss $\ell(h, z)$ says how bad it is, on a scale from 0 to 1. Mostly it is 1 for a wrong answer and 0 for a right one. So two numbers belong to every rule:</p>
+$$L(h) = \E\,\ell(h, z) \qquad\text{and}\qquad \hat L(h) = \frac1n\sum_{i=1}^n\ell(h, z_i).$$
+<p>The first one is the <b>risk</b>, the error on new exams. This is what one wants to make small, but nobody can see it. The second one is the <b>empirical risk</b>, the error on the old exams. This one can be seen. A learner has a set $\mathcal H$ of rules to choose from, called the <b>class</b>: all thresholds, all lines, all networks with a certain shape. To take the rule $\hat h$ in the class with the smallest $\hat L$ is called <b>empirical risk minimisation</b>.</p>
+<p>For a fixed rule, $\hat L(h)$ is an average of independent numbers with the mean $L(h)$. It is honest. But $\hat h$ isn’t fixed. It was chosen because of these very examples. Among many rules, some look good by luck, and those are the ones that get chosen. The way out is a promise that holds for all of them.</p>
+<div class="statement">
+  <p><b>Theorem (one promise for all).</b> Suppose that $|\hat L(h) - L(h)| \le \varepsilon$ for all $h$ in $\mathcal H$ at the same time. Then</p>
+  <ol>
+    <li>$L(\hat h) \le \hat L(\hat h) + \varepsilon$, so one can trust what one sees, and</li>
+    <li>$L(\hat h) \le L(h) + 2\varepsilon$ for every $h$ in $\mathcal H$, so no rule of the class is much better.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> The first part is the promise for $\hat h$. For the second, $L(\hat h) \le \hat L(\hat h) + \varepsilon \le \hat L(h) + \varepsilon \le L(h) + 2\varepsilon$. The step in the middle is the choice of $\hat h$.<span class="end"></span></p>
+<p>Nearly all of this chapter is about the size of this $\varepsilon$. For one rule it is small. It grows with the number of rules, but slowly. And for some classes there is no such promise at all.</p>
+
+<figure class="fig" data-figure="exams">
+  <div class="fig-controls"><label class="slider"><span>Students</span> <input type="range" min="0" max="8" value="3"> <output></output></label><button type="button" class="button">New students</button><button type="button" class="button">Take the best-looking rule</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Students by their hours of study, those who passed above and those who failed below, with a movable threshold, and two curves of its error, on these students and on all future ones."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Hours of study, and who passed the exam (above) or failed (below). A rule says: who studies at least $t$ hours will pass. Drag $t$. The smooth curve is the error of the rule on all future students, and the jagged one its error on the students that one has seen. With few students the two are far apart, and the lowest point of the jagged curve isn’t that of the smooth one.</figcaption>
+</figure>
+
+<h3 data-covers="Bayes classifiers and irreducible error">Nobody can be perfect</h3>
+<p>Two students have learned for four hours. One passes, and the other one doesn’t. So any rule that only knows the hours will make mistakes. How many are unavoidable? Let the answers be 0 and 1, and let $\eta(x) = P(y = 1 \mid x)$.</p>
+<div class="statement">
+  <p><b>Theorem (the best rule).</b> Let $h^*(x) = 1$ where $\eta(x) \ge \frac12$, and $h^*(x) = 0$ elsewhere. No rule has a smaller risk than</p>
+  $$L^* = L(h^*) = \E\min\big(\eta(x),\,1 - \eta(x)\big).$$
+  <p>Every other rule $h$ pays more, namely $L(h) - L^* = \E\big[\,|2\eta(x) - 1|\;\mathbf 1_{h(x) \ne h^*(x)}\big]$.</p>
+</div>
+<p><b>Proof.</b> Look at one question $x$. Who answers 1 is wrong with the probability $1 - \eta(x)$, and who answers 0 with the probability $\eta(x)$. The rule $h^*$ takes the smaller one. Where $h$ answers differently it pays the larger one, and the difference is $|2\eta(x) - 1|$. Now average over $x$.<span class="end"></span></p>
+<p>$h^*$ is called the <b>Bayes classifier</b>, and $L^*$ the <b>irreducible error</b>. For the students of Figure 1 it is 13.7%. No amount of data and no network gets below this, as long as nothing but the hours is known. If one asks for more, for example how well somebody slept, $L^*$ can only fall. Knowing more splits $\eta$ into several values with the same mean, and $\min(\eta, 1 - \eta)$ is concave, so by Jensen’s inequality its average can’t grow. When the answer is a number and the loss is a square, the best guess is $\E[y \mid x]$, and what remains is the mean of the variance $\Var(y \mid x)$.</p>
+<p>In real problems nobody knows $L^*$, but one can get an idea. Let two people judge the same cases, and suppose that their answers scatter just like the labels. They disagree in a share $D = \E\,2\eta(1 - \eta)$ of the cases. Since $\min(\eta, 1 - \eta) \le 2\eta(1 - \eta) \le 2\min(\eta, 1 - \eta)$, the irreducible error lies between $\frac D2$ and $D$. If they disagree on 14% of the cases, a model with an error of 8% is nearly finished, however long one goes on training.</p>
+
+<figure class="fig" data-figure="unsure">
+  <div class="fig-controls"><label class="slider"><span>How much the hours say</span> <input type="range" min="0" max="100" value="45"> <output></output></label><button type="button" class="button">The best rule</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Bars for each number of hours, cut into the shares of those who pass and fail, with the answer of the rule marked below each bar."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> Ten groups of students, by their hours. In each bar the blue part passes, and the amber part fails. Click on a bar to change the answer of the rule for this group (below it). The hatched part is what the rule gets wrong there. The best rule always leaves the smaller part, and even that is wrong for somebody.</figcaption>
+</figure>
+
+<h3 data-covers="Bias–variance decomposition of prediction error">Wrong in the same way, or each time differently</h3>
+<p>Now let the answer be a number, $y = f(x) + \varepsilon$, with noise of the variance $\sigma^2$. A method learns the predictor $\hat g$ from examples. With other examples it would have learned another one, so $\hat g$ is random. Let $\bar g(x) = \E\,\hat g(x)$ be the mean over all possible training sets.</p>
+<div class="statement">
+  <p><b>Theorem (bias and variance).</b> For every $x$ and a new answer $y$,</p>
+  $$\E\big(y - \hat g(x)\big)^2 = \sigma^2 + \big(f(x) - \bar g(x)\big)^2 + \Var\hat g(x).$$
+</div>
+<p><b>Proof.</b> $y - \hat g = \varepsilon + (f - \bar g) + (\bar g - \hat g)$. The second part is a fixed number. The other two are independent, since $y$ is new, and both have the mean 0. So all mixed products vanish on average.<span class="end"></span></p>
+<p>The second term is the <b>bias</b>, squared. It is what the method gets wrong every time, in the same way, because it can’t bend enough. The third is the <b>variance</b>, what it gets wrong each time differently, because it listens to the noise. For example, the mean over the $k$ nearest neighbours has the variance $\frac{\sigma^2}k$ for given places, and its bias grows with $k$, because the neighbours live farther and farther away. If one averages many predictors that learned from different examples, only the variance falls. That’s why forests work (<a href="../supervised-learning/">Supervised learning</a>).</p>
+<p>A stiff method has a large bias, a flexible one a large variance, so somewhere in the middle lies the best. This picture has been taught for decades.<a class="cite" href="#ref-1">[1]</a> The sum of three parts is a theorem. The valley in the middle isn’t one, as we’ll see at the end of the chapter.</p>
+
+<figure class="fig" data-figure="manytries">
+  <div class="fig-controls"><label class="slider"><span>Degree</span> <input type="range" min="0" max="12" value="3"> <output></output></label><label class="slider"><span>Noise</span> <input type="range" min="0" max="100" value="40"> <output></output></label><button type="button" class="button">Other examples</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Many polynomials, each fitted to other noisy examples of the same curve, their mean and the true curve, and beside them the squared bias, the variance and their sum for each degree."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Forty people measure the same curve (dashed), each at 20 places and with their own noise, and each fits a polynomial (thin). The thick line is the mean of all of them. The second picture shows the squared bias (blue), the variance (amber) and their sum (green) for every degree. With more noise, the best degree gets smaller.</figcaption>
+</figure>
+
+<h3 data-covers="Approximation, estimation and optimisation error">Three gaps</h3>
+<p>In truth nobody finds $\hat h$. Training stops at some rule $\tilde h$ that is nearly as good on the examples. So there are three reasons why it is worse than the best rule of all:</p>
+$$L(\tilde h) - L^* = \underbrace{\min_{\mathcal H}L - L^*}_{\text{approximation}} + \underbrace{L(\hat h) - \min_{\mathcal H}L}_{\text{estimation}} + \underbrace{L(\tilde h) - L(\hat h)}_{\text{optimisation}}.$$
+<p>The first gap is there because the class is too small. A larger model helps. The second one is there because the examples are too few. More data help, or a smaller model. The third one is there because the training was too short. More time helps. But this last gap can also be negative, because stopping early can be a good thing (<a href="../neural-networks/">Neural networks</a>).<a class="cite" href="#ref-2">[2]</a></p>
+<div class="statement">
+  <p><b>Theorem (don’t polish).</b> Suppose that the promise for all holds with $\varepsilon$, and that training stops at an $\tilde h$ with $\hat L(\tilde h) \le \min_{\mathcal H}\hat L + \rho$. Then $L(\tilde h) \le \min_{\mathcal H}L + 2\varepsilon + \rho$.</p>
+</div>
+<p><b>Proof.</b> $L(\tilde h) \le \hat L(\tilde h) + \varepsilon \le \hat L(h) + \rho + \varepsilon \le L(h) + \rho + 2\varepsilon$ for every $h$ in the class.<span class="end"></span></p>
+<p>So once $\rho$ is clearly smaller than $\varepsilon$, it makes no sense to go on minimising the error on the same examples to more digits. The noise in the examples is larger than what one gains. We’ll see that $\varepsilon$ falls like $\frac1{\sqrt n}$. For convex losses, a single pass of stochastic gradient descent over $n$ examples has an error of the same order (<a href="../../foundations/optimisation/">Optimisation</a>). So where there are plenty of examples and little time, new examples are worth more than a second look at the old ones.</p>
+
+<figure class="fig" data-figure="threegaps">
+  <div class="fig-controls"><label class="slider"><span>Examples</span> <input type="range" min="0" max="100" value="45"> <output></output></label><label class="slider"><span>Training steps</span> <input type="range" min="0" max="100" value="60"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="For each number of features, the error above the best possible one, cut into the three gaps, with a movable marker."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> A linear model may use the first $p$ of 200 features, which matter less and less. Drag $p$. For each $p$ the picture shows the three gaps on top of each other: approximation (blue), estimation (amber) and optimisation (green). Below the axis the training was stopped early and gained something. Give it ten times the examples, and see how the best size moves.</figcaption>
+</figure>
+
+<h2 id="pac-learning">PAC learning</h2>
+<p>How many examples are enough? The question needs two numbers. One never sees everything, so one has to accept a small error $\varepsilon$. And one can be unlucky with the examples, so one has to accept a small chance $\delta$ that it goes wrong altogether.</p>
+
+<h3 data-covers="Realisable and agnostic PAC learning; Accuracy, confidence and sample complexity">Probably nearly right</h3>
+<p>A gardener wants to know at which temperatures a seed sprouts. It does so between two temperatures $a$ and $b$, and nobody knows these. On $n$ days, whatever the weather is like, the gardener plants a seed and looks what happens. The rule is then the smallest interval that contains all the days on which a seed sprouted.</p>
+<div class="statement">
+  <p><b>Theorem (the gardener).</b> After $n \ge \frac2\varepsilon\ln\frac2\delta$ days, the rule is wrong on at most a share $\varepsilon$ of all future days, with probability at least $1 - \delta$. This is true for every climate and for all $a$ and $b$.</p>
+</div>
+<p><b>Proof.</b> The learned interval lies inside the true one, so all mistakes lie at its two ends. If $[a, b]$ has a probability of at most $\varepsilon$, there is nothing to show. Otherwise go from $a$ to the right, up to the first $a'$ at which the strip $[a, a']$ has at least the probability $\frac\varepsilon2$. If one of the days falls into this strip, the learned interval begins there. Then the mistakes on this side lie in $[a, a')$, and have a probability of at most $\frac\varepsilon2$. All $n$ days miss the strip with a probability of at most $(1 - \frac\varepsilon2)^n \le e^{-\varepsilon n/2}$. At the other end it is the same. So something goes wrong with a probability of at most $2e^{-\varepsilon n/2} \le \delta$.<span class="end"></span></p>
+<p>For $\varepsilon = \delta = 5\%$ this takes 148 days. To be ten times as certain, with $\delta = 0.5\%$, takes 92 days more. To be ten times as exact takes ten times as many days. <i>Confidence is cheap, and accuracy is expensive.</i></p>
+<p>This is the pattern for a definition, due to Valiant.<a class="cite" href="#ref-3">[3]</a> A class $\mathcal H$ is <b>PAC learnable</b> (probably approximately correct) if there is a method and a number $n(\varepsilon, \delta)$, the <b>sample complexity</b>, with this property. For every distribution of the examples, and for $n \ge n(\varepsilon, \delta)$, the method finds with probability at least $1 - \delta$ a rule with</p>
+<ul>
+  <li>$L(h) \le \varepsilon$, if the answers come from a rule in the class. This is called the <b>realisable</b> case.</li>
+  <li>$L(h) \le \min_{\mathcal H}L + \varepsilon$, whatever the answers are. This is the <b>agnostic</b> case.</li>
+</ul>
+<p>In the second case nobody claims that the class is right. One only wants to be nearly as good as its best rule. The number $n(\varepsilon, \delta)$ must not depend on the distribution, because nobody knows it.</p>
+
+<figure class="fig" data-figure="seeds">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Climate"><button type="button" data-value="even">Even climate</button><button type="button" data-value="cool">Mostly cool</button><button type="button" data-value="two">Two seasons</button></div><label class="slider"><span>Days</span> <input type="range" min="1" max="60" value="12"> <output></output></label><button type="button" class="button">Another year</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Days on a line of temperatures, those on which a seed sprouted and the others, the true and the learned interval, and a histogram of the errors in many other years."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> Each dot is a day, green if the seed sprouted. The green bar is the truth, and the blue one is what the gardener believes. What is missing at both ends (rose) is the error. The histogram shows the errors of 2,000 gardeners, and the line marks the promise of the theorem for $\delta = 5\%$. It holds for every climate, so for each single one it is too careful.</figcaption>
+</figure>
+
+<h3 data-covers="The union bound over finite hypothesis classes; Finite-class PAC generalisation bounds">Finitely many rules</h3>
+<p>Now let the class be anything, but finite. The proof needs only one tool, the <b>union bound</b>: the probability that at least one of several accidents happens is at most the sum of their probabilities.</p>
+<div class="statement">
+  <p><b>Theorem (finite classes).</b> Let $\mathcal H$ have $N$ rules. With probability at least $1 - \delta$,</p>
+  <ol>
+    <li>every rule without any loss on the examples has the risk $L(h) \le \dfrac{\ln N + \ln\frac1\delta}n$, and</li>
+    <li>all rules satisfy $|\hat L(h) - L(h)| \le \sqrt{\dfrac{\ln N + \ln\frac2\delta}{2n}}$.</li>
+  </ol>
+  <p>(Each of the two holds with this probability.)</p>
+</div>
+<p><b>Proof.</b> 1. If $L(h) > \varepsilon$, an example causes a loss with a probability of more than $\varepsilon$. So the rule gets through $n$ examples without a loss with a probability of at most $(1 - \varepsilon)^n \le e^{-\varepsilon n}$. That one of these bad rules gets through has at most the probability $Ne^{-\varepsilon n}$. For the given $\varepsilon$ this is $\delta$. 2. For a single rule, the two numbers differ by more than $t$ with a probability of at most $2e^{-2nt^2}$. This is Hoeffding’s inequality, which the next section proves. For at least one of $N$ rules it is at most $2Ne^{-2nt^2}$, and for the given $t$ this is $\delta$.<span class="end"></span></p>
+<p>Only the logarithm of $N$ counts. And $\log_2N$ is the number of bits that one needs to say which rule one means. So a rule that is written down with $b$ bits has $\ln N = 0.69\,b$, and we have a precise form of an old piece of advice: <i>a short rule that fits the data can be trusted.</i> What the rules say plays no role, only how many there were to choose from.</p>
+<p>Without mistakes the bound falls like $\frac1n$, and otherwise like $\frac1{\sqrt n}$. This is a large difference. For 100 bits, 10,000 examples and $\delta = 5\%$, the first bound is 0.7 points and the second one 6.0 points.</p>
+<p>A prompt for a language model is a rule, too. If you write 500 prompts and take the one that does best on 1,000 examples, its true error is within 7 points of what you see. If a program searches among all prompts with 50 words from a list of 100,000, a prompt has 831 bits. Then the bound is 54 points, and the result on the examples proves nothing.</p>
+
+<figure class="fig" data-figure="guessers">
+  <div class="fig-controls"><label class="slider"><span>Rules</span> <input type="range" min="0" max="100" value="60"> <output></output></label><label class="slider"><span>Old questions</span> <input type="range" min="4" max="24" value="10"> <output></output></label><button type="button" class="button">New rules</button><button type="button" class="button">Ask new questions</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A table of rules and questions with their right and wrong answers, the best row marked, and a histogram of the scores of all rules."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Every rule answers yes or no by flipping coins. The picture shows the first rows of the table, with the best rule of all on top (green for right). With a thousand rules and ten questions somebody is always right. Now ask new questions, and look at the same rule again. The histogram counts the rules for each number of right answers.</figcaption>
+</figure>
+
+<h3 data-covers="No-free-lunch theorems for supervised learning">No free lunch</h3>
+<p>Is there a method that can learn everything, without any assumption about the world? No, and the reason is simple. What one hasn’t seen could be anything.</p>
+<div class="statement">
+  <p><b>Theorem (no free lunch).</b> Let there be $2n$ different questions, all equally likely, and take any method that sees $n$ examples. There is a way to answer all questions with 0 or 1 for which the method has the mean risk $\E L \ge \frac14$. With probability at least $\frac17$ its risk is then at least $\frac18$.</p>
+</div>
+<p><b>Proof.</b> Let coin flips fix the answers of the world. At a question that wasn’t among the examples, the right answer is still a fair coin, whatever the method has seen. So it is wrong there with the probability $\frac12$. At least half of all questions weren’t seen. So on average over all worlds $\E L \ge \frac12 \cdot \frac12$, and some world is at least as bad as the average. For the last claim let $p = P(L \ge \frac18)$. Since $L \le 1$, $\frac14 \le \E L \le p + \frac18(1 - p)$, so $p \ge \frac17$.<span class="end"></span></p>
+<p>On average over all worlds, every method is wrong on half of the questions that it hasn’t seen. A method that does better in some worlds must do worse in others.<a class="cite" href="#ref-4">[4]</a> So whoever learns has made a bet. A line bets that the world is straight. Neighbours bet that what is near is similar. A convolution bets that a cat is a cat, wherever it sits in the picture. There is nothing wrong with this, because our world wasn’t made with coin flips. But one should know which bet one has made.</p>
+
+<figure class="fig" data-figure="allworlds">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Method"><button type="button" data-value="near">Ask the nearest</button><button type="button" data-value="most">Say what most are</button><button type="button" data-value="other">The opposite of the nearest</button></div><label class="slider"><span>How smooth is the world?</span> <input type="range" min="0" max="100" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Seven places on a line, of which three are known, and all sixteen worlds that fit them, each with the number of mistakes that the method makes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Seven questions in a row. Three answers are known (large), and there are sixteen ways in which the other four could be. Each small picture is one of these worlds, and the rose places are the mistakes of the method. Click on a large dot to change an answer. If all worlds are equally likely, every method is right half of the time. Then make smooth worlds more likely (printed darker), and the bets begin to matter.</figcaption>
+</figure>
+
+<h2 id="concentration">Concentration</h2>
+<p>All promises so far need the answer to one question. How far can the average of $n$ examples be from the truth? The inequalities of this section are the tools of the whole field. They all come from a single trick.</p>
+
+<h3 data-covers="Chernoff bounds via moment-generating functions; Hoeffding’s inequality for bounded independent variables">How far can an average stray?</h3>
+<p>This is the trick. For every $s > 0$, $X \ge a$ means the same as $e^{sX} \ge e^{sa}$. So by Markov’s inequality</p>
+$$P(X \ge a) \le e^{-sa}\,\E\,e^{sX}.$$
+<p>This is the <b>Chernoff bound</b>. One may choose the $s$ that makes it smallest. And if $X$ is a sum of independent numbers, the mean on the right is a product, so it is enough to know one factor.</p>
+<div class="statement">
+  <p><b>Theorem (Hoeffding).</b></p>
+  <ol>
+    <li>If $X$ lies between $a$ and $b$ and has the mean 0, then $\E\,e^{sX} \le e^{s^2(b - a)^2/8}$ for all $s$.</li>
+    <li>Let $X_1, \dots, X_n$ be independent numbers between 0 and 1, $\bar X$ their average, and $\mu = \E\bar X$. Then $P(\bar X \ge \mu + t) \le e^{-2nt^2}$ for $t > 0$, and also $P(\bar X \le \mu - t) \le e^{-2nt^2}$.</li>
+    <li>If the $X_i$ are 1 with the probability $p$ and otherwise 0, then for $p &lt; a &lt; 1$ even
+    $$P(\bar X \ge a) \le e^{-nD(a \,\|\, p)}, \qquad D(a \,\|\, p) = a\ln\frac ap + (1 - a)\ln\frac{1 - a}{1 - p}.$$</li>
+  </ol>
+</div>
+<details>
+  <summary>Proof</summary>
+  <p>1. Let $\psi(s) = \ln\E\,e^{sX}$. Then $\psi(0) = 0$ and $\psi'(0) = \E X = 0$. The second derivative is</p>
+  $$\psi''(s) = \frac{\E\,X^2e^{sX}}{\E\,e^{sX}} - \Big(\frac{\E\,Xe^{sX}}{\E\,e^{sX}}\Big)^2.$$
+  <p>This is the variance of $X$ after its probabilities have been multiplied by $e^{sX}$ and scaled to the sum 1. The new variable still lies between $a$ and $b$. So its mean squared distance from the midpoint is at most $\frac{(b - a)^2}4$, and its variance is no larger than that. By Taylor’s formula $\psi(s) \le \frac{s^2}2 \cdot \frac{(b - a)^2}4$.</p>
+  <p>2. The centred numbers $X_i - \E X_i$ lie in intervals of the length 1. By the trick and by 1,</p>
+  $$P\Big(\sum_i(X_i - \E X_i) \ge nt\Big) \le e^{-snt}\,\big(e^{s^2/8}\big)^n = e^{-n(st - s^2/8)}.$$
+  <p>The exponent is best for $s = 4t$, and then it is $-2nt^2$. For the other side take $1 - X_i$.</p>
+  <p>3. Here $\E\,e^{sX_i} = 1 - p + pe^s$. The bound $\big(e^{-sa}(1 - p + pe^s)\big)^n$ is smallest for $e^s = \frac{a(1 - p)}{p(1 - a)}$, which is above 1. Then $1 - p + pe^s = \frac{1 - p}{1 - a}$, and the bracket becomes</p>
+  $$\Big(\frac{p(1 - a)}{a(1 - p)}\Big)^a\,\frac{1 - p}{1 - a} = \Big(\frac pa\Big)^a\Big(\frac{1 - p}{1 - a}\Big)^{1 - a} = e^{-D(a \,\|\, p)}.\qquad\square$$
+</details>
+<p>So with probability at least $1 - \delta$, an average of $n$ numbers between 0 and 1 is within $\sqrt{\ln(2/\delta)/2n}$ of its mean. For $n = 1{,}000$ and $\delta = 5\%$ these are 4.3 points. To halve this one needs four times as many examples.<a class="cite" href="#ref-5">[5]</a> The third part is always at least as good as the second, because $D(a \,\|\, p) \ge 2(a - p)^2$. This is Pinsker’s inequality (<a href="../../uncertainty/information-theory/">Information theory</a>). For small $p$ it is much better.</p>
+
+<figure class="fig" data-figure="straying">
+  <div class="fig-controls"><label class="slider"><span>Examples</span> <input type="range" min="0" max="100" value="40"> <output></output></label><label class="slider"><span>True error</span> <input type="range" min="1" max="50" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The probability that the measured error is off by at least a certain amount, on a scale of powers of ten, with four bounds above it."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> How likely is it that the measured error is too high by at least $t$? The thick line is the exact answer, and the scale goes in powers of ten. Above it lie the bounds of Chebyshev (rose), Hoeffding (blue), Bernstein (amber) and Chernoff, with the divergence (green). Drag $t$. Then make the true error small. Hoeffding’s bound doesn’t notice, and the others do.</figcaption>
+</figure>
+
+<h3 data-covers="Sub-Gaussian tails and concentration of sample means">Tails like a bell</h3>
+<p>Hoeffding’s lemma says that a bounded variable behaves, inside of an exponential, like a bell curve. This is worth a name. A variable $X$ with the mean 0 is <b>sub-Gaussian</b> with the scale $\sigma$ if $\E\,e^{sX} \le e^{\sigma^2s^2/2}$ for all $s$. For a normal variable this is an equality. For one in an interval of the length $r$ it holds with $\sigma = \frac r2$.</p>
+<div class="statement">
+  <p><b>Theorem (sub-Gaussian variables).</b></p>
+  <ol>
+    <li>$P(X \ge u) \le e^{-u^2/2\sigma^2}$ for $u > 0$.</li>
+    <li>If $X_1, \dots, X_n$ are independent with the scales $\sigma_i$, then $\sum_ic_iX_i$ has the scale $\sqrt{\sum_ic_i^2\sigma_i^2}$. So the average of $n$ variables with the scale $\sigma$ has the scale $\frac\sigma{\sqrt n}$.</li>
+    <li>For any $k$ variables with the scale $\sigma$, independent or not, $\E\max_iX_i \le \sigma\sqrt{2\ln k}$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. The trick, with $s = \frac u{\sigma^2}$. 2. $\E\,e^{s\sum c_iX_i} = \prod_i\E\,e^{sc_iX_i} \le e^{s^2\sum c_i^2\sigma_i^2/2}$. 3. By Jensen’s inequality $e^{s\,\E\max X_i} \le \E\,e^{s\max X_i} \le \sum_i\E\,e^{sX_i} \le k\,e^{\sigma^2s^2/2}$. Take logarithms, divide by $s$, and choose $s = \frac{\sqrt{2\ln k}}\sigma$.<span class="end"></span></p>
+<p>The third part is the union bound once more, for means. The largest of a million such variables is on average at most $5.3\,\sigma$ high. That’s why one may choose among so many rules. But all this needs thin tails. If the losses can be huge, once in a while, an average behaves much worse. Problem 10 shows what to do then.</p>
+
+<h3 data-covers="Bernstein’s inequality and variance-sensitive bounds">When little varies</h3>
+<p>A rule that is wrong in 1% of the cases has losses that are nearly always 0. Their average should be much more reliable than Hoeffding’s inequality says, because that one only knows that they lie between 0 and 1. Let us use the variance.</p>
+<div class="statement">
+  <p><b>Theorem (Bernstein).</b> Let $X_1, \dots, X_n$ be independent, with the mean 0, a variance of at most $v$, and never above 1. Then</p>
+  $$P(\bar X \ge t) \le \exp\Big(-\frac{nt^2}{2v + \frac23t}\Big).$$
+  <p>So with probability at least $1 - \delta$, $\bar X \le \sqrt{\dfrac{2v\ln\frac1\delta}n} + \dfrac{2\ln\frac1\delta}{3n}$.</p>
+</div>
+<details>
+  <summary>Proof</summary>
+  <p>The function $g(x) = \frac{e^x - 1 - x}{x^2} = \int_0^1(1 - r)\,e^{rx}\,dr$ grows with $x$. So for $s > 0$ and $X \le 1$, $e^{sX} - 1 - sX = s^2X^2g(sX) \le s^2X^2g(s) = X^2(e^s - 1 - s)$. Take the mean:</p>
+  $$\E\,e^{sX} \le 1 + v(e^s - 1 - s) \le \exp\big(v(e^s - 1 - s)\big).$$
+  <p>For $0 &lt; s &lt; 3$, $k! \ge 2 \cdot 3^{k - 2}$ gives $e^s - 1 - s = \sum_{k \ge 2}\frac{s^k}{k!} \le \frac{s^2}2\sum_{k \ge 0}\big(\frac s3\big)^k = \frac{s^2}{2(1 - s/3)}$. So by the trick</p>
+  $$P(\bar X \ge t) \le \exp\Big(-n\Big(st - \frac{vs^2}{2(1 - s/3)}\Big)\Big).$$
+  <p>Let $s = \frac t{v + t/3}$. Then $1 - \frac s3 = \frac v{v + t/3}$, and the inner bracket is $\frac{t^2}{v + t/3} - \frac{t^2}{2(v + t/3)} = \frac{t^2}{2v + 2t/3}$.</p>
+  <p>For the second form let $u = \frac{\ln(1/\delta)}n$ and $t = \sqrt{2vu} + \frac23u$. We need $t^2 \ge u\big(2v + \frac23t\big)$. Indeed $t\big(t - \frac23u\big) = t\sqrt{2vu} \ge 2vu$.<span class="end"></span></p>
+</details>
+<p>For an error of 1%, 1,000 examples and $\delta = 5\%$, Hoeffding’s inequality (for one side) allows 3.9 points, and Bernstein’s only 1.0. The bound has two parts. The first one is the bell with the true variance. The second one falls like $\frac1n$. If the variance is 0, only the second is left. This is why rules without mistakes had the better bound in the last section. Between the two lies a whole world of rates (Problem 17).</p>
+
+<h3 data-covers="McDiarmid’s bounded differences inequality">No single example counts much</h3>
+<p>An average is only one of many numbers that one can compute from examples. The proof works for all of them, as long as no single example has much influence.</p>
+<div class="statement">
+  <p><b>Theorem (McDiarmid).</b> Let $z_1, \dots, z_n$ be independent, and let $f(z_1, \dots, z_n)$ change by at most $c_i$ if only $z_i$ is exchanged, whatever the others are. Then for $t > 0$</p>
+  $$P(f \ge \E f + t) \le \exp\Big(-\frac{2t^2}{\sum_ic_i^2}\Big).$$
+</div>
+<p><b>Proof.</b> Reveal the examples one after the other. Let $F_i$ be the mean of $f$ when the first $i$ examples are known. So $F_0 = \E f$ and $F_n = f$. The step $D_i = F_i - F_{i - 1}$ has the mean 0, given the past. And it lies in an interval of the length $c_i$, because another $z_i$ changes $f$ by at most $c_i$ for all possible futures, so also on average. By Hoeffding’s lemma $\E[e^{sD_i} \mid z_1, \dots, z_{i - 1}] \le e^{s^2c_i^2/8}$. Take the means one after the other, beginning with the last step. This gives $\E\,e^{s(f - \E f)} \le e^{s^2\sum c_i^2/8}$. Now use the trick, with $s = \frac{4t}{\sum c_i^2}$.<span class="end"></span></p>
+<p>Here is what we need it for.<a class="cite" href="#ref-6">[6]</a> Let $f$ be the largest gap $\sup_h\big(L(h) - \hat L(h)\big)$ of a class. If one example is exchanged, every $\hat L(h)$ changes by at most $\frac1n$, and so does the largest gap. So with probability at least $1 - \delta$ it is at most $\sqrt{\ln(1/\delta)/2n}$ above its mean. Bad luck is settled, once and for all, for classes of any size. What is left is to find the <i>mean</i> of the largest gap.</p>
+
+<figure class="fig" data-figure="revealed">
+  <div class="fig-controls"><label class="slider"><span>Draws</span> <input type="range" min="10" max="120" value="60"> <output></output></label><label class="slider"><span>Colours in the bag</span> <input type="range" min="5" max="120" value="50"> <output></output></label><button type="button" class="button">Draw again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Paths of a forecast that changes with every draw, and a histogram of where they end."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Somebody draws from a bag, with replacement, and counts how many different colours there were. This isn’t an average, but one draw can change it by at most 1. Each line is the forecast of the final number, corrected after every draw. No step is larger than 1, and up and down balance. So all lines end close to the mean. The curve on the right is McDiarmid’s bound.</figcaption>
+</figure>
+
+<h2 id="infinite-classes">Infinite classes</h2>
+<p>There are infinitely many thresholds, lines and networks, and a bound with $\ln\infty$ is of no use. But on $n$ examples only finitely many different things can happen. This section counts them. At its end stands a theorem that says exactly which classes can be learned.</p>
+
+<h3 data-covers="Pointwise versus uniform convergence of empirical risk">One by one, or all at once</h3>
+<p>For every single rule, $\hat L(h)$ tends to $L(h)$ when there are more and more examples. This is the law of large numbers. Isn’t this enough? No. Here is a class with one parameter $\omega$. The rule $h_\omega$ says 1 where $\sin(\omega x) > 0$, and 0 elsewhere.</p>
+<div class="statement">
+  <p><b>Theorem (one number can learn everything by heart).</b> For every $n$ there are $n$ places such that for all possible answers $y_1, \dots, y_n$ some $h_\omega$ gives exactly these answers.</p>
+</div>
+<p><b>Proof.</b> Let $x_i = 10^{-i}$, and hide the answers in the digits of $\omega = \pi\big(1 + \sum_i(1 - y_i)\,10^i\big)$. Then $\frac{\omega x_j}\pi = 10^{-j} + \sum_i(1 - y_i)\,10^{i - j}$. The terms with $i > j$ are even numbers and don’t change the sine. The term with $i = j$ is $1 - y_j$. The rest lies between 0 and $\frac1{10} + \frac1{100} + \dots = \frac19$, and isn’t 0. So the angle is a little above 0 if $y_j = 1$, and a little above $\pi$ if $y_j = 0$, up to full turns.<span class="end"></span></p>
+<p>The same is true for $n$ random places between 0 and 1, with probability 1. (This follows from a theorem of Kronecker, which we only quote.) So let the places be random, and let the answers be coin flips. Then every $h_\omega$ has the risk $\frac12$, and for every single one $\hat L(h_\omega)$ tends to $\frac12$. But whatever $n$ is, some rule fits all $n$ examples perfectly. So the largest gap $\sup_h|\hat L(h) - L(h)|$ is always at least $\frac12$. Each rule becomes honest in the end, but at no time all of them are.</p>
+<p>We say that a class has <b>uniform convergence</b> if the largest gap becomes small, with high probability, for all $n \ge n(\varepsilon, \delta)$, whatever the distribution is. This is the promise that we need. Finite classes have it, and the sines don’t.</p>
+
+<figure class="fig" data-figure="oneknob">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Class"><button type="button" data-value="wave">Waves</button><button type="button" data-value="step">Thresholds</button></div><label class="slider"><span>Examples</span> <input type="range" min="2" max="12" value="7"> <output></output></label><button type="button" class="button">Find the best rule</button><button type="button" class="button">New coin flips</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Examples with random answers and the rule that is chosen, and below the error of all rules of the class on these examples."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> The answers are coin flips, so there is nothing to learn, and every rule has the true error 50%. Drag the parameter in the lower picture, or let the computer look for the best one. Among the waves it finds one that fits all the examples, if it searches long enough. Among the thresholds it doesn’t, as soon as there are a few examples more.</figcaption>
+</figure>
+
+<h3 data-covers="Shattering and growth functions; VC dimension of intervals and halfspaces">How many really differ?</h3>
+<p>On $n$ points, a rule with two answers is just a list of $n$ answers. So at most $2^n$ rules differ there, however large the class is. Let $\Pi(n)$ be the largest number of different lists that a class can produce on $n$ points. This is its <b>growth function</b>. If all $2^n$ lists occur on some set of points, the class <b>shatters</b> this set. From such points nothing can be learned, because some rule fits, whatever the answers are. The largest number of points that can be shattered is the <b>VC dimension</b> $d$ of the class, after Vapnik and Chervonenkis.<a class="cite" href="#ref-7">[7]</a> If there is no largest number, $d = \infty$.</p>
+<div class="statement">
+  <p><b>Theorem (three classes).</b></p>
+  <ol>
+    <li>The intervals on a line have $d = 2$ and $\Pi(n) = 1 + \frac{n(n + 1)}2$.</li>
+    <li>The half-spaces $\{x : w\T x + b > 0\}$ in $\R^p$ have $d = p + 1$.</li>
+    <li>The rules $\sin(\omega x) > 0$ have $d = \infty$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. An interval contains some neighbouring points in a row, or none. There are $\frac{n(n + 1)}2$ rows. With three points, it can’t contain the outer ones without the one in the middle.</p>
+<p>2. The $p + 1$ points $0, e_1, \dots, e_p$ are shattered. For any signs $s_0, \dots, s_p$ let $b = \frac12s_0$ and $w_i = s_i - b$. Then $w\T e_i + b = s_i$, and at 0 the value is $\frac12s_0$. Now take $p + 2$ points $x_i$. The $p + 1$ equations $\sum_ic_ix_i = 0$ and $\sum_ic_i = 0$ have a solution that isn’t 0. Suppose that a half-space contains exactly the points with $c_i > 0$. Then all numbers $c_i(w\T x_i + b)$ are at least 0, and some are positive. But their sum is 0. So this list never occurs.</p>
+<p>3. This was the last theorem.<span class="end"></span></p>
+<p>Often the VC dimension is close to the number of parameters. The sines show that it needn’t be. For networks of ReLUs with $W$ weights in $L$ layers it grows like $WL\ln W$, up to constants.<a class="cite" href="#ref-8">[8]</a> (This is quoted.) So for deep networks it grows even faster than the number of weights.</p>
+
+<figure class="fig" data-figure="shatter">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Class"><button type="button" data-value="line">Lines</button><button type="button" data-value="box">Rectangles</button><button type="button" data-value="disc">Discs</button></div><div class="seg" role="radiogroup" aria-label="Points"><button type="button" data-value="3">3 points</button><button type="button" data-value="4">4 points</button><button type="button" data-value="5">5 points</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A few movable points, and small pictures of all their labellings, those that the class can produce together with a rule that does it."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> Drag the points. The small pictures are all ways to colour them, and a line, rectangle or disc is drawn if it can cut out the blue ones. Lines can do everything with three points, but not with four, wherever they are. Put three points in a row, and see what is missing. Rectangles with upright sides can shatter four points. Where must they lie?</figcaption>
+</figure>
+
+<h3 data-covers="The Sauer–Shelah lemma">Push it down</h3>
+<p>Up to $d$ points a class can do everything. What happens after that? One could think of a slow change. The truth is much sharper. As soon as the growth function misses $2^n$ for the first time, it is only a polynomial.<a class="cite" href="#ref-9">[9]</a><a class="cite" href="#ref-10">[10]</a></p>
+<div class="statement">
+  <p><b>Theorem (Sauer, Shelah).</b> If the VC dimension is $d$, then $\Pi(n) \le \sum_{i = 0}^d\binom ni$ for all $n$. For $n \ge d \ge 1$ this is at most $\big(\frac{en}d\big)^d$.</p>
+</div>
+<p><b>Proof.</b> Write the lists that the class produces on $n$ points as the rows of a table with $n$ columns of zeros and ones. All rows are different. Now <i>push</i> a column down: change every 1 in it into 0, unless the row that arises is already there.<a class="cite" href="#ref-11">[11]</a><a class="cite" href="#ref-12">[12]</a></p>
+<p>After this all rows are still different. And a set of columns that is shattered now was shattered before. This is clear if the pushed column isn’t in the set. If it is, take any pattern on the other columns of the set. There is a row with this pattern and a 1 in the pushed column. This 1 has stayed because its partner with a 0 is there, too. So both rows were already in the old table.</p>
+<p>Push the columns again and again, until nothing changes any more. This comes to an end, because the number of ones falls. Now if one takes any 1 of a row and turns it into 0, one gets another row of the table. So with every row all rows with fewer of its ones are there, and the places of its ones are shattered. So no row has more than $d$ ones, and there are $\sum_{i \le d}\binom ni$ rows of this kind. Finally, for $n \ge d$,</p>
+$$\Big(\frac dn\Big)^d\sum_{i \le d}\binom ni \le \sum_{i \le d}\binom ni\Big(\frac dn\Big)^i \le \Big(1 + \frac dn\Big)^n \le e^d.\qquad\square$$
+<p>There is another proof in <a href="../../foundations/proofs-and-counting/">Proofs and counting</a> (Problem 17). So there is nothing in between. Either a class can do everything on arbitrarily many points, or $\ln\Pi(n)$ is at most $d\ln\frac{en}d$. And only this logarithm goes into the bounds. For lines in the plane, a thousand points have at most 167 million lists. This looks like much, but it is only 27 bits, and the list of all answers has 1,000.</p>
+
+<figure class="fig" data-figure="pushdown">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Class"><button type="button" data-value="interval">Intervals</button><button type="button" data-value="line">Lines</button><button type="button" data-value="random">Random rows</button></div><button type="button" class="button">Push the next column</button><button type="button" class="button">Start again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A table whose rows are the labellings of five points, with ones as filled squares, while its columns are pushed down."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> The rows are the labellings of five points that a class can produce, with a filled square for each 1. Click on a column, or on the button, to push it. A 1 only stays if the row without it is there already (then it is printed darker). In the end no row has more than $d$ ones, and nobody has got lost.</figcaption>
+</figure>
+
+<h3 data-covers="Empirical Rademacher complexity">How well does it fit coin flips?</h3>
+<p>There is another way to measure a class, and it needs no counting. Take the examples, throw the answers away, and flip a coin for each of them. How well can the class learn <i>these</i> answers? For a set $\mathcal F$ of functions and coin flips $\sigma_i = \pm1$, let</p>
+$$\hat{\mathfrak R}(\mathcal F) = \E_\sigma\sup_{f \in \mathcal F}\frac1n\sum_{i=1}^n\sigma_if(z_i), \qquad \mathfrak R(\mathcal F) = \E\,\hat{\mathfrak R}(\mathcal F).$$
+<p>This is the <b>Rademacher complexity</b>, for the given examples and on average over them.<a class="cite" href="#ref-13">[13]</a></p>
+<div class="statement">
+  <p><b>Theorem (coin flips know the largest gap).</b> Let $\mathcal F$ be the set of all losses $z \mapsto \ell(h, z)$ with $h$ in $\mathcal H$, with values between 0 and 1.</p>
+  <ol>
+    <li>$\E\sup_h\big(L(h) - \hat L(h)\big) \le 2\,\mathfrak R(\mathcal F)$, and the same holds for $\hat L(h) - L(h)$.</li>
+    <li>With probability at least $1 - \delta$, $L(h) \le \hat L(h) + 2\,\mathfrak R(\mathcal F) + \sqrt{\dfrac{\ln\frac1\delta}{2n}}$ for all $h$ at once.</li>
+    <li>If all losses are 0 or 1, and only $N$ different lists of losses occur on the examples, then $\hat{\mathfrak R}(\mathcal F) \le \sqrt{\dfrac{\ln N}{2n}}$.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Think of a second set of examples $z_1', \dots, z_n'$, which nobody ever sees, a ghost. Then $L(h) = \E'\hat L'(h)$. A supremum of means is at most the mean of the suprema, so</p>
+$$\E\sup_h\big(L(h) - \hat L(h)\big) \le \E\sup_h\frac1n\sum_i\big(\ell(h, z_i') - \ell(h, z_i)\big).$$
+<p>Real examples and ghosts have the same distribution. So one may exchange $z_i$ and $z_i'$, and this only turns the sign of one term. Let coin flips decide for each pair. Nothing changes on average, and the right side becomes</p>
+$$\E\sup_h\frac1n\sum_i\sigma_i\big(\ell(h, z_i') - \ell(h, z_i)\big) \le \mathfrak R(\mathcal F) + \mathfrak R(\mathcal F).$$
+<p>The last step takes the supremum of both parts separately, and uses that $-\sigma_i$ is a coin flip, too. For the other sign exchange the roles. 2. This is 1 together with McDiarmid’s inequality from the last section. 3. Subtract $\frac12$ from all losses. This doesn’t change the mean, because $\E\sigma_i = 0$. For a fixed list, $\sum_i\sigma_i\big(\ell_i - \frac12\big)$ is a sum of independent numbers $\pm\frac12$, so it is sub-Gaussian with the scale $\frac{\sqrt n}2$. The largest of $N$ of them has at most the mean $\frac{\sqrt n}2\sqrt{2\ln N}$. Divide by $n$.<span class="end"></span></p>
+<p>Now let the answers be $\pm1$. Then the loss of a wrong answer is $\frac12\big(1 - y\,h(x)\big)$, and $\sigma_iy_i$ are coin flips again. So $2\,\mathfrak R(\mathcal F) = \mathfrak R(\mathcal H)$, and this number has a simple meaning. It is $1 - 2e$, where $e$ is the smallest error that the class can reach on random answers, on average. So one can measure it with a computer: replace the answers by coin flips, train, and look at the training error. If it stays near $\frac12$, the class can’t fool itself. If it falls to 0, then $\mathfrak R(\mathcal H) = 1$, and the bound is empty. <i>A class that can explain everything has explained nothing.</i></p>
+
+<figure class="fig" data-figure="coinfit">
+  <div class="fig-controls"><label class="slider"><span>Intervals</span> <input type="range" min="1" max="12" value="2"> <output></output></label><label class="slider"><span>Examples</span> <input type="range" min="0" max="100" value="40"> <output></output></label><button type="button" class="button">Flip the coins</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Points with random answers and the best union of intervals for them, and a plot of the share of coin flips that such rules get right for growing numbers of examples."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> The class says 1 inside of at most $k$ intervals. For random answers (dots above and below) the computer finds the best rule of the class (blue). The second picture shows $\mathfrak R(\mathcal H)$, measured with many flips (blue), and the bound from counting (amber), against the number of examples. As long as there are few examples, the class learns the coins by heart.</figcaption>
+</figure>
+
+<h3 data-covers="The fundamental theorem of statistical learning">Learnable or not</h3>
+<p>Now everything falls into place.</p>
+<div class="statement">
+  <p><b>Theorem (fundamental theorem of statistical learning).</b> Let $\mathcal H$ be a class of rules with two answers. The loss is 1 for a wrong answer and 0 for a right one. Then the following are equivalent:</p>
+  <ol>
+    <li>The VC dimension $d$ is finite.</li>
+    <li>The class has uniform convergence.</li>
+    <li>Empirical risk minimisation learns the class, in the agnostic sense.</li>
+    <li>Some method learns the class, in the agnostic sense.</li>
+    <li>Some method learns the class, in the realisable sense.</li>
+  </ol>
+  <p>And if $1 \le d \le n$, then with probability at least $1 - \delta$, for all $h$ in $\mathcal H$ at once,</p>
+  $$L(h) \le \hat L(h) + \sqrt{\frac{2d\ln\frac{en}d}n} + \sqrt{\frac{\ln\frac1\delta}{2n}}.$$
+</div>
+<p><b>Proof.</b> From 1 to 2: the examples are given with their answers, so there are as many lists of losses as lists of answers. By the lemma of Sauer and Shelah these are at most $N = \big(\frac{en}d\big)^d$. By the last theorem $2\,\mathfrak R(\mathcal F) \le 2\sqrt{\frac{\ln N}{2n}}$, and this gives the bound. For $\hat L(h) - L(h)$ it is the same. The bound tends to 0, and it contains only $n$, $d$ and $\delta$.</p>
+<p>From 2 to 3: this is the first theorem of the chapter. From 3 to 4 there is nothing to show. From 4 to 5: if a rule of the class knows all answers, $\min_{\mathcal H}L = 0$. From 5 to 1: suppose that $d = \infty$. Then for every $n$ there are $2n$ points that are shattered, and every way to answer them comes from a rule of the class. By the theorem without a free lunch, for every method there is one among these with $L \ge \frac18$ with probability at least $\frac17$. So for $\varepsilon &lt; \frac18$ and $\delta &lt; \frac17$ no number of examples is enough.<span class="end"></span></p>
+<p>(As usual, we have assumed that the largest gap is a random variable. For very strange classes this can fail.) So a single number decides whether a class can be learned.<a class="cite" href="#ref-14">[14]</a> It isn’t the number of rules, and it isn’t the number of parameters. It is the number of points for which the class has an answer to everything.</p>
+<p>What does the bound say in numbers? For lines in the plane, $d = 3$. With 1,000 examples and $\delta = 5\%$ the gap is at most 24 points. For random points with coin flips as answers, which is a hard case, we have measured 4.5 points on average. The bound holds for the worst distribution, and its constants are crude. With more work one gets rid of the logarithm (quoted, but Problem 19 shows the idea), and then the order $\sqrt{d/n}$ is right, because no method can do better (Problem 18).</p>
+<p>In the realisable case about $\frac d\varepsilon$ examples are enough, instead of $\frac d{\varepsilon^2}$. It took until 2016 to find a method that needs only the optimal number, up to a constant.<a class="cite" href="#ref-15">[15]</a> Then it turned out that bagging, known since 1996, does it, too.<a class="cite" href="#ref-16">[16]</a> For more general problems than “yes or no” there needn’t be such a number at all. There is a learning problem for which the usual axioms of mathematics don’t decide whether it can be solved.<a class="cite" href="#ref-17">[17]</a> (These three facts are quoted.)</p>
+
+<h3 data-covers="Structural risk minimisation and complexity penalties">Pay for what you use</h3>
+<p>Which class should one take? One that is too small has a large approximation error, and one that is too large has a large $\varepsilon$. It would be nice to try them all and to let the data decide. This is allowed, if one pays for it.</p>
+<div class="statement">
+  <p><b>Theorem (structural risk minimisation).</b> Let $\mathcal H_1, \mathcal H_2, \dots$ be classes with the VC dimensions $d_1, d_2, \dots \ge 1$. For $d_k \le n$ let the price of class $k$ be</p>
+  $$\pi_k = \sqrt{\frac{2d_k\ln\frac{en}{d_k}}n} + \sqrt{\frac{\ln\frac{2k(k + 1)}\delta}{2n}},$$
+  <p>and $\pi_k = 1$ otherwise. With probability at least $1 - \delta$, $|\hat L(h) - L(h)| \le \pi_k$ for all $k$ and all $h$ in $\mathcal H_k$. And if one takes the $k$ and the rule $\hat h$ in $\mathcal H_k$ with the smallest $\hat L(h) + \pi_k$, then for all $j$ and all $h$ in $\mathcal H_j$</p>
+  $$L(\hat h) \le L(h) + 2\pi_j.$$
+</div>
+<p><b>Proof.</b> Give the class $k$ the share $\frac\delta{k(k + 1)}$ of the bad luck, half of it for each side of the gap. These shares add up to $\delta$, because $\frac1{k(k + 1)} = \frac1k - \frac1{k + 1}$. So the promise is the fundamental theorem and the union bound. Then $L(\hat h) \le \hat L(\hat h) + \pi_k \le \hat L(h) + \pi_j \le L(h) + 2\pi_j$.<span class="end"></span></p>
+<p>So the learner does nearly as well as somebody who was told the best class before. One pays for the class that one uses, and only the logarithm of $k(k + 1)$ for not having known it. This is the reason behind every price on complexity. In practice one mostly takes a validation set in place of the formula (<a href="../evaluating-models/">Evaluating models</a>). It also costs only a logarithm, and it doesn’t exaggerate.</p>
+<p>The same works for single rules. Give each rule $h$ a share $p(h)$, with a sum of at most 1, before you see the examples. Then $|\hat L(h) - L(h)| \le \sqrt{\big(\ln\frac1{p(h)} + \ln\frac2\delta\big)/2n}$ for all rules at once. If each rule has a description of $b(h)$ bits, and no description is the beginning of another one, one may take $p(h) = 2^{-b(h)}$. So every rule pays for its own length, and there may be infinitely many rules.</p>
+
+<figure class="fig" data-figure="priced">
+  <div class="fig-controls"><label class="slider"><span>Examples</span> <input type="range" min="0" max="100" value="18"> <output></output></label><label class="slider"><span>How much of the price</span> <input type="range" min="0" max="100" value="100"> <output></output></label><button type="button" class="button">Other examples</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The training error, the price, their sum and the true error for rules with one to sixteen intervals, and the examples with the chosen rule."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> The truth has four intervals, and 15% of the answers are wrong. For each number of intervals the picture shows the best training error (blue), the price (amber), their sum (thick) and the true error (rose). The training error always falls. The sum has a lowest point, and that is the choice. The full price is too careful, so it chooses too few intervals. Pay a part of it only, and the choice gets better.</figcaption>
+</figure>
+
+<h3 data-covers="Margin bounds for linear classifiers">Room to spare</h3>
+<p>With a million features and a thousand examples, linear rules shatter everything, and the bound is empty. But the widest street works very well with many features, and with a kernel even with infinitely many. Why? Because the number of features isn’t what counts, if there is room. Coin flips show it.</p>
+<div class="statement">
+  <p><b>Theorem (a walk with coin flips).</b> Let $\mathcal F$ be all functions $x \mapsto w\T x$ with $\norm w \le B$, and let $\norm{x_i} \le R$. Then</p>
+  $$\hat{\mathfrak R}(\mathcal F) = \frac Bn\,\E\Big\|\sum_i\sigma_ix_i\Big\| \le \frac{BR}{\sqrt n}.$$
+</div>
+<p><b>Proof.</b> By Cauchy and Schwarz the largest $w\T v$ with $\norm w \le B$ is $B\norm v$. And $\big(\E\norm v\big)^2 \le \E\norm v^2 = \sum_i\norm{x_i}^2 \le nR^2$ for $v = \sum_i\sigma_ix_i$, because the mixed terms $\sigma_i\sigma_jx_i\T x_j$ have the mean 0.<span class="end"></span></p>
+<p>So the examples take a walk. Each one is a step, forwards or backwards, and a coin decides. After $n$ steps one is only about $\sqrt n$ steps away from home. The number of dimensions doesn’t appear.</p>
+
+<figure class="fig" data-figure="noisewalk">
+  <div class="fig-controls"><label class="slider"><span>Examples</span> <input type="range" min="0" max="100" value="55"> <output></output></label><button type="button" class="button">Flip the coins</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Examples as arrows from the origin, and a walk in which each arrow is added forwards or backwards, with a circle of the radius that is expected."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> The first picture shows examples in the plane as arrows. In the second one they are put end to end, and a coin decides for each if it points forwards or backwards. The distance from the start, divided by $n$, is how well a linear function with weights of the length 1 can follow the coins. The circle has the radius $\sqrt{\sum\norm{x_i}^2}$.</figcaption>
+</figure>
+
+<p>For yes or no one needs another step, because the loss jumps. One replaces the jump by a slope.</p>
+<div class="statement">
+  <p><b>Theorem (contraction).</b> If $|\varphi(a) - \varphi(b)| \le \frac1\gamma|a - b|$ for all $a$ and $b$, then $\hat{\mathfrak R}(\varphi \circ \mathcal F) \le \frac1\gamma\,\hat{\mathfrak R}(\mathcal F)$.</p>
+  <p><b>Theorem (margins).</b> Let $\norm x \le R$ for all examples, with answers $y = \pm1$, and let $\gamma > 0$ be fixed. With probability at least $1 - \delta$, for all $w$ with $\norm w \le 1$ at once,</p>
+  $$P(y\,w\T x \le 0) \;\le\; \frac{\#\{i : y_iw\T x_i &lt; \gamma\}}n + \frac{2R}{\gamma\sqrt n} + \sqrt{\frac{\ln\frac1\delta}{2n}}.$$
+</div>
+<details>
+  <summary>Proof</summary>
+  <p><b>Contraction.</b> Replace $\varphi$ by $\frac1\gamma$ in one term after the other. Fix all coin flips but $\sigma_1$, and let $A(f)$ be the sum of all other terms, whatever has been replaced there. Write $f_1 = f(z_1)$. The mean over $\sigma_1$ is</p>
+  $$\tfrac12\sup_f\big(A(f) + \varphi(f_1)\big) + \tfrac12\sup_g\big(A(g) - \varphi(g_1)\big) \le \tfrac12\sup_{f, g}\Big(A(f) + A(g) + \tfrac1\gamma|f_1 - g_1|\Big).$$
+  <p>If one exchanges $f$ and $g$, only the sign of $f_1 - g_1$ changes. So one may leave out the bars. Then the right side is $\frac12\sup_f\big(A(f) + \frac{f_1}\gamma\big) + \frac12\sup_g\big(A(g) - \frac{g_1}\gamma\big)$. This is the mean over $\sigma_1$ with $\frac{f_1}\gamma$ in place of $\varphi(f_1)$.</p>
+  <p><b>Margins.</b> Let $\varphi(m)$ be 1 for $m \le 0$, 0 for $m \ge \gamma$, and a straight slope in between. Then $\varphi(m)$ is at least 1 where $m \le 0$, and it is at most 1 where $m &lt; \gamma$ and 0 elsewhere. Use the theorem on coin flips for the losses $\varphi(y\,w\T x)$. Their risk is at least the left side of the claim, and their mean on the examples is at most the first term on the right. Their Rademacher complexity is at most $\frac1\gamma\hat{\mathfrak R}$ of the functions $y\,w\T x$, and that is at most $\frac1\gamma\frac R{\sqrt n}$, because $\sigma_iy_i$ are coin flips.<span class="end"></span></p>
+</details>
+<p>The first term on the right counts the examples that are on the wrong side, or closer to the border than $\gamma$. It can be small even if there are more features than examples. Then the bound speaks for the widest street. For neural networks this was an early hint. In 1998 Bartlett put it into a title: “the size of the weights is more important than the size of the network”.<a class="cite" href="#ref-18">[18]</a> For deep networks there are similar bounds, with the product of the norms of all layers in place of $\norm w$.<a class="cite" href="#ref-19">[19]</a> (They are quoted here.)</p>
+
+<figure class="fig" data-figure="room">
+  <div class="fig-controls"><label class="slider"><span>More dimensions</span> <input type="range" min="0" max="100" value="0"> <output></output></label><label class="slider"><span>Examples</span> <input type="range" min="0" max="100" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A histogram of the distances of all examples from the border, with a movable margin, and the three parts of the bound."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> Two clouds and the line between them, seen from the side: how far is each example from the border? Drag the margin $\gamma$. The bar shows the bound: examples closer than $\gamma$ (rose), the price of the margin (amber) and that of bad luck (grey). A larger margin is cheaper, but more examples are too close. Then add more dimensions, with a little noise in each. The bound hardly notices, but counting (the dashed mark) gives up.</figcaption>
+</figure>
+
+<h2 id="stability-and-surrogate-losses">Stability and surrogate losses</h2>
+<p>So far a promise had to hold for all rules of a class. But nobody uses all of them. One can also look at the method, and ask what it does with the examples. This section shows two ways to do so. Then it turns to a question that we have left out. Nobody minimises the number of mistakes directly. Why does it work all the same?</p>
+
+<h3 data-covers="Algorithmic stability and generalisation">Exchange one example</h3>
+<p>Let $A(S)$ be the rule that a method makes from the examples $S = (z_1, \dots, z_n)$. Let $S^{(i)}$ be the same examples, but with a new one in place of $z_i$. What does the method make of these?</p>
+<div class="statement">
+  <p><b>Theorem (overfitting is instability).</b> The gap between new and old examples is on average</p>
+  $$\E\big[L(A(S)) - \hat L(A(S))\big] = \E\,\frac1n\sum_{i=1}^n\Big(\ell\big(A(S^{(i)}), z_i\big) - \ell\big(A(S), z_i\big)\Big).$$
+</div>
+<p><b>Proof.</b> The rule $A(S^{(i)})$ hasn’t seen $z_i$. For it, $z_i$ is just a new example. So the first term has the mean $\E L(A(S))$, for every $i$. The second terms add up to $\hat L(A(S))$.<span class="end"></span></p>
+<p>So the gap is exactly the advantage that a method has on an example because it has seen it. A method is called <b>stable</b> with the constant $\beta$ if exchanging one example never changes the loss of its rule by more than $\beta$, at any point. Then the gap is at most $\beta$ on average.<a class="cite" href="#ref-20">[20]</a> And there is a simple way to make a method stable: put a price on large weights.</p>
+<div class="statement">
+  <p><b>Theorem (a price makes stable).</b> Let $\ell(w, z)$ be convex in $w$, with a slope of at most $G$, and let $A(S)$ be the minimum of $\hat L(w) + \frac\lambda2\norm w^2$. Then $A$ is stable with $\beta = \dfrac{2G^2}{\lambda n}$. So for every $w$</p>
+  $$\E\,L(A(S)) \le L(w) + \frac\lambda2\norm w^2 + \frac{2G^2}{\lambda n}.$$
+</div>
+<p><b>Proof.</b> Let $F$ be what is minimised for $S$, with the minimum $u$, and $F'$ the same for $S^{(i)}$, with the minimum $v$. Both contain $\frac\lambda2\norm w^2$, so $F(v) - F(u) \ge \frac\lambda2\norm{u - v}^2$ and $F'(u) - F'(v) \ge \frac\lambda2\norm{u - v}^2$. Add both. $F$ and $F'$ only differ in one of $n$ losses, so on the left there remain four losses, divided by $n$, and together they are at most $\frac{2G}n\norm{u - v}$. So $\lambda\norm{u - v}^2 \le \frac{2G}n\norm{u - v}$, and $\norm{u - v} \le \frac{2G}{\lambda n}$. Every loss changes by at most $G$ times this. For the second claim, $\E\,L(A(S)) \le \E\,\hat L(A(S)) + \beta$, and $\hat L(A(S)) \le F(u) \le F(w)$, which has the mean $L(w) + \frac\lambda2\norm w^2$.<span class="end"></span></p>
+<p>For $\norm w \le B$ and $\lambda = \frac{2G}{B\sqrt n}$ the last two terms add up to $\frac{2GB}{\sqrt n}$. No class was counted, and no dimension appears. Once more only the size of the weights matters. The same proof works for kernels with infinitely many features.</p>
+<p>So a promise for all is one way to show that a method learns, but not the only one. Some good methods have no such promise at all. The rule “do as the nearest neighbour” makes no mistake on its examples, and the class of all rules that it can produce has the VC dimension $\infty$. But with many examples its error is at most twice the irreducible one (<a href="../supervised-learning/">Supervised learning</a>).</p>
+
+<figure class="fig" data-figure="onegone">
+  <div class="fig-controls"><label class="slider"><span>Price</span> <input type="range" min="0" max="100" value="25"> <output></output></label><label class="slider"><span>Examples</span> <input type="range" min="6" max="40" value="14"> <output></output></label><button type="button" class="button">New examples</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Examples with a fitted curve, one of which can be moved, and the curve that one gets then, with the difference between both."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> A curve is fitted with a price on its size. Drag the ringed example to another place. The pale curve is the old one, the blue one the new one, and the space between them (rose) is the change. Without a price the curve follows the example wherever it goes. With a price, or with many other examples, it hardly moves.</figcaption>
+</figure>
+
+<h3 data-covers="PAC-Bayes bounds for randomised predictors">A cloud instead of a point</h3>
+<p>A weight of 0.7312 isn’t better than one of 0.73. So why should one pay for a single point in the space of all weights? Let the learner choose a whole cloud $Q$ of rules, and each time draw one of them at random. Before seeing any example one has fixed another distribution $P$.</p>
+<div class="statement">
+  <p><b>Theorem (PAC-Bayes).</b> Let the losses lie between 0 and 1, and let $P$ not depend on the examples. With probability at least $1 - \delta$, for all distributions $Q$ on the rules at once,</p>
+  $$\E_{h \sim Q}L(h) \le \E_{h \sim Q}\hat L(h) + \sqrt{\frac{D(Q \,\|\, P) + \ln\frac{\sqrt{2n}}\delta}{2n - 1}}.$$
+</div>
+<p><b>Proof.</b> Let $\Delta = L(h) - \hat L(h)$ and $r = 2n - 1$. For a fixed $h$, $\E\,e^{t\Delta} \le e^{t^2/8n}$ by Hoeffding’s lemma. We need the mean of $e^{r\Delta^2}$. For a standard normal number $g$, independent of everything else, $e^{r\Delta^2} = \E_g\,e^{\sqrt{2r}\,g\Delta}$. So</p>
+$$\E\,e^{r\Delta^2} \le \E_g\,e^{2rg^2/8n} = \Big(1 - \frac r{2n}\Big)^{-1/2} = \sqrt{2n}.$$
+<p>This holds for every $h$, so also on average over $P$. By Markov’s inequality, with probability at least $1 - \delta$ over the examples, $\E_{h \sim P}\,e^{r\Delta(h)^2} \le \frac{\sqrt{2n}}\delta$. Now the theorem of Donsker and Varadhan (<a href="../../uncertainty/information-theory/">Information theory</a>) says for every $Q$ that $\E_Q\,r\Delta^2 \le D(Q \,\|\, P) + \ln\E_P\,e^{r\Delta^2}$. And $(\E_Q\Delta)^2 \le \E_Q\Delta^2$.<span class="end"></span></p>
+<p>One pays for the way from $P$ to $Q$, measured in nats.<a class="cite" href="#ref-21">[21]</a> If $P$ is uniform on $N$ rules and $Q$ sits on a single one, then $D(Q \,\|\, P) = \ln N$, and we are back at the finite classes. But a cloud can be cheaper. For the weights of a network take $P = \mathcal N(0, s^2I)$ and $Q = \mathcal N(\hat w, s^2I)$. Then $D(Q \,\|\, P) = \frac{\norm{\hat w}^2}{2s^2}$. If the network still works after all its weights have been shaken with noise of the size $s$, then $s$ may be large, and the price is small. <i>A broad valley needs fewer bits than a narrow one.</i><a class="cite" href="#ref-22">[22]</a> But one has to be careful with what “broad” means (Problem 14).</p>
+
+<figure class="fig" data-figure="cloud">
+  <div class="fig-controls"><label class="slider"><span>Noise on the weights</span> <input type="range" min="0" max="100" value="35"> <output></output></label><label class="slider"><span>Examples</span> <input type="range" min="0" max="100" value="55"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two clouds of examples with many lines drawn at random around the learned one, and the error of these lines, the price and their sum for every size of the noise."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> A cloud of lines around the one that was learned. More noise makes the lines worse on the examples (blue), but the way from $P$ to $Q$ shorter (amber). The thick curve is the bound of the theorem, the sum of both. It has a lowest point. (Because one may choose among 40 sizes of the noise, the price contains $\ln40$.) The rose curve is the error on new examples.</figcaption>
+</figure>
+
+<p>Let us put numbers into all of this, for one real classifier. A linear rule with 65 weights says if a handwritten digit is odd or even.<a class="cite" href="#ref-23">[23]</a> It has learned from 1,200 of the 1,797 digits of <a href="../unsupervised-learning/">Unsupervised learning</a>. It is wrong for 8.0% of these, and for 8.8% of the other 597. What can one promise with $\delta = 5\%$? The numbers are means over ten divisions of the data.</p>
+<div class="table">
+  <table>
+    <thead><tr><th scope="col">The promise uses</th><th scope="col">Error at most</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">The 597 digits that were put aside, and Hoeffding</th><td>13.9%</td></tr>
+      <tr><th scope="row">A cloud, with a $P$ that learned from the first 600</th><td>20.1%</td></tr>
+      <tr><th scope="row">The length of the rule, with 2 bits for each weight</th><td>29.9%</td></tr>
+      <tr><th scope="row">A cloud, with $P$ around 0</th><td>35.2%</td></tr>
+      <tr><th scope="row">The VC dimension, 65</th><td>76.6%</td></tr>
+      <tr><th scope="row">The margin</th><td>118%</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>All of this is true. But the last two say nothing, since even guessing is wrong only half of the time. Digits that were put aside win easily, and they need nothing but Hoeffding. So these theorems don’t replace a test. They say why learning is possible at all, and what helps: few bits, much room, broad valleys.</p>
+<p>For networks many bounds are far above 1. The first useful numbers came in 2017, from a cloud. A network with 471,000 weights tells the digits 0 to 4 from 5 to 9. Its cloud was wrong on 3.4% of the new digits, and the bound said 16%. With random labels the bound was above 1, as it should be.<a class="cite" href="#ref-24">[24]</a> With a $P$ that has learned from a part of the data, one gets 2.8% for a cloud that is wrong on 2.0%.<a class="cite" href="#ref-25">[25]</a> And if one compresses them strongly, there are such bounds even for language models with nearly a billion weights.<a class="cite" href="#ref-26">[26]</a></p>
+
+<h3 data-covers="Surrogate losses and classification calibration">A stand-in for right or wrong</h3>
+<p>The number of mistakes is a bad thing to minimise. As a function of the weights it is a staircase, with the slope 0 nearly everywhere. Even for lines through 0, to find the one with the fewest mistakes is NP-hard if the number of features may grow.<a class="cite" href="#ref-27">[27]</a> (This is quoted.) So one minimises a stand-in, $\varphi(m)$, where $m = y f(x)$ is positive if the answer is right, for example the logistic loss $\ln(1 + e^{-m})$ or the hinge loss $\max(0, 1 - m)$. Then one becomes good at the stand-in. Does one also make few mistakes?</p>
+<p>Let $L_\varphi(f) = \E\,\varphi(y f(x))$, and let $L_\varphi^*$ be the lowest value that any function can reach. $L(f)$ is the error of the sign of $f$. For $0 \le \theta \le 1$ let</p>
+$$\psi(\theta) = \varphi(0) - \inf_a\Big(\frac{1 + \theta}2\,\varphi(a) + \frac{1 - \theta}2\,\varphi(-a)\Big).$$
+<div class="statement">
+  <p><b>Theorem (Bartlett, Jordan, McAuliffe).</b> Let $\varphi \ge 0$ be convex, with a negative slope at 0. Then $\psi$ is convex, $\psi(0) = 0$, $\psi(\theta) > 0$ for $\theta > 0$, and for every function $f$</p>
+  $$\psi\big(L(f) - L^*\big) \le L_\varphi(f) - L_\varphi^*.$$
+  <p>For the hinge loss $\psi(\theta) = \theta$. For $(1 - m)^2$ it is $\theta^2$. For the logistic loss, $\psi(\theta) \ge \frac{\theta^2}2$.</p>
+</div>
+<details>
+  <summary>Proof</summary>
+  <p>Look at one $x$, with $\eta = P(y = 1 \mid x)$. Let $C(a) = \eta\,\varphi(a) + (1 - \eta)\,\varphi(-a)$ be the mean loss if $f(x) = a$. This is convex, with the slope $C'(0) = (2\eta - 1)\varphi'(0)$ at 0. If $a$ has the wrong sign, that is $(2\eta - 1)a \le 0$, then $C(a) \ge C(0) + C'(0)a \ge C(0) = \varphi(0)$. So at such an $x$ one pays at least $\varphi(0) - \inf C = \psi(|2\eta - 1|)$ too much. (If $\eta$ and $1 - \eta$ are exchanged, $\inf C$ stays the same.) At all other $x$ one pays at least $0$ too much. We’ll see that $\psi(0) = 0$. So</p>
+  $$L_\varphi(f) - L_\varphi^* \ge \E\,\psi\big(|2\eta - 1|\,\mathbf 1_{\text{wrong sign}}\big) \ge \psi\big(\E\,|2\eta - 1|\,\mathbf 1_{\text{wrong sign}}\big) \ge \psi\big(L(f) - L^*\big).$$
+  <p>The second step is Jensen’s inequality, and the last one is the theorem on the best rule. (If $f(x) = 0$, this counts as a wrong sign, and $\psi$ grows.) It remains to look at $\psi$. The infimum is one over functions that are linear in $\theta$, so it is concave, and $\psi$ is convex. For $\theta = 0$, $\frac12\big(\varphi(a) + \varphi(-a)\big) \ge \varphi(0)$, so $\psi(0) = 0$. For $\theta > 0$ the slope at $a = 0$ is $\theta\varphi'(0) &lt; 0$, so the infimum is below $\varphi(0)$. A convex function with these two properties grows.</p>
+  <p>Now the three examples. For the hinge loss the best $a$ is 1, with $\frac{1 - \theta}2 \cdot 2$, so $\psi = 1 - (1 - \theta)$. For the squares it is $a = \theta$, with $1 - \theta^2$. For the logistic loss the infimum is the entropy of a coin with $p = \frac{1 + \theta}2$, in nats. So $\psi(\theta) = \ln2 - H(p) = D\big(p \,\|\, \tfrac12\big) \ge 2\big(p - \tfrac12\big)^2 = \frac{\theta^2}2$, by Pinsker’s inequality.<span class="end"></span></p>
+</details>
+<p>So if the log loss comes close to the best possible value, the error does so, too: $L(f) - L^* \le \sqrt{2\big(L_\varphi(f) - L_\varphi^*\big)}$. With the hinge loss one even loses nothing, but then one doesn’t learn probabilities (Supervised learning, Problem 18). There is one condition in the small print. The theorem compares with the best of <i>all</i> functions.<a class="cite" href="#ref-28">[28]</a> If one may only use lines, the line that is best for the stand-in can make many more mistakes than the best line.</p>
+
+<figure class="fig" data-figure="standin">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Loss"><button type="button" data-value="logistic">Logistic</button><button type="button" data-value="hinge">Hinge</button><button type="button" data-value="square">Squares</button><button type="button" data-value="exponential">Exponential</button><button type="button" data-value="perceptron">Perceptron</button></div><label class="slider"><span>How likely is a yes?</span> <input type="range" min="0" max="100" value="70"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A loss as a function of the margin, the mean loss for every answer when a yes has a certain probability, with its lowest point, and the function psi."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> The loss for a right and for a wrong answer (thin), and their mean if a yes has the chosen probability (thick). Its lowest point should lie on the right side of 0 exactly if a yes is more likely than a no. Four of the losses do this. The second picture shows $\psi$, which turns too much loss into too many mistakes. The loss of the perceptron, $\max(0, -m)$, is convex, too. What is wrong with it?</figcaption>
+</figure>
+
+<h2 id="kernels">Kernels</h2>
+<p>With a kernel one computes in a space of features that nobody ever writes down (<a href="../supervised-learning/">Supervised learning</a>). One fact was left open there: every kernel is a dot product in some space. This space turns out to consist of functions, and each function in it has a length. So it is the right place to see the second idea of this chapter at work: small is simple.</p>
+
+<h3 data-covers="Kernel feature maps and positive definite kernels">Every kernel is a dot product</h3>
+<p>Remember that a symmetric function $k(x, x')$ is a kernel if for any points all matrices $k(x_i, x_j)$ are positive semidefinite. The points may be anything: vectors, words, graphs.</p>
+<div class="statement">
+  <p><b>Theorem (Moore, Aronszajn).</b> For every kernel $k$ there is exactly one Hilbert space $H$ of functions that contains all functions $k(x, \cdot)$, and in which</p>
+  $$f(x) = \langle f, k(x, \cdot)\rangle \qquad\text{for all } f \text{ in } H \text{ and all } x.$$
+  <p>In particular $k(x, x') = \langle k(x, \cdot), k(x', \cdot)\rangle$. So the kernel is the dot product of the features $x \mapsto k(x, \cdot)$.<a class="cite" href="#ref-29">[29]</a></p>
+</div>
+<details>
+  <summary>Proof</summary>
+  <p>Let $H_0$ be the set of all finite sums $f = \sum_i\alpha_ik(x_i, \cdot)$. For another one, $g = \sum_j\beta_jk(x_j', \cdot)$, let</p>
+  $$\langle f, g\rangle = \sum_{i,j}\alpha_i\beta_j\,k(x_i, x_j') = \sum_j\beta_jf(x_j') = \sum_i\alpha_ig(x_i).$$
+  <p>The last two forms show that this depends only on the functions, and not on how they are written as sums. It is linear in $f$ and in $g$, and $\langle f, f\rangle \ge 0$ because $k$ is a kernel. For $g = k(x, \cdot)$ it says $\langle f, k(x, \cdot)\rangle = f(x)$. The inequality of Cauchy and Schwarz only needs $\langle f, f\rangle \ge 0$, and gives</p>
+  $$|f(x)|^2 \le \langle f, f\rangle\,k(x, x).$$
+  <p>So $\langle f, f\rangle = 0$ only for $f = 0$, and we have an inner product.</p>
+  <p>Now fill the gaps. If $f_1, f_2, \dots$ is a Cauchy sequence in $H_0$, the same inequality shows that $f_m(x)$ has a limit $f(x)$ at every $x$. Let $H$ be the set of all these limits, and let $\langle f, g\rangle = \lim\langle f_m, g_m\rangle$. We must check that this doesn’t depend on the sequences. It is enough that a Cauchy sequence that tends to 0 at every $x$ also has $\norm{f_m} \to 0$. Let $B$ be a bound for all $\norm{f_m}$, and let $\norm{f_m - f_M} \le \varepsilon$ for all $m \ge M$. Then $\norm{f_m}^2 = \langle f_m, f_m - f_M\rangle + \langle f_m, f_M\rangle \le B\varepsilon + \langle f_m, f_M\rangle$. And $f_M$ is a finite sum $\sum_i\alpha_ik(x_i, \cdot)$, so $\langle f_m, f_M\rangle = \sum_i\alpha_if_m(x_i) \to 0$. By construction every $f$ in $H$ is a limit of functions in $H_0$ in the new norm, too. So a Cauchy sequence in $H$ may be replaced by one in $H_0$ that stays closer and closer to it, and it has a limit. This makes $H$ a Hilbert space with $H_0$ dense in it, and $f(x) = \langle f, k(x, \cdot)\rangle$ stays true in the limit.</p>
+  <p>Let $H'$ be another such space. It contains $H_0$, with the same inner product, because the rule for $f(x)$ fixes it. If a function in $H'$ is orthogonal to $H_0$, then $f(x) = \langle f, k(x, \cdot)\rangle = 0$ for all $x$. So $H_0$ is dense in $H'$, too, and both spaces consist of the same limits.<span class="end"></span></p>
+</details>
+<p>$H$ is called a <b>reproducing kernel Hilbert space</b>. In it, to look at a function at one place is to take a dot product with the bump $k(x, \cdot)$ that sits there. Here are three examples.</p>
+<ul>
+  <li>For $k(x, x') = x\T x'$ the functions are $f(x) = w\T x$, and the length of $f$ is $\norm w$.</li>
+  <li>Let there be finitely many points, with an invertible matrix $K$. Then $H$ contains all lists of values, with $\norm f^2 = f\T K^{-1}f$.</li>
+  <li>For $k(x, x') = \min(x, x')$ on $[0, 1]$ the functions begin with $f(0) = 0$, and $\norm f^2 = \int_0^1f'(t)^2\,dt$. Indeed, $\min(x, \cdot)$ has the slope 1 up to $x$ and then 0. So its product with $f$ is $\int_0^xf' = f(x)$.</li>
+</ul>
+<p>So every kernel comes with its own idea of what a simple function is. The last one charges for slopes. The radial kernel charges for waves, and for fast ones extremely much.</p>
+
+<h3 data-covers="Reproducing kernel Hilbert spaces and the representer theorem">The shortest function</h3>
+<p>To learn in this space looks hopeless, because it can have infinitely many dimensions. But only a small part of it matters.</p>
+<div class="statement">
+  <p><b>Theorem (representer).</b> Let $J(f) = C\big(f(x_1), \dots, f(x_n)\big) + \Omega(\norm f)$, with any function $C$ and a strictly growing $\Omega$. Every minimum of $J$ in $H$ is of the form $f = \sum_{i=1}^n\alpha_i\,k(x_i, \cdot)$.</p>
+</div>
+<p><b>Proof.</b> Write $f = p + q$, where $p$ is a combination of the bumps $k(x_i, \cdot)$ and $q$ is orthogonal to all of them. Then $q(x_i) = \langle q, k(x_i, \cdot)\rangle = 0$. So the examples don’t see $q$, but $\norm f^2 = \norm p^2 + \norm q^2$ does. If $q \ne 0$, one can throw it away and pay less.<span class="end"></span></p>
+<p>So kernel ridge regression, support vector machines and many other methods have only $n$ unknowns, one for each example.<a class="cite" href="#ref-30">[30]</a> The simplest case is the shortest function through the points $(x_i, y_i)$. If $K$ is invertible, it has $\alpha = K^{-1}y$ and $\norm f^2 = y\T K^{-1}y$.</p>
+<p>And why is short the same as simple? By Cauchy and Schwarz, $|f(x) - f(x')| \le \norm f \cdot \norm{k(x, \cdot) - k(x', \cdot)}$. So a short function can’t differ much between two points that the kernel takes for similar. And a walk with coin flips in $H$ gives for all functions with $\norm f \le B$ together</p>
+$$\hat{\mathfrak R} \le \frac Bn\sqrt{\sum_ik(x_i, x_i)}.$$
+<p>For the radial kernel this is $\frac B{\sqrt n}$, however many dimensions the data have. So the length of a function decides how much one can trust it.</p>
+
+<figure class="fig" data-figure="detour">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Kernel"><button type="button" data-value="radial">Radial</button><button type="button" data-value="sharp">With a corner</button><button type="button" data-value="min">Slope only</button></div><label class="slider"><span>Width</span> <input type="range" min="0" max="100" value="45"> <output></output></label><button type="button" class="button">Back to the shortest</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A function through a few movable points, the bumps it is made of, and a free point that forces it to make a detour."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 20.</b> The shortest function through four points (blue), and the bumps that it is made of (thin). Now drag the ring, which belongs to no example. The function has to pass through it, and it gets longer (rose), wherever you pull it to. Between the points the kernel decides what is simple: smooth, with corners, or straight.</figcaption>
+</figure>
+
+<h3 data-covers="Random Fourier features for kernel approximation">Random waves</h3>
+<p>A kernel has a price. For 100,000 examples the matrix $K$ has ten billion entries. But if a kernel is an average over infinitely many features, one can take a few of them at random.</p>
+<div class="statement">
+  <p><b>Theorem (random waves).</b> Let $k(x, x') = \E\cos\big(\omega\T(x - x')\big)$ for some random vector $\omega$. Draw independent copies $\omega_1, \dots, \omega_D$, and shifts $b_j$, uniform between 0 and $2\pi$. Let $\varphi_j(x) = \sqrt{2/D}\,\cos(\omega_j\T x + b_j)$. Then $\varphi(x)\T\varphi(x')$ has the mean $k(x, x')$, and</p>
+  $$P\Big(\big|\varphi(x)\T\varphi(x') - k(x, x')\big| \ge \varepsilon\Big) \le 2e^{-D\varepsilon^2/8}.$$
+  <p>For the radial kernel $e^{-\norm{x - x'}^2/2\ell^2}$ the entries of $\omega$ are independent and normal, with the standard deviation $\frac1\ell$.</p>
+</div>
+<p><b>Proof.</b> $2\cos(u + b)\cos(v + b) = \cos(u - v) + \cos(u + v + 2b)$, and the mean of the last term over $b$ is 0. So $\varphi(x)\T\varphi(x')$ is an average of $D$ independent numbers between $-2$ and 2 with the right mean. Hoeffding’s inequality for an interval of the length 4 gives $2e^{-2D\varepsilon^2/16}$. For the last claim, the mean of $\cos(\omega\T z)$ for a normal $\omega$ is $e^{-\norm z^2/2\ell^2}$ (<a href="../../uncertainty/expectation-and-limits/">Expectation, limits and measure</a>).<span class="end"></span></p>
+<p>By the union bound, $D = \frac8{\varepsilon^2}\ln\frac{2n^2}\delta$ waves are enough for all pairs of $n$ points at once.<a class="cite" href="#ref-31">[31]</a> Every continuous kernel that depends only on $x - x'$ is such an average, up to a factor. This is Bochner’s theorem, which we quote. Here is what random waves can do with our 1,200 digits. The exact radial kernel reads 99.3% of the new ones correctly.</p>
+<div class="table">
+  <table>
+    <thead><tr><th scope="col">Waves</th><th scope="col">30</th><th scope="col">100</th><th scope="col">300</th><th scope="col">1,000</th><th scope="col">3,000</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">New digits read correctly</th><td>80.5%</td><td>94.3%</td><td>97.7%</td><td>98.2%</td><td>99.3%</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>A model with random waves is a network with one hidden layer, in which only the last layer learns. The first one stays as it was drawn. We’ll meet it again soon. The same trick can make attention cheaper, because $e^{q\T k}$ is a kernel, too.<a class="cite" href="#ref-32">[32]</a></p>
+
+<figure class="fig" data-figure="randomwaves">
+  <div class="fig-controls"><label class="slider"><span>Waves</span> <input type="range" min="0" max="100" value="30"> <output></output></label><label class="slider"><span>Width</span> <input type="range" min="0" max="100" value="40"> <output></output></label><button type="button" class="button">New waves</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A kernel and its approximation with random waves, and a curve fitted to points with both."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 21.</b> The first picture shows the radial kernel (dashed) and what $D$ random waves make of it (blue). In the second one both have learned from the same points. Far away from 0 the waves don’t cancel completely, and the error only falls like $\frac1{\sqrt D}$. For the fit a few dozen waves are enough.</figcaption>
+</figure>
+
+<h2 id="why-neural-networks-generalise">Why neural networks generalise</h2>
+<p>Now for the riddle.<a class="cite" href="#ref-33">[33]</a> We train a network with one hidden layer of 256 ReLUs on 1,200 digits. It has 19,210 weights. After 30 rounds it knows all the digits by heart, and it reads 97.3% of the new ones correctly. Then we replace all labels by random ones, and train the same network in the same way. After 130 rounds it knows these by heart, too. (On new digits it is right in 9.7% of the cases, as it must be.) So this class can learn coin flips. Its Rademacher complexity is as large as it can be, and every bound that only looks at the class is empty. But with the true labels, the same network learns something. So the answer can’t lie in what the network <i>could</i> do. It must lie in what training does with it, and in the data.</p>
+
+<figure class="fig" data-figure="riddle">
+  <div class="fig-controls"><label class="slider"><span>Random labels</span> <input type="range" min="0" max="100" value="0" step="25"> <output></output></label><button type="button" class="button">Train</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Some digits with their labels, and the share of right answers on the training digits and on new ones, for each round of training."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 22.</b> A network learns 300 digits, and a part of the labels has been replaced by random ones (rose). The curves show how much of the training labels it gets right (grey), and how many new digits (blue). It always gets to 100% in the end. It only takes longer if there is no sense in the labels.</figcaption>
+</figure>
+
+<h3 data-covers="Universal approximation by neural networks">Enough neurons for everything</h3>
+<p>What networks can express isn’t the trouble. <a href="../../foundations/real-analysis/">Real analysis</a> (Problem 19) shows that a single hidden layer comes as close as one likes to every continuous function on a closed and bounded set.<a class="cite" href="#ref-34">[34]</a> But it doesn’t say how many neurons that takes. Think of a function as an infinitely wide network, an average over a random neuron with the parameters $\theta$:</p>
+$$f(x) = C\,\E_\theta\big[s(\theta)\,\varphi(x; \theta)\big], \qquad s(\theta) = \pm1, \quad |\varphi| \le 1.$$
+<div class="statement">
+  <p><b>Theorem (a few random neurons are enough).</b> For every $m$ and every distribution of $x$ there are $m$ neurons $\theta_1, \dots, \theta_m$ such that $f_m(x) = \frac Cm\sum_js(\theta_j)\,\varphi(x; \theta_j)$ satisfies $\E\big(f(x) - f_m(x)\big)^2 \le \dfrac{C^2}m$.</p>
+</div>
+<p><b>Proof.</b> Draw the $m$ neurons at random. At every $x$, $f_m(x)$ has the mean $f(x)$, and its variance is at most $\frac{C^2}m$, because all terms lie between $-C$ and $C$. Now average over $x$. Some draw is at least as good as the average draw.<span class="end"></span></p>
+<p>This argument goes back to Maurey, and Barron used it for networks.<a class="cite" href="#ref-35">[35]</a> It is the trick with the random waves once more. The number of dimensions doesn’t appear. It is hidden in $C$, which says how much weight the infinitely wide network needs. In one dimension there is a pretty example. Taylor’s formula with remainder,</p>
+$$f(x) = f(0) + f'(0)\,x + \int_0^1f''(t)\,\max(0, x - t)\,dt \qquad (0 \le x \le 1),$$
+<p>is an infinitely wide network of ReLUs. There is one neuron at each $t$, and its weight is $f''(t)$. So $C = \int_0^1|f''|$, the total bending, and a curve that bends little needs few neurons. But all this only says that good weights exist. Nothing says that training finds them.</p>
+
+<figure class="fig" data-figure="neurons">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Curve"><button type="button" data-value="hill">A hill</button><button type="button" data-value="wave">Waves</button><button type="button" data-value="kink">Two corners</button></div><label class="slider"><span>Neurons</span> <input type="range" min="0" max="100" value="62"> <output></output></label><button type="button" class="button">Draw again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A curve and a network of a few randomly drawn neurons, the places at which the neurons begin, and the error for different numbers of neurons."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 23.</b> A curve (dashed) and a network of $m$ neurons (blue). Where the curve bends a lot, a neuron is drawn more often. The marks below show where each one switches on, upwards or downwards. The second picture shows the squared error of many draws against $m$, and the line $C^2/m$. A curve with two corners needs only two neurons, but one has to find the right ones.</figcaption>
+</figure>
+
+<h3 data-covers="Implicit bias of gradient descent on separable data">After the last mistake</h3>
+<p>Take a linear rule and classes that a plane can separate. There are infinitely many ways to make no mistake, and the logistic loss prefers none of them, because its lowest value 0 is never reached. The weights grow for ever. But in which direction? We take the loss $L(w) = \sum_ie^{-y_iw\T x_i}$, for which the calculation is shortest, and follow its gradient downhill in infinitely small steps.</p>
+<div class="statement">
+  <p><b>Theorem (training finds the widest street).</b> Let $\gamma^* = \max_{\norm u = 1}\min_iy_iu\T x_i > 0$ be the widest margin, with the direction $u^*$. Let $\dot w = -\nabla L(w)$ with $w(0) = 0$. Then $L \to 0$, $\norm w \to \infty$, and at all times</p>
+  $$\frac{\min_iy_iw\T x_i}{\norm w} \ge \gamma^* - \frac{\ln n}{\norm w}.$$
+  <p>So $\frac w{\norm w}$ tends to $u^*$.</p>
+</div>
+<p><b>Proof.</b> $-\nabla L = \sum_ie^{-y_iw\T x_i}\,y_ix_i$. Its product with $u^*$ is at least $\gamma^*L$, so $\norm{\nabla L} \ge \gamma^*L$. Then $\dot L = -\norm{\nabla L}^2 \le -\gamma^{*2}L^2$, so $\frac1L$ grows at least at the rate $\gamma^{*2}$, and $L \to 0$. This needs $\norm w \to \infty$. And</p>
+$$\frac d{dt}(-\ln L) = \frac{\norm{\nabla L}^2}L \ge \gamma^*\norm{\nabla L} = \gamma^*\norm{\dot w}.$$
+<p>Add this up from the start, where $L = n$. The length of the path is at least $\norm w$, so $-\ln L \ge \gamma^*\norm w - \ln n$. But $L$ is at least its largest term, so $\min_iy_iw\T x_i \ge -\ln L$. Divide by $\norm w$. On the other hand no direction has a larger margin than $\gamma^*$, and only one direction reaches it: if there were two, the midpoint between them would be shorter than 1 and have at least the same margin, and if one stretches it to the length 1, a larger one. The margin is a continuous function on the sphere. So the directions must tend to $u^*$.<span class="end"></span></p>
+<p>So gradient descent finds the support vector machine, although nobody has asked for a wide street.<a class="cite" href="#ref-36">[36]</a> For the logistic loss the same is true, and for networks of ReLUs without biases training also widens a kind of margin.<a class="cite" href="#ref-37">[37]</a> (Both are quoted.) Linear algebra has shown the same thing for squares: there one gets the shortest solution. With Adam one gets another street, the widest one if the length of $w$ is measured by its largest entry.<a class="cite" href="#ref-38">[38]</a> (This is quoted, too.) So the way in which one trains is a part of the model.</p>
+<p>It is slow. From $\min_iy_iw\T x_i \le \gamma^*\norm w$ and $L \le \frac1{\gamma^{*2}t}$ follows $\norm w \ge \frac{\ln(\gamma^{*2}t)}{\gamma^*}$, and more than about $\frac{\ln t}{\gamma^*}$ it never gets. So the margin misses its goal by a share of at most about $\frac{\ln n}{\ln t}$. To halve this, one has to square the time. For the digits 3 and 8, learned from 100 examples, the last mistake on these examples disappears before step 1,000. From there to step 40,000 the margin still grows by 45%, and the error on new digits falls a little, from 1.8% to 1.6%.</p>
+
+<figure class="fig" data-figure="lastmistake">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Loss"><button type="button" data-value="logistic">Logistic</button><button type="button" data-value="square">Squares</button></div><button type="button" class="button">Train</button><button type="button" class="button">Other examples</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two groups of points, the line that training has found, the widest street, and the margin of the line against the logarithm of time."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 24.</b> Gradient descent separates two groups. The thin lines are the edges of the widest street. The second picture shows the margin of the line that training has found, on a scale of time in powers of ten. The first line without a mistake is found quickly. After that it turns towards the middle of the street, slower and slower. With squares it goes somewhere else.</figcaption>
+</figure>
+
+<h3 data-covers="Interpolation and double descent in linear regression">Worse, and then better again</h3>
+<p>What happens if one makes a model larger and larger? At the beginning of the chapter the error fell and then rose. Let us go on beyond the point at which the model can fit everything.</p>
+<div class="statement">
+  <p><b>Theorem (two sides of the mountain).</b> Let $y = x\T\beta + \varepsilon$, with $p$ independent standard normal features and noise of the variance $\sigma^2$. Take the shortest solution $\hat w$ of least squares on $n$ examples. The mean squared error on a new example, without its noise, is</p>
+  $$\frac{\sigma^2p}{n - p - 1} \;\text{ for } p &lt; n - 1, \qquad \norm\beta^2\Big(1 - \frac np\Big) + \frac{\sigma^2n}{p - n - 1} \;\text{ for } p > n + 1.$$
+</div>
+<p><b>Proof.</b> The first formula is from <a href="../evaluating-models/">Evaluating models</a>. For $p > n$ the shortest solution is $\hat w = X\T(XX\T)^{-1}y = \Pi\beta + X\T(XX\T)^{-1}\varepsilon$, where $\Pi$ projects onto the space of the rows of $X$. The error is the mean of $\norm{\hat w - \beta}^2$. Its two parts, $(I - \Pi)\beta$ and the noise, are orthogonal to each other. The rows span a random space of $n$ dimensions that prefers no direction. So $\E\Pi = cI$, with the trace $n$, and $c = \frac np$. This gives the first term. The second one is $\sigma^2\,\E\tr(XX\T)^{-1}$. For the first formula the trace of $(X\T X)^{-1}$ was calculated, which is $\frac p{n - p - 1}$. Here rows and columns have changed places.<span class="end"></span></p>
+<p>At $p = n$ stands a mountain. There is exactly one way to go through all the examples, and it has to follow all of their noise, with huge weights. With more features there are many ways, and the shortest one is taken. An additional feature can only make it shorter, because the old solution is still allowed. The noise is spread over more and more weights. This is called <b>double descent</b>.<a class="cite" href="#ref-39">[39]</a> It is no miracle of large networks. Here are 300 digits and a linear model with random waves. The numbers are the errors on new digits, in percent, for the shortest solution, and with a price that was chosen by leaving one out.</p>
+<div class="table">
+  <table>
+    <thead><tr><th scope="col">Waves</th><th scope="col">10</th><th scope="col">50</th><th scope="col">150</th><th scope="col">250</th><th scope="col">300</th><th scope="col">350</th><th scope="col">500</th><th scope="col">1,000</th><th scope="col">5,000</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Shortest</th><td>45.9</td><td>13.3</td><td>8.7</td><td>17.7</td><td>80.0</td><td>16.6</td><td>5.9</td><td>3.5</td><td>2.9</td></tr>
+      <tr><th scope="row">With a price</th><td>46.2</td><td>12.7</td><td>6.1</td><td>4.9</td><td>4.3</td><td>4.2</td><td>3.8</td><td>3.2</td><td>2.9</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>From 150 waves on, the model makes no mistake on its 300 digits. At 300 it is nearly useless, and the largest one is the best. Networks show the same curve, over their size, and also over the time of training.<a class="cite" href="#ref-40">[40]</a> But look at the second row. With the right price there is no mountain, and larger is just better.<a class="cite" href="#ref-41">[41]</a> So the mountain isn’t a law about size. It is a warning about training without a price, at the worst place.</p>
+
+<figure class="fig" data-figure="seconddescent">
+  <div class="fig-controls"><label class="slider"><span>Features</span> <input type="range" min="0" max="100" value="47"> <output></output></label><label class="slider"><span>Noise</span> <input type="range" min="0" max="100" value="35"> <output></output></label><label class="slider"><span>Price</span> <input type="range" min="0" max="100" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Points with the shortest curve of a model with random waves, and the error of such models for growing numbers of features, with a mountain where features and examples are equal in number."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 25.</b> Twenty noisy points, and the shortest curve that a model with $p$ waves can put through them (blue; the truth is dashed). Faster waves have less weight. The second picture shows the error against $p$. With few features the curve is stiff, at 20 it is wild, and with hundreds it is calm again, although it goes through every point. Then pay a small price.</figcaption>
+</figure>
+
+<h3 data-covers="Neural tangent kernels and linearised training">So wide that it is linear</h3>
+<p>The last model was linear in what it learned. Is there a bridge to real networks? Yes, if they are wide enough. Let $F(w)$ be the list of the outputs of a model on the $n$ examples, and $J(w)$ its Jacobian, with one column for each weight. We train with squares, $\dot w = -\nabla\frac12\norm{F(w) - y}^2$.</p>
+<div class="statement">
+  <p><b>Theorem (a wide model stays at home).</b> Let $s > 0$ be the smallest singular value of $J(w_0)$, let $\norm{J(w) - J(w')} \le \Lambda\norm{w - w'}$ for all $w, w'$, and let $r_0 = F(w_0) - y$. If $4\Lambda\norm{r_0} \le s^2$, then for all times</p>
+  $$\norm{F(w) - y} \le e^{-s^2t/4}\norm{r_0} \qquad\text{and}\qquad \norm{w - w_0} \le \frac{2\norm{r_0}}s.$$
+</div>
+<p><b>Proof.</b> Let $r = F(w) - y$. Then $\dot w = -J\T r$ and $\dot r = -JJ\T r$. As long as $\norm{w - w_0} \le \frac s{2\Lambda}$, the smallest singular value of $J(w)$ is at least $s - \frac s2$, so $\norm{J\T r} \ge \frac s2\norm r$, and</p>
+$$\frac d{dt}\norm r = -\frac{\norm{J\T r}^2}{\norm r} \le -\frac s2\norm{J\T r} = -\frac s2\norm{\dot w}.$$
+<p>Add this up. The path is shorter than $\frac{2\norm{r_0}}s$, as long as $r \ne 0$, and by assumption this is at most $\frac s{2\Lambda}$. So $w$ never leaves the region in which all this is true. There $\norm{J\T r} \ge \frac s2\norm r$ also gives $\frac d{dt}\norm r \le -\frac{s^2}4\norm r$.<span class="end"></span></p>
+<p>Now take a network $f(x) = \frac1{\sqrt m}\sum_{j=1}^ma_j\varphi(w_j\T x)$ with $m$ neurons, a smooth $\varphi$ and fixed signs $a_j = \pm1$. The matrix $JJ\T$ has the entries</p>
+$$x_i\T x_k\,\frac1m\sum_{j=1}^m\varphi'(w_j\T x_i)\,\varphi'(w_j\T x_k).$$
+<p>For $m \to \infty$ this tends to a mean, by the law of large numbers. So $s$ doesn’t shrink with the width. But $\Lambda$ does. If $|\varphi''| \le c$ and $\norm{x_i} \le R$, then $\Lambda \le cR^2\sqrt{\frac nm}$. And $\norm{r_0}$ doesn’t grow with $m$, because the outputs at the start have the same variance for every width. So if the limit of $JJ\T$ has no eigenvalue 0, the condition holds as soon as the network is wide enough. Then it learns <i>all</i> labels, and all its weights together move by no more than a constant, each neuron only by about $\frac1{\sqrt m}$.</p>
+<p>So close to home a network is as good as its tangent, $f(x; w) \approx f(x; w_0) + \nabla f(x; w_0)\T(w - w_0)$. On the examples the difference is at most $\frac\Lambda2\norm{w - w_0}^2$, which tends to 0. This is a linear model with the features $\nabla f(x; w_0)$, and training finds its shortest solution. So an infinitely wide network that is trained like this is kernel regression, with the <b>neural tangent kernel</b> $\Theta(x, x') = \nabla f(x)\T\nabla f(x')$.<a class="cite" href="#ref-42">[42]</a><a class="cite" href="#ref-43">[43]</a> (That the network and its tangent also end up at the same function is quoted.)</p>
+<p>For such networks the riddle is solved. They can learn everything, but they learn the shortest function that does it. For our digits, odd or even, it has the length 11.6 with the true labels, and 42 with random ones. Short means simple, and that is what one can trust.<a class="cite" href="#ref-44">[44]</a> The tangent kernel itself is a good method for small data. After 1,200 digits it reads 99.0% of the new ones correctly, and the network with 256 neurons 97.5%. For photographs it is the other way round. There the kernel of a convolutional network came 6 points behind the network itself.<a class="cite" href="#ref-45">[45]</a> For in this limit the features stand still, and a real network learns new ones. What this learning does, no theorem explains yet in general.</p>
+
+<figure class="fig" data-figure="lazy">
+  <div class="fig-controls"><label class="slider"><span>Neurons</span> <input type="range" min="2" max="11" value="4"> <output></output></label><button type="button" class="button">Train</button><button type="button" class="button">New start</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A network and its tangent, trained on the same points, and how far each neuron has moved from its start."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 26.</b> A network (blue) and its tangent at the start (amber) learn the same six points. In the second picture each neuron is a dot, and a line shows how far it has moved. With few neurons, they wander about, and the two curves differ. With a thousand neurons nobody seems to move, and yet the network learns.</figcaption>
+</figure>
+
+<h3>What do we know?</h3>
+<p>Here is an honest list. Each picture of this chapter explains something, and each one stops somewhere.</p>
+<div class="table words">
+  <table>
+    <thead><tr><th scope="col">Picture</th><th scope="col">What it explains</th><th scope="col">Where it stops</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Counting</th><td>which classes can be learned at all, and why the logarithm of the number of rules is enough</td><td>at classes that can learn coin flips, so at all large networks</td></tr>
+      <tr><th scope="row">Margins and lengths</th><td>why many features do no harm if the weights are small</td><td>for deep networks many of the known bounds are too large to say anything</td></tr>
+      <tr><th scope="row">Stability</th><td>why a price helps, and why stopping early does</td><td>at models that go through all their examples</td></tr>
+      <tr><th scope="row">Clouds and short descriptions</th><td>why broad valleys and compressible models can be trusted</td><td>the numbers belong to a shaken or compressed network, not to the one that is used</td></tr>
+      <tr><th scope="row">What training prefers</th><td>why one gets the shortest solution or the widest street without asking</td><td>proved for linear models, and only in part for deep ones</td></tr>
+      <tr><th scope="row">Infinitely wide networks</th><td>why networks can fit everything and still learn</td><td>at features that are learned</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>One more warning belongs here. Even if one only looks at those networks that training really finds, there are examples in which no promise for all can explain why they work, although they do.<a class="cite" href="#ref-46">[46]</a> So nobody can tell from theory alone how well your network will do. For this there are data that were put aside. But if you wonder what to try next, the pictures are good advice: a price on the weights, more room rather than fewer features, solutions that survive a little noise, and more data as long as the model still learns coin flips.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="what-is-being-minimised">
+    <summary>What are $L(h)$ and $\hat L(h)$? Why does $\hat L(\hat h)$ flatter?</summary>
+    <p>The error on all future examples, and the error on those that one has. For a fixed rule the second one is honest. But $\hat h$ was chosen because it looks good on these very examples.</p>
+  </details>
+  <details data-about="what-is-being-minimised">
+    <summary>All rules of a class are measured right up to $\varepsilon$. How good is the best-looking one?</summary>
+    <p>At most $2\varepsilon$ worse than the best rule of the class. $L(\hat h) \le \hat L(\hat h) + \varepsilon \le \hat L(h) + \varepsilon \le L(h) + 2\varepsilon$.</p>
+  </details>
+  <details data-about="what-is-being-minimised">
+    <summary>What is the best rule of all, and how often is it wrong?</summary>
+    <p>It says yes where $\eta(x) \ge \frac12$. It is wrong with the probability $\E\min(\eta, 1 - \eta)$. Another rule pays $|2\eta - 1|$ more wherever it answers differently.</p>
+  </details>
+  <details data-about="what-is-being-minimised">
+    <summary>Into which three parts does the mean squared error fall?</summary>
+    <p>The noise $\sigma^2$, the squared bias (wrong every time in the same way) and the variance (wrong each time differently).</p>
+  </details>
+  <details data-about="what-is-being-minimised">
+    <summary>What are the three gaps, and what helps against each of them?</summary>
+    <p>Approximation: a larger class. Estimation: more examples or a smaller class. Optimisation: longer training. The last one isn’t worth much below the noise of the examples.</p>
+  </details>
+  <details data-about="pac-learning">
+    <summary>What do $\varepsilon$ and $\delta$ mean in PAC learning? Which one is expensive?</summary>
+    <p>The error that one accepts, and the chance of bad luck that one accepts. $\delta$ only counts with $\ln\frac1\delta$. $\varepsilon$ counts with $\frac1\varepsilon$ or even $\frac1{\varepsilon^2}$.</p>
+  </details>
+  <details data-about="pac-learning">
+    <summary>What can one promise for $N$ rules?</summary>
+    <p>Without a mistake on the examples: $L \le \frac{\ln N + \ln(1/\delta)}n$. In general: $|\hat L - L| \le \sqrt{\frac{\ln N + \ln(2/\delta)}{2n}}$. The logarithm of $N$ is the length of the description of a rule.</p>
+  </details>
+  <details data-about="pac-learning">
+    <summary>Why is there no method that learns everything?</summary>
+    <p>If all worlds are equally likely, the answer at a new place is a fair coin, whatever one has seen. So every method makes a bet about the world.</p>
+  </details>
+  <details data-about="concentration">
+    <summary>What is the trick behind all these inequalities?</summary>
+    <p>$P(X \ge a) \le e^{-sa}\,\E\,e^{sX}$ for every $s > 0$. For a sum of independent numbers the mean is a product. Then choose the best $s$.</p>
+  </details>
+  <details data-about="concentration">
+    <summary>What does Hoeffding’s inequality say? How far can 1,000 examples be off?</summary>
+    <p>$P(\bar X \ge \mu + t) \le e^{-2nt^2}$ for numbers between 0 and 1. With 95% probability by at most 4.3 points.</p>
+  </details>
+  <details data-about="concentration">
+    <summary>When is Bernstein’s inequality much better?</summary>
+    <p>When the variance is small, for example for rare mistakes. Then the deviation is about $\sqrt{2v\ln(1/\delta)/n}$, plus a part with $\frac1n$.</p>
+  </details>
+  <details data-about="concentration">
+    <summary>What is McDiarmid’s inequality needed for here?</summary>
+    <p>Exchanging one example changes the largest gap of a class by at most $\frac1n$. So the largest gap is close to its mean, for classes of any size.</p>
+  </details>
+  <details data-about="infinite-classes">
+    <summary>Why isn’t the law of large numbers enough for learning?</summary>
+    <p>It holds for each rule by itself. But one needs all rules at the same time, and among the sines there is for every $n$ a rule that fits coin flips perfectly.</p>
+  </details>
+  <details data-about="infinite-classes">
+    <summary>What is the VC dimension? How large is it for half-spaces in $\R^p$?</summary>
+    <p>The largest number of points on which the class can produce all $2^n$ lists of answers. It is $p + 1$.</p>
+  </details>
+  <details data-about="infinite-classes">
+    <summary>What does the lemma of Sauer and Shelah say, and how does one prove it by pushing?</summary>
+    <p>With VC dimension $d$ there are at most $\sum_{i \le d}\binom ni$ lists on $n$ points. Turn ones into zeros as long as all rows stay different. In the end the ones of every row mark a shattered set.</p>
+  </details>
+  <details data-about="infinite-classes">
+    <summary>What does the Rademacher complexity measure? How can you find it with a computer?</summary>
+    <p>How well the class can follow coin flips. Replace the answers by coin flips and train. With the smallest error $e$ it is $1 - 2e$.</p>
+  </details>
+  <details data-about="infinite-classes">
+    <summary>Which classes of yes-or-no rules can be learned?</summary>
+    <p>Exactly those with a finite VC dimension $d$. The largest gap is about $\sqrt{d/n}$, up to a logarithm.</p>
+  </details>
+  <details data-about="infinite-classes">
+    <summary>How can one let the data choose between many classes?</summary>
+    <p>Add to every training error the price of its class, and take the smallest sum. One does nearly as well as if one had known the best class, and pays only a logarithm more.</p>
+  </details>
+  <details data-about="infinite-classes">
+    <summary>Why can a wide street be trusted, even with a million features?</summary>
+    <p>The coin flips take a walk with $n$ steps of the length $R$ and only get about $R\sqrt n$ far, in any dimension. So the price is $\frac{2R}{\gamma\sqrt n}$ for the margin $\gamma$.</p>
+  </details>
+  <details data-about="stability-and-surrogate-losses">
+    <summary>What has overfitting to do with stability?</summary>
+    <p>The gap is on average exactly the advantage that a method has on an example because it has seen it. With a price $\frac\lambda2\norm w^2$ this is at most $\frac{2G^2}{\lambda n}$.</p>
+  </details>
+  <details data-about="stability-and-surrogate-losses">
+    <summary>What does one pay for in a PAC-Bayes bound?</summary>
+    <p>For the divergence $D(Q \,\|\, P)$ from the distribution $P$ that was fixed before to the cloud $Q$ that was learned. Broad valleys allow broad clouds, and those are cheap.</p>
+  </details>
+  <details data-about="stability-and-surrogate-losses">
+    <summary>When does a convex stand-in for the number of mistakes do its job?</summary>
+    <p>When its slope at 0 is negative. Then $\psi(L - L^*) \le L_\varphi - L_\varphi^*$. For the logistic loss, $L - L^* \le \sqrt{2(L_\varphi - L_\varphi^*)}$.</p>
+  </details>
+  <details data-about="kernels">
+    <summary>What is the space that belongs to a kernel? What is $f(x)$ in it?</summary>
+    <p>A Hilbert space of functions that contains the bumps $k(x, \cdot)$. In it $f(x) = \langle f, k(x, \cdot)\rangle$.</p>
+  </details>
+  <details data-about="kernels">
+    <summary>What does the representer theorem say, and why is it true?</summary>
+    <p>The best function is a combination of the bumps at the examples. What is orthogonal to these is 0 at all examples, and only makes the function longer.</p>
+  </details>
+  <details data-about="kernels">
+    <summary>How can random waves replace a kernel?</summary>
+    <p>$k(x - x')$ is the mean of $\cos(\omega\T(x - x'))$ over random $\omega$. Take $D$ of them. The error is about $\frac1{\sqrt D}$, in any dimension.</p>
+  </details>
+  <details data-about="why-neural-networks-generalise">
+    <summary>What does it show if a network learns random labels by heart?</summary>
+    <p>That no bound that only looks at the class can explain why it learns something. What counts is which of its many solutions training finds.</p>
+  </details>
+  <details data-about="why-neural-networks-generalise">
+    <summary>Classes are separated, and one goes on training. What happens?</summary>
+    <p>The weights grow like $\ln t$, and their direction turns to the widest street, but only with a rest of about $\frac{\ln n}{\ln t}$.</p>
+  </details>
+  <details data-about="why-neural-networks-generalise">
+    <summary>Why is the error so large if there are as many features as examples? How does one avoid it?</summary>
+    <p>There is only one solution, and it has to follow all the noise with huge weights. More features leave a choice, and the shortest solution is calm. A price on the weights removes the mountain.</p>
+  </details>
+  <details data-about="why-neural-networks-generalise">
+    <summary>What happens in a very wide network during training?</summary>
+    <p>Each weight hardly moves, and the network behaves like its tangent at the start. This is regression with the kernel $\nabla f(x)\T\nabla f(x')$. New features aren’t learned.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Work with paper first, and with a computer where the problem asks for it. The ones marked “in practice” come from situations you can run into.</p>
+
+<h3>Easy</h3>
+<p>You can do these in your head, or nearly.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>If a rule makes no mistake on the examples, its risk is 0.</li>
+    <li>A class with a single parameter can be learned.</li>
+    <li>Every finite class can be learned.</li>
+    <li>One more feature can’t make the irreducible error larger.</li>
+    <li>If a class can fit all labels of the training examples, nothing can be learned with it.</li>
+    <li>With ten times as many examples the bound for $N$ rules is ten times smaller.</li>
+    <li>The optimisation gap can be negative.</li>
+    <li>If a plane separates the classes, gradient descent on the logistic loss comes to rest.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>False. With probability $1 - \delta$ the risk is at most $\frac{\ln N + \ln(1/\delta)}n$, but it needn’t be 0.</li>
+      <li>False. The sines can learn everything by heart.</li>
+      <li>True. The bound with $\ln N$ tends to 0.</li>
+      <li>True. The new rule may always ignore it.</li>
+      <li>False. There is no promise for the whole class. But a method that prefers short solutions can learn very well with it.</li>
+      <li>False, unless the rule makes no mistakes. Otherwise it only becomes $\sqrt{10} = 3.2$ times smaller.</li>
+      <li>True. A training that stopped early can have the smaller risk.</li>
+      <li>False. The weights grow for ever. Only their direction settles, and slowly.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. How many examples? <span>in practice</span></h4>
+  <p>Everything shall hold with 95% probability.</p>
+  <ol>
+    <li>You want to know the error of a finished model up to one point. How many test examples are enough?</li>
+    <li>You want this for 1,000 prompts at the same time, on the same examples.</li>
+    <li>A model has made no mistake in 3,000 cases. What can you promise?</li>
+    <li>A model is wrong in about 1% of the cases, and you want to know this up to 0.2 points. Compare Hoeffding and Bernstein.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $n = \frac{\ln40}{2 \cdot 0.01^2} = 18{,}445$. <b>b.</b> $\ln\frac{2 \cdot 1{,}000}{0.05}$ in place of $\ln40$, so 52,984. For a thousand times as many models one needs only 2.9 times as many examples. <b>c.</b> An error of at most $\frac{\ln20}{3{,}000} = 0.1\%$. <b>d.</b> Hoeffding asks for 461,110 examples. Bernstein, with $v = 0.0099$, asks for $\frac{\ln40}{0.002^2}\big(2v + \frac23 \cdot 0.002\big) = 19{,}490$, which is 24 times less. (Use it once for each side.)</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Which gap would you close? <span>in practice</span></h4>
+  <p>The irreducible error of a problem is 5%. The best model of your size has 8%. With all your examples, perfect training would give 11%. Your training stops at 12%.</p>
+  <ol>
+    <li>How large are the three gaps?</li>
+    <li>Suppose that the estimation gap falls like $\frac1{\sqrt n}$, and that twice the training time halves the optimisation gap. A larger model would have 6% in place of 8%, but an estimation gap that is $\sqrt2$ times as large. You can pay for one of the three. Which one do you take?</li>
+    <li>In real life you only see the training error and the error on new examples. Which gaps can you tell from these?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> 3, 3 and 1 points. <b>b.</b> Twice the examples: $5 + 3 + \frac3{\sqrt2} + 1 = 11.1\%$. Twice the time: 11.5%. The larger model: $5 + 1 + 3\sqrt2 + 1 = 11.2\%$. The first and the last are nearly the same, so ask what they cost. And next time, with more examples, the larger model wins. <b>c.</b> The difference between the two errors shows how much was learned by heart, so mostly the estimation gap. If both are high, one can’t see if the class is too small, the training too short or the problem too hard. One finds out by trying: train longer, train a larger model, and ask people.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. Count the labellings</h4>
+  <p>Find $\Pi(n)$ and the VC dimension.</p>
+  <ol>
+    <li>Thresholds on a line: yes for all $x \ge t$.</li>
+    <li>Thresholds in both directions: yes for all $x \ge t$, or yes for all $x &lt; t$.</li>
+    <li>Yes inside of at most two intervals.</li>
+    <li>Rectangles with upright sides in the plane. (Only the VC dimension.)</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $n + 1$, and $d = 1$. <b>b.</b> $2(n + 1)$ minus the two lists that were counted twice (all yes and all no), so $2n$, and $d = 2$. <b>c.</b> A list is fixed by the places at which the answer changes. Between and around $n$ points there are $n + 1$ gaps, and one chooses 0, 2 or 4 of them: $1 + \binom{n + 1}2 + \binom{n + 1}4$. For $n = 4$ this is 16, and for $n = 5$ it is 31. So $d = 4$. By Pascal’s rule it is exactly the bound of Sauer and Shelah. <b>d.</b> $d = 4$. Four points at the tips of a diamond are shattered. Of five points take the leftmost, the rightmost, the highest and the lowest one. A rectangle that contains these contains the fifth, too.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. The best that is possible <span>in practice</span></h4>
+  <p>A filter only sees from which of three kinds of senders a mail comes. Half of the mails are of the first kind, with 2% spam. 30% are of the second kind, with 40% spam. 20% are of the third kind, with 90% spam.</p>
+  <ol>
+    <li>What is the best rule, and how large is the irreducible error?</li>
+    <li>A new column splits the second kind into two halves, with 10% and 70% spam. What now?</li>
+    <li>Back to three kinds. A good mail that gets lost costs ten times as much as a spam that gets through. What is the best rule?</li>
+    <li>With the three kinds, somebody reports an error of 12%, measured on 200 mails. What do you think?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Only the third kind is spam. $0.5 \cdot 0.02 + 0.3 \cdot 0.4 + 0.2 \cdot 0.1 = 15\%$. <b>b.</b> The second kind now costs $0.15 \cdot 0.1 + 0.15 \cdot 0.3 = 0.06$ in place of 0.12. So 9%. <b>c.</b> Say spam only if $\eta > 10(1 - \eta)$, so $\eta > \frac{10}{11} = 91\%$. That is never the case. Let everything through. <b>d.</b> Nobody can get below 15% with this column. The standard deviation is $\sqrt{0.15 \cdot 0.85/200} = 2.5$ points, so it may be luck. Or something has leaked.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Read a bound <span>in practice</span></h4>
+  <p>A linear rule with 1,000 features and an intercept has learned from 50,000 examples, and $\delta = 5\%$.</p>
+  <ol>
+    <li>What does the fundamental theorem promise about the gap?</li>
+    <li>How many examples would be needed until the first root is only 5 points?</li>
+    <li>All examples have the length $R = 10$, and 3% of them are on the wrong side or closer to the border than $\gamma = 2$. What does the bound with margins say?</li>
+    <li>On 5,000 other examples the error is 3.4%. Which of the three numbers do you report?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $d = 1{,}001$, and $\sqrt{\frac{2d}n\ln\frac{en}d} = 44.3$ points, and 0.5 for bad luck. <b>b.</b> $\frac nd = 800\ln\frac{en}d$. Put in 8,000 on the right side, and you get about 8,000 again. So 8 million. <b>c.</b> $3\% + \frac{2 \cdot 10}{2\sqrt{50{,}000}} + 0.5\% = 3\% + 4.5\% + 0.5\% = 8\%$. This doesn’t depend on the number of features. <b>d.</b> The last one, with its own uncertainty of 1.9 points by Hoeffding. The theory tells you why it works. The test tells you how well.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. Is it a kernel?</h4>
+  <ol>
+    <li>$\min(x, x')$ for positive numbers</li>
+    <li>$\max(x, x')$ for positive numbers</li>
+    <li>$\cos(x - x')$</li>
+    <li>$-(x - x')^2$</li>
+    <li>The number of different words that two texts have in common</li>
+    <li>1 if $x = x'$, and 0 otherwise</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Yes. It is $\int\mathbf 1_{t \le x}\mathbf 1_{t \le x'}\,dt$, a dot product of two steps. <b>b.</b> No. The points 1 and 2 give the matrix with the rows $(1, 2)$ and $(2, 2)$, and its determinant is $-2$. <b>c.</b> Yes, $\cos x\cos x' + \sin x\sin x'$. <b>d.</b> No. It is 0 on the diagonal, so the trace is 0, and with two different points there is a negative eigenvalue. <b>e.</b> Yes. Each text is a list of zeros and ones, one for each word of the language. <b>f.</b> Yes, since every matrix for different points is $I$. But in its space every point is orthogonal to every other one. So one learns nothing about new points.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. A model in four bits <span>in practice</span></h4>
+  <p>A classifier with 10,000 weights was trained on 100,000 examples. Let $\delta = 5\%$.</p>
+  <ol>
+    <li>What does the bound for finite classes say if each weight is stored with 32, 8, 4 or 1 bits?</li>
+    <li>With 8 bits the training error is 5%, and with 4 bits 7%. Which model has the better promise?</li>
+    <li>95% of the weights are set to 0, and the others have 8 bits. How many bits are needed? What is the bound now?</li>
+    <li>You have tried all this on the training examples, and only then chosen. Is that allowed?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\ln N = 10{,}000\,b\ln2$, and $\sqrt{\frac{\ln N + \ln40}{200{,}000}}$ is 105, 53, 37 and 19 points. <b>b.</b> The one with 4 bits, with 44% against 58%. <b>c.</b> One has to say which 500 weights are left. There are $\binom{10{,}000}{500}$ ways, which takes 2,858 bits, and then 4,000 bits for the numbers. For 6,858 bits the bound is 15 points. A weight that is 0 is the cheapest one of all. <b>d.</b> Yes, if one pays for it. For ten variants add $\ln10$. That is next to nothing. This is why compressed models have the best bounds.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>A few lines each, and one real idea.</p>
+
+<div class="problem">
+  <h4>9. Small chance, many tries <span>in practice</span></h4>
+  <p>A training method works only with the probability $\frac13$. Then its model has a risk of at most $\varepsilon$. Otherwise the model is useless, and nobody tells you. You run it $k$ times, each time with new examples and a new seed, and keep the model with the smallest error on $m$ validation examples.</p>
+  <ol>
+    <li>How many runs are needed so that at least one works with 99% probability?</li>
+    <li>Show that with probability at least $1 - \big(\frac23\big)^k - \delta$ your model has a risk of at most $\varepsilon + 2\sqrt{\frac{\ln(2k/\delta)}{2m}}$.</li>
+    <li>What does this say about the $\delta$ in the definition of PAC learning?</li>
+    <li>What do 12 runs cost with $m = 5{,}000$ and $\delta = 1\%$?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\big(\frac23\big)^k \le 0.01$ for $k \ge 11.4$, so 12. <b>b.</b> The $k$ models are a finite class for the validation examples, which are new to them. With probability $1 - \delta$ all $k$ risks are measured right up to $t = \sqrt{\ln(2k/\delta)/2m}$. If at least one model works, the chosen one is at most $2t$ worse. <b>c.</b> A method that works with some fixed probability, however small, can be turned into one that works nearly always, for a few more runs. So confidence is cheap for every method, and not only for those of the text. <b>d.</b> $2\sqrt{\frac{\ln2{,}400}{10{,}000}} = 5.6$ points at most. So the validation part may not be too small.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. Averages that trust nobody <span>in practice</span></h4>
+  <p>The losses have a finite variance $\sigma^2$, but heavy tails. Once in a while one of them is huge. Divide the $n$ examples into $k$ groups of the same size, take the mean in each group, and then the <b>median</b> of the $k$ means.</p>
+  <ol>
+    <li>Show that the mean of one group is off by more than $2\sigma\sqrt{k/n}$ with a probability of at most $\frac14$.</li>
+    <li>Show that the median is off by more than this with a probability of at most $e^{-k/8}$.</li>
+    <li>Take $\delta = 0.01\%$. Compare with what Chebyshev promises for the plain mean.</li>
+    <li>Try it. Where would you use this?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The mean of a group has the variance $\frac{\sigma^2k}n$. Now use Chebyshev with two standard deviations. <b>b.</b> If the median is off, at least half of the groups are off on the same side. Each one is off with a probability of at most $\frac14$, independently. By Hoeffding, the share of these is at least $\frac14 + \frac14$ with a probability of at most $e^{-2k/16}$. <b>c.</b> $k = 8\ln10{,}000 = 74$ groups, and the error is at most $2\sqrt{74}\,\frac\sigma{\sqrt n} = 17\,\frac\sigma{\sqrt n}$. For the plain mean $\frac\sigma{\sqrt{\delta n}} = 100\,\frac\sigma{\sqrt n}$, and for some distributions it is really that bad. So with a simple trick one gets tails like those of a bell, from nothing but a variance.<a class="cite" href="#ref-47">[47]</a></p>
+    <p><b>d.</b> Here are 20,000 repetitions with 1,000 numbers each, whose tails are so heavy that the variance is only just finite. We look at the error that is exceeded once in 10,000 times:</p>
+    <pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+a, n = 2.1, 1000                                  # tails like 1 / x^2.1
+X = rng.pareto(a, size=(20_000, n)) + 1
+mean = a / (a - 1)
+
+def worst(guess):
+    return round(float(np.quantile(abs(guess - mean), 0.9999)), 2)
+
+groups = X[:, :960].reshape(-1, 40, 24).mean(2)
+worst(X.mean(1)), worst(np.median(groups, axis=1))      # (2.32, 0.27)</code></pre>
+    <p>It is useful wherever a few huge numbers spoil a mean, for example for waiting times, for sales, or for the gradients of a batch.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. How large may a tree be? <span>in practice</span></h4>
+  <p>A decision tree asks yes-or-no questions about $p = 100$ features. It has $k$ leaves, and each leaf answers yes or no.</p>
+  <ol>
+    <li>Show that $(2k - 1) + (k - 1)\log_2p + k$ bits are enough to write it down, if $k$ is known.</li>
+    <li>There are 10,000 examples, and $\delta = 5\%$. How large is the bound for 10 leaves and for 100?</li>
+    <li>With 10 leaves the training error is 12%, and with 100 leaves 5%. Which tree do you take? From how many examples on is it the other one?</li>
+    <li>If the tree makes no mistakes, the bound grows in proportion to $k$. What price for each leaf is this? Compare it with the pruning of <a href="../supervised-learning/">Supervised learning</a>.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> A tree with $k$ leaves has $k - 1$ questions, so $2k - 1$ nodes. Go through them in a fixed order, and say for each one with one bit if it is a question or a leaf. Then write down the feature for each question and the answer for each leaf. <b>b.</b> 88.8 bits and 956.7 bits. The bounds are 5.7 and 18.3 points. <b>c.</b> The small one, with 17.7% against 23.3%. The large one has 7 points less on the examples. The difference between the two bounds only falls to 7 points at about 32,000 examples, and from there on the large tree wins. <b>d.</b> Each leaf costs about $3 + \log_2p$ bits, so $\frac{(3 + \log_2p)\ln2}n$ of risk. Pruning also takes the same price for each leaf, but it finds the size of the price by cross-validation. Theory says how it should fall with $n$ and grow with the number of features.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. From mistakes to promises <span>in practice</span></h4>
+  <p>A method sees the examples one after the other. Before each example it has a rule $h_t$, and it learns from the example only after it has answered. Let $M_n$ be the number of mistakes among $n$ examples.</p>
+  <ol>
+    <li>Stop at a random time $t$ among $0, \dots, n$, and keep $h_t$. Show that the mean risk is $\frac{\E M_{n + 1}}{n + 1}$.</li>
+    <li>The perceptron makes at most $\big(\frac R\gamma\big)^2$ mistakes if there is a street with the margin $\gamma$. What does one get? Compare with the bound for margins.</li>
+    <li>A language model is trained on a stream of texts, and every text is used only once. Its training loss is always measured before the step. What is this curve worth?</li>
+    <li>And if some texts come twice?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For $h_t$ the example $z_{t + 1}$ is new. So the probability of a mistake at this example is $\E\,L(h_t)$. Add this up over $t = 0, \dots, n$, and divide by $n + 1$. <b>b.</b> A mean risk of at most $\frac{(R/\gamma)^2}{n + 1}$. This falls like $\frac1n$ and not like $\frac1{\sqrt n}$, without any union bound. But it is a mean, and it needs a street without any example in it. <b>c.</b> It is an honest estimate of the risk of the model at this moment. A training curve on texts that are seen for the first time <i>is</i> a validation curve, at no additional cost. (The model gets better all the time, so a mean over many steps lags behind.) <b>d.</b> From then on the curve flatters, because the model has seen the text. That is one more reason to remove copies.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Only a few examples count <span>in practice</span></h4>
+  <p>A method looks at $n$ examples and picks $k$ of them. Its rule depends only on these $k$, and it makes no mistake on the others.</p>
+  <ol>
+    <li>Show that with probability at least $1 - \delta$ its risk is at most $\frac{\ln\binom nk + \ln\frac1\delta}{n - k}$.</li>
+    <li>A support vector machine has learned from 2,000 examples without a mistake, and 40 of them are support vectors. What does this say? And what does leaving one out say?</li>
+    <li>You put 8 examples into the prompt of a language model. A program has chosen them, in the best order, from 500 examples, by looking at the number of mistakes on the other 492. By how much can the result flatter?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Fix the numbers of the $k$ examples before. Then the rule doesn’t depend on the other $n - k$, and these are new for it. If its risk is above $\varepsilon$, it makes no mistake on them with a probability of at most $(1 - \varepsilon)^{n - k}$. There are $\binom nk$ choices.<a class="cite" href="#ref-48">[48]</a> <b>b.</b> $\ln\binom{2{,}000}{40} = 193.3$, so the risk is at most $\frac{196.3}{1{,}960} = 10\%$. If one leaves out one example after the other, at most 40 of 2,000 are wrong, which is 2%. But this is only a statement about the mean. Neither depends on the number of features. <b>c.</b> Now the order counts, too, so there are $500 \cdot 499 \cdots 493$ choices, with the logarithm 49.7. With mistakes the root is the right one: $\sqrt{\frac{49.7 + 3.0}{2 \cdot 492}} = 23$ points. So such a search needs other examples for the final judgement.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. Flat is not flat <span>in practice</span></h4>
+  <p>Take the network $f(x) = \sum_jv_j\max(0, w_j\T x)$. For $c > 0$ replace all $w_j$ by $cw_j$ and all $v_j$ by $\frac{v_j}c$.</p>
+  <ol>
+    <li>Show that $f$ stays the same. What happens to the second derivatives of the loss in the directions of $v$ and of $w$?</li>
+    <li>Someone says: “our minimum is flatter, so it generalises better”. What do you answer?</li>
+    <li>Take the PAC-Bayes bound with $P = \mathcal N(0, s^2I)$ and $Q = \mathcal N(\hat w, s^2I)$ for all weights. How does the price depend on $c$? Which $c$ is the cheapest?</li>
+    <li>Repair it. Give each layer its own size of noise, so that the price doesn’t depend on $c$ any more.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $\max(0, cz) = c\max(0, z)$ for $c > 0$. If the loss near the old point is $\ell(v, w)$, near the new one it is $\ell(cv, w/c)$. So the second derivatives in $v$ are multiplied by $c^2$ and those in $w$ by $\frac1{c^2}$. With a large $c$ the same function sits in an arbitrarily narrow valley.<a class="cite" href="#ref-49">[49]</a> <b>b.</b> Flat compared with what? The number depends on how the weights are written down, and the function doesn’t. <b>c.</b> $\frac1{2s^2}\big(c^2\norm w^2 + \frac{\norm v^2}{c^2}\big)$. By the inequality between the two means this is at least $\frac{\norm v\norm w}{s^2}$, and it is reached when both layers have the same length. <b>d.</b> Give the layer $\ell$ with $p_\ell$ weights the noise $s_\ell = \tau\,\frac{\norm{w_\ell}}{\sqrt{p_\ell}}$, a fixed share $\tau$ of the typical size of its weights. Then the price is $\sum_\ell\frac{\norm{w_\ell}^2}{2s_\ell^2} = \sum_\ell\frac{p_\ell}{2\tau^2}$, for every $c$. (The $s_\ell$ depend on the examples now. So take them from a fixed grid, and pay the logarithm of its size.) What counts is how much noise the network survives <i>in proportion to its weights</i>. The same is true for methods that look for flat valleys during training.<a class="cite" href="#ref-50">[50]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. What is a symmetry worth? <span>in practice</span></h4>
+  <p>Pictures have $32 \times 32$ pixels. The answer is a number, linear in the pixels up to noise, and it doesn’t change if the picture is turned by 90° or mirrored. These are 8 changes in all. You use least squares.</p>
+  <ol>
+    <li>How many different weights does a rule have that knows this?</li>
+    <li>There are 2,000 examples, and the pixels are independent and normal, with $\sigma^2 = 1$. Compare the mean squared errors with and without this knowledge.</li>
+    <li>How many examples would the ignorant method need to be as good?</li>
+    <li>Somebody doesn’t change the method, but adds all 8 versions of each picture to the examples. Show that least squares then finds the same rule as the one that knows the symmetry.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Pixels that can be turned or mirrored into each other must have the same weight. In a quarter of the picture, the pixels on and above the diagonal are enough: $\frac{16 \cdot 17}2 = 136$. <b>b.</b> The excess error is $\frac p{n - p - 1}$. Without the knowledge $\frac{1{,}024}{975} = 1.05$, and with it $\frac{136}{1{,}863} = 0.073$. (The sums over pixels that belong together are independent and normal again, so the formula holds.) <b>c.</b> $\frac{1{,}024}{n - 1{,}025} = 0.073$ for $n = 15{,}052$, so 7.5 times as many. With 8 changes a symmetry is worth nearly 8 times the data.<a class="cite" href="#ref-51">[51]</a> <b>d.</b> The loss of the larger set is the same for $w$ and for every turned or mirrored $w$. Its minimum is unique, if there are enough examples. So the minimum doesn’t change under the 8 changes. And for such a $w$ all 8 versions of an example give the same prediction. So the loss is 8 times the old one, restricted to symmetric $w$. In general, augmentation and symmetry aren’t the same thing, but they pull in the same direction.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. Where do power laws come from? <span>in practice</span></h4>
+  <p>A quantity depends on infinitely many orthogonal features, with less and less weight: $\theta_j^2 = j^{-(1 + a)}$ with $a > 0$. With $n$ examples each coefficient is estimated with the variance $\frac{\sigma^2}n$. Your model uses the first $p$ features.</p>
+  <ol>
+    <li>Show that the excess error is about $\frac{p^{-a}}a + \frac{\sigma^2p}n$.</li>
+    <li>Find the best $p$ and the error for it. How does it fall with $n$?</li>
+    <li>What does the learning curve look like if the model isn’t allowed to grow?</li>
+    <li>You have measured an excess error of 0.200, 0.145, 0.105 and 0.076 with $10^3$, $10^4$, $10^5$ and $10^6$ examples, each time with the best size. How many examples do you need to halve the last one? By how much must the model grow?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The features that aren’t used cost $\sum_{j > p}j^{-(1 + a)} \approx \int_p^\infty x^{-(1 + a)}dx$, and each one that is used costs $\frac{\sigma^2}n$. <b>b.</b> The derivative is 0 for $p^{-(1 + a)} = \frac{\sigma^2}n$. So $p = \big(\frac n{\sigma^2}\big)^{\frac1{1 + a}}$, and the error is $\frac{1 + a}a\big(\frac{\sigma^2}n\big)^{\frac a{1 + a}}$. This is a power law, and the slower the coefficients fall, the flatter it is. <b>c.</b> It falls until the second term is small, and then it stays at $\frac{p^{-a}}a$. If only the model grows and the data don’t, the error rises again. So both must grow together. <b>d.</b> With ten times the data the error is multiplied by 0.725. So the exponent is $0.14 = \frac a{1 + a}$, and $a = 0.16$. To halve the error takes $10^{\ln2/\ln(1/0.725)} = 143$ times as many examples, and a model that is $143^{0.86} = 71$ times as large. The curves of large networks look like this, too, and such a spectrum is one explanation that is discussed.<a class="cite" href="#ref-52">[52]</a></p>
+  </details>
+</div>
+
+<h3>Tough</h3>
+<p>Take your time with these. Several are small versions of results from research papers.</p>
+
+<div class="problem">
+  <h4>17. Fast and slow</h4>
+  <p>A class has $N$ rules, and among them is the best rule of all, $h^*$. The answers aren’t too noisy: $|2\eta(x) - 1| \ge m$ for all $x$, with some $0 &lt; m \le 1$. For a rule $h$ let $D = \ell(h, z) - \ell(h^*, z)$, and let $r = L(h) - L^*$.</p>
+  <ol>
+    <li>Show that $\E D = r$ and $\Var D \le \frac rm$.</li>
+    <li>Show with Bernstein’s inequality that $h$ looks at least as good as $h^*$ on $n$ examples with a probability of at most $e^{-\frac3{10}nmr}$.</li>
+    <li>Conclude that with probability at least $1 - \delta$ empirical risk minimisation has $L(\hat h) - L^* \le \frac{10}3 \cdot \frac{\ln N + \ln\frac1\delta}{nm}$.</li>
+    <li>10% of all answers are wrong, at random. There are 10,000 examples and $2^{100}$ rules. Compare with the slow bound. When does noise really hurt?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The first part is the definition. $D$ is 0 where both rules answer alike, and otherwise $\pm1$. So $\Var D \le \E D^2 = P(h \ne h^*)$. By the theorem on the best rule $r = \E\,|2\eta - 1|\,\mathbf 1_{h \ne h^*} \ge m\,P(h \ne h^*)$.</p>
+    <p><b>b.</b> $X = \frac12(r - D)$ has the mean 0, a variance of at most $\frac r{4m}$, and is at most $\frac{r + 1}2 \le 1$. If $h$ looks at least as good, then $\bar D \le 0$ and $\bar X \ge \frac r2$. The probability is at most</p>
+    $$\exp\Big(-\frac{n\,r^2/4}{\frac r{2m} + \frac r3}\Big) = \exp\Big(-\frac{nmr}{2 + \frac43m}\Big) \le e^{-\frac3{10}nmr}.$$
+    <p><b>c.</b> The union bound over all rules with a larger $r$ gives at most $\delta$. $\hat h$ looks at least as good as $h^*$, so it isn’t one of them.<a class="cite" href="#ref-53">[53]</a></p>
+    <p><b>d.</b> $m = 0.8$, and the bound is 3.0 points. The slow one is $2\sqrt{\frac{\ln N + \ln(2/\delta)}{2n}} = 12.1$ points. So noise that is spread evenly costs only a factor. It hurts where the answer is nearly a coin flip. If $m$ is below about $\sqrt{\ln N/n}$, one is back at the slow rate.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. Nobody can do better</h4>
+  <p>We show that no method learns a class with the VC dimension $d$ better than with an error of the order $\sqrt{d/n}$.</p>
+  <ol>
+    <li>A coin shows heads with the probability $\frac12 + \varepsilon$ or $\frac12 - \varepsilon$, and both cases are equally likely. Somebody sees $n$ flips and guesses which case it is. Show that every method is wrong with a probability of at least $\frac12\big(1 - 2.13\,\varepsilon\sqrt n\big)$, for $\varepsilon \le \frac14$. (Use Pinsker’s inequality.)</li>
+    <li>Take $d$ points that the class shatters, all equally likely. At the point $j$ the answer is yes with the probability $\frac12 + s_j\varepsilon$, with $s_j = \pm1$. How much worse than the best rule is one that answers differently at $k$ of the points?</li>
+    <li>Let coins decide about the $s_j$. Show that every method has on average an excess risk of at least $\varepsilon\big(1 - 2.13\,\varepsilon\sqrt{n/d}\big)$.</li>
+    <li>Choose $\varepsilon$, and conclude that for $n \ge d$ every method has in some world a mean excess risk of at least $\frac19\sqrt{d/n}$. Why is learning often much faster in practice?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let $P$ and $Q$ be the distributions of the $n$ flips in both cases. A method that says “first case” on a set $A$ is wrong with the probability $\frac12\big(1 - P(A) + Q(A)\big) \ge \frac12(1 - V)$, where $V$ is the largest possible $P(A) - Q(A)$. By Pinsker $V \le \sqrt{\frac12D(P \,\|\, Q)}$, and the divergences of $n$ flips add up. For one flip $D = 2\varepsilon\ln\frac{1 + 2\varepsilon}{1 - 2\varepsilon}$. Divided by $\varepsilon^2$ this grows with $\varepsilon$, and at $\varepsilon = \frac14$ it is 8.79. So $V \le \sqrt{\frac{9n\varepsilon^2}2} \le 2.13\,\varepsilon\sqrt n$.</p>
+    <p><b>b.</b> $|2\eta - 1| = 2\varepsilon$ at all points. So by the theorem on the best rule it is $2\varepsilon\,\frac kd$ worse.</p>
+    <p><b>c.</b> For the point $j$ only the examples at this point say something about $s_j$. If there are $n_j$ of them, the answer at $j$ is wrong with a probability of at least $\frac12\big(1 - 2.13\,\varepsilon\sqrt{n_j}\big)$. The mean of $n_j$ is $\frac nd$, and by Jensen $\E\sqrt{n_j} \le \sqrt{n/d}$. So the mean share of wrong points is at least $\frac12\big(1 - 2.13\,\varepsilon\sqrt{n/d}\big)$. Multiply by $2\varepsilon$.</p>
+    <p><b>d.</b> With $\varepsilon = \frac14\sqrt{d/n} \le \frac14$ this is $\frac14 \cdot 0.467\sqrt{d/n} \ge \frac19\sqrt{d/n}$. Some choice of the $s_j$ is at least as bad as the average. The best rule of the class is right on the shattered points in every such world, so this is the excess over the class. In this world every answer is nearly a coin flip, and the points have nothing to do with each other. Real answers are much clearer (Problem 17), and what one learns at one point helps at others.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. Add up all scales</h4>
+  <p>Let $\mathcal F$ be a set of functions with values between 0 and 1. Measure distances on the examples, $\norm{f - g}_n^2 = \frac1n\sum_i\big(f(z_i) - g(z_i)\big)^2$. Let $N(\varepsilon)$ be the smallest number of functions in $\mathcal F$ such that every $f$ in $\mathcal F$ is at most $\varepsilon$ away from one of them.</p>
+  <ol>
+    <li>One scale: show that $\hat{\mathfrak R}(\mathcal F) \le \varepsilon + \sqrt{\frac{2\ln N(\varepsilon)}n}$ for every $\varepsilon$.</li>
+    <li>All scales: let $\varepsilon_j = 2^{-j}$, and let $\pi_j(f)$ be the nearest function on the scale $\varepsilon_j$. Go from $\pi_0$ to $f$ in small steps, and show that for every $J$
+    $$\hat{\mathfrak R}(\mathcal F) \le \varepsilon_J + \frac{12}{\sqrt n}\int_{\varepsilon_{J + 1}}^{1/2}\sqrt{\ln N(\varepsilon)}\,d\varepsilon.$$</li>
+    <li>Let $\mathcal F$ be all functions on $[0, 1]$ with values in $[0, 1]$ whose slope is never above 1. Show that $\ln N(\varepsilon) \le \frac4\varepsilon$ for $\varepsilon \le \frac12$.</li>
+    <li>What do the two bounds say for this class, for large $n$? What has this to do with the logarithm in the fundamental theorem?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let $g$ be the nearest of the $N(\varepsilon)$ functions. By Cauchy and Schwarz $\frac1n\sum_i\sigma_i(f - g)(z_i) \le \norm{f - g}_n \le \varepsilon$. For each $g$, $\sum_i\sigma_ig(z_i)$ is sub-Gaussian with a scale of at most $\sqrt n$. The mean of the largest of $N$ of them is at most $\sqrt{2n\ln N}$.</p>
+    <p><b>b.</b> $N(1) = 1$, because no two functions are farther apart than 1. So $\pi_0$ is a fixed function, and $\sum_i\sigma_i\pi_0(z_i)$ has the mean 0. Write $f = \pi_0 + \sum_{j = 1}^J(\pi_j - \pi_{j - 1}) + (f - \pi_J)$. The last part costs $\varepsilon_J$, as in a. A step has the length $\norm{\pi_j - \pi_{j - 1}}_n \le \varepsilon_j + \varepsilon_{j - 1} = 3\varepsilon_j$. There are at most $N(\varepsilon_j)N(\varepsilon_{j - 1}) \le N(\varepsilon_j)^2$ different ones. So the steps of the scale $j$ cost at most $3\varepsilon_j\sqrt{\frac{4\ln N(\varepsilon_j)}n}$. And $\varepsilon_j = 2(\varepsilon_j - \varepsilon_{j + 1})$. Since $N$ gets smaller with growing $\varepsilon$, $\varepsilon_j\sqrt{\ln N(\varepsilon_j)} \le 2\int_{\varepsilon_{j + 1}}^{\varepsilon_j}\sqrt{\ln N(\varepsilon)}\,d\varepsilon$. Add up. This is Dudley’s way of chaining.<a class="cite" href="#ref-54">[54]</a></p>
+    <p><b>c.</b> Take a grid with $K = \lceil\frac3{2\varepsilon}\rceil$ steps, and round $f$ down to multiples of $\frac1K$ at its points. From one point to the next, the rounded value changes by $-\frac1K$, 0 or $\frac1K$. Connect the values by straight lines. This function $g$ is in the class again, and it is never farther from $f$ than $\frac3{2K} \le \varepsilon$: at the grid points they differ by at most $\frac1K$, and halfway between two of them by at most $\frac1{2K}$ more. There are at most $(K + 1)3^K$ such functions. With $K \le \frac3{2\varepsilon} + 1$ the logarithm is below $\frac4\varepsilon$.</p>
+    <p><b>d.</b> With one scale one has to choose $\varepsilon \approx n^{-1/3}$, and this is also the order of the bound. With all scales the integral $\int_0^{1/2}\frac2{\sqrt\varepsilon}\,d\varepsilon$ is finite, so the bound is $\frac{34}{\sqrt n}$. Far away functions are few, and near ones hardly differ, so they can’t both be expensive. For a class with the VC dimension $d$, $\ln N(\varepsilon)$ is at most a constant times $d\ln\frac2\varepsilon$. (This is Haussler’s theorem, and we quote it.) The integral of the root of this is a constant times $\sqrt d$. So the bound is a constant times $\sqrt{d/n}$, without the logarithm.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Stop early, stay stable <span>in practice</span></h4>
+  <p>The loss $\ell(w, z)$ is convex in $w$, with a slope of at most $G$ and second derivatives of at most $M$. Stochastic gradient descent takes $T$ steps $w \leftarrow w - \eta\nabla\ell(w, z_i)$ with $\eta \le \frac2M$, and draws $i$ at random each time, always beginning at the same place.</p>
+  <ol>
+    <li>Show that a step with the same example never makes the distance between two points larger.</li>
+    <li>Train on $S$ and on $S^{(i)}$, with the same random numbers. Show that the two results are on average at most $\frac{2\eta GT}n$ apart.</li>
+    <li>How large is the gap between new and old examples? Take one pass, $T = n$, with $\eta = \frac B{G\sqrt n}$.</li>
+    <li>What does this say about stopping early? And what about a network, whose loss isn’t convex?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The map $w \mapsto w - \eta\nabla\ell(w, z)$ has the Jacobian $I - \eta\nabla^2\ell$. Its eigenvalues lie between $1 - \eta M \ge -1$ and 1. So it stretches no direction. Follow the straight line between the two points.</p>
+    <p><b>b.</b> With the probability $1 - \frac1n$ a step uses an example that both have, and the distance doesn’t grow. With the probability $\frac1n$ the examples differ. Then compare both with a step on the same example: the distance grows by at most $\eta \cdot 2G$. So it grows by at most $\frac{2\eta G}n$ per step, on average.</p>
+    <p><b>c.</b> The loss changes by at most $G$ times the distance, so the gap is at most $\frac{2\eta G^2T}n$. For the given numbers this is $\frac{2GB}{\sqrt n}$, the same as with the best price in the text.<a class="cite" href="#ref-55">[55]</a></p>
+    <p><b>d.</b> The bound grows with the number of steps. So few steps work like a price on the weights: who hasn’t gone far can’t have learned much by heart. For a logistic regression on 300 digits we have measured the distance after 1, 5 and 20 passes. It was 0.07, 0.17 and 0.37, and the bound says 1.6, 8.1 and 33. For a loss that isn’t convex, a step can push two points apart, and the distance can grow exponentially. Then this argument only works for very short training with shrinking steps.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. A private model can’t overfit <span>in practice</span></h4>
+  <p>A method that uses random numbers is $\varepsilon$-<b>private</b> if exchanging one example never makes any result more likely than by the factor $e^\varepsilon$: $P(A(S) \in E) \le e^\varepsilon P(A(S^{(i)}) \in E)$ for all $S$, $i$ and $E$. So nobody can tell from the result if a certain person was among the data.</p>
+  <ol>
+    <li>Let the losses lie between 0 and 1. Show that the gap between new and old examples is on average at most $e^\varepsilon - 1$.</li>
+    <li>Let $q$ be the mean of $n$ numbers between 0 and 1. Show that $q$ plus noise with the density $\frac{\varepsilon n}2e^{-\varepsilon n|u|}$ is $\varepsilon$-private.</li>
+    <li>If one answers $k$ questions, each $\varepsilon$-privately and each perhaps depending on the last answers, then all answers together are $k\varepsilon$-private. Why?</li>
+    <li>A test set has 100,000 examples. You are willing to add noise of the size of one point to each answer, and the test may flatter by 5 points. How many questions can you answer?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The mean of a loss is $\E\,\ell = \int_0^1P(\ell > u)\,du$, so $\E\,\ell(A(S^{(i)}), z_i) \le e^\varepsilon\,\E\,\ell(A(S), z_i)$. (Exchange the roles of both sets.) In the theorem on instability each term is at most $(e^\varepsilon - 1)\,\E\,\ell(A(S), z_i) \le e^\varepsilon - 1$.</p>
+    <p><b>b.</b> If one number is exchanged, $q$ moves by at most $\frac1n$. Then the density at any place changes at most by the factor $e^{\varepsilon n \cdot \frac1n}$.</p>
+    <p><b>c.</b> The probability of a list of answers is a product. Each factor, given the answers before, changes by at most $e^\varepsilon$.</p>
+    <p><b>d.</b> The size of the noise is $\frac1{\varepsilon n} = 0.01$, so $\varepsilon = 0.001$. And $e^{k\varepsilon} - 1 \le 0.05$ for $k \le 48$. In between you may look at each answer and choose the next question freely. Without the noise the bounds of this chapter hold only for questions that were fixed before.<a class="cite" href="#ref-56">[56]</a> (With a finer calculation, which counts roughly with $\sqrt k$ in place of $k$, one can answer many more.) Privacy, stability and learning are three views of one thing: the result may not depend much on any single example. So a language model that was trained privately can’t recite a text that only one person has written.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Hide the noise where nobody looks</h4>
+  <p>The answer depends on one feature, $y = \theta z + \varepsilon$, with a normal $z$ of the variance 1 and noise of the variance $\sigma^2$. The model also sees $p$ further features that are pure noise, each with the variance $\frac\lambda p$. Let $Z$ be the list of the $n$ values of $z$, and $W$ the table of the other features. We assume $WW\T = \lambda I$. (By the law of large numbers this is nearly true for $p \gg n$.) The model takes the shortest weights $(a, v)$ that go through all examples, $Za + Wv = y$.</p>
+  <ol>
+    <li>Show that $a$ is the solution of ridge regression on the one good feature, with the price $\lambda$.</li>
+    <li>Show that the excess error on new examples is $(a - \theta)^2 + \frac{\norm{y - Za}^2}p$.</li>
+    <li>With $\norm Z^2 \approx n$ and $\lambda \ll n$, conclude that this is about $\frac{\sigma^2}n + \frac{\lambda^2\theta^2}{n^2} + \frac{\sigma^2n}p$. When is it harmless to learn all noise by heart?</li>
+    <li>Check it with a program. Why isn’t it like this in the theorem on the two sides of the mountain?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For a given $a$ the shortest $v$ is $W\T(WW\T)^{-1}(y - Za) = \frac1\lambda W\T(y - Za)$, with $\norm v^2 = \frac1\lambda\norm{y - Za}^2$. So one minimises $a^2 + \frac1\lambda\norm{y - Za}^2$.</p>
+    <p><b>b.</b> The prediction for new values is off by $(a - \theta)z + w\T v$. Both parts are independent, and the second has the variance $\frac\lambda p\norm v^2$.</p>
+    <p><b>c.</b> $a - \theta = \frac{Z\T\varepsilon - \lambda\theta}{\norm Z^2 + \lambda}$, with the mean square $\frac{\sigma^2n + \lambda^2\theta^2}{(n + \lambda)^2}$. And $\norm{y - Za}^2 \approx n\sigma^2$. So it is harmless if $\lambda \ll n \ll p$: there must be many more weak directions than examples, and together they mustn’t weigh as much as the examples do in the strong one.<a class="cite" href="#ref-57">[57]</a> Then the weak features do two things. They work like a price $\lambda$ that nobody has asked for. And they store the noise, spread over $p$ directions, in which a new example hardly ever goes.</p>
+    <p><b>d.</b> Here are 100 examples with $\theta = \sigma = \lambda = 1$:</p>
+    <pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+
+def error(p, n=100, price=1.0):
+    z, eps = rng.normal(size=(2, n))
+    X = np.c_[z, rng.normal(size=(n, p)) * np.sqrt(price / p)]
+    w = X.T @ np.linalg.solve(X @ X.T, z + eps)        # goes through every example
+    return (w[0] - 1)**2 + price / p * (w[1:]**2).sum()
+
+def mean_error(p):
+    return round(float(np.mean([error(p) for _ in range(20)])), 3)
+
+mean_error(110), mean_error(1000), mean_error(10_000)   # (10.311, 0.123, 0.014)</code></pre>
+    <p>The formula says 0.11 for $p = 1{,}000$ and 0.02 for $p = 10{,}000$. At $p = 110$ the assumption fails, and one stands on the mountain. In the theorem on the two sides all features are equally strong. Then the examples can’t find the good one among them, and the part $\norm\beta^2(1 - \frac np)$ is lost. Learning by heart is only harmless if a few directions are strong and very many are weak.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. A small start finds few weights</h4>
+  <p>Write the weights of a linear model as $w_j = u_j^2 - v_j^2$. This is a small network, linear in $x$ but not in what it learns. Let $u$ and $v$ follow the gradient of $\frac12\norm{Xw - y}^2$ downhill, beginning at $u_j = v_j = \alpha$. Suppose that it ends at a $w$ with $Xw = y$.</p>
+  <ol>
+    <li>Show that at all times $w_j = 2\alpha^2\sinh(4s_j)$, where $s$ is a combination of the rows of $X$.</li>
+    <li>Show that among all solutions of $Xw = y$ the end point minimises $\Phi(w) = \sum_j\int_0^{w_j}\operatorname{arsinh}\frac t{2\alpha^2}\,dt$.</li>
+    <li>What does $\Phi$ look like for a large $\alpha$, and for a tiny one? What does one find?</li>
+    <li>Try it with 40 examples, 200 features and four weights that aren’t 0.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let $r = Xw - y$. Then $\dot u_j = -2(X\T r)_ju_j$ and $\dot v_j = 2(X\T r)_jv_j$. With $s(t) = -\int_0^tX\T r$ this gives $u_j = \alpha e^{2s_j}$ and $v_j = \alpha e^{-2s_j}$. So $w_j = \alpha^2(e^{4s_j} - e^{-4s_j})$.</p>
+    <p><b>b.</b> At the end $\nabla\Phi(w)_j = \operatorname{arsinh}\frac{w_j}{2\alpha^2} = 4s_j$, so $\nabla\Phi(w) = X\T\nu$ for some $\nu$. $\Phi$ is convex, because arsinh grows. For any other solution $w'$ we have $\Phi(w') \ge \Phi(w) + \nabla\Phi(w)\T(w' - w) = \Phi(w) + \nu\T X(w' - w) = \Phi(w)$.</p>
+    <p><b>c.</b> For large $\alpha$, $\operatorname{arsinh}t \approx t$, so $\Phi \approx \frac{\norm w^2}{4\alpha^2}$, and one finds the shortest solution. For tiny $\alpha$, $\operatorname{arsinh}\frac t{2\alpha^2} \approx \ln\frac t{\alpha^2}$, which is nearly the constant $\ln\frac1{\alpha^2}$ for all $t$ that matter. So $\Phi \approx \ln\frac1{\alpha^2}\,\sum_j|w_j|$. One finds the solution with the smallest sum of absolute values, which has few weights that aren’t 0 (Numerical methods). The same model and the same loss learn in two very different ways, and only the size of the start decides.<a class="cite" href="#ref-58">[58]</a></p>
+    <p><b>d.</b> We compare with the shortest solution:</p>
+    <pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+X = rng.normal(size=(40, 200))
+truth = np.r_[1, -1, 1, -1, np.zeros(196)]
+y = X @ truth
+
+def far(start, eta=0.05):
+    u = v = np.full(200, start)
+    for _ in range(20_000):
+        g = X.T @ (X @ (u*u - v*v) - y) / 40
+        u, v = u - eta * g * u, v + eta * g * v
+    return round(float(np.linalg.norm(u*u - v*v - truth)), 2)
+
+shortest = round(float(np.linalg.norm(np.linalg.pinv(X) @ y - truth)), 2)
+shortest, far(1), far(0.1), far(0.01), far(0.001)   # (1.79, 1.79, 1.23, 0.21, 0.03)</code></pre>
+    <p>The numbers are the distances from the truth. With the start 1 one gets the shortest solution, which is far away. The smaller the start, the closer one comes. The large start is the regime of the tangent kernel. With the small one, the network learns which features matter.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. The kernel of an infinitely wide network <span>in practice</span></h4>
+  <p>Let $f(x) = \sqrt{\frac2m}\sum_{j=1}^ma_j\max(0, w_j\T x)$, with independent standard normal $a_j$ and $w_j$ at the start. All of them are trained. Let $\rho$ be the cosine of the angle between $x$ and $x'$, and $\kappa(\rho) = 1 - \frac{\arccos\rho}\pi$.</p>
+  <ol>
+    <li>Show with Problem 18 of <a href="../../uncertainty/expectation-and-limits/">Expectation, limits and measure</a> that for $m \to \infty$ the outputs at the start have the covariance $S_1 = \norm x\norm{x'}\big(\frac{\sqrt{1 - \rho^2}}\pi + \rho\,\kappa(\rho)\big)$.</li>
+    <li>Show that the tangent kernel tends to $\Theta_1 = S_1 + x\T x'\,\kappa(\rho)$.</li>
+    <li>In a deeper network each layer does the same with the outputs of the one before. So $S_{l + 1}$ comes from $S_l$ as $S_1$ from $S_0 = x\T x'$, and $\Theta_{l + 1} = S_{l + 1} + \Theta_l\,\kappa(\rho_l)$. Explain the last formula. Shuffle the 64 pixels of all pictures in the same way. What changes?</li>
+    <li>Try it on the digits. How deep should an infinitely wide network be?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The covariance is $2\,\E\big[\max(0, w\T x)\max(0, w\T x')\big]$, because the $a_j$ have the variance 1. For unit vectors the mean was $\frac1{2\pi}\big(\sqrt{1 - \rho^2} + (\pi - \arccos\rho)\rho\big)$ there. The lengths of $x$ and $x'$ are factors.</p>
+    <p><b>b.</b> The derivatives for the $a_j$ give $\frac2m\sum_j\max(0, w_j\T x)\max(0, w_j\T x')$, which tends to $S_1$. Those for the $w_j$ give $\frac2m\sum_ja_j^2\,\mathbf 1_{w_j\T x > 0}\mathbf 1_{w_j\T x' > 0}\,x\T x'$. Both neurons are on with the probability $\frac{\pi - \arccos\rho}{2\pi}$, so this tends to $x\T x'\,\kappa(\rho)$.</p>
+    <p><b>c.</b> The last layer gives $S_{l + 1}$. For all weights below it, the way back goes through the last bend, and there both examples get through with the probability $\frac12\kappa(\rho_l)$. The factor 2 belongs to the scaling. So what the layers below have contributed, $\Theta_l$, is multiplied by $\kappa(\rho_l)$. Shuffling the pixels changes nothing at all, because the kernel only depends on lengths and angles. So this network doesn’t know which pixels are neighbours. For pictures this is a great waste, and convolutions repair it.</p>
+    <p><b>d.</b> Kernel regression with $\Theta$, for networks of any depth:</p>
+    <pre class="code"><code>import numpy as np
+from sklearn.datasets import load_digits
+
+X, y = load_digits(return_X_y=True)
+order = np.random.default_rng(0).permutation(len(y))
+X, y = X[order] / 16, y[order]
+
+def tangent(A, B, depth):
+    size = np.linalg.norm(A, axis=1)[:, None] * np.linalg.norm(B, axis=1)
+    S = T = A @ B.T
+    for _ in range(depth):
+        rho = np.clip(S / size, -1, 1)
+        half = 1 - np.arccos(rho) / np.pi
+        S = size * (np.sqrt(1 - rho**2) / np.pi + rho * half)
+        T = S + T * half
+    return T
+
+def right(depth, n=1200):
+    K = tangent(X[:n], X[:n], depth)
+    a = np.linalg.solve(K + 0.01 * np.eye(n), np.eye(10)[y[:n]] - 0.1)
+    said = (tangent(X[n:], X[:n], depth) @ a).argmax(1)
+    return round(float((said == y[n:]).mean()), 3)
+
+[right(depth) for depth in (0, 1, 3, 10, 50)]  # [0.933, 0.993, 0.993, 0.992, 0.983]</code></pre>
+    <p>Without a hidden layer this is ridge regression, with 93.3%. One hidden layer reads 99.3% of the new digits correctly, and more layers don’t help here. With fifty layers it gets worse, because all pictures look more and more alike. A network with infinitely many neurons, and the program has twenty lines.</p>
+  </details>
+</div>
+
+
+<h2 id="references">References</h2>
+<p>To read on: the book by Shalev-Shwartz and Ben-David is the best first course on this subject.<a class="cite" href="#ref-59">[59]</a> Mohri, Rostamizadeh and Talwalkar are more complete,<a class="cite" href="#ref-60">[60]</a> and Bach begins with squares and comes up to neural networks.<a class="cite" href="#ref-61">[61]</a> For the inequalities there is Wainwright.<a class="cite" href="#ref-62">[62]</a> And Alquier is a friendly guide to PAC-Bayes.<a class="cite" href="#ref-63">[63]</a></p>
+<ol class="references">
+  <li id="ref-1">S. Geman, E. Bienenstock and R. Doursat. Neural Networks and the Bias/Variance Dilemma. Neural Computation 4(1), 1992.</li>
+  <li id="ref-2">L. Bottou and O. Bousquet. <a href="https://papers.nips.cc/paper/3323-the-tradeoffs-of-large-scale-learning">The Tradeoffs of Large Scale Learning</a>. NIPS 2007.</li>
+  <li id="ref-3">L. G. Valiant. A Theory of the Learnable. Communications of the ACM 27(11), 1984.</li>
+  <li id="ref-4">D. H. Wolpert. The Lack of A Priori Distinctions Between Learning Algorithms. Neural Computation 8(7), 1996.</li>
+  <li id="ref-5">W. Hoeffding. Probability Inequalities for Sums of Bounded Random Variables. Journal of the American Statistical Association 58, 1963.</li>
+  <li id="ref-6">C. McDiarmid. On the Method of Bounded Differences. In Surveys in Combinatorics, Cambridge University Press, 1989.</li>
+  <li id="ref-7">V. N. Vapnik and A. Y. Chervonenkis. On the Uniform Convergence of Relative Frequencies of Events to Their Probabilities. Theory of Probability and Its Applications 16(2), 1971.</li>
+  <li id="ref-8">P. L. Bartlett, N. Harvey, C. Liaw and A. Mehrabian. Nearly-Tight VC-Dimension and Pseudodimension Bounds for Piecewise Linear Neural Networks. JMLR 20, 2019. <a href="https://arxiv.org/abs/1703.02930">arXiv:1703.02930</a></li>
+  <li id="ref-9">N. Sauer. On the Density of Families of Sets. Journal of Combinatorial Theory A 13, 1972.</li>
+  <li id="ref-10">S. Shelah. A Combinatorial Problem; Stability and Order for Models and Theories in Infinitary Languages. Pacific Journal of Mathematics 41, 1972.</li>
+  <li id="ref-11">N. Alon. On the Density of Sets of Vectors. Discrete Mathematics 46, 1983.</li>
+  <li id="ref-12">P. Frankl. On the Trace of Finite Sets. Journal of Combinatorial Theory A 34, 1983. Alon and Frankl found this proof independently.</li>
+  <li id="ref-13">P. L. Bartlett and S. Mendelson. <a href="https://jmlr.org/papers/v3/bartlett02a.html">Rademacher and Gaussian Complexities: Risk Bounds and Structural Results</a>. JMLR 3, 2002.</li>
+  <li id="ref-14">A. Blumer, A. Ehrenfeucht, D. Haussler and M. K. Warmuth. Learnability and the Vapnik–Chervonenkis Dimension. Journal of the ACM 36(4), 1989.</li>
+  <li id="ref-15">S. Hanneke. The Optimal Sample Complexity of PAC Learning. JMLR 17, 2016. <a href="https://arxiv.org/abs/1507.00473">arXiv:1507.00473</a></li>
+  <li id="ref-16">K. G. Larsen. Bagging Is an Optimal PAC Learner. COLT 2023. <a href="https://arxiv.org/abs/2212.02264">arXiv:2212.02264</a></li>
+  <li id="ref-17">S. Ben-David, P. Hrubeš, S. Moran, A. Shpilka and A. Yehudayoff. Learnability Can Be Undecidable. Nature Machine Intelligence 1, 2019. An earlier version is <a href="https://arxiv.org/abs/1711.05195">arXiv:1711.05195</a></li>
+  <li id="ref-18">P. L. Bartlett. The Sample Complexity of Pattern Classification with Neural Networks: The Size of the Weights Is More Important than the Size of the Network. IEEE Transactions on Information Theory 44(2), 1998.</li>
+  <li id="ref-19">P. L. Bartlett, D. J. Foster and M. Telgarsky. Spectrally-Normalized Margin Bounds for Neural Networks. NIPS 2017. <a href="https://arxiv.org/abs/1706.08498">arXiv:1706.08498</a></li>
+  <li id="ref-20">O. Bousquet and A. Elisseeff. <a href="https://www.jmlr.org/papers/v2/bousquet02a.html">Stability and Generalization</a>. JMLR 2, 2002.</li>
+  <li id="ref-21">D. A. McAllester. PAC-Bayesian Model Averaging. COLT 1999.</li>
+  <li id="ref-22">S. Hochreiter and J. Schmidhuber. Flat Minima. Neural Computation 9(1), 1997.</li>
+  <li id="ref-23">E. Alpaydin and C. Kaynak. <a href="https://doi.org/10.24432/C50P49">Optical Recognition of Handwritten Digits</a>. UCI Machine Learning Repository, 1998. Licence CC BY 4.0. The experiments of the text use the 1,797 pictures that come with scikit-learn, and Figure 22 uses 500 of them.</li>
+  <li id="ref-24">G. K. Dziugaite and D. M. Roy. Computing Nonvacuous Generalization Bounds for Deep (Stochastic) Neural Networks with Many More Parameters than Training Data. UAI 2017. <a href="https://arxiv.org/abs/1703.11008">arXiv:1703.11008</a>. The numbers are from their Table 1.</li>
+  <li id="ref-25">M. Pérez-Ortiz, O. Rivasplata, J. Shawe-Taylor and C. Szepesvári. Tighter Risk Certificates for Neural Networks. JMLR 22, 2021. <a href="https://arxiv.org/abs/2007.12911">arXiv:2007.12911</a>. The numbers are from their Table 2.</li>
+  <li id="ref-26">S. Lotfi, M. Finzi, Y. Kuang, T. G. J. Rudner, M. Goldblum and A. G. Wilson. Non-Vacuous Generalization Bounds for Large Language Models. ICML 2024. <a href="https://arxiv.org/abs/2312.17173">arXiv:2312.17173</a></li>
+  <li id="ref-27">D. S. Johnson and F. P. Preparata. The Densest Hemisphere Problem. Theoretical Computer Science 6, 1978. For the points $y_ix_i$ this is our question.</li>
+  <li id="ref-28">P. L. Bartlett, M. I. Jordan and J. D. McAuliffe. Convexity, Classification, and Risk Bounds. Journal of the American Statistical Association 101, 2006.</li>
+  <li id="ref-29">N. Aronszajn. Theory of Reproducing Kernels. Transactions of the American Mathematical Society 68(3), 1950.</li>
+  <li id="ref-30">B. Schölkopf, R. Herbrich and A. J. Smola. A Generalized Representer Theorem. COLT 2001. It goes back to G. Kimeldorf and G. Wahba, 1971.</li>
+  <li id="ref-31">A. Rahimi and B. Recht. Random Features for Large-Scale Kernel Machines. NIPS 2007.</li>
+  <li id="ref-32">K. Choromanski, V. Likhosherstov, D. Dohan, et al. Rethinking Attention with Performers. ICLR 2021. <a href="https://arxiv.org/abs/2009.14794">arXiv:2009.14794</a></li>
+  <li id="ref-33">C. Zhang, S. Bengio, M. Hardt, B. Recht and O. Vinyals. Understanding Deep Learning Requires Rethinking Generalization. ICLR 2017. <a href="https://arxiv.org/abs/1611.03530">arXiv:1611.03530</a>. They did this with large convolutional networks and photographs.</li>
+  <li id="ref-34">G. Cybenko. Approximation by Superpositions of a Sigmoidal Function. Mathematics of Control, Signals, and Systems 2, 1989.</li>
+  <li id="ref-35">A. R. Barron. Universal Approximation Bounds for Superpositions of a Sigmoidal Function. IEEE Transactions on Information Theory 39(3), 1993.</li>
+  <li id="ref-36">D. Soudry, E. Hoffer, M. S. Nacson, S. Gunasekar and N. Srebro. The Implicit Bias of Gradient Descent on Separable Data. JMLR 19, 2018. <a href="https://arxiv.org/abs/1710.10345">arXiv:1710.10345</a></li>
+  <li id="ref-37">K. Lyu and J. Li. Gradient Descent Maximizes the Margin of Homogeneous Neural Networks. ICLR 2020. <a href="https://arxiv.org/abs/1906.05890">arXiv:1906.05890</a></li>
+  <li id="ref-38">C. Zhang, D. Zou and Y. Cao. The Implicit Bias of Adam on Separable Data. 2024. <a href="https://arxiv.org/abs/2406.10650">arXiv:2406.10650</a></li>
+  <li id="ref-39">M. Belkin, D. Hsu, S. Ma and S. Mandal. Reconciling Modern Machine-Learning Practice and the Classical Bias–Variance Trade-Off. PNAS 116, 2019. <a href="https://arxiv.org/abs/1812.11118">arXiv:1812.11118</a>. The formula for $p > n$ is from M. Belkin, D. Hsu and J. Xu, <a href="https://arxiv.org/abs/1903.07571">arXiv:1903.07571</a>, and T. Hastie, A. Montanari, S. Rosset and R. J. Tibshirani, <a href="https://arxiv.org/abs/1903.08560">arXiv:1903.08560</a>.</li>
+  <li id="ref-40">P. Nakkiran, G. Kaplun, Y. Bansal, T. Yang, B. Barak and I. Sutskever. Deep Double Descent: Where Bigger Models and More Data Hurt. ICLR 2020. <a href="https://arxiv.org/abs/1912.02292">arXiv:1912.02292</a></li>
+  <li id="ref-41">P. Nakkiran, P. Venkat, S. Kakade and T. Ma. Optimal Regularization Can Mitigate Double Descent. ICLR 2021. <a href="https://arxiv.org/abs/2003.01897">arXiv:2003.01897</a>. They prove it for certain linear models.</li>
+  <li id="ref-42">A. Jacot, F. Gabriel and C. Hongler. Neural Tangent Kernel: Convergence and Generalization in Neural Networks. NeurIPS 2018. <a href="https://arxiv.org/abs/1806.07572">arXiv:1806.07572</a>. The proof here follows the idea of L. Chizat, E. Oyallon and F. Bach, <a href="https://arxiv.org/abs/1812.07956">arXiv:1812.07956</a>.</li>
+  <li id="ref-43">J. Lee, L. Xiao, S. S. Schoenholz, et al. Wide Neural Networks of Any Depth Evolve as Linear Models Under Gradient Descent. NeurIPS 2019. <a href="https://arxiv.org/abs/1902.06720">arXiv:1902.06720</a></li>
+  <li id="ref-44">S. Arora, S. S. Du, W. Hu, Z. Li and R. Wang. Fine-Grained Analysis of Optimization and Generalization for Overparameterized Two-Layer Neural Networks. ICML 2019. <a href="https://arxiv.org/abs/1901.08584">arXiv:1901.08584</a></li>
+  <li id="ref-45">S. Arora, S. S. Du, W. Hu, Z. Li, R. Salakhutdinov and R. Wang. On Exact Computation with an Infinitely Wide Neural Net. NeurIPS 2019. <a href="https://arxiv.org/abs/1904.11955">arXiv:1904.11955</a></li>
+  <li id="ref-46">V. Nagarajan and J. Z. Kolter. Uniform Convergence May Be Unable to Explain Generalization in Deep Learning. NeurIPS 2019. <a href="https://arxiv.org/abs/1902.04742">arXiv:1902.04742</a></li>
+  <li id="ref-47">G. Lugosi and S. Mendelson. Mean Estimation and Regression Under Heavy-Tailed Distributions: A Survey. Foundations of Computational Mathematics 19, 2019. <a href="https://arxiv.org/abs/1906.04280">arXiv:1906.04280</a></li>
+  <li id="ref-48">N. Littlestone and M. K. Warmuth. Relating Data Compression and Learnability. Technical report, University of California, Santa Cruz, 1986.</li>
+  <li id="ref-49">L. Dinh, R. Pascanu, S. Bengio and Y. Bengio. Sharp Minima Can Generalize for Deep Nets. ICML 2017. <a href="https://arxiv.org/abs/1703.04933">arXiv:1703.04933</a></li>
+  <li id="ref-50">P. Foret, A. Kleiner, H. Mobahi and B. Neyshabur. Sharpness-Aware Minimization for Efficiently Improving Generalization. ICLR 2021. <a href="https://arxiv.org/abs/2010.01412">arXiv:2010.01412</a></li>
+  <li id="ref-51">B. Elesedy and S. Zaidi. Provably Strict Generalisation Benefit for Equivariant Models. ICML 2021. <a href="https://arxiv.org/abs/2102.10333">arXiv:2102.10333</a></li>
+  <li id="ref-52">Y. Bahri, E. Dyer, J. Kaplan, J. Lee and U. Sharma. Explaining Neural Scaling Laws. PNAS 121, 2024. <a href="https://arxiv.org/abs/2102.06701">arXiv:2102.06701</a></li>
+  <li id="ref-53">P. Massart and É. Nédélec. Risk Bounds for Statistical Learning. Annals of Statistics 34(5), 2006. <a href="https://arxiv.org/abs/math/0702683">arXiv:math/0702683</a></li>
+  <li id="ref-54">R. M. Dudley. The Sizes of Compact Subsets of Hilbert Space and Continuity of Gaussian Processes. Journal of Functional Analysis 1(3), 1967.</li>
+  <li id="ref-55">M. Hardt, B. Recht and Y. Singer. Train Faster, Generalize Better: Stability of Stochastic Gradient Descent. ICML 2016. <a href="https://arxiv.org/abs/1509.01240">arXiv:1509.01240</a></li>
+  <li id="ref-56">C. Dwork, V. Feldman, M. Hardt, T. Pitassi, O. Reingold and A. Roth. Preserving Statistical Validity in Adaptive Data Analysis. STOC 2015. <a href="https://arxiv.org/abs/1411.2664">arXiv:1411.2664</a></li>
+  <li id="ref-57">P. L. Bartlett, P. M. Long, G. Lugosi and A. Tsigler. Benign Overfitting in Linear Regression. PNAS 117, 2020. <a href="https://arxiv.org/abs/1906.11300">arXiv:1906.11300</a></li>
+  <li id="ref-58">B. Woodworth, S. Gunasekar, J. D. Lee, et al. Kernel and Rich Regimes in Overparametrized Models. COLT 2020. <a href="https://arxiv.org/abs/2002.09277">arXiv:2002.09277</a></li>
+  <li id="ref-59">S. Shalev-Shwartz and S. Ben-David. Understanding Machine Learning: From Theory to Algorithms. Cambridge University Press, 2014.</li>
+  <li id="ref-60">M. Mohri, A. Rostamizadeh and A. Talwalkar. <a href="https://cs.nyu.edu/~mohri/mlbook/">Foundations of Machine Learning</a>. Second edition, MIT Press, 2018.</li>
+  <li id="ref-61">F. Bach. <a href="https://www.di.ens.fr/~fbach/ltfp_book.pdf">Learning Theory from First Principles</a>. MIT Press, 2024.</li>
+  <li id="ref-62">M. J. Wainwright. High-Dimensional Statistics: A Non-Asymptotic Viewpoint. Cambridge University Press, 2019.</li>
+  <li id="ref-63">P. Alquier. User-Friendly Introduction to PAC-Bayes Bounds. Foundations and Trends in Machine Learning 17(2), 2024. <a href="https://arxiv.org/abs/2110.11216">arXiv:2110.11216</a></li>
+</ol>
