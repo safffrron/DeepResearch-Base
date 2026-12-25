@@ -1,0 +1,23 @@
+// A digit on a canvas that can be moved, and what a dense and a convolutional network read there, in all 81 places.
+
+import { $, $$, color, grip, handles, onCanvas, rgb, say } from '../kit.js';
+import { drawPlane } from '../boats.js';
+import { CONV, DENSE, DIGITS, digit } from '../sight-digits.js';
+import { readConv, readDense, unpack } from '../vision.js';
+
+/** The digit k on a canvas of 16 x 16 pixels, dx and dy pixels away from the middle. What lies outside is cut off. */
+export function place(k, dx, dy) { const d = digit(k), x = new Float32Array(256); for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) { const a = 4 + dx + i, b = 4 + dy + j; if (a >= 0 && a < 16 && b >= 0 && b < 16) x[16 * b + a] = d[8 * j + i]; } return x; }
+export const best = (p) => p.indexOf(Math.max(...p));
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), D = unpack(DENSE), C = unpack(CONV), readers = [(x) => readDense(D, x), (x) => readConv(C, x)]; let k = 14, d = [0, 0], V = [4, 4, 250], maps, round = 0, redraw = () => {};
+  const fit = (v) => Math.min(6, Math.max(-6, v)), point = { name: 'Digit', at: () => [V[0] + ((8 + d[0]) * V[2]) / 16, V[1] + ((8 + d[1]) * V[2]) / 16], move(px, py) { d = [fit(Math.round(((px - V[0]) * 16) / V[2] - 8)), fit(Math.round(((py - V[1]) * 16) / V[2] - 8))]; redraw(); } };
+  const survey = () => { const mine = ++round, truth = +DIGITS.labels[k]; maps = [new Array(81).fill(null), new Array(81).fill(null)]; let i = 0; const go = () => { if (mine !== round) return; for (let q = 0; q < 9 && i < 81; q++, i++) { const x = place(k, (i % 9) - 4, Math.floor(i / 9) - 4); readers.forEach((r, n) => { maps[n][i] = best(r(x)) === truth; }); } redraw(); if (i < 81) setTimeout(go, 0); }; go(); }; maps = [[], []];
+  redraw = onCanvas(canvas, (c, w, h) => {
+    const wide = w >= 560, Z = wide ? 256 : 208, X = wide ? 4 : 4; V = [X, 22, Z]; say(c, 'The canvas', X, 10, { size: 11 }); const x = place(k, ...d); c.fillStyle = color('panel-2'); c.globalAlpha = 0.5; c.fillRect(X, 22, Z, Z); c.globalAlpha = 1; for (let i = 0; i < 256; i++) if (x[i] > 0) { c.fillStyle = color('ink-strong'); c.globalAlpha = x[i]; const s = Z / 16; c.fillRect(X + (i % 16) * s, 22 + Math.floor(i / 16) * s, s, s); } c.globalAlpha = 1; c.strokeStyle = color('ink-3'); c.lineWidth = 1; c.setLineDash([4, 4]); c.strokeRect(X + ((4 + d[0]) * Z) / 16, 22 + ((4 + d[1]) * Z) / 16, Z / 2, Z / 2); c.setLineDash([]); grip(c, point.at(), color('one'), point.focused);
+    const p = readers.map((r) => r(x)), bx = wide ? Z + 44 : 22, by = wide ? 28 : Z + 50, bw = wide ? 190 : w - 30, st = wide ? 25 : 22; say(c, wide ? 'What the networks read' : 'What the networks read', bx, by - 16, { size: 11 }); for (let i = 0; i < 10; i++) { const y = by + i * st; say(c, String(i), bx - 8, y + 8, { align: 'right', size: 13, weight: i === +DIGITS.labels[k] ? 600 : 400, ink: i === +DIGITS.labels[k] ? 'ink-strong' : 'ink-3' }); [['two', 0], ['one', 1]].forEach(([ink, n]) => { c.fillStyle = color('panel-2'); c.globalAlpha = 0.7; c.fillRect(bx, y + n * 8, bw, 7); c.globalAlpha = 1; c.fillStyle = color(ink); c.fillRect(bx, y + n * 8, bw * p[n][i], 7); }); }
+    const s = 11, mx = wide ? w - 9 * s - 6 : null; ['two', 'one'].forEach((ink, n) => { const x0 = wide ? mx : n ? w / 2 + 20 : 22, y0 = wide ? 42 + n * 138 : by + 10 * st + 32; say(c, ['Dense', 'Convolutions'][n], x0, y0 - 12, { size: 11 }); for (let i = 0; i < 81; i++) { const m = maps[n][i]; c.fillStyle = color(m ? ink : 'panel-2'); c.fillRect(x0 + (i % 9) * s, y0 + Math.floor(i / 9) * s, s - 1.5, s - 1.5); } if (Math.abs(d[0]) <= 4 && Math.abs(d[1]) <= 4) { c.strokeStyle = color('ink-strong'); c.lineWidth = 2; c.strokeRect(x0 + (4 + d[0]) * s - 1, y0 + (4 + d[1]) * s - 1, s + 0.5, s + 0.5); } });
+    const truth = +DIGITS.labels[k], say2 = (q) => `<b>${best(q)}</b> (${(100 * Math.max(...q)).toFixed(0)}%)`, ok = maps.map((m) => m.filter(Boolean).length), done = maps[1].filter((m) => m !== null).length === 81; out.innerHTML = `This is a ${truth}, moved by ${Math.abs(d[0])} and ${Math.abs(d[1])} pixels. The dense network reads a ${say2(p[0])}, and the one with convolutions a ${say2(p[1])}. ${done ? `Of the 81 places on the canvas, the first one is right in ${ok[0]}, and the second one in ${ok[1]}.` : ''}`;
+  }, (w) => (w >= 560 ? 296 : 632));
+  handles(canvas, [point]); const [next, back] = $$('.fig-controls > .button', fig); next.addEventListener('click', () => { k = (k + 7) % 40; survey(); redraw(); }); back.addEventListener('click', () => { d = [0, 0]; redraw(); }); survey(); redraw();
+}

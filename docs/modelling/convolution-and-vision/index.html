@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Convolution and vision, DeepResearch Base</title>
-<meta name="description" content="Locality, weight sharing, and how a network sees. Coming to DeepResearch Base.">
+<meta name="description" content="Locality, weight sharing, and how a network sees.">
 <meta name="author" content="Kislay Aditya Oj">
 <link rel="canonical" href="https://safffrron.github.io/DeepResearch-Base/modelling/convolution-and-vision/">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Convolution and vision, DeepResearch Base">
-<meta property="og:description" content="Locality, weight sharing, and how a network sees. Coming to DeepResearch Base.">
+<meta property="og:description" content="Locality, weight sharing, and how a network sees.">
 <meta property="og:url" content="https://safffrron.github.io/DeepResearch-Base/modelling/convolution-and-vision/">
 <meta property="og:image" content="https://safffrron.github.io/DeepResearch-Base/assets/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -27,6 +27,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@400..600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="../../assets/css/site.css">
 <script type="module" src="../../assets/js/site.js"></script>
 </head>
@@ -43,13 +45,1212 @@
     <p class="subtitle">Locality, weight sharing, and how a network sees.</p>
     <p class="needs">Builds on: <a href="../../learning/neural-networks/" data-needs="learning/neural-networks">Neural networks</a></p>
   </header>
+<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>The same eye everywhere.</b> A boat is a boat, wherever it lies in the picture. So one small filter looks at one small window after the other, with the same weights each time. This is a convolution, and we’ll prove that nothing else respects shifts. <b>What, or where.</b> To know <i>what</i> something is, a network has to see much of the picture at once. To know <i>where</i> it is, it has to keep the small details. Every step that shrinks the picture gains the first and loses the second. The networks that colour every pixel, or draw a box around every object, are ways to have both.</p>
+<p>We look at the sea from the air. Are there boats in the picture? Which pixels belong to them? How many are there, and where? The pictures come from a small program. The networks were trained for this chapter, and they run on this page. So you can move the boats around and see what the networks make of it. Everything is proved, or the text says that it is quoted. There are 19 figures, and 24 problems that go from counting weights to the question why attention can do what a convolution does.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../../learning/neural-networks/">Neural networks</a>: layers, backpropagation, residual connections and normalisation.</li>
+      <li>From <a href="../../foundations/linear-algebra/">Linear algebra</a>: rank, and from <a href="../../foundations/eigenvalues-and-svd/">Eigenvalues and the SVD</a>: the best approximation of low rank.</li>
+      <li>From <a href="../../learning/evaluating-models/">Evaluating models</a>: precision, recall and the F1 score.</li>
+      <li>For a few problems, <a href="../../foundations/fourier-and-differential-equations/">Fourier analysis</a>.</li>
+    </ul>
+  </details>
+</div>
+
+<nav class="contents" aria-label="Contents"><ol>
+  <li><a href="#convolution">Convolution</a><ol><li><a href="#convolution-one-eye-that-slides">One eye that slides</a></li><li><a href="#convolution-the-same-weights-everywhere">The same weights everywhere</a></li><li><a href="#convolution-how-large-is-the-result">How large is the result?</a></li><li><a href="#convolution-colours-and-channels">Colours and channels</a></li><li><a href="#convolution-move-the-picture">Move the picture</a></li></ol></li>
+  <li><a href="#going-deep">Going deep</a><ol><li><a href="#going-deep-shrink-the-picture">Shrink the picture</a></li><li><a href="#going-deep-how-far-can-it-see">How far can it see?</a></li><li><a href="#going-deep-what-may-be-changed">What may be changed?</a></li><li><a href="#going-deep-narrow-in-the-middle">Narrow in the middle</a></li><li><a href="#going-deep-each-channel-for-itself">Each channel for itself</a></li><li><a href="#going-deep-what-does-it-look-at">What does it look at?</a></li></ol></li>
+  <li><a href="#segmentation">Segmentation</a><ol><li><a href="#segmentation-make-it-large-again">Make it large again</a></li><li><a href="#segmentation-an-answer-for-every-pixel">An answer for every pixel</a></li><li><a href="#segmentation-what-and-where">What and where</a></li><li><a href="#segmentation-nearly-everything-is-water">Nearly everything is water</a></li></ol></li>
+  <li><a href="#detection">Detection</a><ol><li><a href="#detection-how-well-do-two-boxes-fit">How well do two boxes fit?</a></li><li><a href="#detection-many-guesses-one-answer">Many guesses, one answer</a></li><li><a href="#detection-how-good-is-a-detector">How good is a detector?</a></li></ol></li>
+  <li><a href="#by-heart">By heart</a></li>
+  <li><a href="#problems">Problems</a><ol><li><a href="#problems-easy">Easy</a></li><li><a href="#problems-medium">Medium</a></li><li><a href="#problems-tough">Tough</a></li></ol></li>
+  <li><a href="#references">References</a></li>
+</ol></nav>
+<h2 id="convolution">Convolution</h2>
+<p>A picture is a table of numbers, or three tables, for red, green and blue. We write <span class="m">x[i]</span> for the value at the place <span class="nb"><span class="m">i</span>,</span> where <span class="m">i = (i_1, i_2)</span> is a pair of whole numbers. A dense layer would connect every pixel with every neuron. But a mast doesn’t care about the pixels at the other end of the picture. So let us begin with something much smaller.</p>
+
+<h3 id="convolution-one-eye-that-slides">One eye that slides</h3>
+<p>Take a <b>filter</b> <span class="nb"><span class="m">w</span>,</span> a small table of <span class="m">k \times k</span> weights. Lay it on the picture, multiply every weight with the pixel below it, and add up. Then move the filter by one pixel, and do it again. This gives a new picture:</p>
+<div class="eq">(w \star x)[i] = \sum_aw[a]\,x[i + a].</div>
+<p>Here <span class="m">a</span> runs through the places of the filter. Mathematicians call this the <b>cross-correlation</b>. Their <b>convolution</b> goes through the filter backwards, <span class="nb"><span class="m">(w * x)[i] = \sum_aw[a]\,x[i - a]</span>.</span> In deep learning, everybody says convolution and computes the first one. Does it matter?</p>
+<div class="statement">
+  <p><b>Theorem (turn the filter).</b> Let <span class="m">\tilde w[a] = w[-a]</span> be the filter, turned by 180°.</p>
+  <ol>
+    <li><span class="nb"><span class="m">w \star x = \tilde w * x</span>.</span> So both layers can compute the same functions.</li>
+    <li><span class="m">w * x = x * w</span> and <span class="nb"><span class="m">u * (w * x) = (u * w) * x</span>.</span> For the other one, <span class="nb"><span class="m">u \star (w \star x) = (u * w) \star x</span>.</span></li>
+    <li>Let <span class="nb"><span class="m">y = w \star x</span>,</span> and let <span class="m">\bar y</span> be the gradient of a loss with respect to <span class="nb"><span class="m">y</span>.</span> Then <span class="m">\bar w[a] = \sum_i\bar y[i]\,x[i + a]</span> and <span class="nb"><span class="m">\bar x = w * \bar y</span>.</span></li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Replace <span class="m">a</span> by <span class="nb"><span class="m">-a</span>.</span> 2. In <span class="m">\sum_aw[a]\,x[i - a]</span> put <span class="nb"><span class="m">b = i - a</span>.</span> For the double sum, <span class="m">\sum_a\sum_bu[a]\,w[b]\,x[i - a - b]</span> is <span class="m">\sum_c\big(\sum_au[a]\,w[c - a]\big)x[i - c]</span> with <span class="nb"><span class="m">c = a + b</span>.</span> With plus signs it is the same calculation, and the bracket is still a convolution. 3. If <span class="m">w[a]</span> changes by a little, <span class="m">y[i]</span> changes by <span class="m">x[i + a]</span> times as much, for every <span class="nb"><span class="m">i</span>.</span> If <span class="m">x[j]</span> changes, the <span class="m">y[i]</span> with <span class="m">i + a = j</span> change by <span class="nb"><span class="m">w[j - i]</span>.</span> So <span class="nb"><span class="m">\bar x[j] = \sum_i\bar y[i]\,w[j - i]</span>.</span><span class="end"></span></p>
+<p>So a network that uses the other definition simply learns the turned filters. It only matters if one writes filters by hand, or carries weights from one program to another. And the third part is worth a second look. A layer that correlates on the way forward convolves on the way back. The error runs back through the same filter, turned around. The program compares this with small changes of <span class="m">w</span> and <span class="nb"><span class="m">x</span>.</span></p>
+<pre class="code"><code>import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view as windows
+
+def slide(w, x):                                  # without padding
+    return np.einsum('ab,ijab->ij', w, windows(x, w.shape))
+
+def back(w, x, dy):                               # the gradients for w and for x
+    return slide(dy, x), slide(w[::-1, ::-1], np.pad(dy, len(w) - 1))
+
+rng = np.random.default_rng(0)
+w, x, dy = rng.normal(size=(3, 3)), rng.normal(size=(9, 9)), rng.normal(size=(7, 7))
+dw, dx = back(w, x, dy)
+u, v = 1e-6 * rng.normal(size=(3, 3)), 1e-6 * rng.normal(size=(9, 9))
+change = np.sum(dy * (slide(w + u, x + v) - slide(w, x)))
+round(float(change / (np.sum(dw * u) + np.sum(dx * v))), 4)      # 1.0</code></pre>
+
+<figure class="fig" data-figure="slide">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Filter"><button type="button" data-value="blur">Blur</button><button type="button" data-value="upright">Upright edges</button><button type="button" data-value="level">Level edges</button><button type="button" data-value="spots">Spots</button><button type="button" data-value="sharpen">Sharpen</button></div><button type="button" class="button">Turn the filter</button><button type="button" class="button">Another sea</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A picture of the sea with a movable window of three by three pixels, the filter, the nine products with their sum, and the picture that comes out."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Drag the window over the sea. In the middle the nine pixels below it are multiplied with the nine weights, and the sum is one pixel of the new picture. Click on a weight to change it. Which filters react to the hulls, and which ones to the foam? Turn the filter by 180°, and see for which ones this changes something.</figcaption>
+</figure>
+
+<h3 id="convolution-the-same-weights-everywhere">The same weights everywhere</h3>
+<p>A real layer has many filters. If a picture with <span class="m">C</span> channels comes in, each filter has <span class="m">k \times k \times C</span> weights and a bias. It adds up what it finds in all channels, and produces one channel of the output.</p>
+<div class="statement">
+  <p><b>Theorem (what a layer costs).</b> A convolution from <span class="m">C</span> to <span class="m">C'</span> channels with <span class="m">k \times k</span> filters has <span class="m">(k^2C + 1)\,C'</span> weights. For an output with <span class="m">H \times W</span> places it needs <span class="m">HWk^2CC'</span> multiplications. The number of weights doesn’t depend on the size of the picture.</p>
+</div>
+<p><b>Proof.</b> There are <span class="m">C'</span> filters with <span class="m">k^2C</span> weights and one bias each. Every one of the <span class="m">HW</span> outputs of a filter needs <span class="m">k^2C</span> products.<span class="end"></span></p>
+<p>For a colour photograph with <span class="m">224 \times 224</span> pixels and 64 filters of the size <span class="m">3 \times 3</span> these are 1,792 weights and 87 million multiplications. A dense layer between the same numbers of neurons would have 483 billion weights. Two things have been saved. Every neuron only looks at a small window, and all neurons of a channel share the same weights.</p>
+<p>This is a bet on the world (<a href="../../learning/learning-theory/">Learning theory</a>): what belongs together is close together, and a pattern means the same everywhere. One can test the bet. We take the 1,797 handwritten digits,<a class="cite" href="#ref-1">[1]</a> a dense network and a convolutional one, with about 6,000 weights each. Then we shuffle the 64 pixels, for all digits in the same way. The numbers are the percentages of new digits that are read correctly, as the mean of five runs.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Digits for training</th><th scope="col">100</th><th scope="col">300</th><th scope="col">1,200</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Dense</th><td>89.5</td><td>94.3</td><td>97.2</td></tr>
+    <tr><th scope="row">Convolutions</th><td>90.5</td><td>95.9</td><td>98.4</td></tr>
+    <tr><th scope="row">Dense, shuffled pixels</th><td>89.1</td><td>94.3</td><td>97.1</td></tr>
+    <tr><th scope="row">Convolutions, shuffled pixels</th><td>86.5</td><td>93.3</td><td>96.5</td></tr>
+  </tbody>
+</table></div>
+<p>For the dense network nothing changes, because it never knew which pixels are neighbours. The convolutional one is better on real digits, and worse on shuffled ones. So its advantage doesn’t come from nowhere. It is the assumption about the world, and where this is wrong, it does harm.</p>
+
+<figure class="fig" data-figure="sharing">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Layer"><button type="button" data-value="dense">All with all</button><button type="button" data-value="local">Only neighbours</button><button type="button" data-value="shared">The same weights</button></div><label class="slider"><span>Pixels in a row</span> <input type="range" min="0" max="100" value="35"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Twelve inputs and twelve outputs with their connections, and the matrix of the layer, in which equal weights have the same colour."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> A layer from twelve pixels in a row to twelve outputs, and its matrix. Every colour is one weight that has to be learned. First only the neighbours are kept, and a band remains. Then all rows share their three weights, and every diagonal gets a single colour. The slider counts the weights for a real picture with <span class="m">n \times n</span> pixels.</figcaption>
+</figure>
+
+<h3 id="convolution-how-large-is-the-result">How large is the result?</h3>
+<p>At the edge of a picture the filter hangs over. Either one leaves out these places, and the picture gets smaller with every layer. Or one puts <span class="m">p</span> rows of zeros around it, which is called <b>padding</b>. Two more numbers can be chosen. With the <b>stride</b> <span class="m">s</span> the filter moves on by <span class="m">s</span> pixels each time, so the result is about <span class="m">s</span> times smaller. With the <b>dilation</b> <span class="m">d</span> its weights don’t lie next to each other, but <span class="m">d</span> pixels apart.</p>
+<div class="statement">
+  <p><b>Theorem (the size of the result).</b> If <span class="m">n</span> pixels in a row come in, then</p>
+  <div class="eq">m = \Big\lfloor\frac{n + 2p - d(k - 1) - 1}s\Big\rfloor + 1</div>
+  <p>come out. For odd <span class="nb"><span class="m">k</span>,</span> the stride 1 and <span class="nb"><span class="m">p = \frac{d(k - 1)}2</span>,</span> the size stays the same.</p>
+</div>
+<p><b>Proof.</b> The filter covers <span class="m">D = d(k - 1) + 1</span> pixels from its first to its last weight. With padding there are <span class="m">n + 2p</span> places, so it can begin at the places <span class="nb"><span class="m">0, \dots, n + 2p - D</span>.</span> It uses every <span class="m">s</span>-th of them. The second claim is <span class="nb"><span class="m">n + 2p - D + 1 = n</span>.</span><span class="end"></span></p>
+<p>The brackets mean rounding down. So the last pixels are sometimes never seen, and sizes that look the same on paper differ by one. This is a common reason why a program stops with an error, since two pictures of the sizes 28 and 27 can’t be added. With <span class="nb"><span class="m">k = 3</span>,</span> <span class="m">p = 1</span> and <span class="m">s = 2</span> an even size is exactly halved. That’s why many networks want pictures whose sides are multiples of 32.</p>
+
+<figure class="fig" data-figure="footprint">
+  <div class="fig-controls"><label class="slider"><span>Pixels</span> <input type="range" min="5" max="20" value="12"> <output></output></label><label class="slider"><span>Filter</span> <input type="range" min="1" max="5" value="3"> <output></output></label><label class="slider"><span>Stride</span> <input type="range" min="1" max="4" value="2"> <output></output></label><label class="slider"><span>Padding</span> <input type="range" min="0" max="4" value="1"> <output></output></label><label class="slider"><span>Dilation</span> <input type="range" min="1" max="3" value="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A row of pixels with padding, and above it the outputs, each connected with the pixels that it sees."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> One row of pixels (below), with zeros at both ends (hollow), and the outputs (above). Drag along the outputs to see which pixels each one uses. A rose pixel is one that no output ever sees. Can you find a layer that skips every other pixel, although its filter has three weights?</figcaption>
+</figure>
+
+<h3 id="convolution-colours-and-channels">Colours and channels</h3>
+<p>With several channels, a layer has a filter <span class="m">w_{cc'}</span> for every pair of an output channel <span class="m">c</span> and an input channel <span class="nb"><span class="m">c'</span>,</span> and <span class="nb"><span class="m">y_c = \sum_{c'}w_{cc'} \star x_{c'} + b_c</span>.</span> So it does two jobs at once. It compares neighbouring pixels, and it mixes the channels. With filters of the size <span class="m">1 \times 1</span> only the second job is left.</p>
+<div class="statement">
+  <p><b>Theorem (one pixel at a time).</b> A <span class="m">1 \times 1</span> convolution from <span class="m">C</span> to <span class="m">C'</span> channels multiplies the list of channels at every pixel with the same <span class="m">C' \times C</span> matrix. Two of them without a bend in between (a nonlinear function such as ReLU) are one, with the product of the matrices. If the picture passes through <span class="m">r</span> channels on the way, this product has a rank of at most <span class="nb"><span class="m">r</span>.</span></p>
+</div>
+<p><b>Proof.</b> For <span class="m">k = 1</span> the sum only contains <span class="nb"><span class="m">a = 0</span>,</span> so <span class="nb"><span class="m">y_c[i] = \sum_{c'}w_{cc'}[0]\,x_{c'}[i]</span>.</span> This is a matrix times a vector. The rest is linear algebra.<span class="end"></span></p>
+<p>Such a layer looks at no neighbour, and still it is one of the most useful ones.<a class="cite" href="#ref-2">[2]</a> It is a small dense network that visits every pixel. It can change the number of channels, and it does this nine times cheaper than a <span class="m">3 \times 3</span> layer. The most natural example is colour. Which mixture of red, green and blue tells boats from water? A network that consists only of <span class="m">1 \times 1</span> layers sees each pixel by itself. Its overlap with the true boats is 69%. (We’ll say below how this is measured.) It can’t tell a red boat from a red buoy, a white one from the crest of a wave, and a brown one from a rock. A network that looks around, as we’ll build it below, comes to 97%.</p>
+
+<figure class="fig" data-figure="recolour">
+  <div class="fig-controls"><label class="slider"><span>Red</span> <input type="range" min="-100" max="100" value="30"> <output></output></label><label class="slider"><span>Green</span> <input type="range" min="-100" max="100" value="30"> <output></output></label><label class="slider"><span>Blue</span> <input type="range" min="-100" max="100" value="30"> <output></output></label><button type="button" class="button">The best mixture</button><button type="button" class="button">Another sea</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A picture of the sea, its three colour channels, the mixture of them, and the pixels at which the mixture is large."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> A sea, its three channels, and a mixture of them, computed by a single <span class="m">1 \times 1</span> filter. At the start all three weights are equal, so the mixture is just the brightness. In the last picture, all pixels are marked at which the mixture is above the best possible threshold. Find weights that catch the boats and leave out the water. Then look at what is still caught by mistake.</figcaption>
+</figure>
+
+<h3 id="convolution-move-the-picture">Move the picture</h3>
+<p>Let <span class="m">T_s</span> move a picture by <span class="m">s</span> pixels, <span class="nb"><span class="m">(T_sx)[i] = x[i - s]</span>.</span> A map <span class="m">f</span> from pictures to pictures is called <b>equivariant</b> if <span class="m">f(T_sx) = T_sf(x)</span> for all <span class="nb"><span class="m">s</span>.</span> If the picture moves, the result moves with it. If the result doesn’t change at all, <span class="nb"><span class="m">f(T_sx) = f(x)</span>,</span> the map is <b>invariant</b>. For the question “where are the boats?” one wants the first, and for “are there any boats?” the second. We look at pictures without an edge first, with finitely many pixels that aren’t 0.</p>
+<div class="statement">
+  <p><b>Theorem (only convolutions respect shifts).</b></p>
+  <ol>
+    <li>Convolutions, bends that act on each pixel by itself, and chains of these are equivariant.</li>
+    <li>Every linear equivariant map is a convolution.</li>
+    <li>A convolution with the stride <span class="m">s</span> respects shifts by multiples of <span class="nb"><span class="m">s</span>:</span> if <span class="m">x</span> moves by <span class="nb"><span class="m">sv</span>,</span> the result moves by <span class="nb"><span class="m">v</span>.</span> For other shifts this is wrong in general.</li>
+    <li>If <span class="m">f</span> is equivariant, the sum, the mean and the largest value of <span class="m">f(x)</span> over all places are invariant.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. <span class="nb"><span class="m">\sum_aw[a]\,(T_sx)[i + a] = \sum_aw[a]\,x[i - s + a]</span>.</span> The rest is clear. 2. Let <span class="m">e</span> be the picture with a single 1, at the place 0. Every picture is <span class="nb"><span class="m">x = \sum_jx[j]\,T_je</span>.</span> If <span class="m">f</span> is linear and equivariant, <span class="nb"><span class="m">f(x) = \sum_jx[j]\,T_jf(e)</span>,</span> so <span class="nb"><span class="m">f(x)[i] = \sum_jx[j]\,f(e)[i - j]</span>.</span> This is the convolution with the picture <span class="nb"><span class="m">f(e)</span>.</span> With several channels take one such <span class="m">e</span> for each channel. 3. Such a layer first computes all outputs <span class="nb"><span class="m">y</span>,</span> and then keeps <span class="nb"><span class="m">y[si]</span>.</span> If <span class="m">x</span> moves by <span class="nb"><span class="m">sv</span>,</span> it keeps <span class="nb"><span class="m">y[si - sv] = y[s(i - v)]</span>.</span> But for <span class="m">s = 2</span> and a shift by 1, it keeps the numbers <span class="nb"><span class="m">y[2i - 1]</span>,</span> and none of them was there before. 4. A shift only changes the order of the places.<span class="end"></span></p>
+<p>The second part is the reason for this whole chapter. Whoever wants linear layers that treat all places alike has no other choice. The filter <span class="m">f(e)</span> is the answer to a single bright pixel. If each output may only look at a window of <span class="m">k \times k</span> pixels, the filter has <span class="m">k \times k</span> weights. For other symmetries, like turning a picture, there are similar theorems (Problem 17).</p>
+<p>So does a network with a global mean or maximum at the end not care where an object is? On paper it doesn’t. In real networks two things are in the way. At the edge the zeros of the padding look different from the picture, so a deep network can find out where it is (Problem 10).<a class="cite" href="#ref-3">[3]</a> And strides only respect multiples of their product, which is 32 in many networks. After that, a shift by one pixel can change the answer.<a class="cite" href="#ref-4">[4]</a> Here is a test with digits on a canvas of <span class="m">16 \times 16</span> pixels. Four networks learn to read them, and three of these only see digits in the middle. Then new digits are moved by some pixels. (Percentages that are read correctly, as the mean of four runs and four directions.)</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Moved by</th><th scope="col">0</th><th scope="col">1</th><th scope="col">2</th><th scope="col">3</th><th scope="col">4</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Dense</th><td>97.4</td><td>45.0</td><td>11.8</td><td>9.1</td><td>11.8</td></tr>
+    <tr><th scope="row">Dense, trained with moved digits</th><td>72.4</td><td>72.4</td><td>72.8</td><td>76.9</td><td>77.2</td></tr>
+    <tr><th scope="row">Convolutions, then the maximum</th><td>98.8</td><td>98.7</td><td>98.5</td><td>98.4</td><td>97.7</td></tr>
+    <tr><th scope="row">The same with the strides 1, 2, 2</th><td>97.9</td><td>42.5</td><td>11.3</td><td>41.7</td><td>97.0</td></tr>
+  </tbody>
+</table></div>
+<p>With ten digits, guessing gives 10%. The dense network only knows the places where it has seen digits. If one shows it moved digits in training, it has to learn every digit at 81 places, and with its 32 neurons it doesn’t get far. The third network gets this for free. But look at the last row. The product of its strides is 4. If a digit moves by 4 pixels, this network reads it nearly as well as before. If it moves by 2, the network guesses. That is the third part of the theorem. (Networks that have seen objects at all kinds of places in training are less extreme, but the effect remains.)</p>
+
+<figure class="fig" data-figure="moved">
+  <div class="fig-controls"><button type="button" class="button">Another digit</button><button type="button" class="button">Back to the middle</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A handwritten digit on a canvas that can be moved, and the ten probabilities that a dense and a convolutional network give."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> Drag the digit over the canvas. Two trained networks read it, and both have only seen digits in the middle. The dense one (amber) is lost after two pixels. The one with convolutions (blue) hardly notices, as long as the whole digit is on the canvas.</figcaption>
+</figure>
+
+<h2 id="going-deep">Going deep</h2>
+<p>One layer with small filters sees edges, spots and colours. A boat is larger than three pixels. So one stacks many layers, and between them one makes the picture smaller. This section looks at what is gained and what is lost on the way, and at the building blocks of modern networks.</p>
+
+<h3 id="going-deep-shrink-the-picture">Shrink the picture</h3>
+<p>Cut a picture into windows of <span class="m">k \times k</span> pixels, and keep a single number of each window. <b>Max pooling</b> keeps the largest one, and <b>average pooling</b> the mean. If the window is the whole picture, one speaks of <b>global</b> pooling, and one number for each channel is left.</p>
+<div class="statement">
+  <p><b>Theorem (what pooling does).</b></p>
+  <ol>
+    <li>Average pooling is a convolution with equal weights <span class="m">\frac1{k^2}</span> and the stride <span class="nb"><span class="m">k</span>,</span> for each channel by itself.</li>
+    <li>If <span class="m">\varphi</span> grows, <span class="nb"><span class="m">\max_i\varphi(x_i) = \varphi(\max_ix_i)</span>.</span> So max pooling and such a bend may change places.</li>
+    <li>If no pixel changes by more than <span class="nb"><span class="m">\varepsilon</span>,</span> neither the maximum nor the mean changes by more than <span class="nb"><span class="m">\varepsilon</span>.</span></li>
+    <li>Global pooling doesn’t change if the places are shuffled in any way.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1 is the definition. 2. The largest <span class="m">x_i</span> also has the largest <span class="nb"><span class="m">\varphi(x_i)</span>.</span> 3. <span class="nb"><span class="m">\max x \le \max(y + \varepsilon) = \max y + \varepsilon</span>,</span> and the other way round. For the mean it is clear. 4. A sum and a maximum don’t know in which order their numbers come.<span class="end"></span></p>
+<p>Shrinking has three advantages. The next filter sees more of the original picture. With a quarter of the places, a layer costs a quarter. Most networks use this to double the number of channels, which makes the layer four times as expensive again. So all layers cost about the same. And small shifts matter less.</p>
+<p>Global average pooling has replaced the large dense layers that networks used to have at their end.<a class="cite" href="#ref-2">[2]</a> In VGG-16 a single dense layer connects <span class="m">7 \times 7 \times 512</span> numbers with 4,096 neurons.<a class="cite" href="#ref-5">[5]</a> These are 103 million weights, 74% of the whole network. The global mean has none, and it works for pictures of any size. The price is part 4. After it, nobody can say where something was.</p>
+<p>There is a trap in shrinking. If one simply takes every second pixel, or the largest of four, fine patterns turn into coarse ones that aren’t in the picture, and they change completely when the picture moves by one pixel. The cure is old: blur a little before you leave out pixels (Fourier analysis, Problem 12). In networks this makes the answers steadier, and even a little better.<a class="cite" href="#ref-6">[6]</a></p>
+
+<figure class="fig" data-figure="pooled">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="How to shrink"><button type="button" data-value="skip">Every <span class="m">n</span>-th pixel</button><button type="button" data-value="max">Maximum</button><button type="button" data-value="mean">Mean</button><button type="button" data-value="blur">Blur first</button></div><label class="slider"><span>Shrink by</span> <input type="range" min="1" max="3" value="2"> <output></output></label><button type="button" class="button">Move by one pixel</button><button type="button" class="button">Another sea</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A picture of the sea, the same picture made smaller in the chosen way, and how much the small one changes when the large one moves by one pixel."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> A sea, and the same sea with fewer pixels. The third picture shows how much the small one changes if the large one moves by a single pixel to the right. With every <span class="m">n</span>-th pixel, foam and small boats flicker. With the mean or a blur, they fade in and out. The maximum keeps bright things and forgets dark ones.</figcaption>
+</figure>
+
+<h3 id="going-deep-how-far-can-it-see">How far can it see?</h3>
+<p>The pixels that can have an influence on a neuron are its <b>receptive field</b>. If a boat doesn’t fit in, the neuron will never see it as a whole.</p>
+<div class="statement">
+  <p><b>Theorem (the receptive field).</b> Let layer <span class="m">l</span> have filters of the size <span class="nb"><span class="m">k_l</span>,</span> the stride <span class="m">s_l</span> and the dilation <span class="nb"><span class="m">d_l</span>.</span> Neighbouring neurons of layer <span class="m">l</span> look at places that are <span class="m">j_l = s_1s_2 \cdots s_l</span> pixels apart. The receptive field after <span class="m">L</span> layers is a square with the side</p>
+  <div class="eq">r_L = 1 + \sum_{l=1}^Ld_l(k_l - 1)\,j_{l-1}, \qquad j_0 = 1.</div>
+</div>
+<p><b>Proof.</b> A stride <span class="m">s_l</span> multiplies the distance by <span class="nb"><span class="m">s_l</span>,</span> so the first claim is clear. A neuron of layer <span class="m">l</span> looks at neurons of layer <span class="nb"><span class="m">l - 1</span>.</span> The first and the last of these are <span class="m">d_l(k_l - 1)</span> steps apart, and each step is <span class="m">j_{l-1}</span> pixels long. The windows of the two have the side <span class="nb"><span class="m">r_{l-1}</span>.</span> So together they reach over <span class="m">r_{l-1} + d_l(k_l - 1)\,j_{l-1}</span> pixels. Pooling layers count like filters. (If a dilation is too large for the layers before it, there are holes in the square.)<span class="end"></span></p>
+<p>With <span class="m">L</span> layers of <span class="m">3 \times 3</span> filters one sees <span class="m">2L + 1</span> pixels. Two of them see as far as one <span class="m">5 \times 5</span> filter, with 18 weights in place of 25, and with one more bend (Problem 9). This is the main argument for small filters.<a class="cite" href="#ref-5">[5]</a> To see far one needs strides, or dilations. If the dilation doubles from layer to layer, <span class="nb"><span class="m">1, 2, 4, \dots</span>,</span> one sees <span class="m">2^{L+1} - 1</span> pixels, without making the picture smaller.<a class="cite" href="#ref-7">[7]</a></p>
+<p>But not all pixels in the field have the same influence. To see why, leave out the bends, and take filters whose weights are positive and add up to 1.</p>
+<div class="statement">
+  <p><b>Theorem (the middle counts most).</b> Stack <span class="m">L</span> layers with the same filter <span class="m">w</span> of this kind. The influence of a pixel at the distance <span class="m">a</span> is the probability that a walk with <span class="m">L</span> independent steps, drawn from <span class="nb"><span class="m">w</span>,</span> ends at <span class="nb"><span class="m">a</span>.</span> So its standard deviation is <span class="nb"><span class="m">\sigma\sqrt L</span>,</span> where <span class="m">\sigma</span> is the one of <span class="nb"><span class="m">w</span>,</span> and for many layers it is nearly a bell.</p>
+</div>
+<p><b>Proof.</b> The <span class="m">L</span> layers together are the convolution <span class="m">w * w * \dots * w</span> (by the first theorem, with the filter turned if necessary). And a convolution of distributions is the distribution of a sum (<a href="../../uncertainty/expectation-and-limits/">Expectation, limits and measure</a>). The variances add up, and the rest is the central limit theorem.<span class="end"></span></p>
+<p>So the field grows like <span class="nb"><span class="m">L</span>,</span> but the part that counts only grows like <span class="nb"><span class="m">\sqrt L</span>.</span> Twenty layers of <span class="m">3 \times 3</span> filters with equal weights see 41 pixels. The standard deviation is only <span class="m">\sqrt{20 \cdot \frac23} = 3.7</span> pixels, so 95% of the influence comes from a strip that is 15 pixels wide. In real networks it is similar: the part of the field that counts is much smaller than the field, though training makes it grow.<a class="cite" href="#ref-8">[8]</a> (This is quoted.) So the network has to be able to see much farther than its objects are large.</p>
+
+<figure class="fig" data-figure="sees">
+  <div class="fig-controls"><label class="slider"><span>Layers</span> <input type="range" min="1" max="12" value="5"> <output></output></label><div class="seg" role="radiogroup" aria-label="Kind"><button type="button" data-value="plain"><span class="m">3 \times 3</span></button><button type="button" data-value="stride">Every second one shrinks</button><button type="button" data-value="dilated">Dilations 1, 2, 4, …</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A picture of the sea with the square that a neuron can see, and the influence of every pixel in it as a cloud of dots."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> The square is the receptive field of the neuron in the middle, and the dots show how much influence each pixel has if all weights are equal. Add layers. The square grows quickly, and the cloud of dots slowly. How many plain layers does it take until the longest boat fits in?</figcaption>
+</figure>
+
+<h3 id="going-deep-what-may-be-changed">What may be changed?</h3>
+<p>A photograph of a cat that is mirrored, a little turned or a little darker is still a photograph of a cat. So one can make many examples out of one. Each time a picture is used in training, it is changed at random. But which changes are allowed? That depends on the question. A mirrored b is a d. A six that is turned around is a nine. In a mirrored X-ray the heart is on the wrong side. For boats seen from the air, every direction is as good as any other. A change is <b>label-preserving</b> if the right answer stays the same.</p>
+<div class="statement">
+  <p><b>Theorem (changes calm the gradient).</b> Let <span class="m">g</span> be chosen at random from some changes, such that for each of them <span class="m">(gx, y)</span> has the same distribution as <span class="nb"><span class="m">(x, y)</span>.</span> Let <span class="m">h(x, y)</span> be the gradient of the loss for some fixed weights, and <span class="m">\bar h(x, y) = \E_g\,h(gx, y)</span> its mean over all changes. Then <span class="m">\bar h</span> has the same mean as <span class="nb"><span class="m">h</span>.</span> And in no direction is its variance larger.</p>
+</div>
+<p><b>Proof.</b> <span class="m">\E\,h(gx, y) = \E\,h(x, y)</span> for every <span class="nb"><span class="m">g</span>,</span> and so also on average over <span class="nb"><span class="m">g</span>.</span> Now let <span class="m">a = v\T h</span> for some direction <span class="nb"><span class="m">v</span>.</span> By Jensen’s inequality <span class="nb"><span class="m">\E\big(\E_g\,a(gx, y)\big)^2 \le \E\,\E_g\,a(gx, y)^2 = \E\,a(x, y)^2</span>.</span> The means are equal, so the same is true for the variances.<span class="end"></span></p>
+<p>So it is as if one had more examples, and nothing gets distorted.<a class="cite" href="#ref-9">[9]</a> In practice one takes one random change for each picture at each step, and not all of them. But the theorem needs its assumption. If the right answer changes along with the picture, one learns something false. Here is what this means for a small convolutional network that learns to read digits. (Percentages of new digits, means of six runs.)</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Digits for training</th><th scope="col">50</th><th scope="col">200</th><th scope="col">1,200</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">No changes</th><td>86.0</td><td>94.2</td><td>98.4</td></tr>
+    <tr><th scope="row">Small shifts, turns and sizes</th><td>88.6</td><td>95.2</td><td>98.2</td></tr>
+    <tr><th scope="row">Any turn</th><td>69.8</td><td>82.8</td><td>86.5</td></tr>
+    <tr><th scope="row">Mirrored half of the time</th><td>79.6</td><td>91.8</td><td>96.8</td></tr>
+  </tbody>
+</table></div>
+<p>Small changes help when there are few examples, and with 1,200 of them there is nothing left to gain. Changes that break the rule hurt every time. A network that has seen sixes and nines in all directions can’t tell them apart any more.</p>
+
+<figure class="fig" data-figure="mayflip">
+  <div class="fig-controls"><label class="slider"><span>Turn</span> <input type="range" min="-180" max="180" value="0" step="5"> <output></output></label><button type="button" class="button">Mirror</button><button type="button" class="button">Another digit</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A handwritten digit that is turned or mirrored, what a trained network reads, and the probability of the right answer for every angle."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> Turn a digit, and see what a trained network reads. The curve shows the probability of the original digit for every angle. Up to which angle would you still call it the same digit? Look at a six, a nine and an eight. An honest augmentation stops before the answer changes.</figcaption>
+</figure>
+
+<h3 id="going-deep-narrow-in-the-middle">Narrow in the middle</h3>
+<p>Very deep networks need roads past their layers, <span class="m">y = x + f(x)</span> (<a href="../../learning/neural-networks/">Neural networks</a>). In the first residual networks <span class="m">f</span> consists of two <span class="m">3 \times 3</span> layers. For many channels this gets expensive. So the deeper ones use a <b>bottleneck</b>: a <span class="m">1 \times 1</span> layer brings the <span class="m">C</span> channels down to <span class="nb"><span class="m">\frac Cr</span>,</span> a <span class="m">3 \times 3</span> layer works there, and another <span class="m">1 \times 1</span> layer brings them back up.<a class="cite" href="#ref-10">[10]</a></p>
+<div class="statement">
+  <p><b>Theorem (what the bottleneck saves, and what the road keeps).</b></p>
+  <ol>
+    <li>Two <span class="m">3 \times 3</span> layers with <span class="m">C</span> channels have <span class="m">18C^2</span> weights, without biases. The bottleneck has <span class="nb"><span class="m">\big(\frac2r + \frac9{r^2}\big)C^2</span>.</span></li>
+    <li>Let the first <span class="m">1 \times 1</span> layer of the bottleneck be the matrix <span class="nb"><span class="m">A</span>,</span> without a bias. If the channels at all pixels satisfy <span class="nb"><span class="m">Ax = 0</span>,</span> the branch only sees zeros, and without biases <span class="nb"><span class="m">y = x</span>.</span> These directions fill a space with at least <span class="m">C - \frac Cr</span> dimensions.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Two times <span class="nb"><span class="m">9C^2</span>,</span> against <span class="nb"><span class="m">C \cdot \frac Cr + 9\big(\frac Cr\big)^2 + \frac Cr \cdot C</span>.</span> 2. <span class="m">A</span> has <span class="m">\frac Cr</span> rows, so by the balance of rank and null space (<a href="../../foundations/linear-algebra/">Linear algebra</a>) its null space has at least <span class="m">C - \frac Cr</span> dimensions. Zeros stay zeros in layers without biases, if the bend sends 0 to 0.<span class="end"></span></p>
+<p>For <span class="nb"><span class="m">r = 4</span>,</span> as in ResNet-50, the bottleneck has 17 times fewer weights. For 256 channels these are 69,632 in place of 1,179,648. Without the road only a quarter of the channels would get through. With it, everything gets through, and the narrow branch only adds a correction.</p>
+<p>Sometimes the shapes don’t fit. If a block halves the picture and doubles the channels, <span class="m">x</span> and <span class="m">f(x)</span> can’t be added. Then the road gets a layer of its own, a <b>projection</b>: a <span class="m">1 \times 1</span> convolution with the stride 2. This looks at only one of four pixels, and throws the other three away. It is better to take the mean of the four first, and then to change the channels.<a class="cite" href="#ref-11">[11]</a></p>
+
+<figure class="fig" data-figure="narrow">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Block"><button type="button" data-value="plain">Two <span class="m">3 \times 3</span> layers</button><button type="button" data-value="narrow">Bottleneck</button><button type="button" data-value="apart">Channel by channel</button></div><label class="slider"><span>Channels</span> <input type="range" min="0" max="5" value="4"> <output></output></label><label class="slider"><span>Narrower by</span> <input type="range" min="0" max="3" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The layers of a residual block as bars, as wide as their number of channels, with the road past them, and the number of weights of each layer."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Three kinds of residual blocks. The width of a bar is the number of channels, and the printed area to the right the number of weights of each layer. In the bottleneck the expensive <span class="m">3 \times 3</span> layer works on few channels. The third block belongs to the next part of the text. It gives each channel a <span class="m">3 \times 3</span> filter of its own.</figcaption>
+</figure>
+
+<h3 id="going-deep-each-channel-for-itself">Each channel for itself</h3>
+<p>Nearly all weights of a <span class="m">3 \times 3</span> layer are there to connect every channel with every other one. Does it have to do both jobs at once, look around and mix the channels? In a <b>grouped</b> convolution, the channels fall into <span class="m">g</span> groups that don’t talk to each other. This divides the number of weights by <span class="nb"><span class="m">g</span>.</span> In the extreme case each channel has a single filter for itself. This is a <b>depthwise</b> convolution. Then the channels never meet, so a <span class="m">1 \times 1</span> layer has to follow. Together this is a <b>depthwise separable</b> convolution.<a class="cite" href="#ref-12">[12]</a><a class="cite" href="#ref-13">[13]</a> From <span class="m">C</span> to <span class="m">C'</span> channels it has <span class="m">k^2C + CC'</span> weights in place of <span class="nb"><span class="m">k^2CC'</span>,</span> which is a share of</p>
+<div class="eq">\frac1{C'} + \frac1{k^2}.</div>
+<p>For <span class="m">3 \times 3</span> filters and many channels, this is about a ninth. What does one give up?</p>
+<div class="statement">
+  <p><b>Theorem (every layer is a sum of separable ones).</b> For each input channel <span class="m">c'</span> write the filters <span class="m">w_{cc'}</span> as the rows of a table <span class="nb"><span class="m">M_{c'}</span>,</span> with <span class="m">C'</span> rows and <span class="m">k^2</span> columns. The layer can be written as a depthwise convolution with <span class="m">m</span> filters for each channel, followed by a <span class="m">1 \times 1</span> convolution, exactly if all <span class="m">M_{c'}</span> have at most the rank <span class="nb"><span class="m">m</span>.</span> So <span class="m">m = k^2</span> is always enough. The best approximation of this kind, for the sum of the squares of all errors in the weights, keeps the <span class="m">m</span> largest singular values of each <span class="nb"><span class="m">M_{c'}</span>.</span></p>
+</div>
+<p><b>Proof.</b> With the depthwise filters <span class="m">v_{c'1}, \dots, v_{c'm}</span> and the weights <span class="m">u_{cc'l}</span> of the <span class="m">1 \times 1</span> layer, the filter from <span class="m">c'</span> to <span class="m">c</span> is <span class="nb"><span class="m">w_{cc'} = \sum_lu_{cc'l}\,v_{c'l}</span>.</span> As a table this says <span class="nb"><span class="m">M_{c'} = \sum_lu_{c'l}v_{c'l}\T</span>,</span> a sum of <span class="m">m</span> tables of rank 1. Exactly the tables with a rank of at most <span class="m">m</span> are of this form. And the best approximation of rank <span class="m">m</span> is the theorem of Eckart and Young (<a href="../../foundations/eigenvalues-and-svd/">Eigenvalues and the SVD</a>), for each input channel by itself.<span class="end"></span></p>
+<p>So the bet is that each input channel only needs to be looked at with one filter, and that all outputs can share what it finds. Does a network that was trained without this wish look like that? Not at all. We’ll meet a network for boats below. In its deepest layers, the largest singular values hold about 40% of the sum of all squared weights. With random weights it would be 26%. If one cuts all its layers down to <span class="nb"><span class="m">m = 1</span>,</span> it doesn’t find a single boat any more. But if one trains the separable form from the start, it reaches an overlap of 95% and 90% in two runs, with 3,512 weights in place of 19,057. (The ordinary network has 97%.) So one can’t find the cheap network inside of the expensive one. One has to train it.</p>
+
+<figure class="fig" data-figure="apart">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Connections"><button type="button" data-value="all">Ordinary</button><button type="button" data-value="groups">Groups</button><button type="button" data-value="separable">Separable</button></div><label class="slider"><span>Groups</span> <input type="range" min="1" max="3" value="1"> <output></output></label><label class="slider"><span>Filter</span> <input type="range" min="0" max="3" value="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Eight input channels and eight output channels with their connections, thick ones with a whole filter and thin ones with a single weight."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Eight channels in and eight out. A thick line is a whole filter of <span class="m">k \times k</span> weights, and a thin line a single one. Click on an output to see from which inputs it hears. With groups, some of them never do. The separable layer needs few thick lines, and still everybody hears from everybody.</figcaption>
+</figure>
+
+<h3 id="going-deep-what-does-it-look-at">What does it look at?</h3>
+<p>Nobody has told our networks what an edge is. Still, the filters of the first layer end up as detectors of edges, spots and colours, in nearly every network that is trained on pictures. There is a reason for this in the statistics of pictures (Problem 18). The later layers put these together. In large networks, one finds neurons for textures, then for parts, and finally for whole objects.<a class="cite" href="#ref-14">[14]</a> But one shouldn’t be too romantic about this. In our small network for boats, no channel on the way down stands for “boat”. As the mean over 150 seas, each channel that reacts to boats reacts about as strongly to buoys or to rocks. (For the best one the ratio is 1.4.) Only many channels together tell them apart. And a network takes whatever works on its training pictures. Networks trained on the photographs of ImageNet turned out to go by texture much more than by shape. A cat with the skin of an elephant was mostly an elephant for them.<a class="cite" href="#ref-15">[15]</a> People go by shape. (These facts are quoted.)</p>
+
+<figure class="fig" data-figure="insideview">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Layer"><button type="button" data-value="0">First layer</button><button type="button" data-value="1">Second</button><button type="button" data-value="2">Third</button><button type="button" data-value="3">Fourth</button></div><button type="button" class="button">Another sea</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A picture of the sea with movable boats, and what the channels of one layer of a trained network make of it."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> A network that was trained to find boats works on this page. Drag a boat, and see how the channels of each layer react. The first layer looks at colours and edges. The deeper ones have fewer places and see more. Can you find a channel that stands for boats? Look at the buoys and the rocks before you answer.</figcaption>
+</figure>
+
+<h2 id="segmentation">Segmentation</h2>
+<p>Now we want an answer for every pixel: does it belong to a boat or not? This is called <b>semantic segmentation</b>. The network must know what a boat is, so it has to look far. The cheapest way to do this are small pictures deep inside of the network. And the answer has to be as large as the picture. So one goes down, and up again.</p>
+
+<h3 id="segmentation-make-it-large-again">Make it large again</h3>
+<p>A convolution with the stride <span class="m">s</span> is a matrix <span class="m">W</span> that makes a row of pixels about <span class="m">s</span> times shorter. Its transpose <span class="m">W\T</span> goes the other way. This layer is called a <b>transposed convolution</b>. It works like a stamp. Every number of the small row prints a copy of the filter into the large one, multiplied by this number, and the next copy <span class="m">s</span> pixels farther on. Where stamps overlap, they add up. We look at one row and one channel.</p>
+<div class="statement">
+  <p><b>Theorem (stamps).</b> Let <span class="m">m</span> numbers <span class="m">x[i]</span> come in, with a filter of the length <span class="m">k</span> and the stride <span class="nb"><span class="m">s</span>.</span></p>
+  <ol>
+    <li>The result is <span class="nb"><span class="m">y[j] = \sum_ix[i]\,w[j - si]</span>.</span> It has the length <span class="nb"><span class="m">s(m - 1) + k</span>,</span> and <span class="m">2p</span> less if <span class="m">p</span> pixels are cut off at both ends.</li>
+    <li>If all <span class="m">x[i]</span> are 1, the inside of the result repeats the <span class="m">s</span> numbers <span class="nb"><span class="m">c_r = \sum_{a \equiv r \,(s)}w[a]</span>.</span> So an even picture stays even exactly if all these sums are equal. If all weights are equal, this is the case exactly if <span class="m">s</span> divides <span class="nb"><span class="m">k</span>.</span></li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. The convolution computes <span class="m">\sum_jw[j - si]\,x[j]</span> for its output <span class="nb"><span class="m">i</span>.</span> So <span class="nb"><span class="m">W_{ij} = w[j - si]</span>,</span> and in <span class="m">W\T x</span> the sum goes over <span class="nb"><span class="m">i</span>.</span> The last stamp begins at <span class="nb"><span class="m">s(m - 1)</span>.</span> 2. <span class="m">y[j] = \sum_iw[j - si]</span> goes through all <span class="m">a</span> that leave the same rest as <span class="m">j</span> when divided by <span class="nb"><span class="m">s</span>.</span> For equal weights the sums count how many of the numbers <span class="m">0, \dots, k - 1</span> have the rest <span class="nb"><span class="m">r</span>.</span> These counts are equal exactly if <span class="m">s</span> divides <span class="nb"><span class="m">k</span>.</span><span class="end"></span></p>
+<p>In two dimensions the pattern appears in both directions, and one sees a checkerboard.<a class="cite" href="#ref-16">[16]</a> With <span class="m">k = 3</span> and <span class="nb"><span class="m">s = 2</span>,</span> every fourth pixel gets four stamps and every fourth one only a single one. The network can learn weights that balance this, but it begins with the pattern, and often it never gets rid of it completely. There are two remedies. Let the stride divide the size of the filter. This helps with equal weights, but not with random ones. Or first enlarge the picture by copying pixels, and then use an ordinary convolution. (By the way, <span class="m">W\T</span> isn’t the inverse of <span class="nb"><span class="m">W</span>.</span> What a stride has thrown away doesn’t come back.)</p>
+
+<figure class="fig" data-figure="stamps">
+  <div class="fig-controls"><label class="slider"><span>Filter</span> <input type="range" min="1" max="6" value="3"> <output></output></label><label class="slider"><span>Stride</span> <input type="range" min="1" max="4" value="2"> <output></output></label><div class="seg" role="radiogroup" aria-label="Weights"><button type="button" data-value="even">Equal weights</button><button type="button" data-value="tent">A tent</button><button type="button" data-value="random">Random weights</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Stamps of a filter that overlap in a row, their sum, and the pattern that appears in two dimensions."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> Every input is 1 and prints one stamp. Below is the sum of all stamps, and in the second picture the same thing in two dimensions. Where more stamps overlap, the colour is stronger. Choose filters and strides that make the picture even. A tent does it, too, if it is twice as wide as the stride.</figcaption>
+</figure>
+
+<h3 id="segmentation-an-answer-for-every-pixel">An answer for every pixel</h3>
+<p>There is a simple way to segment. Take a network that says for a small picture if there is a boat in its middle. Cut out the surroundings of each pixel, and ask it. For a photograph these are thousands of runs, and neighbouring windows have nearly everything in common. It can be done in a single run.</p>
+<div class="statement">
+  <p><b>Theorem (sliding is free).</b> Let a network consist of convolutions, bends and pooling layers without padding, with the product <span class="m">S</span> of all strides. Let it turn a picture with <span class="m">n \times n</span> pixels into a single answer. If one gives it a larger picture, its output at the place <span class="m">i</span> is exactly the answer that it would give for the window of <span class="m">n \times n</span> pixels that begins at <span class="nb"><span class="m">Si</span>.</span></p>
+</div>
+<p><b>Proof.</b> Every output only depends on its receptive field, and this field lies in the window with the side <span class="nb"><span class="m">n</span>.</span> If the picture moves by <span class="nb"><span class="m">Si</span>,</span> the output moves by <span class="nb"><span class="m">i</span>,</span> by the theorem on shifts, once for each layer. So the output at <span class="m">i</span> is what the network says at the place 0 after the window has been moved there.<span class="end"></span></p>
+<p>And a dense layer at the end is no obstacle. If it gets a map with <span class="m">a \times a</span> places, it is a convolution with <span class="m">a \times a</span> filters, which happens to fit only once. The dense layers after it are <span class="m">1 \times 1</span> convolutions. So every classifier can be turned into a network that works for pictures of any size, a <b>fully convolutional network</b>.<a class="cite" href="#ref-17">[17]</a> (If the layers use padding, the answers differ a little, since a cut-out window has zeros around it and the large picture hasn’t.) For a picture that is <span class="m">N</span> pixels wide, the windows one by one cost <span class="m">\big(\frac{N - n}S + 1\big)^2</span> runs. All at once cost about <span class="m">\big(\frac Nn\big)^2</span> runs. For <span class="m">n = 224</span> and <span class="m">S = 32</span> this is nearly 49 times less if <span class="m">N</span> is large. But the answers come only for every <span class="m">S</span>-th pixel. What about those in between?</p>
+
+<figure class="fig" data-figure="everywhere">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="How"><button type="button" data-value="one">Window by window</button><button type="button" data-value="all">All at once</button></div><button type="button" class="button">Another sea</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A picture of the sea with a movable window, the answer of a small network for this window, and the map of the answers for all windows."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> A small network has learned to say if there is a boat in the middle of a window with <span class="m">17 \times 17</span> pixels. Drag the window and collect its answers one by one. Or run the same layers over the whole picture. The map is the same, number by number, and it costs only a part of the work. But it has only one answer for every four pixels.</figcaption>
+</figure>
+
+<h3 id="segmentation-what-and-where">What and where</h3>
+<p>Our boat network halves the picture three times. Deep inside, <span class="m">6 \times 6</span> places are left of <span class="nb"><span class="m">48 \times 48</span>.</span> Each of them knows a lot about its surroundings. But where exactly does the boat end?</p>
+<div class="statement">
+  <p><b>Theorem (what a coarse mask can’t do).</b> An upright border lies at a random place. A mask consists of blocks with <span class="m">s \times s</span> equal pixels, and it is the best one of this kind. Then in every row of pixels <span class="m">\frac s4</span> of them are wrong on average.</p>
+</div>
+<p><b>Proof.</b> The border cuts a block into two parts with the widths <span class="m">u</span> and <span class="nb"><span class="m">s - u</span>,</span> where <span class="m">u</span> is uniform between 0 and <span class="nb"><span class="m">s</span>.</span> The best the block can do is to take the side of the larger part, and then <span class="m">\min(u, s - u)</span> is wrong. Its mean is <span class="nb"><span class="m">\frac s4</span>.</span><span class="end"></span></p>
+<p>For <span class="m">s = 8</span> these are two pixels at every border, and a small boat is hardly three pixels wide. Of course, a deep place has more than one number. In its 20 channels the network could write down where in the block the border runs. But then every detail has to be squeezed through the narrowest part of the network. This is hard to learn, and it isn’t necessary, since the details are still there: in the early layers, on the way down. The <b>U-Net</b> has roads that lead straight across.<a class="cite" href="#ref-18">[18]</a> On the way up, at each size, the features from the way down with the same size are put next to the enlarged ones, as more channels. A convolution then works with both, with what the deep layers know and with where the early ones have seen an edge.</p>
+<div class="statement">
+  <p><b>Theorem (nothing is lost).</b> Let <span class="m">D</span> be any way to make pictures smaller, and <span class="m">U</span> any way to make them larger. Then <span class="m">x</span> can be computed from the two parts <span class="m">Dx</span> and <span class="nb"><span class="m">x - U(Dx)</span>.</span></p>
+</div>
+<p><b>Proof.</b> <span class="nb"><span class="m">x = U(Dx) + \big(x - U(Dx)\big)</span>.</span><span class="end"></span></p>
+<p>The proof is trivial, and that is the point. The small picture goes down and is thought about. The difference, which contains the edges, can take the short road across. If one does this again with <span class="nb"><span class="m">Dx</span>,</span> one gets a pyramid of pictures, each half as large as the one before, with nothing but the details in it.<a class="cite" href="#ref-19">[19]</a> We have trained our network with the roads across and without them, on 6,000 seas, four times each. Here is the overlap with the truth, <span class="nb"><span class="m">\frac{|A \cap B|}{|A \cup B|}</span>,</span> on new seas, in percent. For single boats it is measured in a small window around each of them.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col"></th><th scope="col">All pixels</th><th scope="col">Small boats</th><th scope="col">Medium</th><th scope="col">Large</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Without roads across</th><td>85.6</td><td>70.3</td><td>87.2</td><td>91.2</td></tr>
+    <tr><th scope="row">With roads across</th><td>97.3</td><td>93.8</td><td>97.8</td><td>98.6</td></tr>
+  </tbody>
+</table></div>
+<p>Small boats have fewer than 25 pixels, and large ones at least 60. The small ones gain most, because they consist mainly of edges.</p>
+
+<figure class="fig" data-figure="skips">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Network"><button type="button" data-value="none">Without roads across</button><button type="button" data-value="skip">With roads across</button></div><button type="button" class="button">Another sea</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A picture of the sea with movable boats and the mask that a trained network finds, with its mistakes marked."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Two trained networks work on this page. Drag the boats. The second picture shows what the network takes for a boat, with missed pixels in rose and wrong ones in amber. Without the roads across it knows quite well what is a boat, but its borders are blunt. Bring two boats close together, or put one next to a rock.</figcaption>
+</figure>
+
+<h3 id="segmentation-nearly-everything-is-water">Nearly everything is water</h3>
+<p>Boats cover only 5% of our pixels. A program that always says “water” is right for 95% of them, and finds nothing. So one doesn’t count right pixels. One measures the overlap between the true set <span class="m">A</span> and the predicted set <span class="nb"><span class="m">B</span>,</span> with one of two numbers,</p>
+<div class="eq">J = \frac{|A \cap B|}{|A \cup B|} \qquad\text{and}\qquad D = \frac{2\,|A \cap B|}{|A| + |B|},</div>
+<p>the <b>intersection over union</b> (or Jaccard index) and the <b>Dice score</b>. The water that both agree on doesn’t appear in either of them.</p>
+<div class="statement">
+  <p><b>Theorem (two scores and what they ask for).</b></p>
+  <ol>
+    <li><span class="nb"><span class="m">D = \frac{2J}{1 + J}</span>.</span> So both put any two predictions in the same order. And <span class="m">D</span> is the F1 score of the pixels.</li>
+    <li>Let pixel <span class="m">i</span> belong to a boat with the probability <span class="nb"><span class="m">q_i</span>,</span> and let the prediction be <span class="m">p_i</span> between 0 and 1. The mean of the cross entropy is lowest for <span class="nb"><span class="m">p_i = q_i</span>.</span></li>
+    <li>The soft Dice score <span class="m">\frac{2\sum_ip_iq_i}{\sum_ip_i + \sum_iq_i}</span> is largest for a prediction of zeros and ones. If <span class="m">D^*</span> is its largest value, <span class="m">p_i = 1</span> where <span class="nb"><span class="m">q_i &gt; \frac{D^*}2</span>,</span> and <span class="m">p_i = 0</span> where <span class="nb"><span class="m">q_i &lt; \frac{D^*}2</span>.</span></li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. <span class="nb"><span class="m">|A| + |B| = |A \cup B| + |A \cap B|</span>.</span> Divide both parts of <span class="m">D</span> by <span class="nb"><span class="m">|A \cup B|</span>.</span> With precision <span class="m">\frac{|A \cap B|}{|B|}</span> and recall <span class="nb"><span class="m">\frac{|A \cap B|}{|A|}</span>,</span> the second claim is the definition of F1. 2. This is Gibbs’ inequality for each pixel (Information theory). 3. For all <span class="m">p</span> we have <span class="nb"><span class="m">2\sum_ip_iq_i - D^*\big(\sum_ip_i + \sum_iq_i\big) \le 0</span>,</span> and the best <span class="m">p</span> reaches 0. The left side is linear in every <span class="nb"><span class="m">p_i</span>,</span> with the factor <span class="nb"><span class="m">2q_i - D^*</span>.</span> So where this is positive, <span class="m">p_i</span> has to be 1, and where it is negative, 0.<span class="end"></span></p>
+<p>(In 3 the labels were replaced by their means. For a picture with many pixels this makes little difference.) To use the second score for training, one takes <span class="m">1 - D</span> with the probabilities of the network as a loss.<a class="cite" href="#ref-20">[20]</a> It asks for the right thing. And if one computes it for each picture, a picture with one small boat counts as much as one with a ferry. But by the third part it doesn’t ask how sure the network is. It wants a yes or a no, and in case of doubt a yes, because <span class="nb"><span class="m">\frac{D^*}2 \le \frac12</span>.</span> So one shouldn’t read these numbers as probabilities. The cross entropy gives probabilities, but it is dominated by the many easy pixels. Many people simply add both.<a class="cite" href="#ref-21">[21]</a> Here is what the two losses do for our boats, as the mean of four runs each.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Loss for the training</th><th scope="col">Overlap</th><th scope="col">Log loss for each pixel</th><th scope="col">Pixels between 5% and 95%</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Cross entropy</th><td>97.3%</td><td>0.0041</td><td>0.8%</td></tr>
+    <tr><th scope="row">Dice</th><td>96.9%</td><td>0.0103</td><td>0.3%</td></tr>
+  </tbody>
+</table></div>
+<p>The overlap is the same, as far as four runs can tell. But the network that was trained with Dice gives harder answers, and its log loss is 2.5 times as large. That is what one expects from the theorem. So with 5% boats there is no need for it. In medical pictures the objects are often much rarer. There, a comparison on five tasks came out in favour of losses like Dice.<a class="cite" href="#ref-22">[22]</a></p>
+
+<figure class="fig" data-figure="mostlywater">
+  <div class="fig-controls"><label class="slider"><span>True size</span> <input type="range" min="0" max="100" value="45"> <output></output></label><label class="slider"><span>Predicted size</span> <input type="range" min="0" max="100" value="45"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A true and a predicted boat in the water, with the pixels that are hit, missed and wrong, and three scores as bars."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> The true boat (outline) and a prediction that you can drag away. The bars show the share of right pixels, the Dice score and the intersection over union. Make the boat small and move the prediction off completely. The share of right pixels hardly changes, and the other two are 0. The curve on the right shows how both scores belong together.</figcaption>
+</figure>
+
+<h2 id="detection">Detection</h2>
+<p>A mask doesn’t say how many boats there are. If two of them touch, they are one patch. A <b>detector</b> answers with a list: here is one, there is another, each with an upright box around it and a score that says how sure the network is. Two things are new. The answer has an unknown length, and one has to decide when a box is good enough.</p>
+
+<h3 id="detection-how-well-do-two-boxes-fit">How well do two boxes fit?</h3>
+<p>A box is given by four numbers, for example by its left, upper, right and lower edge. How similar are two boxes <span class="m">A</span> and <span class="nb"><span class="m">B</span>?</span> One takes the measure of the last section, <span class="nb"><span class="m">J = \frac{|A \cap B|}{|A \cup B|}</span>,</span> with areas in place of pixels. In detection it is always called <b>IoU</b>, for intersection over union.</p>
+<div class="statement">
+  <p><b>Theorem (one minus the overlap is a distance).</b></p>
+  <ol>
+    <li>The IoU doesn’t change if both boxes are moved or enlarged together.</li>
+    <li>If a box is moved in one direction by the share <span class="m">t</span> of its width, the IoU with the old one is <span class="nb"><span class="m">\frac{1 - t}{1 + t}</span>.</span></li>
+    <li><span class="m">1 - J</span> is a metric. Above all, for any three sets <span class="nb"><span class="m">1 - J(A, C) \le \big(1 - J(A, B)\big) + \big(1 - J(B, C)\big)</span>.</span></li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. All areas are multiplied by the same number. 2. For a box with the area 1, the intersection is <span class="m">1 - t</span> and the union <span class="nb"><span class="m">1 + t</span>.</span> 3. Take finitely many pixels, and give each of them a random number, all independent and uniform. Let <span class="m">h(A)</span> be the pixel in <span class="m">A</span> with the smallest number. Look at the smallest number in <span class="nb"><span class="m">A \cup B</span>.</span> Each pixel of <span class="m">A \cup B</span> has it with the same probability. If it lies in both sets, <span class="nb"><span class="m">h(A) = h(B)</span>.</span> If it lies in only one of them, <span class="nb"><span class="m">h(A) \ne h(B)</span>.</span> So <span class="nb"><span class="m">P\big(h(A) = h(B)\big) = J(A, B)</span>.</span> Now if <span class="nb"><span class="m">h(A) \ne h(C)</span>,</span> at least one of <span class="m">h(A) \ne h(B)</span> and <span class="m">h(B) \ne h(C)</span> is true, and the union bound gives the claim. Areas are limits of pixels.<span class="end"></span></p>
+<p>(This trick is known as MinHash. A search engine used it to find copies among web pages.<a class="cite" href="#ref-23">[23]</a>) By the second part, a box that is moved by a third of its width has an IoU of only <span class="nb"><span class="m">\frac12</span>.</span> The usual demand <span class="m">J \ge \frac12</span> sounds modest, but it isn’t, above all for small objects (Problem 16).</p>
+<p>A network doesn’t give the edges of a box directly. It starts from a given box with the centre <span class="nb"><span class="m">(x_a, y_a)</span>,</span> the width <span class="m">w_a</span> and the height <span class="nb"><span class="m">h_a</span>,</span> and says how to change it:<a class="cite" href="#ref-24">[24]</a></p>
+<div class="eq">t_x = \frac{x - x_a}{w_a}, \quad t_y = \frac{y - y_a}{h_a}, \quad t_w = \ln\frac w{w_a}, \quad t_h = \ln\frac h{h_a}.</div>
+<p>These numbers have no units. If one makes the picture twice as large, they stay the same, so the same weights can serve small and large boxes. And with the logarithm, no width can come out negative. One trains them with the squared error, or better with a loss that grows only linearly for large errors.<a class="cite" href="#ref-25">[25]</a> But the numbers that one wants to be good are the IoUs, and equal errors in <span class="m">t</span> don’t mean equal IoUs. So why not use <span class="m">1 - J</span> as the loss? If the boxes don’t touch, <span class="nb"><span class="m">J = 0</span>,</span> and moving them a little changes nothing. The gradient is zero, just where help is needed most. For this one adds a second term. With the smallest box <span class="m">H</span> around both,<a class="cite" href="#ref-26">[26]</a></p>
+<div class="eq">G = J - \frac{|H| - |A \cup B|}{|H|}.</div>
+<p>If the boxes are far apart, <span class="m">J</span> is 0, but <span class="m">G</span> still grows when they come closer, because <span class="m">H</span> gets smaller.</p>
+
+<figure class="fig" data-figure="twoboxes">
+  <div class="fig-controls"><button type="button" class="button">One step downhill</button><button type="button" class="button">Fifty steps</button><div class="seg" role="radiogroup" aria-label="Loss"><button type="button" data-value="iou"><span class="m">1 - J</span></button><button type="button" data-value="giou"><span class="m">1 - G</span></button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A true box around a boat and a second box that can be moved and stretched, with their intersection, their union and the smallest box around both."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> The green box is the true one. Drag the amber one by its centre or its corner, and watch the IoU. Then let the box move downhill by itself, with one of the two losses. Put it somewhere where the boxes don’t touch: with <span class="m">1 - J</span> it stays where it is, and with <span class="m">1 - G</span> it finds the boat.</figcaption>
+</figure>
+
+<h3 id="detection-many-guesses-one-answer">Many guesses, one answer</h3>
+<p>How does a network give a list of unknown length? It doesn’t. It gives a fixed number of guesses, many more than there are objects, and most of them say “there is nothing here”. One lays a grid over the picture, and at each place a few boxes of different sizes and shapes, the <b>anchors</b>. For every anchor the network says how likely it is that it belongs to an object, and gives the four numbers <span class="m">t</span> that turn the anchor into the box of this object. All this is computed by a convolution, so the same weights look at every place.<a class="cite" href="#ref-27">[27]</a><a class="cite" href="#ref-28">[28]</a> In training, an anchor belongs to an object if their IoU is large enough. The other anchors have to say no.</p>
+<p>Are there enough anchors? If no anchor fits an object, nobody is told to find it. Take squares with the side <span class="m">a</span> on a grid with the step <span class="nb"><span class="m">g</span>.</span> A square object with the same side is off by at most <span class="m">\frac g2</span> in both directions. So the worst IoU is</p>
+<div class="eq">\frac{\big(1 - \frac g{2a}\big)^2}{2 - \big(1 - \frac g{2a}\big)^2}.</div>
+<p>For anchors that are as large as the step, this is only <span class="nb"><span class="m">\frac17</span>,</span> and for four times as large ones 0.62. So small objects need a fine grid. This is one reason why many detectors find small things in an early layer with many places, and large ones in a deep layer.<a class="cite" href="#ref-29">[29]</a> For our boats, with three squares every four pixels, the best anchor reaches an IoU of <span class="m">\frac12</span> for only 58% of the boats. So one adds a rule: every object also gets the anchor that fits it best, even if it doesn’t fit well.<a class="cite" href="#ref-27">[27]</a></p>
+
+<figure class="fig" data-figure="anchors">
+  <div class="fig-controls"><label class="slider"><span>Threshold</span> <input type="range" min="20" max="70" value="50"> <output></output></label><button type="button" class="button">Another sea</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A picture of the sea with movable boats, the grid of places with three anchors each, and the anchors that fit a boat well enough."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> A grid of <span class="m">12 \times 12</span> places with three square anchors each. An anchor is drawn if its IoU with the box of some boat is at least the threshold. Move the boats and change the threshold. Which boats get many anchors, and which ones get none? A long boat that lies level or upright has a narrow box, and no square fits it well.</figcaption>
+</figure>
+
+<p>Now every object is found several times, by neighbouring anchors. So one has to clear up. The usual way is greedy, and it is called <b>non-maximum suppression</b>. Take the box with the highest score and keep it. Delete all others whose IoU with it is above a threshold <span class="nb"><span class="m">\tau</span>.</span> Repeat this with the boxes that are left.</p>
+<div class="statement">
+  <p><b>Theorem (what clearing up guarantees).</b></p>
+  <ol>
+    <li>Any two boxes that are kept have an IoU of at most <span class="nb"><span class="m">\tau</span>.</span> Every deleted box has an IoU above <span class="m">\tau</span> with a kept one that has a higher score. The kept boxes are the only set with these two properties, if no two scores are equal.</li>
+    <li>If the true boxes of two objects have an IoU above <span class="nb"><span class="m">\tau</span>,</span> and the detector gives exactly these boxes, then one of the two is lost.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. A box is kept only if no box kept before has deleted it, and it is deleted only by a kept box with a higher score. Now let a set have the two properties. Go through the boxes from the highest score to the lowest. The first one can’t have been deleted, so it is in the set. For each later one the boxes with higher scores are already decided. If one of those that are kept overlaps it by more than <span class="nb"><span class="m">\tau</span>,</span> it can’t be in the set. If none does, it must be. So there is no freedom. 2. The boxes are the true ones, so the one with the lower score is deleted.<span class="end"></span></p>
+<p>So no threshold is right for every picture. A small <span class="m">\tau</span> deletes boats that lie side by side, and a large one leaves doubles. One can lower the scores of the overlapping boxes in place of deleting them.<a class="cite" href="#ref-30">[30]</a> Or one can teach the network not to say anything twice, by matching guesses and objects one to one in training.<a class="cite" href="#ref-31">[31]</a> Then nothing has to be cleared up (Problem 23).</p>
+
+<figure class="fig" data-figure="suppress">
+  <div class="fig-controls"><label class="slider"><span>Score at least</span> <input type="range" min="5" max="95" value="30"> <output></output></label><label class="slider"><span>Overlap at most</span> <input type="range" min="5" max="95" value="45"> <output></output></label><button type="button" class="button">Clear up step by step</button><button type="button" class="button">Another sea</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A picture of the sea with movable boats and the boxes that a trained detector gives, before and after clearing up."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> A trained detector works on this page. The first picture shows all its guesses, and the second what is left after clearing up. Drag two boats close to each other until one of them gets lost. Then raise the overlap that is allowed. It comes back, and with it the doubles of the others.</figcaption>
+</figure>
+
+<h3 id="detection-how-good-is-a-detector">How good is a detector?</h3>
+<p>A detector can make two kinds of mistakes, and with a threshold for the score one can trade them for each other. To judge it without a threshold, put all its boxes of all test pictures in one list, with the highest score first. Go through the list. A box is a <b>hit</b> if its IoU with a true box of its picture is at least <span class="nb"><span class="m">\frac12</span>,</span> and if this object hasn’t been found yet. All other boxes are wrong, also the second one for the same object. After <span class="m">k</span> boxes, the precision is the share of hits among them, and the recall the share of all <span class="m">N</span> objects that have been found (<a href="../../learning/evaluating-models/">Evaluating models</a>). The <b>average precision</b> is the area under the curve of the precision over the recall.</p>
+<div class="statement">
+  <p><b>Theorem (one number for each object).</b> Let the <span class="m">i</span>-th hit be at the place <span class="m">k_i</span> of the list, for <span class="nb"><span class="m">i = 1, \dots, h</span>.</span> Then</p>
+  <div class="eq">\text{AP} = \frac1N\sum_{i=1}^h\frac i{k_i}.</div>
+  <p>So AP is the mean over all true objects of the precision at the place where the object is found, with 0 for those that are never found. It only depends on the order of the list. Wrong boxes after the last hit do no harm.</p>
+</div>
+<p><b>Proof.</b> The recall only changes at a hit, by <span class="m">\frac1N</span> each time. At the <span class="m">i</span>-th hit, <span class="m">i</span> of <span class="m">k_i</span> boxes are right. So the area is a sum of <span class="m">h</span> strips with the width <span class="m">\frac1N</span> and the height <span class="nb"><span class="m">\frac i{k_i}</span>.</span><span class="end"></span></p>
+<p>Both programs, the one that clears up and the one that judges, are short.</p>
+<pre class="code"><code>import numpy as np
+
+def iou(a, b):                                    # one box against many
+    w = np.minimum(a[2], b[:, 2]) - np.maximum(a[0], b[:, 0])
+    h = np.minimum(a[3], b[:, 3]) - np.maximum(a[1], b[:, 1])
+    both = w.clip(0) * h.clip(0)
+    size = lambda q: (q[..., 2] - q[..., 0]) * (q[..., 3] - q[..., 1])
+    return both / (size(a) + size(b) - both)
+
+def clear_up(boxes, scores, tau):
+    order, keep = np.argsort(-scores), []
+    while len(order):
+        best, order = order[0], order[1:]
+        keep.append(int(best))
+        order = order[iou(boxes[best], boxes[order]) &lt;= tau]
+    return keep
+
+def average_precision(hits, objects):             # hits: 1 or 0, the surest box first
+    place = np.arange(1, len(hits) + 1)
+    return float(np.sum(hits * np.cumsum(hits) / place) / objects)
+
+B = np.array([[10, 10, 20, 16], [11, 10, 21, 16], [18, 11, 28, 17], [40, 5, 44, 15]])
+clear_up(B, np.array([0.9, 0.8, 0.7, 0.6]), 0.45)                # [0, 2, 3]
+round(average_precision(np.array([1, 0, 1, 1, 0, 0]), 4), 3)     # 0.604</code></pre>
+<p>Usually one does one more thing, and replaces the precision at every recall by the largest one at this or a higher recall. This makes the curve fall steadily, and AP a little larger.<a class="cite" href="#ref-32">[32]</a> With several kinds of objects one computes AP for each kind and takes the mean, the <b>mAP</b>. The COCO benchmark also takes the mean over the thresholds 0.5, 0.55, …, 0.95 for the IoU, so it rewards exact boxes.<a class="cite" href="#ref-33">[33]</a> Here are the values of our small detector on 1,000 new seas with 2,996 boats, after 2 and after 48 rounds of training. (In percent.)</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">IoU at least</th><th scope="col">0.5</th><th scope="col">0.75</th><th scope="col">0.9</th><th scope="col">Mean over 0.5, …, 0.95</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">After 2 rounds</th><td>73.0</td><td>17.2</td><td>0.1</td><td>30.1</td></tr>
+    <tr><th scope="row">After 48 rounds</th><td>99.5</td><td>87.8</td><td>11.2</td><td>70.7</td></tr>
+  </tbody>
+</table></div>
+<p>So the same detector has 99.5% on one scale and 70.7% on another. When you read a number, ask which of these it is. And a value of 11% at 0.9 doesn’t mean much. The box of a small boat has to be right to a fraction of a pixel there, and our true boxes themselves are rounded to whole pixels.</p>
+
+<figure class="fig" data-figure="ranklist">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Detector"><button type="button" data-value="YOUNG">After 2 rounds</button><button type="button" data-value="TRAINED">After 48 rounds</button></div><label class="slider"><span>IoU at least</span> <input type="range" min="50" max="95" value="50" step="5"> <output></output></label><label class="slider"><span>Boxes</span> <input type="range" min="0" max="100" value="40"> <output></output></label><button type="button" class="button">Other seas</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The boxes of a detector in the order of their scores, hits and mistakes, and the curve of the precision over the recall."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> What our detector says about twelve new seas: its 60 surest boxes in one list, the surest first. Green ones are hits, and rose ones are mistakes. Go down the list with the second slider, and follow the curve. Then ask for a better fit. Boxes that were hits become mistakes, and the area shrinks.</figcaption>
+</figure>
+
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="convolution">
+    <summary>What does a convolutional layer compute? How does this differ from the convolution of the mathematicians?</summary>
+    <p><span class="m">\sum_aw[a]\,x[i + a]</span> at every place <span class="nb"><span class="m">i</span>:</span> the same weights on every window. Mathematicians have <span class="nb"><span class="m">x[i - a]</span>,</span> so they turn the filter by 180°. A network can learn either.</p>
+  </details>
+  <details data-about="convolution">
+    <summary>How do the gradients flow back through <span class="nb"><span class="m">y = w \star x</span>?</span></summary>
+    <p>The gradient for <span class="m">x</span> is the convolution <span class="nb"><span class="m">w * \bar y</span>,</span> with the filter turned. The gradient for <span class="m">w</span> is the error, slid over the input: <span class="nb"><span class="m">\sum_i\bar y[i]\,x[i + a]</span>.</span></p>
+  </details>
+  <details data-about="convolution">
+    <summary>How many weights does a layer from <span class="m">C</span> to <span class="m">C'</span> channels have, and how many multiplications does it need?</summary>
+    <p><span class="m">(k^2C + 1)\,C'</span> weights, whatever the size of the picture. <span class="m">HWk^2CC'</span> multiplications for an output with <span class="m">H \times W</span> places.</p>
+  </details>
+  <details data-about="convolution">
+    <summary>How large is the result for <span class="m">n</span> pixels, the filter <span class="nb"><span class="m">k</span>,</span> the stride <span class="nb"><span class="m">s</span>,</span> the padding <span class="m">p</span> and the dilation <span class="nb"><span class="m">d</span>?</span></summary>
+    <p><span class="nb"><span class="m">\big\lfloor\frac{n + 2p - d(k - 1) - 1}s\big\rfloor + 1</span>.</span> With <span class="m">s = 1</span> and <span class="m">p = \frac{d(k - 1)}2</span> the size stays the same.</p>
+  </details>
+  <details data-about="convolution">
+    <summary>What is a <span class="m">1 \times 1</span> convolution good for?</summary>
+    <p>It is a small dense layer that visits every pixel. It mixes channels and changes their number, for a ninth of the price of a <span class="m">3 \times 3</span> layer.</p>
+  </details>
+  <details data-about="convolution">
+    <summary>What do equivariant and invariant mean?</summary>
+    <p>Equivariant: if the picture moves, the result moves with it. Invariant: the result doesn’t change. Convolutions and bends are equivariant. The sum, the mean or the maximum over all places makes the result invariant.</p>
+  </details>
+  <details data-about="convolution">
+    <summary>Why is every linear map that respects shifts a convolution?</summary>
+    <p>Every picture is a sum of single bright pixels at different places. For one of them, the answer is some picture. For all others it is the same one, moved. Adding these up is a convolution.</p>
+  </details>
+  <details data-about="convolution">
+    <summary>Which shifts does a network with strides respect?</summary>
+    <p>Only shifts by multiples of the product of all strides. In between, the answer may change completely.</p>
+  </details>
+
+  <details data-about="going-deep">
+    <summary>What does one gain by shrinking the picture, and what does one lose?</summary>
+    <p>The next filters see more, and everything gets cheaper. The exact places get lost. Global pooling is the extreme case: it knows what is there, but not where.</p>
+  </details>
+  <details data-about="going-deep">
+    <summary>Why should one blur before leaving out pixels?</summary>
+    <p>Otherwise fine patterns turn into coarse ones that aren’t there, and the result jumps if the picture moves by one pixel.</p>
+  </details>
+  <details data-about="going-deep">
+    <summary>How large is the receptive field?</summary>
+    <p><span class="nb"><span class="m">1 + \sum_ld_l(k_l - 1)\,j_{l-1}</span>,</span> where <span class="m">j_{l-1}</span> is the product of the strides before layer <span class="nb"><span class="m">l</span>.</span> <span class="m">L</span> plain layers of <span class="m">3 \times 3</span> filters see <span class="m">2L + 1</span> pixels, and with doubling dilations <span class="nb"><span class="m">2^{L+1} - 1</span>.</span></p>
+  </details>
+  <details data-about="going-deep">
+    <summary>Why does a neuron use less than its receptive field?</summary>
+    <p>There are many more paths to the middle than to the edge. The influence is spread like a random walk with <span class="m">L</span> steps, so its width grows like <span class="nb"><span class="m">\sqrt L</span>,</span> while the field grows like <span class="nb"><span class="m">L</span>.</span></p>
+  </details>
+  <details data-about="going-deep">
+    <summary>When does it help to change the pictures at random, and when does it hurt?</summary>
+    <p>If the changed pictures are as likely as the original ones and keep their labels, the gradients have the same mean and scatter less. If the right answer changes, one learns something false.</p>
+  </details>
+  <details data-about="going-deep">
+    <summary>What does a bottleneck save, and why does it need the road past it?</summary>
+    <p>For <span class="m">r = 4</span> it has 17 times fewer weights than two <span class="m">3 \times 3</span> layers. But at most <span class="m">\frac Cr</span> directions get through the narrow place. The road carries the rest.</p>
+  </details>
+  <details data-about="going-deep">
+    <summary>What is a projection on the road, and when does one need it?</summary>
+    <p>A <span class="m">1 \times 1</span> convolution, often with the stride 2, that brings <span class="m">x</span> to the shape of <span class="nb"><span class="m">f(x)</span>.</span> One needs it where a block changes the size of the picture or the number of channels.</p>
+  </details>
+  <details data-about="going-deep">
+    <summary>What does a depthwise separable convolution save, and what does it give up?</summary>
+    <p>Its share of the weights is <span class="nb"><span class="m">\frac1{C'} + \frac1{k^2}</span>,</span> so about a ninth for <span class="nb"><span class="m">3 \times 3</span>.</span> All filters that look at the same input channel are multiples of a single one: the table of these filters has the rank 1.</p>
+  </details>
+
+  <details data-about="segmentation">
+    <summary>What does a transposed convolution do?</summary>
+    <p>Every number prints a copy of the filter, multiplied by the number, <span class="m">s</span> pixels after the last one. Overlapping stamps add up. From <span class="m">m</span> numbers it makes <span class="nb"><span class="m">s(m - 1) + k</span>.</span></p>
+  </details>
+  <details data-about="segmentation">
+    <summary>When do you get a checkerboard?</summary>
+    <p>If the sums of the weights over the <span class="m">s</span> possible rests of their places differ. With equal weights this happens whenever the stride doesn’t divide the size of the filter.</p>
+  </details>
+  <details data-about="segmentation">
+    <summary>How do you turn a classifier into a network for every pixel?</summary>
+    <p>Write its dense layers as convolutions, and run it over the large picture once. Each output is exactly what the classifier would say about its window.</p>
+  </details>
+  <details data-about="segmentation">
+    <summary>Why does a U-Net have roads from the way down to the way up?</summary>
+    <p>The deep layers know what is there, but on a coarse grid. The early layers still have the edges. Side by side, a convolution can use both.</p>
+  </details>
+  <details data-about="segmentation">
+    <summary>Why isn’t the share of right pixels a good measure?</summary>
+    <p>If 95% of the pixels are water, one gets 95% for finding nothing.</p>
+  </details>
+  <details data-about="segmentation">
+    <summary>How do Dice and the intersection over union belong together?</summary>
+    <p><span class="nb"><span class="m">D = \frac{2J}{1 + J}</span>,</span> so both order any two predictions in the same way. <span class="m">D</span> is the F1 score of the pixels.</p>
+  </details>
+  <details data-about="segmentation">
+    <summary>What does the Dice loss want from the network, and what does the cross entropy want?</summary>
+    <p>Cross entropy wants the true probability of each pixel. Dice wants a yes or a no, with a yes from the probability <span class="m">\frac{D^*}2</span> on.</p>
+  </details>
+
+  <details data-about="detection">
+    <summary>A box is moved sideways by a third of its width. How large is the IoU?</summary>
+    <p><span class="m">\frac{1 - t}{1 + t}</span> with <span class="nb"><span class="m">t = \frac13</span>,</span> so <span class="nb"><span class="m">\frac12</span>.</span></p>
+  </details>
+  <details data-about="detection">
+    <summary>Which four numbers does a detector give for a box, and why these?</summary>
+    <p>The shift of the centre, divided by the width and the height of the anchor, and the logarithms of the ratios of the widths and of the heights. They don’t depend on the scale, and no width can become negative.</p>
+  </details>
+  <details data-about="detection">
+    <summary>Why isn’t <span class="m">1 - \text{IoU}</span> enough as a loss?</summary>
+    <p>If the boxes don’t touch, it is 1 wherever they are, and its gradient is 0. The generalised IoU also looks at the smallest box around both.</p>
+  </details>
+  <details data-about="detection">
+    <summary>What is an anchor?</summary>
+    <p>A box with a fixed place, size and shape. The network says for each anchor if it belongs to an object, and how to change it into the object’s box.</p>
+  </details>
+  <details data-about="detection">
+    <summary>How does non-maximum suppression work, and when does it lose an object?</summary>
+    <p>Keep the surest box, delete all boxes whose IoU with it is above <span class="nb"><span class="m">\tau</span>,</span> and go on with the rest. It loses an object if the true boxes of two objects overlap by more than <span class="nb"><span class="m">\tau</span>.</span></p>
+  </details>
+  <details data-about="detection">
+    <summary>What is the average precision, in one sentence?</summary>
+    <p>The mean over all true objects of the precision at that place of the list where the object is found, with 0 for objects that are never found.</p>
+  </details>
+  <details data-about="detection">
+    <summary>Over what does one take means in mAP?</summary>
+    <p>Over the kinds of objects, and in the COCO benchmark also over the thresholds 0.5, 0.55, …, 0.95 for the IoU.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Take a pencil. If you’re stuck, write down what the layer does with a single bright pixel. Problems with the mark “in practice” come up at work and in interviews.</p>
+
+<h3 id="problems-easy">Easy</h3>
+<p>Each of these takes a few minutes.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>Whatever a convolutional layer computes, a dense layer on the same picture can compute, too.</li>
+    <li>The number of weights of a convolutional layer grows with the size of the picture.</li>
+    <li>Two <span class="m">3 \times 3</span> filters in a row, with one channel and no bend, can do everything that one <span class="m">5 \times 5</span> filter can.</li>
+    <li>Max pooling is a convolution with special weights.</li>
+    <li>If a network has a higher Dice score than another one on a picture, it also has the higher IoU.</li>
+    <li>A detector that finds every object and says nothing else has the average precision 1, for any threshold.</li>
+    <li>A transposed convolution undoes a convolution.</li>
+    <li>Photographs may always be mirrored in training.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>True. A convolution is a matrix with many zeros and many equal entries.</li>
+      <li>False. The number of multiplications grows, but not the number of weights.</li>
+      <li>False. The <span class="m">5 \times 5</span> filter has 25 free numbers, and the two small ones have only 18. (With more channels in between it is different, see Problem 9.)</li>
+      <li>False. It isn’t linear. The maximum of a sum isn’t the sum of the maxima.</li>
+      <li>True. <span class="m">D = \frac{2J}{1 + J}</span> grows with <span class="nb"><span class="m">J</span>.</span></li>
+      <li>False. Its boxes also have to fit well enough for the threshold.</li>
+      <li>False. It has the right shape, but what the stride has thrown away is gone.</li>
+      <li>False. Think of letters, or of a traffic sign that says “turn left”.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. What size comes out? <span>in practice</span></h4>
+  <p>A ResNet begins with a layer of <span class="m">7 \times 7</span> filters with the stride 2 and the padding 3. Then comes max pooling with <span class="m">3 \times 3</span> windows, the stride 2 and the padding 1. Later three more layers with <span class="m">3 \times 3</span> filters, the stride 2 and the padding 1 make the picture smaller. All other layers keep the size.</p>
+  <ol>
+    <li>What is left of a picture with <span class="m">224 \times 224</span> pixels?</li>
+    <li>And of one with <span class="m">230 \times 230</span> pixels?</li>
+    <li>A U-Net halves a picture with <span class="m">100 \times 100</span> pixels four times with such layers, and doubles it four times on the way up. Where does it fail, and what do you do?</li>
+    <li>Which padding keeps the size, if a <span class="m">3 \times 3</span> filter has the dilation 4?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li><span class="nb"><span class="m">\big\lfloor\frac{224 + 6 - 6 - 1}2\big\rfloor + 1 = 112</span>.</span> Then 56, 28, 14 and 7. Each step halves an even number exactly.</li>
+      <li>115, 58, 29, 15 and 8. With these paddings <span class="m">n</span> becomes <span class="nb"><span class="m">\lceil\frac n2\rceil</span>.</span> So odd numbers are rounded up.</li>
+      <li>On the way down one gets 100, 50, 25, 13, 7. On the way up 7 becomes 14, but it has to be put next to a picture with 13. One first adds pixels at the edges, up to the next multiple of <span class="nb"><span class="m">2^4 = 16</span>,</span> so 112, and cuts them off at the end.</li>
+      <li><span class="nb"><span class="m">p = \frac{d(k - 1)}2 = 4</span>.</span></li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Count the weights <span>in practice</span></h4>
+  <p>VGG-16 takes pictures with <span class="m">224 \times 224 \times 3</span> numbers. All its filters are <span class="nb"><span class="m">3 \times 3</span>.</span></p>
+  <ol>
+    <li>How many weights does the first layer have, with 64 filters? And a later one from 256 to 512 channels?</li>
+    <li>At the end, <span class="m">7 \times 7 \times 512</span> numbers go into a dense layer with 4,096 neurons. How many weights is that?</li>
+    <li>What if one takes the global mean instead, and then a dense layer with 1,000 outputs?</li>
+    <li>How many multiplications does the first layer need, and how many the dense one? What do you learn from this?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li><span class="nb"><span class="m">(9 \cdot 3 + 1) \cdot 64 = 1{,}792</span>,</span> and <span class="nb"><span class="m">(9 \cdot 256 + 1) \cdot 512 = 1{,}180{,}160</span>.</span></li>
+      <li><span class="nb"><span class="m">(25{,}088 + 1) \cdot 4{,}096 = 102{,}764{,}544</span>.</span></li>
+      <li><span class="nb"><span class="m">(512 + 1) \cdot 1{,}000 = 513{,}000</span>.</span> That is 200 times less than the dense layer alone.</li>
+      <li><span class="m">224^2 \cdot 27 \cdot 64 = 86.7</span> million for the first layer, and <span class="m">102.8</span> million for the dense one. So 1,728 weights cause nearly as much work as 100 million. In such networks, the weights sit in the dense layers and the work in the early convolutions. If the model is too large for a phone, one looks at the end. If it is too slow, one looks at the beginning.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. By hand</h4>
+  <p>A picture has <span class="m">4 \times 4</span> pixels. In the middle are the numbers <span class="nb"><span class="m">\begin{pmatrix}1 &amp; 2\\3 &amp; 4\end{pmatrix}</span>,</span> and around them only zeros. The filter is <span class="nb"><span class="m">w = \begin{pmatrix}1 &amp; 2\\3 &amp; 4\end{pmatrix}</span>,</span> too.</p>
+  <ol>
+    <li>Compute the nine numbers of <span class="nb"><span class="m">w \star x</span>.</span> Where is the largest one, and why?</li>
+    <li>Compute the convolution <span class="nb"><span class="m">w * x</span>.</span> Compare it with <span class="nb"><span class="m">(1 + 2a + 3b + 4ab)^2</span>.</span></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li><span class="nb"><span class="m">\begin{pmatrix}4 &amp; 11 &amp; 6\\14 &amp; 30 &amp; 14\\6 &amp; 11 &amp; 4\end{pmatrix}</span>.</span> The largest number, <span class="nb"><span class="m">30 = 1 + 4 + 9 + 16</span>,</span> comes where the filter lies on its own copy. By the inequality of Cauchy and Schwarz, no window with the same sum of squares can give more. A filter is a detector for what looks like the filter itself.</li>
+      <li><span class="nb"><span class="m">\begin{pmatrix}1 &amp; 4 &amp; 4\\6 &amp; 20 &amp; 16\\9 &amp; 24 &amp; 16\end{pmatrix}</span>.</span> These are the coefficients of the polynomial, if columns stand for powers of <span class="m">a</span> and rows for powers of <span class="nb"><span class="m">b</span>.</span> To convolve is to multiply polynomials.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. How far can it see? <span>in practice</span></h4>
+  <ol>
+    <li>VGG-16 has blocks with 2, 2, 3, 3 and 3 layers of <span class="m">3 \times 3</span> filters. After each block comes pooling with <span class="m">2 \times 2</span> windows and the stride 2. How large is the receptive field at the end?</li>
+    <li>How many <span class="m">3 \times 3</span> layers without any pooling would see as much?</li>
+    <li>And with the dilations 1, 2, 4, …?</li>
+    <li>A detector finds small boats well and misses the long ferries. What do you check?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>The steps are <span class="m">j = 1, 2, 4, 8, 16</span> in the five blocks. The <span class="m">3 \times 3</span> layers add <span class="m">2j</span> each, and the pooling adds <span class="nb"><span class="m">j</span>.</span> So <span class="m">r = 1 + 5 \cdot 1 + 5 \cdot 2 + 7 \cdot 4 + 7 \cdot 8 + 7 \cdot 16 = 212</span> pixels.</li>
+      <li><span class="m">2L + 1 \ge 212</span> needs 106 layers.</li>
+      <li><span class="m">2^{L + 1} - 1 \ge 212</span> needs 7 layers. They see 255 pixels.</li>
+      <li>First the receptive field at the layer that finds the boxes. It has to be larger than a ferry, and much larger, because the outer part hardly counts. Then the anchors: is there one that is large and long enough? Then the examples: how many ferries were there?</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Two boxes by hand</h4>
+  <p>Box <span class="m">A</span> goes from <span class="m">(0, 0)</span> to <span class="nb"><span class="m">(4, 4)</span>,</span> and box <span class="m">B</span> from <span class="m">(2, 1)</span> to <span class="nb"><span class="m">(6, 5)</span>.</span></p>
+  <ol>
+    <li>Compute the IoU, the Dice score and the generalised IoU.</li>
+    <li>If <span class="m">A</span> is the anchor and <span class="m">B</span> the true box, what are the four numbers <span class="nb"><span class="m">t</span>?</span></li>
+    <li>How far may one move a box with the width 10 to the side, if the IoU shall stay above <span class="nb"><span class="m">\frac12</span>?</span> And above <span class="nb"><span class="m">\frac34</span>?</span></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>The intersection is <span class="nb"><span class="m">2 \cdot 3 = 6</span>,</span> and the union <span class="nb"><span class="m">16 + 16 - 6 = 26</span>.</span> So <span class="m">J = \frac3{13} = 0.23</span> and <span class="nb"><span class="m">D = \frac{12}{32} = 0.375</span>.</span> The smallest box around both has the area 30, so <span class="nb"><span class="m">G = \frac6{26} - \frac4{30} = 0.10</span>.</span></li>
+      <li>The centres are <span class="m">(2, 2)</span> and <span class="nb"><span class="m">(4, 3)</span>,</span> and the sizes are equal: <span class="nb"><span class="m">t = \big(\frac12, \frac14, 0, 0\big)</span>.</span></li>
+      <li>From <span class="m">J = \frac{1 - t}{1 + t}</span> follows <span class="nb"><span class="m">t = \frac{1 - J}{1 + J}</span>.</span> That is <span class="m">\frac13</span> of the width, so 3.3, and <span class="nb"><span class="m">\frac17</span>,</span> so 1.4.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. Score a detector by hand <span>in practice</span></h4>
+  <p>There are four boats in the test pictures. A detector gives six boxes. From the surest to the least sure one they are: hit, wrong, hit, hit, wrong, wrong. One boat is never found.</p>
+  <ol>
+    <li>What is the average precision? And with the steady curve?</li>
+    <li>The second box was a double of the first boat. Does it matter whether it is a double, or a buoy?</li>
+    <li>The program is changed, so that it gives 100 more boxes with low scores. The last one of them finds the missing boat. What happens to AP?</li>
+    <li>What do you make of this, if you want to use the detector?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>The hits are at the places 1, 3 and 4, so <span class="nb"><span class="m">\text{AP} = \frac14\big(\frac11 + \frac23 + \frac34\big) = 0.604</span>.</span> In the steady curve <span class="m">\frac23</span> becomes <span class="nb"><span class="m">\frac34</span>,</span> and AP is 0.625.</li>
+      <li>No. Both are wrong boxes.</li>
+      <li>The boat is found at the place 106, with the precision <span class="nb"><span class="m">\frac4{106}</span>.</span> AP grows by <span class="nb"><span class="m">\frac14 \cdot \frac4{106} = 0.009</span>.</span> More boxes at the end of the list can never make AP smaller.</li>
+      <li>AP rewards long lists. It measures the order, not the list that a person would like to see. For the use, you still have to choose a threshold for the score, from the costs of a missed boat and of a false alarm.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. What may be changed? <span>in practice</span></h4>
+  <p>You may mirror a picture, turn it by 180°, or change its colours. What is allowed in training for the following tasks?</p>
+  <ol>
+    <li>Cats and dogs on photographs.</li>
+    <li>House numbers.</li>
+    <li>Ripe and unripe tomatoes.</li>
+    <li>Traffic signs, among them “turn left” and “turn right”.</li>
+    <li>Boats from the air, with a mask for every picture.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>Mirror: yes. Half a turn is rare in photographs, so it hardly helps. Moderate changes of colour are fine.</li>
+      <li>Colours only. A mirrored 2 isn’t a 2, and half a turn makes a 9 out of a 6.</li>
+      <li>Mirrors and turns, but be careful with colours. The colour is the answer.</li>
+      <li>Mirrors only if the labels of “left” and “right” change places, and never for signs with letters.</li>
+      <li>Everything, but the mask has to be mirrored and turned in the same way as the picture. The colours only change in the picture. Forgetting the mask is a common mistake, and no error message tells you about it. Look at a few pairs before you train.</li>
+    </ol>
+  </details>
+</div>
+
+<h3 id="problems-medium">Medium</h3>
+<p>Here you need an idea, or a short proof.</p>
+
+<div class="problem">
+  <h4>9. Two small ones for a large one</h4>
+  <p>One layer with <span class="m">5 \times 5</span> filters, or two layers with <span class="m">3 \times 3</span> filters in a row? Both see 25 pixels.</p>
+  <ol>
+    <li>There are <span class="m">C</span> channels everywhere. Compare the numbers of weights. And three small layers against one with <span class="m">7 \times 7</span> filters?</li>
+    <li>Take a single channel, and no bend. Show that almost no <span class="m">5 \times 5</span> filter can be made from two <span class="m">3 \times 3</span> filters.</li>
+    <li>Now four channels are allowed between the two layers. Show that every <span class="m">5 \times 5</span> filter can be made.</li>
+    <li>What else speaks for the small filters, and what against them?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li><span class="m">25C^2</span> against <span class="nb"><span class="m">18C^2</span>,</span> so 28% less. <span class="m">49C^2</span> against <span class="nb"><span class="m">27C^2</span>,</span> so 45% less.</li>
+      <li>Two filters in a row are the filter <span class="nb"><span class="m">u * v</span>.</span> This depends on <span class="m">9 + 9</span> numbers, and <span class="m">(tu) * (v/t)</span> is the same for all <span class="nb"><span class="m">t \ne 0</span>.</span> So the filters that can be reached form a surface with at most 17 dimensions in a space with 25. Such a surface has the volume 0. A randomly chosen <span class="m">5 \times 5</span> filter doesn’t lie on it.</li>
+      <li>Let <span class="m">u_1, \dots, u_4</span> have a single 1, each in another corner. To convolve with <span class="m">u_m</span> just moves a filter by 0 or 2 places in each direction. A <span class="m">3 \times 3</span> filter that is moved in these four ways covers all <span class="m">5 \times 5</span> places. So give every number of the large filter to one of the four small ones <span class="m">v_m</span> that reach it. Then <span class="m">\sum_mu_m * v_m</span> is the large filter. The first layer computes the four channels, and the second one adds them up.</li>
+      <li>For them: there is one more bend, so the class of functions is richer. Against them: in training the result of every layer has to be kept in memory for the way back, and that is one more.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. The network that knew where it was <span>in practice</span></h4>
+  <p>Convolutions treat all places alike. Still, networks with zeros as padding turn out to know where in the picture something is.</p>
+  <ol>
+    <li>All pixels have the value 1. A <span class="m">3 \times 3</span> filter of ones slides over the picture, with one row of zeros around it. What comes out?</li>
+    <li>Show that no network without padding can find out from such a picture where it is.</li>
+    <li>A network has <span class="m">L</span> layers with <span class="m">3 \times 3</span> filters, padding 1 and no strides. Which places can it tell from the middle? How many layers does it take in a picture with <span class="m">48 \times 48</span> pixels until even the pixels in the middle can feel the edge?</li>
+    <li>Is this good or bad? What would you do if the place matters for the answer?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>9 inside, 6 at the edges and 4 in the corners.</li>
+      <li>Every window of a constant picture looks the same. So every layer gives a constant result, however deep the network is.</li>
+      <li>After <span class="m">L</span> layers a neuron sees <span class="m">L</span> pixels in each direction. So only places with fewer than <span class="m">L</span> pixels between them and the edge can feel the zeros. In the middle there are 23 pixels up to the nearest edge, so it takes 24 layers. With strides it goes much faster.</li>
+      <li>It is good if the sky is always above, and bad if a boat at the edge gets another score than the same boat in the middle. Better not leave it to chance. If places matter, give the network two more channels with the coordinates.<a class="cite" href="#ref-34">[34]</a> If they don’t, use a padding that mirrors the picture, or cut off the edges.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. The map that adds up <span>in practice</span></h4>
+  <p>The last layer of a classifier has the channels <span class="m">x_k[i]</span> at <span class="m">n</span> places <span class="nb"><span class="m">i</span>.</span> Then come the global mean and a dense layer, so the number for class <span class="m">c</span> is <span class="nb"><span class="m">z_c = \sum_kw_{ck}\,\frac1n\sum_ix_k[i]</span>.</span> You want to know where in the picture the network has found the class.</p>
+  <ol>
+    <li>Show that <span class="m">z_c</span> is the mean of the map <span class="nb"><span class="m">M_c[i] = \sum_kw_{ck}\,x_k[i]</span>.</span> So the map says exactly how much each place has contributed.</li>
+    <li>Show that one gets the same network by putting a <span class="m">1 \times 1</span> convolution first and the global mean after it. What does this mean for segmentation?</li>
+    <li>For other networks one uses <span class="nb"><span class="m">\sum_k\alpha_k\,x_k[i]</span>,</span> where <span class="m">\alpha_k</span> is the mean of <span class="m">\frac{\partial z_c}{\partial x_k[i]}</span> over all places. Show that here this is the same map, up to a factor.</li>
+    <li>The map lights up on the water next to the boat. Has the network learned water?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>Exchange the two sums.</li>
+      <li>It is the same exchange: the <span class="m">1 \times 1</span> convolution with the weights <span class="m">w_{ck}</span> gives the maps <span class="nb"><span class="m">M_c</span>,</span> and their means are the <span class="nb"><span class="m">z_c</span>.</span> So a classifier that was only told what is in the picture already contains a rough segmentation. This map is known as a <i>class activation map</i>.<a class="cite" href="#ref-35">[35]</a></li>
+      <li><span class="nb"><span class="m">\frac{\partial z_c}{\partial x_k[i]} = \frac{w_{ck}}n</span>,</span> the same for all places. So <span class="nb"><span class="m">\alpha_k = \frac{w_{ck}}n</span>,</span> and the map is <span class="nb"><span class="m">\frac1nM_c</span>.</span> This version is called Grad-CAM. (Usually one also sets negative values to 0.)<a class="cite" href="#ref-36">[36]</a></li>
+      <li>Perhaps, but one can’t tell from the map. Each place of the last layer sees a large part of the picture. The map shows which <i>neurons</i> have contributed, and not at which pixels they have looked. To find out, change the picture: remove the boat, or put it somewhere else.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Fold three branches into one <span>in practice</span></h4>
+  <p>Residual blocks are easy to train. But when the network is used, the roads cost time and memory. A trick: in training, a block has three branches from <span class="m">C</span> to <span class="m">C</span> channels, namely a <span class="m">3 \times 3</span> convolution, a <span class="m">1 \times 1</span> convolution and <span class="m">x</span> itself. After each branch, channel <span class="m">c</span> is multiplied by a number <span class="m">g_c</span> and shifted by <span class="nb"><span class="m">d_c</span>.</span> (That is what batch normalisation does after training.) The three results are added.</p>
+  <ol>
+    <li>Show that a single <span class="m">3 \times 3</span> convolution computes the same.</li>
+    <li>Check it with a program.</li>
+    <li>If both compute the same, why not train the single layer right away?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>A <span class="m">1 \times 1</span> filter is a <span class="m">3 \times 3</span> filter with zeros around it. The branch without weights is a <span class="m">1 \times 1</span> convolution, too, with the matrix <span class="nb"><span class="m">I</span>.</span> To multiply channel <span class="m">c</span> by <span class="m">g_c</span> is to multiply all filters that lead to <span class="m">c</span> by <span class="nb"><span class="m">g_c</span>.</span> Now all three are <span class="m">3 \times 3</span> convolutions with shifts, and the sum of convolutions is the convolution with the sum of the filters.</li>
+      <li>
+        <pre class="code"><code>import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view as windows
+
+def layer(x, W, d, pad):                          # W: out x in x k x k
+    x = np.pad(x, ((0, 0), (pad, pad), (pad, pad)))
+    y = np.einsum('ohab,hijab->oij', W, windows(x, W.shape[2:], axis=(1, 2)))
+    return y + d[:, None, None]
+
+rng, C, zero = np.random.default_rng(0), 4, np.zeros(4)
+x, W3, W1 = (rng.normal(size=(C, *s)) for s in ((9, 9), (C, 3, 3), (C, 1, 1)))
+g, d = rng.normal(size=(2, 3, C, 1, 1))          # for the three branches
+
+three = layer(x, W3, zero, 1) * g[0] + d[0]
+three = three + layer(x, W1, zero, 0) * g[1] + d[1]
+three = three + x * g[2] + d[2]
+
+W = g[0][:, None] * W3
+W[:, :, 1, 1] += g[1][:, 0] * W1[:, :, 0, 0] + np.diag(g[2].ravel())
+one = layer(x, W, d.sum(0).ravel(), 1)
+bool(abs(one - three).max() &lt; 1e-12)              # True</code></pre>
+      </li>
+      <li>Because gradient descent sees the weights, and not the function. The same function with other weights has other gradients, so the training takes another way. With the branches the start is close to <span class="nb"><span class="m">y = x</span>,</span> and deep networks need that. This idea is known as RepVGG.<a class="cite" href="#ref-37">[37]</a></li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Tiles <span>in practice</span></h4>
+  <p>A picture from an aeroplane has <span class="m">10{,}000 \times 10{,}000</span> pixels. Your network for the boats has a receptive field of <span class="m">93 \times 93</span> pixels, uses zeros as padding, and halves the picture four times. Only <span class="m">512 \times 512</span> pixels fit into the memory.</p>
+  <ol>
+    <li>You cut the picture into 400 tiles, segment each of them and put the masks together. Which pixels may come out differently from a run on the whole picture? How many of them are there in a tile?</li>
+    <li>Show that with overlapping tiles one can get exactly the same result as in one run. By how much must they overlap?</li>
+    <li>How many tiles does it take?</li>
+    <li>What goes wrong if the network subtracts the mean of the whole picture somewhere in the middle?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>A pixel depends on those up to 46 pixels away. If it is closer than that to a cut, the network sees zeros where the picture goes on. Only the inner <span class="m">420 \times 420</span> pixels are safe, which is 67%. So up to a third of the mask can be wrong, and one often sees the grid of the tiles in the result.</li>
+      <li>Two things are necessary. Only keep pixels that are at least 46 pixels away from every cut. And let every tile begin at a multiple of <span class="nb"><span class="m">2^4 = 16</span>,</span> since the network only respects such shifts. So cut off 48 pixels at each inner side, and move on by <span class="m">512 - 96 = 416 = 26 \cdot 16</span> pixels. Then each kept pixel sees the same surroundings as in the whole picture, at the same place of the grid. (At the edge of the whole picture one cuts off nothing, because there the zeros are the same.)</li>
+      <li><span class="m">\big\lceil\frac{10{,}000 - 512}{416}\big\rceil + 1 = 24</span> along each side, so 576 in place of 400. This is 44% more work. The last tiles are a little smaller.</li>
+      <li>Then every pixel depends on the whole tile, and no overlap is large enough. One has to compute the mean of the whole picture first. (Batch normalisation is harmless after training, because it uses fixed numbers then.)</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. When does the fast Fourier transform pay? <span>in practice</span></h4>
+  <p>A convolution is a product of transforms (<a href="../../foundations/fourier-and-differential-equations/">Fourier analysis</a>). A layer has <span class="m">C</span> channels in and <span class="m">C</span> out, for a picture with <span class="m">M = 224^2</span> pixels. The transform of a picture takes about <span class="m">2.5M\log_2M</span> operations. It has <span class="m">\frac M2</span> complex numbers, and to multiply two of them and add the product takes 8 operations. The filters have been transformed in advance.</p>
+  <ol>
+    <li>Count the operations for each pixel and each pair of channels, with <span class="m">k \times k</span> filters directly, and with the transform.</li>
+    <li>From which <span class="m">k</span> on does the transform pay for <span class="m">C = 1</span> and for <span class="nb"><span class="m">C = 64</span>?</span></li>
+    <li>For <span class="m">3 \times 3</span> filters and 64 channels it would be more than three times faster. Hardly anybody does it. Compute how much memory the transformed filters take, with 8 bytes for a complex number.</li>
+    <li>What if one cuts the picture into overlapping tiles with <span class="m">16 \times 16</span> pixels?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>Directly: <span class="m">k^2</span> products and <span class="m">k^2</span> sums, so <span class="nb"><span class="m">2k^2</span>.</span> With the transform: <span class="m">2C</span> transforms and <span class="m">C^2 \cdot \frac M2</span> complex products. For each pixel and pair this is <span class="nb"><span class="m">\frac{2C \cdot 2.5\log_2M}{C^2} + 4 = 4 + \frac{5\log_2M}C</span>.</span></li>
+      <li><span class="nb"><span class="m">\log_2M = 15.6</span>.</span> For <span class="m">C = 1</span> one pays 82, which is less than <span class="m">2k^2</span> from <span class="m">k = 7</span> on. For <span class="m">C = 64</span> one pays 5.2, and it is less from <span class="m">k = 2</span> on, because each transform is used for 64 filters.</li>
+      <li><span class="m">64^2</span> filters with <span class="m">\frac M2 = 25{,}088</span> complex numbers each take 822 megabytes. The filters themselves take 147 kilobytes. All this has to be brought to the processor for every picture, and that takes longer than the arithmetic. Counting operations isn’t enough. One has to count the bytes that move, too.</li>
+      <li>A tile gives <span class="m">14 \times 14</span> correct pixels. This costs <span class="m">\big(4 + \frac{5 \cdot 8}{64}\big) \cdot \big(\frac{16}{14}\big)^2 = 6.0</span> operations and only 4 megabytes for the filters. Programs for <span class="m">3 \times 3</span> filters go farther along this road. They use tiles of a few pixels and real numbers (Problem 20).</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. Start with water <span>in practice</span></h4>
+  <p>A detector has 100,000 anchors for each picture, and 10 of them belong to an object. It is trained with the cross entropy, added over all anchors.</p>
+  <ol>
+    <li>At the start every anchor says <span class="nb"><span class="m">p = \frac12</span>.</span> How large is the loss of the 10 anchors, and how large the one of all the others? What do the first steps learn?</li>
+    <li>Which bias does the last layer need to start with <span class="nb"><span class="m">p = 0.01</span>?</span> What are the two losses then?</li>
+    <li>The <i>focal loss</i> multiplies the cross entropy of each anchor by <span class="nb"><span class="m">(1 - p_t)^2</span>,</span> where <span class="m">p_t</span> is the probability that the network gives to the right answer. What are the two losses now?</li>
+    <li>This has a price. An anchor belongs to an object with the probability <span class="nb"><span class="m">q</span>.</span> Find the <span class="m">p</span> that the focal loss wants. How do you get back from <span class="m">p</span> to <span class="nb"><span class="m">q</span>?</span></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>Each anchor pays <span class="nb"><span class="m">\ln2 = 0.69</span>.</span> The objects pay 7, and the water 69,315. So the first steps only learn to say “water” everywhere, with huge gradients.</li>
+      <li><span class="nb"><span class="m">b = \ln\frac{0.01}{0.99} = -4.6</span>.</span> The water pays <span class="nb"><span class="m">10^5 \cdot 0.01005 = 1{,}005</span>,</span> and the objects <span class="nb"><span class="m">10 \cdot 4.6 = 46</span>.</span> (See also “the first loss” in <a href="../../learning/neural-networks/">Neural networks</a>.)</li>
+      <li>For the water the factor is <span class="nb"><span class="m">0.01^2</span>,</span> so all of it together pays 0.1. For the objects the factor is <span class="nb"><span class="m">0.99^2</span>,</span> and they pay 45. Now the few hard examples count.<a class="cite" href="#ref-38">[38]</a></li>
+      <li>
+        <p>The mean loss is <span class="nb"><span class="m">-q(1 - p)^2\ln p - (1 - q)p^2\ln(1 - p)</span>.</span> Its derivative is 0 exactly if</p>
+        <div class="eq">q\,A(p) = (1 - q)\,A(1 - p), \qquad A(p) = \frac{(1 - p)^2}p - 2(1 - p)\ln p.</div>
+        <p>So <span class="nb"><span class="m">p \ne q</span>,</span> except for <span class="nb"><span class="m">q = \frac12</span>.</span> The program tries many values of <span class="nb"><span class="m">p</span>.</span></p>
+        <pre class="code"><code>import numpy as np
+
+p = np.linspace(0.001, 0.999, 999)
+
+def wanted(q):                                    # q: the true probability
+    loss = -q * (1 - p)**2 * np.log(p) - (1 - q) * p**2 * np.log(1 - p)
+    return round(float(p[np.argmin(loss)]), 3)
+
+[wanted(q) for q in (0.01, 0.1, 0.5, 0.9, 0.99)]  # [0.154, 0.306, 0.5, 0.694, 0.846]</code></pre>
+        <p>The network says 69% where it is right in 90% of the cases. All answers are drawn towards <span class="nb"><span class="m">\frac12</span>.</span> For the order of the boxes, and so for AP, this doesn’t matter. If you need a probability, use <span class="nb"><span class="m">q = \frac{A(1 - p)}{A(p) + A(1 - p)}</span>,</span> or calibrate the scores with new examples (<a href="../../learning/evaluating-models/">Evaluating models</a>).</p>
+      </li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. Small boats are hard <span>in practice</span></h4>
+  <p>All boxes of a detector have the right size, but they lie one pixel too far to the right and one too low.</p>
+  <ol>
+    <li>What is the IoU for a box with the sides <span class="m">w</span> and <span class="nb"><span class="m">h</span>?</span> Compute it for <span class="nb"><span class="m">7 \times 3</span>,</span> <span class="m">32 \times 32</span> and <span class="m">70 \times 30</span> pixels.</li>
+    <li>What is the average precision of this detector for small and for large boats, if an IoU of <span class="m">\frac12</span> is enough?</li>
+    <li>A person draws the true boxes, and is also wrong by a pixel now and then. What does this mean for the scores at an IoU of 0.9?</li>
+    <li>You need the small boats. What can you change in the pictures, in the network, and in the measure?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>The intersection is <span class="nb"><span class="m">(w - 1)(h - 1)</span>,</span> so <span class="nb"><span class="m">J = \frac{(w - 1)(h - 1)}{2wh - (w - 1)(h - 1)}</span>.</span> That is 0.40, 0.88 and 0.91.</li>
+      <li>0 for the small ones, and 1 for the large ones (if nothing else is wrong). The skill is the same.</li>
+      <li>For small objects even a perfect detector fails there, because the truth itself is off by more. Before you improve the last points of such a score, measure how well two people agree.</li>
+      <li>In the pictures: a higher resolution, or tiles. In the network: a finer grid and small anchors, in a layer that hasn’t been shrunk so often. In the measure: a lower threshold for small objects, or the distance of the centres, if nobody needs the box.</li>
+    </ol>
+  </details>
+</div>
+
+<h3 id="problems-tough">Tough</h3>
+<p>These take an evening. Some of them were research papers.</p>
+
+<div class="problem">
+  <h4>17. Turn the picture</h4>
+  <p>Convolutions respect shifts. What about turns? Let <span class="m">R</span> be the turn by 90° about the place 0, and <span class="m">(T_Rx)[i] = x[R^{-1}i]</span> the turned picture.</p>
+  <ol>
+    <li>Show that <span class="m">w \star (T_Rx) = T_R(w \star x)</span> for all pictures <span class="m">x</span> exactly if <span class="m">w[Ra] = w[a]</span> for all <span class="nb"><span class="m">a</span>.</span> How many free weights does a <span class="m">3 \times 3</span> filter have then? What can’t it see any more?</li>
+    <li>There is a better way. Use each filter in all four directions, <span class="m">y[i, r] = \sum_aw[R^{-r}a]\,x[i + a]</span> for <span class="nb"><span class="m">r = 0, 1, 2, 3</span>.</span> What happens to <span class="m">y</span> if the picture is turned?</li>
+    <li>What should the next layer look like? Prove this in general: let <span class="m">G</span> be a finite group, and <span class="m">f</span> a function on <span class="nb"><span class="m">G</span>,</span> moved by <span class="nb"><span class="m">(L_gf)(h) = f(g^{-1}h)</span>.</span> Every linear map from functions to functions that commutes with all <span class="m">L_g</span> is <span class="m">(Af)(g) = \sum_hw(g^{-1}h)\,f(h)</span> for some <span class="nb"><span class="m">w</span>.</span></li>
+    <li>Compare the number of weights with an ordinary layer that computes as many numbers. When is it worth it?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li><span class="nb"><span class="m">(w \star T_Rx)[i] = \sum_aw[a]\,x[R^{-1}i + R^{-1}a] = \sum_bw[Rb]\,x[R^{-1}i + b]</span>.</span> This is <span class="m">T_R(w' \star x)</span> with <span class="nb"><span class="m">w'[b] = w[Rb]</span>.</span> It equals <span class="m">T_R(w \star x)</span> for all <span class="m">x</span> exactly if <span class="nb"><span class="m">w' = w</span>.</span> In a <span class="m">3 \times 3</span> filter the four corners must be equal, and so must the four sides. With the middle these are 3 free weights. Such a filter sees all edges alike, whatever their direction is.</li>
+      <li>With <span class="m">b = R^{-1}a</span> we get <span class="nb"><span class="m">\sum_aw[R^{-r}a]\,x[R^{-1}i + R^{-1}a] = \sum_bw[R^{-(r - 1)}b]\,x[R^{-1}i + b] = y[R^{-1}i, r - 1]</span>.</span> So the picture of the results turns with <span class="nb"><span class="m">x</span>,</span> and the four directions move on by one. Nothing is lost.</li>
+      <li>
+        <p>The next layer works on functions of the place and the direction. These pairs are the elements of a group, the shifts and turns together. Proof of the claim: let <span class="m">e_h</span> be the function that is 1 at <span class="m">h</span> and 0 elsewhere. Then <span class="nb"><span class="m">e_h = L_he_1</span>,</span> where the index 1 is the neutral element, and <span class="nb"><span class="m">f = \sum_hf(h)\,L_he_1</span>.</span> So</p>
+        <div class="eq">(Af)(g) = \sum_hf(h)\,(L_hAe_1)(g) = \sum_hf(h)\,(Ae_1)(h^{-1}g).</div>
+        <p>Take <span class="nb"><span class="m">w(u) = (Ae_1)(u^{-1})</span>.</span> The other way round, such a map commutes with every <span class="nb"><span class="m">L_g</span>,</span> as one sees by putting <span class="m">gh</span> for <span class="nb"><span class="m">h</span>.</span> For shifts this is the theorem of the text. For the layer above it means: a filter has weights for every relative place and every relative direction.</p>
+      </li>
+      <li>From <span class="m">C</span> to <span class="m">C'</span> filters, each in four directions, there are <span class="m">4k^2CC'</span> weights, because a filter also has four directions as input. An ordinary layer from <span class="m">4C</span> to <span class="m">4C'</span> channels has <span class="nb"><span class="m">16k^2CC'</span>.</span> So it takes a quarter of the weights for the same work.<a class="cite" href="#ref-39">[39]</a> It is worth it if all directions are equally likely, as for pictures from the air or through a microscope, and if there are few examples. For photographs of streets, above and below are different, and it would throw away knowledge.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. Waves or edges?</h4>
+  <p>Why do the first filters of a network look like small edges? Take pictures with one row of <span class="m">n</span> pixels, closed to a ring. Their statistics are the same everywhere: <span class="m">\E x_i = 0</span> and <span class="nb"><span class="m">\E x_ix_j = c(i - j)</span>.</span></p>
+  <ol>
+    <li>Show that the principal components of such pictures are waves, whatever <span class="m">c</span> is.</li>
+    <li>Each pixel gets independent noise with the variance <span class="nb"><span class="m">\sigma^2</span>.</span> Show that the best linear map that removes it is a convolution. What does it do with each wave?</li>
+    <li>Now every picture is 1 on an arc and 0 elsewhere. The two ends <span class="m">a \ne b</span> are random. A first layer takes the differences of neighbours, <span class="nb"><span class="m">z_i = x_i - x_{i-1}</span>.</span> Show that <span class="nb"><span class="m">\Cov(z) = \frac2{n - 1}\big(I - \frac1n\mathbf 1\mathbf 1\T\big)</span>.</span> Why can no method that only uses variances and covariances prefer one orthonormal basis to another now?</li>
+    <li>Add up the absolute values of the coefficients of <span class="nb"><span class="m">z</span>,</span> once for the pixels as a basis, and once for the waves. What follows for networks?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>The covariance matrix has the entries <span class="nb"><span class="m">c(i - j)</span>,</span> so it is circulant. All circulant matrices have the waves as eigenvectors (<a href="../../foundations/eigenvalues-and-svd/">Eigenvalues and the SVD</a>). The eigenvalue <span class="m">S(\omega)</span> is the variance of the wave.</li>
+      <li>The best linear map from <span class="m">x + \text{noise}</span> to <span class="m">x</span> is <span class="m">\Sigma(\Sigma + \sigma^2I)^{-1}</span> (<a href="../../foundations/linear-algebra/">Linear algebra</a>). Products and inverses of circulant matrices are circulant, so it is a convolution. It multiplies the wave <span class="m">\omega</span> by <span class="nb"><span class="m">\frac{S(\omega)}{S(\omega) + \sigma^2}</span>.</span> Waves that are much stronger than the noise stay, and those that are much weaker nearly vanish.</li>
+      <li><span class="m">z</span> is 1 at one random place, −1 at another one, and 0 elsewhere. So <span class="nb"><span class="m">\E z_i = 0</span>,</span> <span class="nb"><span class="m">\E z_i^2 = \frac2n</span>,</span> and <span class="m">\E z_iz_j = -\frac2{n(n - 1)}</span> for <span class="nb"><span class="m">i \ne j</span>.</span> This is the matrix above. Every <span class="m">z</span> has the sum 0, and on the space of these vectors the covariance is <span class="m">\frac2{n - 1}</span> times the identity. An orthogonal change of the basis of this space changes nothing. For the variances, all bases are alike.</li>
+      <li>
+        <p>For the pixels the sum is always 2. The coefficients for the waves are <span class="nb"><span class="m">\sqrt{\frac2n}\,(\cos\omega a - \cos\omega b)</span>,</span> and the same with sines. For random <span class="m">a</span> and <span class="m">b</span> the mean of <span class="m">|\cos\omega a - \cos\omega b|</span> is close to <span class="nb"><span class="m">\frac8{\pi^2} = 0.81</span>,</span> so the <span class="m">n - 1</span> coefficients add up to about <span class="nb"><span class="m">1.15\sqrt n</span>.</span> For <span class="m">n = 64</span> that is 9 in place of 2.</p>
+        <p>In the basis of the pixels nearly all numbers are 0, and in the basis of waves none is. If a layer is rewarded for being silent most of the time, it chooses the first one, so differences at single places: small edges. What makes the edges visible isn’t in the covariances. It takes a bend or a penalty to see it. Olshausen and Field have shown that such a penalty turns photographs into filters like those of the first cells in the visual cortex.<a class="cite" href="#ref-40">[40]</a></p>
+      </li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. The middle counts most, also with random weights <span>in practice</span></h4>
+  <p>In the text all weights were positive and equal. Now they are random, as at the start of a training. Look at one row, one channel and no bends. In layer <span class="m">l</span> the weights <span class="m">w_l[a]</span> are independent, with the mean 0 and the variance <span class="nb"><span class="m">v[a]</span>,</span> and <span class="nb"><span class="m">V = \sum_av[a]</span>.</span> Let <span class="m">g[a]</span> be the derivative of a neuron after <span class="m">L</span> layers with respect to the pixel at the distance <span class="nb"><span class="m">a</span>.</span></p>
+  <ol>
+    <li>Show that <span class="m">\E g[a]^2</span> is the <span class="m">L</span>-fold convolution of <span class="m">v</span> with itself. So what is the shape of the influence?</li>
+    <li>Now each layer has a road past it, <span class="nb"><span class="m">y = x + w_l \star x</span>.</span> Show that the influence is spread like a walk that stays with the probability <span class="m">\frac1{1 + V}</span> at each step. How wide is it for <span class="nb"><span class="m">L = 50</span>,</span> <span class="m">V = 0.2</span> and three equal variances? And without the road?</li>
+    <li>What do strides and dilations change?</li>
+    <li>A network for road scenes takes the sky for a wall. What would you try?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li><span class="nb"><span class="m">g[a] = \sum\prod_lw_l[a_l]</span>,</span> where the sum goes over all paths with the steps <span class="nb"><span class="m">a_1 + \dots + a_L = a</span>.</span> Take the square and the mean. Two different paths differ in some layer <span class="nb"><span class="m">l</span>,</span> and there <span class="nb"><span class="m">\E w_l[a_l]\,w_l[a_l'] = 0</span>.</span> So only the squares remain, <span class="nb"><span class="m">\E g[a]^2 = \sum\prod_lv[a_l]</span>,</span> and this is the convolution. After dividing by <span class="nb"><span class="m">V^L</span>,</span> it is the distribution of a sum of <span class="m">L</span> independent steps. So we get the same bell as before.</li>
+      <li>Now a path may also take the road, with the step 0 and the weight 1. For each layer <span class="m">v</span> is replaced by <span class="nb"><span class="m">e + v</span>,</span> where <span class="m">e</span> is 1 at the place 0. (Mixed terms have the mean 0 again.) This has the sum <span class="nb"><span class="m">1 + V</span>.</span> So the walk stays with the probability <span class="nb"><span class="m">\frac1{1 + V}</span>,</span> and otherwise it takes a step from <span class="nb"><span class="m">\frac vV</span>.</span> The variance is <span class="nb"><span class="m">L \cdot \frac V{1 + V} \cdot \sigma^2</span>.</span> With <span class="m">\sigma^2 = \frac23</span> this is <span class="nb"><span class="m">50 \cdot \frac16 \cdot \frac23 = 5.6</span>,</span> so the standard deviation is 2.4 pixels. Without the road it is <span class="nb"><span class="m">\sqrt{50 \cdot \frac23} = 5.8</span>.</span> A network with roads begins with a narrow view.</li>
+      <li>After a stride of 2 all steps count double. With the dilations <span class="m">1, 2, \dots, 2^{L-1}</span> the variance is <span class="nb"><span class="m">\sigma^2\frac{4^L - 1}3</span>.</span> So the standard deviation grows like <span class="nb"><span class="m">2^L</span>,</span> as fast as the field itself.</li>
+      <li>To tell the sky from a wall, one has to see much of the picture. More layers of the same kind widen it only like <span class="nb"><span class="m">\sqrt L</span>.</span> Strides, dilations, a branch with a global mean, or attention help at once.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Four products instead of six <span>in practice</span></h4>
+  <p>A filter with three weights <span class="m">g</span> slides over four pixels <span class="nb"><span class="m">d</span>.</span> This gives the two numbers <span class="m">d_0g_0 + d_1g_1 + d_2g_2</span> and <span class="nb"><span class="m">d_1g_0 + d_2g_1 + d_3g_2</span>,</span> with six products.</p>
+  <ol>
+    <li>Show that four products are enough. Use <span class="nb"><span class="m">(d_0 - d_2)\,g_0</span>,</span> <span class="nb"><span class="m">(d_1 + d_2)\frac{g_0 + g_1 + g_2}2</span>,</span> <span class="m">(d_2 - d_1)\frac{g_0 - g_1 + g_2}2</span> and <span class="nb"><span class="m">(d_1 - d_3)\,g_2</span>.</span> (The sums of the weights are computed once and for all.)</li>
+    <li>How many products does a <span class="m">3 \times 3</span> filter need for <span class="m">2 \times 2</span> outputs?</li>
+    <li>Show that <span class="m">m</span> outputs of a filter with <span class="m">r</span> weights can’t be computed with fewer than <span class="m">m + r - 1</span> products of the form (sum of pixels) times (sum of weights).</li>
+    <li>For <span class="m">4 \times 4</span> outputs one needs only 36 products in place of 144. Why doesn’t one go on like this?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>
+        <p>Call them <span class="nb"><span class="m">m_1, \dots, m_4</span>.</span> Then <span class="m">m_2 + m_3 = d_1g_1 + d_2(g_0 + g_2)</span> and <span class="nb"><span class="m">m_2 - m_3 = d_1(g_0 + g_2) + d_2g_1</span>.</span> So the results are <span class="m">m_1 + m_2 + m_3</span> and <span class="nb"><span class="m">m_2 - m_3 - m_4</span>.</span></p>
+        <pre class="code"><code>import numpy as np
+
+def four_products(d, g):
+    m1 = (d[0] - d[2]) * g[0]
+    m2 = (d[1] + d[2]) * (g[0] + g[1] + g[2]) / 2
+    m3 = (d[2] - d[1]) * (g[0] - g[1] + g[2]) / 2
+    m4 = (d[1] - d[3]) * g[2]
+    return np.array([m1 + m2 + m3, m2 - m3 - m4])
+
+rng = np.random.default_rng(0)
+d, g = rng.normal(size=4), rng.normal(size=3)
+bool(np.allclose(four_products(d, g), np.correlate(d, g)))      # True</code></pre>
+      </li>
+      <li>Use the trick for the rows, and let the “numbers” in it be whole rows, for which one uses the trick again. This takes <span class="m">4 \cdot 4 = 16</span> products in place of 36, so 2.25 times fewer.<a class="cite" href="#ref-41">[41]</a></li>
+      <li>
+        <p>Suppose that <span class="m">t</span> products are enough, <span class="m">y_i = \sum_sc_{is}\,\alpha_s(d)\,\beta_s(g)</span> with linear functions <span class="m">\alpha_s</span> and <span class="nb"><span class="m">\beta_s</span>.</span> Multiply <span class="m">y_i</span> by a new variable <span class="nb"><span class="m">u_i</span>,</span> and add up. The result can be sorted by the pixels:</p>
+        <div class="eq">\sum_iu_iy_i = \sum_{j=0}^{m + r - 2}d_j\,B_j, \qquad B_j = \sum_{i + a = j}u_i\,g_a.</div>
+        <p>These <span class="m">m + r - 1</span> forms <span class="m">B_j</span> are independent, since every product <span class="m">u_ig_a</span> occurs in only one of them. On the other hand, put <span class="m">d_j = 1</span> and all other pixels 0. This shows that <span class="nb"><span class="m">B_j = \sum_s\alpha_s(e_j)\big(\sum_ic_{is}u_i\big)\beta_s(g)</span>.</span> So all <span class="m">B_j</span> are combinations of the same <span class="m">t</span> forms, and hence <span class="nb"><span class="m">t \ge m + r - 1</span>.</span><span class="end"></span></p>
+      </li>
+      <li>The products become fewer, but the additions become more. And for larger tiles the numbers in these sums get large and of different sizes, so that rounding errors grow quickly. With numbers of 16 bits or fewer this soon destroys the result (<a href="../../foundations/numerical-methods/">Numerical methods</a>).</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. A convex loss for the overlap</h4>
+  <p>The intersection over union only knows whole pixels, so it has no useful gradient. Here is a way to make a loss out of it that is convex in the outputs <span class="m">z_i</span> of the network. Let <span class="m">P</span> be the set of the true boat pixels, not empty, and <span class="m">M</span> the set of the wrongly coloured ones.</p>
+  <ol>
+    <li>Show that <span class="m">1 - J = \Delta(M)</span> with <span class="nb"><span class="m">\Delta(M) = \frac{|M|}{|P \cup M|}</span>.</span></li>
+    <li>Show that further mistakes cost less and less: if <span class="m">A \subseteq B</span> and <span class="nb"><span class="m">i \notin B</span>,</span> then <span class="nb"><span class="m">\Delta(A \cup \{i\}) - \Delta(A) \ge \Delta(B \cup \{i\}) - \Delta(B)</span>.</span></li>
+    <li>For errors <span class="m">m_i \ge 0</span> put the pixels in the order <span class="nb"><span class="m">m_{(1)} \ge m_{(2)} \ge \dots</span>,</span> and let <span class="nb"><span class="m">f(m) = \sum_km_{(k)}\big(\Delta(\{(1), \dots, (k)\}) - \Delta(\{(1), \dots, (k - 1)\})\big)</span>.</span> Show that <span class="m">f(m) = \Delta(M)</span> if the errors are 1 on <span class="m">M</span> and 0 elsewhere, and that <span class="m">f</span> is convex.</li>
+    <li>Take <span class="m">m_i = \max(0, 1 - y_iz_i)</span> with <span class="m">y_i = \pm1</span> for boat and water. Show that <span class="m">f(m)</span> is convex in <span class="m">z</span> and never smaller than <span class="nb"><span class="m">1 - J</span>.</span></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>If <span class="m">B</span> is the predicted set, the pixels in both sets are <span class="nb"><span class="m">P \setminus M</span>,</span> and <span class="nb"><span class="m">P \cup B = P \cup M</span>.</span> So <span class="nb"><span class="m">1 - J = \frac{|P \cup M| - |P \setminus M|}{|P \cup M|} = \frac{|M|}{|P \cup M|}</span>.</span></li>
+      <li>If <span class="nb"><span class="m">i \in P</span>,</span> the step is <span class="nb"><span class="m">\frac1{|P \cup A|}</span>,</span> and this gets smaller for larger <span class="nb"><span class="m">A</span>.</span> If <span class="nb"><span class="m">i \notin P</span>,</span> let <span class="nb"><span class="m">u = |P \cup A|</span>.</span> The step is <span class="nb"><span class="m">\frac{|A| + 1}{u + 1} - \frac{|A|}u = \frac{u - |A|}{u(u + 1)} = \frac{|P \setminus A|}{u(u + 1)}</span>.</span> For larger <span class="m">A</span> the numerator gets smaller and the denominator larger. (Such functions of sets are called submodular.)</li>
+      <li>
+        <p>In the first case only the first <span class="m">|M|</span> terms remain, and their steps add up to <span class="nb"><span class="m">\Delta(M)</span>.</span> For the second claim, let <span class="m">f_\pi(m)</span> be the same sum, but with the pixels in any order <span class="nb"><span class="m">\pi</span>.</span> It is linear in <span class="nb"><span class="m">m</span>.</span> We show that <span class="nb"><span class="m">f(m) = \max_\pi f_\pi(m)</span>.</span> A maximum of linear functions is convex.</p>
+        <p>Suppose that in the order <span class="m">\pi</span> the pixel <span class="m">j</span> comes right before <span class="nb"><span class="m">k</span>,</span> although <span class="nb"><span class="m">m_j &lt; m_k</span>.</span> Let <span class="m">A</span> be the set of the pixels before them. If they change places, the sum changes by</p>
+        <div class="eq">(m_k - m_j)\big(\Delta(A \cup \{j\}) + \Delta(A \cup \{k\}) - \Delta(A) - \Delta(A \cup \{j, k\})\big).</div>
+        <p>By part 2 this is at least 0. By such swaps every order becomes the sorted one, and the sum never gets smaller.</p>
+      </li>
+      <li>All steps of <span class="m">\Delta</span> are at least 0. So <span class="m">f_\pi</span> grows in every <span class="nb"><span class="m">m_i</span>,</span> and so does <span class="nb"><span class="m">f</span>.</span> A convex function that grows in each variable, applied to convex functions of <span class="nb"><span class="m">z</span>,</span> is convex. A wrong pixel has <span class="nb"><span class="m">y_iz_i \le 0</span>,</span> so <span class="nb"><span class="m">m_i \ge 1</span>.</span> So the errors are at least as large as the ones of part 3 for <span class="nb"><span class="m">M</span>,</span> and <span class="nb"><span class="m">f(m) \ge \Delta(M) = 1 - J</span>.</span> This is the Lovász hinge.<a class="cite" href="#ref-42">[42]</a> In a program one sorts the errors, and the steps are a cumulative sum.<span class="end"></span></li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Attention can be a convolution</h4>
+  <p>The next chapter is about attention. A <i>head</i> gives every pixel <span class="m">i</span> the mean <span class="m">\sum_jp_{ij}\,Vx[j]</span> of all pixels, with weights <span class="m">p_{ij} \ge 0</span> that add up to 1. They are a softmax over all <span class="m">j</span> of some score <span class="nb"><span class="m">s_{ij}</span>.</span> Here the score only depends on the relative place: <span class="nb"><span class="m">s_{ij} = -\alpha\,|j - i - a|^2</span>,</span> with a number <span class="m">\alpha</span> and a place <span class="m">a</span> that belong to the head. The picture has no edge.</p>
+  <ol>
+    <li>What does a head compute for large <span class="nb"><span class="m">\alpha</span>?</span> Show that a layer with <span class="m">k^2</span> heads, whose results are added, can come as close as you like to any convolution with <span class="m">k \times k</span> filters.</li>
+    <li>How large must <span class="m">\alpha</span> be, so that the head puts 99% of the weight on the right pixel?</li>
+    <li>Scores are dot products. Find three numbers that describe the relative place <span class="nb"><span class="m">\delta = j - i</span>,</span> and three that describe the head, such that their dot product gives the same softmax.</li>
+    <li>What can attention do that no convolution can? What does it pay for that?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>For <span class="m">\alpha \to \infty</span> all the weight goes to <span class="nb"><span class="m">j = i + a</span>.</span> The head gives <span class="nb"><span class="m">Vx[i + a]</span>.</span> A convolution is <span class="nb"><span class="m">\sum_aW_a\,x[i + a]</span>,</span> where <span class="m">W_a</span> is the matrix with the weights <span class="nb"><span class="m">w_{cc'}[a]</span>.</span> So take one head with <span class="m">V = W_a</span> for each of the <span class="m">k^2</span> places <span class="m">a</span> of the filter.</li>
+      <li>The weight of the right pixel is <span class="m">\frac1{\theta^2}</span> with <span class="m">\theta = \sum_{n}e^{-\alpha n^2}</span> over all whole numbers <span class="nb"><span class="m">n</span>,</span> since the sum over both directions is a product. For large <span class="nb"><span class="m">\alpha</span>,</span> <span class="nb"><span class="m">\theta \approx 1 + 2e^{-\alpha}</span>,</span> so <span class="nb"><span class="m">\frac1{\theta^2} \approx 1 - 4e^{-\alpha}</span>.</span> This is 99% for <span class="nb"><span class="m">\alpha = \ln400 = 6.0</span>.</span></li>
+      <li><span class="nb"><span class="m">-\alpha|\delta - a|^2 = -\alpha|\delta|^2 + 2\alpha\,a \cdot \delta - \alpha|a|^2</span>.</span> The last term is the same for all <span class="nb"><span class="m">j</span>,</span> so the softmax doesn’t see it. Take <span class="m">(|\delta|^2, \delta_1, \delta_2)</span> for the place and <span class="m">(-\alpha, 2\alpha a_1, 2\alpha a_2)</span> for the head.</li>
+      <li>Its weights can also depend on what is in the pixels: “look at the place that is most similar to me, wherever it is”. This isn’t linear in the picture, and it isn’t limited to a window. The price is that every pixel looks at every other one, so <span class="m">HW</span> products for each pixel in place of <span class="nb"><span class="m">k^2</span>.</span> And it doesn’t know at the start that neighbours belong together. It has to learn this from examples, and from many of them.<a class="cite" href="#ref-43">[43]</a> In an experiment, many heads did learn to look at fixed neighbours.<a class="cite" href="#ref-44">[44]</a></li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. Match instead of suppress <span>in practice</span></h4>
+  <p>Some detectors need no clearing up. They give a fixed number of guesses, and in training guesses and objects are matched one to one, such that the sum of the costs is as small as possible. Matched guesses learn their object, and all others learn “there is nothing here”.</p>
+  <ol>
+    <li>Three guesses and two boats have the costs <span class="m">\begin{pmatrix}0.1 &amp; 0.2\\0.3 &amp; 0.9\\0.8 &amp; 0.8\end{pmatrix}</span> (rows are guesses). Match them greedily, the cheapest pair first. Then find the best matching.</li>
+    <li>Two guesses always give the same box and the same score <span class="nb"><span class="m">p</span>,</span> and there is one boat. Show that their loss is at least <span class="nb"><span class="m">2\ln2</span>,</span> however long one trains. What does this mean for a detector that is a plain convolutional network?</li>
+    <li>What do the guesses need, so that they can avoid doubles?</li>
+    <li>In a detector with anchors, 10 or more anchors may belong to the same object. In a matched one it is only one guess. What is the drawback?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>Greedy: the first guess gets the first boat, for 0.1. For the second boat, the third guess is left with 0.8 (the second one costs 0.9). Together 0.9. The best matching gives the first guess the second boat, and the second guess the first boat, for <span class="nb"><span class="m">0.2 + 0.3 = 0.5</span>.</span> The best matching can be found in about <span class="m">n^3</span> steps. That whole numbers come out of a linear program here is the theorem of Birkhoff (<a href="../../foundations/proofs-and-counting/">Proofs and counting</a>, Problem 19).</li>
+      <li>One of them is matched and pays <span class="nb"><span class="m">-\ln p</span>,</span> and the other one pays <span class="nb"><span class="m">-\ln(1 - p)</span>.</span> The sum <span class="m">-\ln p(1 - p)</span> is smallest for <span class="nb"><span class="m">p = \frac12</span>,</span> where it is <span class="nb"><span class="m">2\ln2 = 1.39</span>.</span> In a convolutional network, two neighbouring places of the grid use the same weights and see nearly the same pixels. So their scores are nearly equal, too. It can’t say yes at one place and no at the next one, unless a small difference in the picture makes a large difference in the score. That is why its doubles have to be cleared up by a separate program.</li>
+      <li>They have to know about each other: if you take this boat, I won’t. In DETR the guesses exchange information by attention, and they start from different learned vectors, so no two of them are the same.<a class="cite" href="#ref-31">[31]</a></li>
+      <li>Only one guess for each object learns something about boxes at each step. All others learn to be silent. So each step teaches little. A later version uses a second matching during training, where each object gets many guesses.<a class="cite" href="#ref-45">[45]</a></li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. Deeper, wider or finer? <span>in practice</span></h4>
+  <p>You have <span class="m">F</span> times as much computing power. You may make a convolutional network <span class="m">d</span> times as deep, <span class="m">w</span> times as wide, or give it pictures with <span class="m">r</span> times as many pixels in each direction.</p>
+  <ol>
+    <li>Show that the work grows by the factor <span class="nb"><span class="m">d\,w^2r^2</span>.</span></li>
+    <li>Suppose the error is <span class="m">E = \frac pd + \frac qw + \frac sr</span> plus a constant: each factor removes its own bottleneck, with less and less effect. Show that for the best choice all three grow in the same proportion, like <span class="nb"><span class="m">F^{1/5}</span>.</span></li>
+    <li>What does this say for <span class="nb"><span class="m">F = 2</span>?</span> The authors of EfficientNet searched for the best factors for a small network and found <span class="m">1.2</span> for the depth, <span class="m">1.1</span> for the width and <span class="m">1.15</span> for the resolution.<a class="cite" href="#ref-46">[46]</a> Compare.</li>
+    <li>When would you deviate from this rule?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>A layer needs <span class="m">HWk^2CC'</span> multiplications. <span class="m">C</span> and <span class="m">C'</span> each grow by <span class="nb"><span class="m">w</span>,</span> and <span class="m">H</span> and <span class="m">W</span> each by <span class="nb"><span class="m">r</span>.</span> And there are <span class="m">d</span> times as many layers.</li>
+      <li>
+        <p>Minimise <span class="m">E</span> under the condition <span class="nb"><span class="m">dw^2r^2 = F</span>.</span> With a multiplier <span class="nb"><span class="m">\lambda</span>,</span></p>
+        <div class="eq">\frac p{d^2} = \lambda\frac Fd, \qquad \frac q{w^2} = 2\lambda\frac Fw, \qquad \frac s{r^2} = 2\lambda\frac Fr.</div>
+        <p>So <span class="nb"><span class="m">d = \frac p{\lambda F}</span>,</span> <span class="m">w = \frac q{2\lambda F}</span> and <span class="nb"><span class="m">r = \frac s{2\lambda F}</span>.</span> All three contain the same factor <span class="nb"><span class="m">\frac1{\lambda F}</span>,</span> so if <span class="m">F</span> grows, they grow in the same proportion. The product <span class="m">dw^2r^2</span> contains it five times. So each of them grows like <span class="nb"><span class="m">F^{1/5}</span>.</span> <span class="nb">(<span class="m">E</span></span> is convex in the logarithms of <span class="nb"><span class="m">d</span>,</span> <span class="m">w</span> and <span class="nb"><span class="m">r</span>,</span> and the condition is linear in them. So this is the minimum.)</p>
+      </li>
+      <li><span class="m">2^{1/5} = 1.149</span> for each. The numbers that were found lie around it, and <span class="nb"><span class="m">1.2 \cdot 1.1^2 \cdot 1.15^2 = 1.92</span>,</span> so nearly 2. Our model of the error is crude. But the reason is the same: one bottleneck after the other gets removed, and it doesn’t pay to work at only one of them.</li>
+      <li>If one of the three is a bottleneck from the start. For small boats, it is the resolution. For memory during training, count <span class="m">dwr^2</span> in place of the work, and then width is cheaper. And for a given chip, measure the time. Deep narrow networks often use it badly, because their layers have to wait for each other.</li>
+    </ol>
+  </details>
+</div>
+
+
+<h2 id="references">References</h2>
+<p>To read on: the story begins with Fukushima’s neocognitron<a class="cite" href="#ref-47">[47]</a> and with the networks that LeCun and others trained to read handwriting.<a class="cite" href="#ref-48">[48]</a> Dumoulin and Visin draw every case of the arithmetic with sizes, strides and paddings.<a class="cite" href="#ref-49">[49]</a> Bronstein and others derive convolutions and much more from symmetries.<a class="cite" href="#ref-50">[50]</a> And Liu and others change a ResNet step by step, until it keeps up with transformers.<a class="cite" href="#ref-51">[51]</a></p>
+<ol class="references">
+  <li id="ref-1">E. Alpaydin and C. Kaynak. <a href="https://doi.org/10.24432/C50P49">Optical Recognition of Handwritten Digits</a>. UCI Machine Learning Repository, 1998. Licence CC BY 4.0. We use the 1,797 pictures that come with scikit-learn.</li>
+  <li id="ref-2">M. Lin, Q. Chen and S. Yan. Network In Network. ICLR 2014. <a href="https://arxiv.org/abs/1312.4400">arXiv:1312.4400</a></li>
+  <li id="ref-3">M. A. Islam, S. Jia and N. D. B. Bruce. How Much Position Information Do Convolutional Neural Networks Encode? ICLR 2020. <a href="https://arxiv.org/abs/2001.08248">arXiv:2001.08248</a></li>
+  <li id="ref-4">A. Azulay and Y. Weiss. Why do deep convolutional networks generalize so poorly to small image transformations? JMLR 20, 2019. <a href="https://arxiv.org/abs/1805.12177">arXiv:1805.12177</a></li>
+  <li id="ref-5">K. Simonyan and A. Zisserman. Very Deep Convolutional Networks for Large-Scale Image Recognition. ICLR 2015. <a href="https://arxiv.org/abs/1409.1556">arXiv:1409.1556</a></li>
+  <li id="ref-6">R. Zhang. Making Convolutional Networks Shift-Invariant Again. ICML 2019. <a href="https://arxiv.org/abs/1904.11486">arXiv:1904.11486</a></li>
+  <li id="ref-7">F. Yu and V. Koltun. Multi-Scale Context Aggregation by Dilated Convolutions. ICLR 2016. <a href="https://arxiv.org/abs/1511.07122">arXiv:1511.07122</a></li>
+  <li id="ref-8">W. Luo, Y. Li, R. Urtasun and R. Zemel. Understanding the Effective Receptive Field in Deep Convolutional Neural Networks. NIPS 2016. <a href="https://arxiv.org/abs/1701.04128">arXiv:1701.04128</a></li>
+  <li id="ref-9">S. Chen, E. Dobriban and J. H. Lee. A Group-Theoretic Framework for Data Augmentation. JMLR 21, 2020. <a href="https://arxiv.org/abs/1907.10905">arXiv:1907.10905</a></li>
+  <li id="ref-10">K. He, X. Zhang, S. Ren and J. Sun. Deep Residual Learning for Image Recognition. CVPR 2016. <a href="https://arxiv.org/abs/1512.03385">arXiv:1512.03385</a></li>
+  <li id="ref-11">T. He, Z. Zhang, H. Zhang, Z. Zhang, J. Xie and M. Li. Bag of Tricks for Image Classification with Convolutional Neural Networks. CVPR 2019. <a href="https://arxiv.org/abs/1812.01187">arXiv:1812.01187</a></li>
+  <li id="ref-12">A. G. Howard, M. Zhu, B. Chen, et al. MobileNets: Efficient Convolutional Neural Networks for Mobile Vision Applications. 2017. <a href="https://arxiv.org/abs/1704.04861">arXiv:1704.04861</a></li>
+  <li id="ref-13">F. Chollet. Xception: Deep Learning with Depthwise Separable Convolutions. CVPR 2017. <a href="https://arxiv.org/abs/1610.02357">arXiv:1610.02357</a></li>
+  <li id="ref-14">M. D. Zeiler and R. Fergus. Visualizing and Understanding Convolutional Networks. ECCV 2014. <a href="https://arxiv.org/abs/1311.2901">arXiv:1311.2901</a></li>
+  <li id="ref-15">R. Geirhos, P. Rubisch, C. Michaelis, M. Bethge, F. A. Wichmann and W. Brendel. ImageNet-trained CNNs are biased towards texture; increasing shape bias improves accuracy and robustness. ICLR 2019. <a href="https://arxiv.org/abs/1811.12231">arXiv:1811.12231</a></li>
+  <li id="ref-16">A. Odena, V. Dumoulin and C. Olah. <a href="https://distill.pub/2016/deconv-checkerboard/">Deconvolution and Checkerboard Artifacts</a>. Distill, 2016.</li>
+  <li id="ref-17">J. Long, E. Shelhamer and T. Darrell. Fully Convolutional Networks for Semantic Segmentation. CVPR 2015. <a href="https://arxiv.org/abs/1411.4038">arXiv:1411.4038</a></li>
+  <li id="ref-18">O. Ronneberger, P. Fischer and T. Brox. U-Net: Convolutional Networks for Biomedical Image Segmentation. MICCAI 2015. <a href="https://arxiv.org/abs/1505.04597">arXiv:1505.04597</a></li>
+  <li id="ref-19">P. J. Burt and E. H. Adelson. The Laplacian Pyramid as a Compact Image Code. IEEE Transactions on Communications 31(4), 1983.</li>
+  <li id="ref-20">F. Milletari, N. Navab and S.-A. Ahmadi. V-Net: Fully Convolutional Neural Networks for Volumetric Medical Image Segmentation. 3DV 2016. <a href="https://arxiv.org/abs/1606.04797">arXiv:1606.04797</a></li>
+  <li id="ref-21">F. Isensee, J. Petersen, A. Klein, et al. nnU-Net: Self-adapting Framework for U-Net-Based Medical Image Segmentation. 2018. <a href="https://arxiv.org/abs/1809.10486">arXiv:1809.10486</a></li>
+  <li id="ref-22">J. Bertels, T. Eelbode, M. Berman, D. Vandermeulen, F. Maes, R. Bisschops and M. Blaschko. Optimizing the Dice Score and Jaccard Index for Medical Image Segmentation: Theory and Practice. MICCAI 2019. <a href="https://arxiv.org/abs/1911.01685">arXiv:1911.01685</a></li>
+  <li id="ref-23">A. Z. Broder. On the Resemblance and Containment of Documents. Compression and Complexity of Sequences, 1997. The search engine was AltaVista.</li>
+  <li id="ref-24">R. Girshick, J. Donahue, T. Darrell and J. Malik. Rich Feature Hierarchies for Accurate Object Detection and Semantic Segmentation. CVPR 2014. <a href="https://arxiv.org/abs/1311.2524">arXiv:1311.2524</a></li>
+  <li id="ref-25">R. Girshick. Fast R-CNN. ICCV 2015. <a href="https://arxiv.org/abs/1504.08083">arXiv:1504.08083</a></li>
+  <li id="ref-26">H. Rezatofighi, N. Tsoi, J. Gwak, A. Sadeghian, I. Reid and S. Savarese. Generalized Intersection over Union: A Metric and A Loss for Bounding Box Regression. CVPR 2019. <a href="https://arxiv.org/abs/1902.09630">arXiv:1902.09630</a></li>
+  <li id="ref-27">S. Ren, K. He, R. Girshick and J. Sun. Faster R-CNN: Towards Real-Time Object Detection with Region Proposal Networks. NIPS 2015. <a href="https://arxiv.org/abs/1506.01497">arXiv:1506.01497</a></li>
+  <li id="ref-28">J. Redmon, S. Divvala, R. Girshick and A. Farhadi. You Only Look Once: Unified, Real-Time Object Detection. CVPR 2016. <a href="https://arxiv.org/abs/1506.02640">arXiv:1506.02640</a></li>
+  <li id="ref-29">T.-Y. Lin, P. Dollár, R. Girshick, K. He, B. Hariharan and S. Belongie. Feature Pyramid Networks for Object Detection. CVPR 2017. <a href="https://arxiv.org/abs/1612.03144">arXiv:1612.03144</a></li>
+  <li id="ref-30">N. Bodla, B. Singh, R. Chellappa and L. S. Davis. Soft-NMS: Improving Object Detection With One Line of Code. ICCV 2017. <a href="https://arxiv.org/abs/1704.04503">arXiv:1704.04503</a></li>
+  <li id="ref-31">N. Carion, F. Massa, G. Synnaeve, N. Usunier, A. Kirillov and S. Zagoruyko. End-to-End Object Detection with Transformers. ECCV 2020. <a href="https://arxiv.org/abs/2005.12872">arXiv:2005.12872</a></li>
+  <li id="ref-32">M. Everingham, L. Van Gool, C. K. I. Williams, J. Winn and A. Zisserman. The Pascal Visual Object Classes (VOC) Challenge. International Journal of Computer Vision 88, 2010.</li>
+  <li id="ref-33">T.-Y. Lin, M. Maire, S. Belongie, et al. Microsoft COCO: Common Objects in Context. ECCV 2014. <a href="https://arxiv.org/abs/1405.0312">arXiv:1405.0312</a></li>
+  <li id="ref-34">R. Liu, J. Lehman, P. Molino, et al. An Intriguing Failing of Convolutional Neural Networks and the CoordConv Solution. NeurIPS 2018. <a href="https://arxiv.org/abs/1807.03247">arXiv:1807.03247</a></li>
+  <li id="ref-35">B. Zhou, A. Khosla, A. Lapedriza, A. Oliva and A. Torralba. Learning Deep Features for Discriminative Localization. CVPR 2016. <a href="https://arxiv.org/abs/1512.04150">arXiv:1512.04150</a></li>
+  <li id="ref-36">R. R. Selvaraju, M. Cogswell, A. Das, R. Vedantam, D. Parikh and D. Batra. Grad-CAM: Visual Explanations from Deep Networks via Gradient-based Localization. ICCV 2017. <a href="https://arxiv.org/abs/1610.02391">arXiv:1610.02391</a></li>
+  <li id="ref-37">X. Ding, X. Zhang, N. Ma, J. Han, G. Ding and J. Sun. RepVGG: Making VGG-style ConvNets Great Again. CVPR 2021. <a href="https://arxiv.org/abs/2101.03697">arXiv:2101.03697</a></li>
+  <li id="ref-38">T.-Y. Lin, P. Goyal, R. Girshick, K. He and P. Dollár. Focal Loss for Dense Object Detection. ICCV 2017. <a href="https://arxiv.org/abs/1708.02002">arXiv:1708.02002</a></li>
+  <li id="ref-39">T. S. Cohen and M. Welling. Group Equivariant Convolutional Networks. ICML 2016. <a href="https://arxiv.org/abs/1602.07576">arXiv:1602.07576</a></li>
+  <li id="ref-40">B. A. Olshausen and D. J. Field. Emergence of Simple-Cell Receptive Field Properties by Learning a Sparse Code for Natural Images. Nature 381, 1996.</li>
+  <li id="ref-41">A. Lavin and S. Gray. Fast Algorithms for Convolutional Neural Networks. CVPR 2016. <a href="https://arxiv.org/abs/1509.09308">arXiv:1509.09308</a>. The method goes back to S. Winograd, 1980.</li>
+  <li id="ref-42">M. Berman, A. Rannen Triki and M. B. Blaschko. The Lovász-Softmax Loss: A Tractable Surrogate for the Optimization of the Intersection-Over-Union Measure in Neural Networks. CVPR 2018. <a href="https://arxiv.org/abs/1705.08790">arXiv:1705.08790</a></li>
+  <li id="ref-43">A. Dosovitskiy, L. Beyer, A. Kolesnikov, et al. An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale. ICLR 2021. <a href="https://arxiv.org/abs/2010.11929">arXiv:2010.11929</a></li>
+  <li id="ref-44">J.-B. Cordonnier, A. Loukas and M. Jaggi. On the Relationship between Self-Attention and Convolutional Layers. ICLR 2020. <a href="https://arxiv.org/abs/1911.03584">arXiv:1911.03584</a></li>
+  <li id="ref-45">D. Jia, Y. Yuan, H. He, et al. DETRs with Hybrid Matching. CVPR 2023. <a href="https://arxiv.org/abs/2207.13080">arXiv:2207.13080</a></li>
+  <li id="ref-46">M. Tan and Q. V. Le. EfficientNet: Rethinking Model Scaling for Convolutional Neural Networks. ICML 2019. <a href="https://arxiv.org/abs/1905.11946">arXiv:1905.11946</a></li>
+  <li id="ref-47">K. Fukushima. Neocognitron: A Self-organizing Neural Network Model for a Mechanism of Pattern Recognition Unaffected by Shift in Position. Biological Cybernetics 36, 1980.</li>
+  <li id="ref-48">Y. LeCun, L. Bottou, Y. Bengio and P. Haffner. Gradient-Based Learning Applied to Document Recognition. Proceedings of the IEEE 86(11), 1998.</li>
+  <li id="ref-49">V. Dumoulin and F. Visin. A guide to convolution arithmetic for deep learning. 2016. <a href="https://arxiv.org/abs/1603.07285">arXiv:1603.07285</a></li>
+  <li id="ref-50">M. M. Bronstein, J. Bruna, T. Cohen and P. Veličković. Geometric Deep Learning: Grids, Groups, Graphs, Geodesics, and Gauges. 2021. <a href="https://arxiv.org/abs/2104.13478">arXiv:2104.13478</a></li>
+  <li id="ref-51">Z. Liu, H. Mao, C.-Y. Wu, C. Feichtenhofer, T. Darrell and S. Xie. A ConvNet for the 2020s. CVPR 2022. <a href="https://arxiv.org/abs/2201.03545">arXiv:2201.03545</a></li>
+</ol>
 <section class="known" data-chapter="modelling/convolution-and-vision">
-<p class="unwritten">This chapter isn’t written yet. It will cover the sections below. Tick the ones you already know by heart.</p>
+<h2>What do you know by heart?</h2>
 <ul class="outline">
-  <li id="convolution"><input type="checkbox" class="tick" id="known-1" data-part="modelling/convolution-and-vision/convolution"><div><label for="known-1">Convolution.</label> Cross-correlation versus convolution in CNNs; Parameter sharing and convolutional parameter counts; Convolution output shapes with stride, padding and dilation; Multi-channel convolutions and 1×1 projections; Translation equivariance and invariance in CNNs</div></li>
-  <li id="going-deep"><input type="checkbox" class="tick" id="known-2" data-part="modelling/convolution-and-vision/going-deep"><div><label for="known-2">Going deep.</label> Max pooling, average pooling and global average pooling; Receptive fields in stacked convolutional layers; Image augmentation and label-preserving transformations; Residual blocks, bottlenecks and skip projections; Grouped and depthwise separable convolutions</div></li>
-  <li id="segmentation"><input type="checkbox" class="tick" id="known-3" data-part="modelling/convolution-and-vision/segmentation"><div><label for="known-3">Segmentation.</label> Transposed convolutions and checkerboard artefacts; Semantic segmentation with fully convolutional networks; Encoder–decoder skip connections in U-Net; Pixel imbalance and Dice loss in segmentation</div></li>
-  <li id="detection"><input type="checkbox" class="tick" id="known-4" data-part="modelling/convolution-and-vision/detection"><div><label for="known-4">Detection.</label> Bounding box regression and intersection over union; Anchor boxes and non-maximum suppression; Average precision and mean average precision in detection</div></li>
+  <li><input type="checkbox" class="tick" id="known-1" data-part="modelling/convolution-and-vision/convolution"><div><label for="known-1">Convolution.</label> Cross-correlation versus convolution in CNNs; Parameter sharing and convolutional parameter counts; Convolution output shapes with stride, padding and dilation; Multi-channel convolutions and 1×1 projections; Translation equivariance and invariance in CNNs</div></li>
+  <li><input type="checkbox" class="tick" id="known-2" data-part="modelling/convolution-and-vision/going-deep"><div><label for="known-2">Going deep.</label> Max pooling, average pooling and global average pooling; Receptive fields in stacked convolutional layers; Image augmentation and label-preserving transformations; Residual blocks, bottlenecks and skip projections; Grouped and depthwise separable convolutions</div></li>
+  <li><input type="checkbox" class="tick" id="known-3" data-part="modelling/convolution-and-vision/segmentation"><div><label for="known-3">Segmentation.</label> Transposed convolutions and checkerboard artefacts; Semantic segmentation with fully convolutional networks; Encoder–decoder skip connections in U-Net; Pixel imbalance and Dice loss in segmentation</div></li>
+  <li><input type="checkbox" class="tick" id="known-4" data-part="modelling/convolution-and-vision/detection"><div><label for="known-4">Detection.</label> Bounding box regression and intersection over union; Anchor boxes and non-maximum suppression; Average precision and mean average precision in detection</div></li>
 </ul>
 <p class="tally" aria-live="polite"></p>
 </section>
@@ -80,7 +1281,7 @@
       <li><a href="https://scholar.google.com/citations?hl=en&user=58uDMx8AAAAJ">Google Scholar</a></li>
       <li><a href="https://x.com/blindlamp">X</a></li>
     </ul>
-    <p class="foot-state"><span>21 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
+    <p class="foot-state"><span>22 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
   </div>
 </footer>
 </body>
