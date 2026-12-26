@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sequence models and attention, DeepResearch Base</title>
-<meta name="description" content="From recurrent networks to transformers. Coming to DeepResearch Base.">
+<meta name="description" content="From recurrent networks to transformers.">
 <meta name="author" content="Kislay Aditya Oj">
 <link rel="canonical" href="https://safffrron.github.io/DeepResearch-Base/modelling/sequence-models-and-attention/">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Sequence models and attention, DeepResearch Base">
-<meta property="og:description" content="From recurrent networks to transformers. Coming to DeepResearch Base.">
+<meta property="og:description" content="From recurrent networks to transformers.">
 <meta property="og:url" content="https://safffrron.github.io/DeepResearch-Base/modelling/sequence-models-and-attention/">
 <meta property="og:image" content="https://safffrron.github.io/DeepResearch-Base/assets/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -27,6 +27,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@400..600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="../../assets/css/site.css">
 <script type="module" src="../../assets/js/site.js"></script>
 </head>
@@ -43,14 +45,1378 @@
     <p class="subtitle">From recurrent networks to transformers.</p>
     <p class="needs">Builds on: <a href="../../learning/neural-networks/" data-needs="learning/neural-networks">Neural networks</a></p>
   </header>
+<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>Guess the next one.</b> The probability of a text is a chain of guesses: which word comes next, given all words so far? A model that guesses well has understood something about the language. So everything here is a way to turn the past into a vector. One can count it, carry it along, or look it up. <b>Look it up.</b> A memory of a fixed size has to forget. We’ll prove that a state with <span class="m">n</span> numbers remembers at most <span class="m">n</span> of them. Attention keeps the whole past instead, and each word asks it a question. It forgets nothing, and it pays for that: everybody looks at everybody.</p>
+<p>We learn from a single book, <i>Alice’s Adventures in Wonderland</i>.<a class="cite" href="#ref-1">[1]</a> It is small enough to count in, and to train several networks on it. One of them, a transformer with 151,808 weights, runs on this page. You can ask it what comes next, and look at what it pays attention to. It writes badly, because it has read only one book. But the large models that write well are built in the same way. Everything is proved, or the text says that it is quoted. There are 23 figures and 24 problems.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../../learning/neural-networks/">Neural networks</a>: layers, backpropagation, residual connections and normalisation.</li>
+      <li>From <a href="../../uncertainty/information-theory/">Information theory</a>: entropy, the cost of a wrong belief, and bits.</li>
+      <li>From <a href="../../foundations/linear-algebra/">Linear algebra</a>: projections and rank.</li>
+      <li>For sound, <a href="../../foundations/fourier-and-differential-equations/">Fourier analysis</a>. And <a href="../convolution-and-vision/">Convolution and vision</a> for pictures.</li>
+    </ul>
+  </details>
+</div>
+
+<nav class="contents" aria-label="Contents"><ol>
+  <li><a href="#text-as-tokens">Text as tokens</a><ol><li><a href="#text-as-tokens-guess-the-next-one">Guess the next one</a></li><li><a href="#text-as-tokens-how-surprised-is-it">How surprised is it?</a></li><li><a href="#text-as-tokens-cut-it-into-pieces">Cut it into pieces</a></li><li><a href="#text-as-tokens-count-what-came-before">Count what came before</a></li><li><a href="#text-as-tokens-words-as-vectors">Words as vectors</a></li></ol></li>
+  <li><a href="#recurrent-networks">Recurrent networks</a><ol><li><a href="#recurrent-networks-carry-the-past-along">Carry the past along</a></li><li><a href="#recurrent-networks-errors-from-long-ago">Errors from long ago</a></li><li><a href="#recurrent-networks-a-gate-for-every-number">A gate for every number</a></li><li><a href="#recurrent-networks-read-it-from-both-sides">Read it from both sides</a></li><li><a href="#recurrent-networks-from-one-sequence-to-another">From one sequence to another</a></li><li><a href="#recurrent-networks-listen">Listen</a></li></ol></li>
+  <li><a href="#attention">Attention</a><ol><li><a href="#attention-look-back">Look back</a></li><li><a href="#attention-question-key-and-value">Question, key and value</a></li><li><a href="#attention-why-the-square-root">Why the square root?</a></li><li><a href="#attention-who-asks-whom">Who asks whom?</a></li><li><a href="#attention-several-heads">Several heads</a></li><li><a href="#attention-what-nobody-may-see">What nobody may see</a></li></ol></li>
+  <li><a href="#transformers">Transformers</a><ol><li><a href="#transformers-where-am-i">Where am I?</a></li><li><a href="#transformers-only-the-distance-counts">Only the distance counts</a></li><li><a href="#transformers-the-other-half">The other half</a></li><li><a href="#transformers-before-or-after">Before or after?</a></li><li><a href="#transformers-three-shapes">Three shapes</a></li><li><a href="#transformers-what-does-it-cost">What does it cost?</a></li><li><a href="#transformers-pictures-as-sentences">Pictures as sentences</a></li></ol></li>
+  <li><a href="#decoding">Decoding</a><ol><li><a href="#decoding-the-likeliest-text">The likeliest text</a></li><li><a href="#decoding-throw-the-dice">Throw the dice</a></li></ol></li>
+  <li><a href="#by-heart">By heart</a></li>
+  <li><a href="#problems">Problems</a><ol><li><a href="#problems-easy">Easy</a></li><li><a href="#problems-medium">Medium</a></li><li><a href="#problems-tough">Tough</a></li></ol></li>
+  <li><a href="#references">References</a></li>
+</ol></nav>
+<h2 id="text-as-tokens">Text as tokens</h2>
+<p>A text is a sequence of <b>tokens</b> <span class="m">x_1, x_2, \dots, x_T</span> from a list with <span class="m">V</span> entries, the <b>vocabulary</b>. A token can be a letter, a word, or something in between. We’ll see how one chooses them. At the end stands a special token that says “this is the end”.</p>
+
+<h3 id="text-as-tokens-guess-the-next-one">Guess the next one</h3>
+<p>How likely is a whole text? There are far too many texts to give each of them a number. But one can ask a smaller question again and again: given the beginning, how likely is each token as the next one?</p>
+<div class="statement">
+  <p><b>Theorem (a text is a chain of guesses).</b></p>
+  <ol>
+    <li>For any distribution over texts, <span class="nb"><span class="m">p(x_1, \dots, x_T) = \prod_{t=1}^Tp(x_t \mid x_1, \dots, x_{t-1})</span>.</span></li>
+    <li>The other way round, choose any distribution for the next token after every beginning. The products are the probabilities of a random text exactly if this text ends with probability 1.</li>
+    <li>Let the texts come from <span class="nb"><span class="m">p</span>,</span> and let a model guess with <span class="nb"><span class="m">q</span>.</span> Its mean loss is</li>
+  </ol>
+  <div class="eq">\E\Big[-\sum_t\ln q(x_t \mid x_{&lt;t})\Big] = H(p) + \E\sum_tD\big(p(\cdot \mid x_{&lt;t})\,\big\|\,q(\cdot \mid x_{&lt;t})\big).</div>
+  <p>So it is lowest exactly if the model guesses with the true probabilities after every beginning that can occur.</p>
+</div>
+<p><b>Proof.</b> 1. This is the chain rule: <span class="m">p(x_t \mid x_{&lt;t})</span> is the probability of the first <span class="m">t</span> tokens divided by the one of the first <span class="nb"><span class="m">t - 1</span>,</span> and in the product all others cancel. 2. By induction, the texts that have ended after at most <span class="m">T</span> tokens and the unfinished beginnings of the length <span class="m">T</span> have the probability 1 together. So the finished texts add up to 1 exactly if the share of the unfinished ones tends to 0. 3. <span class="nb"><span class="m">\E[-\ln q] = H(p) + D(p \,\|\, q)</span>,</span> and by the chain rule for <span class="m">D</span> (<a href="../../uncertainty/information-theory/">Information theory</a>) the distance is a sum over all guesses. Every term is at least 0, and it is 0 only for <span class="nb"><span class="m">q = p</span>.</span><span class="end"></span></p>
+<p>(It isn’t a matter of course that a text ends. If the end comes with probability <span class="m">\frac1{(t + 1)^2}</span> at the place <span class="nb"><span class="m">t</span>,</span> half of all texts go on for ever.)</p>
+<p>This is the whole idea of a language model. Nobody has to label anything, since every text contains the right answers. And a text with 1,000 tokens gives 1,000 exercises at once. Such a model is called <b>autoregressive</b>, because it feeds on its own output: guess a token, write it down, guess the next one. It is also called <b>causal</b>, because each guess only uses what came before. To guess well, one needs spelling, grammar, and finally knowledge about the world. After “the queen of” comes “hearts”.</p>
+
+<figure class="fig" data-figure="chain">
+  <div class="fig-controls"><label class="textline"><span>Your text</span> <input type="text" maxlength="90" value="the queen of hearts" spellcheck="false" autocomplete="off"></label><button type="button" class="button">Another line</button><button type="button" class="button">Let it write on</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A line of text with the surprise of every sign as a bar, and the most likely next signs with their probabilities."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> A small transformer that has read the book works on this page, one sign at a time. Type something. The bars along the line show how surprised it is by each sign, and the other bars are its guesses for the next one. Drag along the line to see its guesses at an earlier place. The first letter of a word is hard, and the last ones are nearly free.</figcaption>
+</figure>
+
+<h3 id="text-as-tokens-how-surprised-is-it">How surprised is it?</h3>
+<p>So a model is judged by its mean loss on new text, <span class="nb"><span class="m">\ell = -\frac1T\sum_t\ln q(x_t \mid x_{&lt;t})</span>.</span> This is often written as the <b>perplexity</b> <span class="nb"><span class="m">e^\ell</span>.</span></p>
+<div class="statement">
+  <p><b>Theorem (what a perplexity says, and what it doesn’t).</b></p>
+  <ol>
+    <li>The perplexity is the geometric mean of <span class="nb"><span class="m">\frac1{q(x_t \mid x_{&lt;t})}</span>.</span> A model that always chooses among <span class="m">K</span> equally likely tokens has the perplexity <span class="nb"><span class="m">K</span>.</span></li>
+    <li>Let a text with <span class="m">N</span> letters consist of <span class="m">T</span> tokens. With <span class="m">\ell</span> nats for each token, it costs <span class="m">\frac{T\ell}{N\ln2}</span> bits for each letter.</li>
+    <li>If the same text can be cut into tokens in several ways, its probability is the sum over all of them. So <span class="m">e^{-T\ell}</span> is only a lower bound.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. <span class="nb"><span class="m">e^\ell = \prod_tq(x_t \mid x_{&lt;t})^{-1/T}</span>.</span> 2. The whole text costs <span class="m">T\ell</span> nats, and a bit is <span class="m">\ln2</span> nats. 3. Different sequences of tokens exclude each other, and all of them show the same text.<span class="end"></span></p>
+<p>The second part matters in practice. Two models with different vocabularies can’t be compared by their loss or perplexity for each token. One has to convert both to bits for each letter (or byte) of the same text. We’ll see in a moment how large the difference can be.</p>
+
+<h3 id="text-as-tokens-cut-it-into-pieces">Cut it into pieces</h3>
+<p>What should a token be? With single letters the vocabulary is small, but the sequences are long, and a model must look back far to see a few words. With whole words the sequences are short, but the list never ends, and a new word has no entry. <b>Byte pair encoding</b> finds a way between. Start with single letters. Find the pair of neighbouring tokens that occurs most often, and make it a new token. Repeat this as often as you like.<a class="cite" href="#ref-2">[2]</a></p>
+<div class="statement">
+  <p><b>Theorem (what a merge does).</b></p>
+  <ol>
+    <li>If a pair is merged at <span class="m">c</span> places, the text has <span class="m">c</span> tokens fewer.</li>
+    <li>If all letters are in the vocabulary, every text can be written, and it can always be read back without mistakes.</li>
+    <li>To take the most frequent pair each time isn’t always the best way to a short text.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Two tokens become one at each place. 2. In the worst case one cuts a word into its letters. And to read, one just puts the pieces together again. 3. In “aabaaaaaba” the pair aa can be merged at 3 places, and ba at 2. The greedy way begins with aa, and gets aa|b|aa|aa|a|b|a. Now no pair occurs twice, and after the second merge 6 tokens are left. If one begins with ba, the aa still fit in afterwards, aa|ba|aa|aa|ba. These are only 5.<span class="end"></span></p>
+<pre class="code"><code>from collections import Counter
+
+def join(parts, pair):
+    out = []
+    for p in parts:
+        if out and (out[-1], p) == pair:
+            out[-1] += p
+        else:
+            out.append(p)
+    return out
+
+def learn(text, merges):
+    words = Counter(text.split())
+    parts, rules = {w: list(w) for w in words}, []
+    for _ in range(merges):
+        pairs = Counter()
+        for w, p in parts.items():
+            for pair in zip(p, p[1:]):
+                pairs[pair] += words[w]
+        rules.append(max(pairs, key=pairs.get))
+        parts = {w: join(p, rules[-1]) for w, p in parts.items()}
+    return rules
+
+def cut(word, rules):
+    parts = list(word)
+    for pair in rules:                            # in the order of learning
+        parts = join(parts, pair)
+    return parts
+
+rules = learn('the three thieves thought that they were there', 4)
+[a + b for a, b in rules]                         # ['th', 'the', 're', 'thre']
+cut('others', rules)                              # ['o', 'the', 'r', 's']</code></pre>
+<p>In real tokenisers one starts with the 256 possible bytes in place of letters. Then every file can be written, in any language. Merges usually stay inside of words, and a word carries the space before it with it. On our book, the first merges are “␣t”, “he”, “␣a”, “␣s”, “in” and “␣the”. After 1,000 merges most common words are single tokens, and rare ones fall into pieces, like “␣curious|er”.</p>
+<p>What does one gain? Here are models that only count (we’ll come to them next), with different vocabularies, looking back by one or two tokens. They were tested on the last two chapters.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Size of the vocabulary</th><th scope="col">39</th><th scope="col">139</th><th scope="col">339</th><th scope="col">1,039</th><th scope="col">3,039</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Letters for each token</th><td>1.00</td><td>1.85</td><td>2.38</td><td>3.06</td><td>3.52</td></tr>
+    <tr><th scope="row">Bits for each token, one token back</th><td>3.35</td><td>4.74</td><td>5.37</td><td>6.27</td><td>7.14</td></tr>
+    <tr><th scope="row">Bits for each letter, one token back</th><td>3.35</td><td>2.56</td><td>2.25</td><td>2.05</td><td>2.03</td></tr>
+    <tr><th scope="row">Bits for each letter, two tokens back</th><td>2.61</td><td>2.08</td><td>1.97</td><td>1.95</td><td>1.99</td></tr>
+  </tbody>
+</table></div>
+<p>With larger tokens the same model looks back over more letters, and it guesses better. But look at the second row. For each token, the loss gets <i>worse</i> all the time. Whoever compares these numbers draws the wrong conclusion.</p>
+<p>One text can be cut in many ways, and only one of them is used. With 1,000 merges, “alice was beginning to get very tired” can be cut in 19 million ways. A model never sees the others in training. This explains some odd behaviour. A space at the end of a prompt, or a word in capital letters, gives quite different tokens, and suddenly the model is on unknown ground. It also hardly knows how its tokens are spelled. And numbers fall into pieces like 12|345, which makes adding them up harder than it needs to be.</p>
+
+<figure class="fig" data-figure="merges">
+  <div class="fig-controls"><label class="slider"><span>Merges</span> <input type="range" min="0" max="100" value="60"> <output></output></label><button type="button" class="button">One more merge</button><label class="textline"><span>Your text</span> <input type="text" maxlength="60" value="alice was not surprised at this" spellcheck="false" autocomplete="off"></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The beginning of the book cut into tokens, with the next most frequent pair marked, and your own text cut with the same merges."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> A tokeniser learns from the first pages of the book. Each coloured piece is one token. Merge by merge the pieces grow, first to frequent endings and short words, then to names. The lower line shows your own text, cut with the same merges. Try a word that isn’t in the book, and add a space at the beginning.</figcaption>
+</figure>
+
+<h3 id="text-as-tokens-count-what-came-before">Count what came before</h3>
+<p>The oldest language model is a table.<a class="cite" href="#ref-3">[3]</a><a class="cite" href="#ref-4">[4]</a> Look only at the last <span class="m">n - 1</span> tokens, the <b>context</b> <span class="nb"><span class="m">h</span>.</span> Count how often each token <span class="m">w</span> has followed it, <span class="nb"><span class="m">c(h, w)</span>,</span> and guess <span class="nb"><span class="m">p(w \mid h) = \frac{c(h, w)}{c(h)}</span>.</span> This is an <b><span class="m">n</span>-gram model</b>. It has the highest likelihood on the text it was counted in (<a href="../../uncertainty/statistics/">Statistics</a>). And it is a catastrophe on new text. If a token has never followed this context, its probability is 0, and the loss is infinite. With six letters of context, 42% of the letters in the last two chapters stand in a place where the first ten chapters never had them.</p>
+<p>So one has to put something aside for what one hasn’t seen. This is called <b>smoothing</b>. The simplest way adds a small number to all counts. (This is the posterior mean for a Dirichlet prior, <a href="../../uncertainty/bayesian-inference/">Bayesian inference</a>.) A better way uses shorter contexts, which one has seen more often. Take a small amount <span class="m">\delta</span> away from every count that isn’t 0, and distribute what you have collected according to a coarser guess <span class="nb"><span class="m">q</span>.</span> Let <span class="m">N(h\,\cdot)</span> be the number of different tokens that have followed <span class="nb"><span class="m">h</span>.</span> Then</p>
+<div class="eq">p(w \mid h) = \frac{\max\big(c(h, w) - \delta, 0\big) + \delta\,N(h\,\cdot)\,q(w)}{c(h)}.</div>
+<p>Which <span class="m">q</span> should one take? The obvious choice is the frequency of <span class="nb"><span class="m">w</span>.</span> But think of “hare”. In the book it is a common word, but it nearly always follows “march”. If you see an unknown context, “hare” is an unlikely guess. What counts is how many <i>different</i> contexts a token has had.</p>
+<div class="statement">
+  <p><b>Theorem (Kneser and Ney).</b> Let <span class="nb"><span class="m">0 &lt; \delta \le 1</span>.</span> The model has the right frequency of every token on the text it was counted in, <span class="nb"><span class="m">\sum_hc(h)\,p(w \mid h) = c(w)</span>,</span> exactly if</p>
+  <div class="eq">q(w) = \frac{N(\cdot\,w)}{N(\cdot\,\cdot)},</div>
+  <p>where <span class="m">N(\cdot\,w)</span> is the number of different contexts in which <span class="m">w</span> has occurred, and <span class="m">N(\cdot\,\cdot)</span> the number of all different pairs.</p>
+</div>
+<p><b>Proof.</b> Counts are whole numbers, so <span class="m">\max(c - \delta, 0)</span> is <span class="m">c - \delta</span> if the pair has occurred, and 0 if not. The sum over <span class="m">h</span> is <span class="nb"><span class="m">c(w) - \delta\,N(\cdot\,w) + \delta\,q(w)\sum_hN(h\,\cdot)</span>.</span> The last sum is <span class="nb"><span class="m">N(\cdot\,\cdot)</span>.</span> So we get <span class="m">c(w)</span> exactly if <span class="nb"><span class="m">q(w)\,N(\cdot\,\cdot) = N(\cdot\,w)</span>.</span><span class="end"></span></p>
+<p>With longer contexts one does this again and again, from the longest context down to the empty one.<a class="cite" href="#ref-5">[5]</a> Here is what it brings, in bits for each letter. On the left is the number of letters that the model looks at, together with the one that it guesses.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col"><span class="m">n</span></th><th scope="col">1</th><th scope="col">2</th><th scope="col">3</th><th scope="col">4</th><th scope="col">5</th><th scope="col">6</th><th scope="col">8</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Only counts, on the old text</th><td>4.32</td><td>3.36</td><td>2.51</td><td>1.83</td><td>1.35</td><td>0.99</td><td>0.51</td></tr>
+    <tr><th scope="row">Add 1, on new text</th><td>4.34</td><td>3.36</td><td>2.72</td><td>2.67</td><td>3.06</td><td>3.56</td><td>4.35</td></tr>
+    <tr><th scope="row">Add 0.01, on new text</th><td>4.34</td><td>3.36</td><td>2.65</td><td>2.33</td><td>2.47</td><td>2.80</td><td>3.64</td></tr>
+    <tr><th scope="row">Kneser and Ney, on new text</th><td>4.34</td><td>3.35</td><td>2.62</td><td>2.18</td><td>2.02</td><td>1.98</td><td>2.00</td></tr>
+  </tbody>
+</table></div>
+<p>The first row is pure learning by heart. The other rows show that the way of smoothing decides whether a longer context helps or hurts. These tables are strong. The transformer of this page needs 1.98 bits, too, and an LSTM with 63,000 weights 2.02. (We’ll meet both of them.) With only one book to learn from, one can hardly beat the counts. But when there is more to learn, every table fails for the same reason. For it, “the rabbit ran” and “the hare ran” have nothing to do with each other. It can’t transfer what it knows about one word to a similar one.</p>
+
+<figure class="fig" data-figure="grams">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Smoothing"><button type="button" data-value="add">Add 1</button><button type="button" data-value="little">Add 0.01</button><button type="button" data-value="kn">Kneser and Ney</button></div><label class="slider"><span>Text to learn from</span> <input type="range" min="0" max="100" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Bits for each letter on old and on new text, for contexts of growing length."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Counting models on the first pages of the book, tested on the next ones. The amber curve is the loss on the text that was counted, without smoothing, and the blue one the loss on new text. Give the models less text. The best length of the context gets shorter, and bad smoothing hurts more.</figcaption>
+</figure>
+
+<h3 id="text-as-tokens-words-as-vectors">Words as vectors</h3>
+<p>Give each word <span class="m">w</span> a vector <span class="m">u_w</span> that is learned, an <b>embedding</b>. Then words can be similar. How does one learn such vectors? By the company that words keep. The <b>skip-gram</b> model takes a word <span class="nb"><span class="m">w</span>,</span> and asks for a word <span class="m">c</span> that stands near it whether it is a real neighbour, or a word drawn at random.<a class="cite" href="#ref-6">[6]</a> For each true pair one draws <span class="m">k</span> random words <span class="m">c'</span> from a distribution <span class="nb"><span class="m">q</span>,</span> and maximises</p>
+<div class="eq">\ln\sigma(u_w\T v_c) + \sum_{j=1}^k\ln\sigma(-u_w\T v_{c'_j}).</div>
+<p>Each word has two vectors, <span class="m">u</span> in its role as a word, and <span class="m">v</span> in its role as a neighbour. This is <b>negative sampling</b>. It replaces a softmax over the whole vocabulary by <span class="m">k + 1</span> yes-or-no questions. What do these vectors mean in the end?</p>
+<div class="statement">
+  <p><b>Theorem (word vectors factor a table).</b> Let <span class="m">p(w, c)</span> be the share of the pair among all true pairs. If the vectors have enough dimensions, the best ones satisfy</p>
+  <div class="eq">u_w\T v_c = \ln\frac{p(c \mid w)}{q(c)} - \ln k.</div>
+  <p>For <span class="nb"><span class="m">q(c) = p(c)</span>,</span> the first part is the pointwise mutual information of <span class="m">w</span> and <span class="nb"><span class="m">c</span>.</span></p>
+</div>
+<p><b>Proof.</b> On average a pair <span class="m">(w, c)</span> appears as a true one with the weight <span class="nb"><span class="m">a = p(w)\,p(c \mid w)</span>,</span> and as a random one with <span class="nb"><span class="m">b = k\,p(w)\,q(c)</span>.</span> With <span class="m">x = u_w\T v_c</span> it contributes <span class="nb"><span class="m">a\ln\sigma(x) + b\ln\sigma(-x)</span>.</span> The derivative is <span class="nb"><span class="m">a\,\sigma(-x) - b\,\sigma(x)</span>.</span> It is 0 exactly for <span class="nb"><span class="m">e^x = \frac ab</span>,</span> and the function is concave. With enough dimensions, every <span class="m">x</span> can be chosen by itself.<span class="end"></span></p>
+<p>So this little network does the same as one that factors a table of logarithms, as in a principal component analysis.<a class="cite" href="#ref-7">[7]</a> (With fewer dimensions it looks for a compromise, and pairs that occur often count more.) We have checked it with the 40 most frequent words of the book. The numbers agree up to 0.014.</p>
+<p>It also explains the famous sums with words. Suppose that <span class="m">\frac{p(c \mid \text{king})}{p(c \mid \text{man})} = \frac{p(c \mid \text{queen})}{p(c \mid \text{woman})}</span> for all neighbours <span class="nb"><span class="m">c</span>.</span> Then by the theorem <span class="m">(u_{\text{king}} - u_{\text{man}} - u_{\text{queen}} + u_{\text{woman}})\T v_c = 0</span> for all <span class="nb"><span class="m">c</span>.</span> If the <span class="m">v_c</span> span the space, king − man + woman = queen. The same mechanism puts prejudices into the vectors. What stands near each other in our texts ends up near each other in the space, whether it is fair or not.<a class="cite" href="#ref-8">[8]</a></p>
+
+<figure class="fig" data-figure="wordmap">
+  <div class="fig-controls"><button type="button" class="button">Another word</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A map of the most frequent words of the book, similar ones close together, with the nearest neighbours of a chosen word."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The most frequent words of the book, placed so that words with similar neighbours lie close together. The vectors have 20 dimensions and know nothing but which words stand near each other. Click on a word to see its nearest relatives. For a single small book this is not bad. Persons and animals find each other, and so do “could”, “would” and “can”, or “here”, “there” and “now”.</figcaption>
+</figure>
+
+<h2 id="recurrent-networks">Recurrent networks</h2>
+<p>A table of counts only looks back a few tokens. A person who reads doesn’t do that. They keep something in mind, and change it a little with every word. Let us build a network that does the same.</p>
+
+<h3 id="recurrent-networks-carry-the-past-along">Carry the past along</h3>
+<p>A <b>recurrent network</b> has a <b>state</b> <span class="nb"><span class="m">h_t</span>,</span> a list of <span class="m">n</span> numbers. With every token it computes a new state from the old one and from the vector <span class="m">x_t</span> of the token,</p>
+<div class="eq">h_t = \varphi\big(Wh_{t-1} + Ux_t + b\big),</div>
+<p>and guesses the next token from <span class="nb"><span class="m">h_t</span>.</span> It uses the same weights at every step. So their number doesn’t depend on the length of the text, and what the network has learned about a word holds for every place. A convolution shares its weights over a picture, and this one shares them over time.</p>
+<p>In principle <span class="m">h_t</span> can depend on everything that came before. But how much of it can <span class="m">n</span> numbers hold? Here is a test. The inputs are independent random numbers <span class="m">u_1, u_2, \dots</span> with the mean 0 and the variance 1. After <span class="m">T</span> steps we want to read <span class="m">u_t</span> off the state again, with a linear map. Let <span class="m">R_t</span> be the share of the variance of <span class="m">u_t</span> that the best such map explains. It is 1 if the network remembers <span class="m">u_t</span> exactly, and 0 if it has forgotten it.</p>
+<div class="statement">
+  <p><b>Theorem (a state of <span class="m">n</span> numbers remembers <span class="m">n</span> numbers).</b> For any network, linear or not, and however its weights are chosen,</p>
+  <div class="eq">\sum_{t=1}^TR_t \le n.</div>
+</div>
+<p><b>Proof.</b> Random variables with the mean 0 are vectors, with <span class="m">\E[ab]</span> as their dot product. The <span class="m">u_t</span> are perpendicular to each other and have the length 1. The entries of the state, minus their means, span a space with <span class="m">m \le n</span> dimensions. Let <span class="m">e_1, \dots, e_m</span> be an orthonormal basis of it. The best linear map projects <span class="m">u_t</span> onto this space, so <span class="nb"><span class="m">R_t = \sum_i\E[e_iu_t]^2</span>.</span> Now add up over <span class="m">t</span> first. By Bessel’s inequality, <span class="m">\sum_t\E[e_iu_t]^2 \le \E[e_i^2] = 1</span> for each <span class="nb"><span class="m">i</span>.</span> Together this is at most <span class="nb"><span class="m">m</span>.</span><span class="end"></span></p>
+<p>So a state can choose what to remember, but not how much.<a class="cite" href="#ref-9">[9]</a> A chain that hands each number on to its neighbour keeps the last <span class="m">n</span> inputs exactly, and nothing else. A network with random weights remembers more of them, each one a little less well. (With a nonlinear map one can hide more in the digits of a number. But <span class="m">n</span> numbers with 32 bits never hold more than <span class="m">32n</span> bits.) For a text of any length, this is a bottleneck. Keep it in mind until we come to attention.</p>
+
+<figure class="fig" data-figure="carried">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Network"><button type="button" data-value="random">Random weights</button><button type="button" data-value="turn">Only turns</button><button type="button" data-value="chain">A chain</button></div><label class="slider"><span>Size of the state</span> <input type="range" min="2" max="24" value="10"> <output></output></label><label class="slider"><span>Strength</span> <input type="range" min="30" max="100" value="90"> <output></output></label><label class="slider"><span>Noise</span> <input type="range" min="0" max="100" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="How well a recurrent network remembers the inputs of the last forty steps, as bars."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> How much of each earlier input can be read off the state of a linear network? The newest input is on the left. Change the size of the state and the strength of <span class="nb"><span class="m">W</span>.</span> The bars move, but their sum stays at <span class="nb"><span class="m">n</span>.</span> With a little noise in every step the sum gets smaller, and the old inputs suffer first.</figcaption>
+</figure>
+
+<h3 id="recurrent-networks-errors-from-long-ago">Errors from long ago</h3>
+<p>To train such a network, unroll it. A text with <span class="m">T</span> tokens gives a network with <span class="m">T</span> layers that all have the same weights. Then use backpropagation as always. This is called <b>backpropagation through time</b>. It has a price. All <span class="m">T</span> states have to stay in memory, and the error has to travel all the way back.</p>
+<div class="statement">
+  <p><b>Theorem (the past fades).</b> Let <span class="m">\bar h_T</span> be the gradient of a loss at the time <span class="m">T</span> with respect to <span class="nb"><span class="m">h_T</span>,</span> and <span class="m">J_s = \diag(\varphi')\,W</span> the derivative of <span class="m">h_s</span> with respect to <span class="nb"><span class="m">h_{s-1}</span>.</span></p>
+  <ol>
+    <li>The gradient with respect to <span class="m">h_{T-k}</span> is <span class="nb"><span class="m">\bar h_T\T J_T J_{T-1} \cdots J_{T-k+1}</span>.</span> The gradient for <span class="m">W</span> is the sum of the gradients for its uses at all times.</li>
+    <li>If <span class="m">|\varphi'| \le 1</span> and <span class="m">W</span> stretches no vector by more than <span class="nb"><span class="m">\lambda</span>,</span> its length is at most <span class="nb"><span class="m">\lambda^k\norm{\bar h_T}</span>.</span></li>
+    <li>If <span class="m">\lambda &lt; 1</span> and one stops after <span class="m">k</span> steps back, the states that are left out would only have added at most <span class="m">\frac{\lambda^{k+1}}{1 - \lambda}\norm{\bar h_T}</span> to the sum of the lengths.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. This is the chain rule. A weight that is used several times gets the sum of its gradients. 2. Each factor stretches a vector by at most <span class="nb"><span class="m">\lambda</span>.</span> 3. The geometric series <span class="m">\lambda^{k+1} + \lambda^{k+2} + \dots</span><span class="end"></span></p>
+<p>So with <span class="nb"><span class="m">\lambda = 0.9</span>,</span> a word 50 steps back has at most 0.5% of the influence. The network can’t learn from it. With large weights the products may also explode. Then one step throws the network far away. One therefore cuts long gradients down to a fixed length, which is called <b>clipping</b>.<a class="cite" href="#ref-10">[10]</a> And stopping after <span class="m">k</span> steps, <b>truncated</b> backpropagation, saves memory. One still hands on the state from one piece of the text to the next. But no weight is ever corrected because of something that lies more than <span class="m">k</span> steps back.</p>
+<p>Can’t one just choose <span class="nb"><span class="m">\lambda = 1</span>?</span> For a linear network yes, with a matrix that only turns. But a network that shall hold a bit safely, although there is noise, must pull its state back towards some fixed points. There the map shrinks distances, so its derivative is smaller than 1, and the gradient fades. What makes the memory safe makes it impossible to learn.<a class="cite" href="#ref-11">[11]</a> (This argument is quoted.)</p>
+
+<figure class="fig" data-figure="longago">
+  <div class="fig-controls"><label class="slider"><span>Strength of <span class="m">W</span></span> <input type="range" min="50" max="180" value="100"> <output></output></label><label class="slider"><span>Bias of the forget gate</span> <input type="range" min="-20" max="60" value="40"> <output></output></label><button type="button" class="button">Other weights</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The length of the gradient with respect to earlier states, on a logarithmic scale, for a plain recurrent network and for a cell with gates."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> How much does the loss of today depend on the state of <span class="m">k</span> steps ago? The amber curve belongs to a recurrent network with 32 neurons and random weights, and the blue one to the memory of an LSTM, which we meet next. The scale is logarithmic. Between fading and exploding there is only a narrow range for the strength, and it shifts with the inputs.</figcaption>
+</figure>
+
+<h3 id="recurrent-networks-a-gate-for-every-number">A gate for every number</h3>
+<p>The plain network writes over its whole state at every step. The <b>long short-term memory</b>, LSTM, has a separate memory <span class="m">c_t</span> that is only changed on purpose.<a class="cite" href="#ref-12">[12]</a><a class="cite" href="#ref-13">[13]</a> From the token <span class="m">x_t</span> and the state <span class="m">h_{t-1}</span> it computes three lists of numbers between 0 and 1, the <b>gates</b>, and a proposal <span class="nb"><span class="m">g_t</span>.</span> Then</p>
+<div class="eq">c_t = f_t \odot c_{t-1} + i_t \odot g_t, \qquad h_t = o_t \odot \tanh(c_t),</div>
+<p>where <span class="m">\odot</span> multiplies entry by entry. The forget gate <span class="m">f_t</span> says how much of the old memory stays, the input gate <span class="m">i_t</span> how much is written, and the output gate <span class="m">o_t</span> how much of it is shown.</p>
+<div class="statement">
+  <p><b>Theorem (what a gate remembers).</b></p>
+  <ol>
+    <li>For given gates, <span class="nb"><span class="m">c_T = \sum_t\big(f_T \odot \cdots \odot f_{t+1}\big) \odot i_t \odot g_t</span>.</span> So <span class="m">\frac{\partial c_T}{\partial c_t}</span> along the memory is the product of the forget gates in between.</li>
+    <li>If the forget gate has the constant value <span class="nb"><span class="m">\sigma(b)</span>,</span> an entry is down to the share <span class="m">\frac1e</span> after about <span class="m">1 + e^b</span> steps. To remember for <span class="m">\tau</span> steps, one needs <span class="nb"><span class="m">b = \ln(\tau - 1)</span>.</span></li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Put the formula for <span class="m">c_{T-1}</span> into the one for <span class="nb"><span class="m">c_T</span>,</span> and so on. 2. <span class="nb"><span class="m">\sigma(b) = 1 - \frac1{1 + e^b}</span>.</span> For <span class="nb"><span class="m">1 + e^b = \tau</span>,</span> this is <span class="nb"><span class="m">1 - \frac1\tau</span>,</span> and <span class="nb"><span class="m">\big(1 - \frac1\tau\big)^\tau \approx \frac1e</span>.</span><span class="end"></span></p>
+<p>So no matrix is multiplied again and again along the memory. If a gate is open, <span class="nb"><span class="m">f = 1</span>,</span> the error travels back through any number of steps without losing anything. It is the same trick as the road past the layers of a deep network, but older. And the second part is useful at the start of the training. With <span class="nb"><span class="m">b = 0</span>,</span> half of the memory is gone after each step, and the network has no chance to find out that remembering pays. So one begins with a positive bias, for example with <span class="m">\ln(\tau - 1)</span> for various <span class="m">\tau</span> between 2 and the longest time that matters.<a class="cite" href="#ref-14">[14]</a> A simpler variant, the <b>GRU</b>, uses one gate for both, <span class="nb"><span class="m">h_t = (1 - z_t) \odot h_{t-1} + z_t \odot g_t</span>.</span><a class="cite" href="#ref-15">[15]</a></p>
+<p>Here is a test. The network sees one of eight signs, then <span class="m">T</span> steps of nonsense, and then it has to say which sign it was. All networks have about the same number of weights. (Percentages of right answers, guessing gives 12.5%.)</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Steps in between</th><th scope="col">10</th><th scope="col">30</th><th scope="col">100</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Plain recurrent network</th><td>50.2</td><td>12.7</td><td>–</td></tr>
+    <tr><th scope="row">LSTM, forget gates begin half open</th><td>100</td><td>12.3</td><td>12.7</td></tr>
+    <tr><th scope="row">LSTM, <span class="m">b = \ln(\tau - 1)</span> at the start</th><td>100</td><td>100</td><td>100</td></tr>
+    <tr><th scope="row">Attention (next section)</th><td>100</td><td>100</td><td>100</td></tr>
+  </tbody>
+</table></div>
+<p>(Each number is the mean of three runs with 1,500 steps of training. The plain network has learned the task in one of three runs for <span class="nb"><span class="m">T = 10</span>,</span> and for <span class="m">T = 100</span> we didn’t try it.) The two LSTMs are the same, except for the bias with which their gates begin, <span class="m">b</span> for the forget gates and <span class="m">-b</span> for the input gates. That is the whole difference between guessing and knowing.</p>
+
+<figure class="fig" data-figure="gates">
+  <div class="fig-controls"><button type="button" class="button">Remember the first one</button><button type="button" class="button">A running mean</button><button type="button" class="button">All gates half open</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Twelve time steps with inputs, three rows of gates that can be opened and closed, the memory and the output."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Be the LSTM. One number arrives at each step. The three rows are the gates: forget (full means that everything is kept), write (the input gate) and show (the output gate). Click on one to open it, to close it, or to leave it half open. Can you show the first number at the last step, and nothing before? Can you add up all numbers? A real LSTM has to learn when to do what.</figcaption>
+</figure>
+
+<h3 id="recurrent-networks-read-it-from-both-sides">Read it from both sides</h3>
+<p>Not every task is about the next token. Is this review friendly? Is “read” in this sentence present or past? Then the whole text is there from the start, and it would be silly to look only at the left side. A <b>bidirectional</b> network has two recurrent networks, one that reads from left to right and one from right to left. At each place their states are put side by side.</p>
+<div class="statement">
+  <p><b>Theorem (what the other side is worth).</b> Let <span class="m">Y</span> be the answer, <span class="m">L</span> what stands on the left and <span class="m">R</span> what stands on the right. The best possible loss with both sides is lower than the one with the left side alone by <span class="nb"><span class="m">I(Y; R \mid L)</span>,</span> and this is never negative.</p>
+</div>
+<p><b>Proof.</b> The best possible loss is the conditional entropy, and <span class="m">H(Y \mid L) - H(Y \mid L, R) = I(Y; R \mid L) \ge 0</span> (<a href="../../uncertainty/information-theory/">Information theory</a>).<span class="end"></span></p>
+<p>We have measured it. Cover one letter of the book and guess it. An LSTM that sees only the letters before it needs 2.13 bits. With the letters on both sides, an LSTM of the same size needs only 0.97. But such a model can’t write a text, because at the end of a beginning there is nothing on the right. And if one trains it on “guess the next token” by mistake, the answer stands right in its input. Its loss falls to nearly 0, and it has learned to copy.</p>
+<p>If one wants a single answer for a whole text, the states at all places have to become one vector. There are three ways to do this <b>pooling</b>. Take the last state, take the mean or the maximum over all places, or add a <b>special token</b> at the beginning or the end, and use its state. The network can then learn itself what to collect there.<a class="cite" href="#ref-16">[16]</a> One thing can go wrong. If the vector of a place only depends on the token there, no pooling can see the order. “The dog bites the man” and “the man bites the dog” have the same mean. So the order has to be in the states before one pools.</p>
+
+<figure class="fig" data-figure="bothsides">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="What is seen"><button type="button" data-value="left">Left side</button><button type="button" data-value="right">Right side</button><button type="button" data-value="both">Both sides</button></div><button type="button" class="button">Another place</button><button type="button" class="button">Show the letter</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A line of the book with one covered letter, and the most likely letters given the left side, the right side, or both."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> One letter is covered. Guess it yourself, first only from the left side, then from both. The bars show what a counting model thinks that knows the first pages of the book. (It was not allowed to look at the place itself.) In the middle of a word, the right side often settles it.</figcaption>
+</figure>
+
+<h3 id="recurrent-networks-from-one-sequence-to-another">From one sequence to another</h3>
+<p>A translation is a text that depends on another text. The two have different lengths, and the words stand in a different order. So one uses two networks. The <b>encoder</b> reads the first text and hands its last state to the <b>decoder</b>. This is a language model for the second text that begins with this state.<a class="cite" href="#ref-17">[17]</a><a class="cite" href="#ref-15">[15]</a> Everything the decoder knows about the original has to go through this single vector.</p>
+<p>In training, the decoder gets the true beginning of the answer and guesses the next token, even if its own last guess was wrong. This is called <b>teacher forcing</b>. It isn’t a trick. By the first theorem of this chapter, the likelihood of a text consists of exactly these guesses. But when the network is used, nobody corrects it. It has to go on from its own mistakes, and it has never seen such beginnings. This is called <b>exposure bias</b>.</p>
+<div class="statement">
+  <p><b>Theorem (mistakes can snowball).</b> After a true beginning, the model makes a mistake with the probability <span class="m">\varepsilon</span> at each step.</p>
+  <ol>
+    <li>A text with <span class="m">T</span> tokens is free of mistakes with the probability <span class="nb"><span class="m">(1 - \varepsilon)^T</span>.</span></li>
+    <li>With teacher forcing one counts <span class="m">\varepsilon T</span> mistakes on average. If after the first mistake everything goes wrong, the text that the model writes alone has <span class="m">T - \frac{1 - \varepsilon}\varepsilon\big(1 - (1 - \varepsilon)^T\big)</span> of them. As long as <span class="m">\varepsilon T</span> is small, this is about <span class="nb"><span class="m">\frac{\varepsilon T^2}2</span>.</span></li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. The first mistake must not come at any of the <span class="m">T</span> steps. 2. The token at the place <span class="m">t</span> is wrong if there has been a mistake up to there, so with the probability <span class="nb"><span class="m">1 - (1 - \varepsilon)^t</span>.</span> Add this up with the geometric series. For small <span class="m">\varepsilon t</span> it is about <span class="nb"><span class="m">\varepsilon t</span>,</span> and <span class="nb"><span class="m">\sum_t\varepsilon t \approx \frac{\varepsilon T^2}2</span>.</span><span class="end"></span></p>
+<p>With <span class="m">\varepsilon = 1\%</span> and 100 tokens the training shows one mistake for each text. But the model alone gets only 37% of its texts right, and up to 37 of 100 tokens wrong. That is the worst case. Often a model finds its way back. One can also mix in the model’s own guesses during training.<a class="cite" href="#ref-18">[18]</a> This helps in practice, but it has a flaw: even with endless data, such a model learns the wrong probabilities (Problem 20).</p>
+
+<figure class="fig" data-figure="snowball">
+  <div class="fig-controls"><label class="slider"><span>Mistakes in each step</span> <input type="range" min="0" max="100" value="50"> <output></output></label><label class="slider"><span>Finds its way back</span> <input type="range" min="0" max="60" value="0"> <output></output></label><button type="button" class="button">Other texts</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Thirty texts of one hundred tokens as rows, once with a teacher and once written alone, with the wrong tokens marked."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Thirty texts with 100 tokens each. In the first picture a teacher corrects every mistake at once, and in the second one nobody does. Rose tokens are wrong. With the second slider, the model gets back on the right track with this probability at each step. Even a small chance to recover changes everything.</figcaption>
+</figure>
+
+<h3 id="recurrent-networks-listen">Listen</h3>
+<p>Speech is a sequence, too. A microphone gives 16,000 numbers in a second, and none of them means anything by itself. What we hear is which tones sound at which time. So one cuts the sound into short overlapping windows, multiplies each one with a soft bump, and takes the size of its Fourier transform. The result is a picture, the <b>spectrogram</b>: time to the right, pitch upwards. By the uncertainty relation one can’t have both exactly. A window of the length <span class="m">L</span> seconds can’t tell tones apart that differ by much less than <span class="m">\frac1L</span> turns per second (<a href="../../foundations/fourier-and-differential-equations/">Fourier analysis</a>). In speech recognition, 25 milliseconds are usual.</p>
+
+<figure class="fig" data-figure="heard">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Sound"><button type="button" data-value="bird">A bird</button><button type="button" data-value="tones">Two close tones</button><button type="button" data-value="clicks">Two clicks</button></div><label class="slider"><span>Window</span> <input type="range" min="0" max="100" value="45"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A sound as a wave, and its spectrogram for the chosen length of the window."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Three sounds and their spectrograms. With a short window one sees exactly when something happens, but not which tone it is. With a long window it is the other way round. Find a window that separates the two tones. Then see what the same window does to the two clicks.</figcaption>
+</figure>
+
+<p>Now a network reads the spectrogram, and says for each of the <span class="m">T</span> windows which letter it hears. But a text with <span class="m">U</span> letters is much shorter, and nobody has written down which letter sounds when. The solution is an additional sign, the <b>blank</b> “–”. A sequence of <span class="m">T</span> signs is read like this: first merge neighbours that are equal, then leave out the blanks. So “hh–e–lll–lo” reads “hello”. Many sequences give the same word. Add up the probabilities of all of them. This is the loss of <b>connectionist temporal classification</b>, CTC.<a class="cite" href="#ref-19">[19]</a></p>
+<div class="statement">
+  <p><b>Theorem (adding up all ways to say it).</b> Let <span class="m">y_t(s)</span> be the probability of the sign <span class="m">s</span> in window <span class="nb"><span class="m">t</span>,</span> all windows independent. Write the word with blanks around and between its letters, <span class="nb"><span class="m">z_1, \dots, z_{2U+1}</span>.</span> Let <span class="m">\alpha_t(j)</span> be the probability of all beginnings of the length <span class="m">t</span> that have come to <span class="nb"><span class="m">z_j</span>.</span> Then</p>
+  <div class="eq">\alpha_t(j) = y_t(z_j)\Big(\alpha_{t-1}(j) + \alpha_{t-1}(j - 1) + [\,z_j \text{ is a letter and } z_j \ne z_{j-2}\,]\;\alpha_{t-1}(j - 2)\Big),</div>
+  <p>and the word has the probability <span class="nb"><span class="m">\alpha_T(2U + 1) + \alpha_T(2U)</span>.</span> If no two neighbouring letters are equal, there are <span class="m">\binom{T + U}{2U}</span> ways to say it.</p>
+</div>
+<p><b>Proof.</b> In each window one stays at the same sign, or goes on to the next one, or jumps over a blank. The blank between two equal letters must not be skipped, or they would merge. These cases exclude each other. And one may end with the last letter or with the blank after it. For the number of ways, let the <span class="m">i</span>-th letter fill <span class="m">a_i \ge 1</span> windows, and let there be <span class="m">b_0, \dots, b_U \ge 0</span> blanks between them. We need <span class="nb"><span class="m">\sum a_i + \sum b_i = T</span>.</span> These are <span class="m">2U + 1</span> numbers, of which <span class="m">U</span> are at least 1. By bars and stars (<a href="../../foundations/proofs-and-counting/">Proofs and counting</a>) there are <span class="m">\binom{T - U + 2U}{2U}</span> solutions.<span class="end"></span></p>
+<pre class="code"><code>import numpy as np
+from itertools import product
+
+def ctc(y, word):                                 # y: windows x signs, 0 is the blank
+    z = [0] + [s for c in word for s in (c, 0)]
+    a = np.zeros(len(z))
+    a[:2] = y[0, z[:2]]
+    for p in y[1:]:
+        b = a + np.r_[0, a[:-1]]
+        for j in range(2, len(z)):
+            if z[j] and z[j] != z[j - 2]:
+                b[j] += a[j - 2]
+        a = b * p[z]
+    return a[-1] + a[-2]
+
+def read(path):
+    return [s for s, before in zip(path, (0, *path)) if s and s != before]
+
+y = np.random.default_rng(0).dirichlet(np.ones(4), size=7)       # 7 windows, 4 signs
+slow = sum(np.prod(y[range(7), p]) for p in product(range(4), repeat=7)
+           if read(p) == [1, 2, 2])
+round(float(ctc(y, [1, 2, 2])), 8)                               # 0.03929967
+round(float(slow), 8)                                            # 0.03929967</code></pre>
+<p>For 5 letters and 50 windows these are 29 billion ways, and the sum takes <span class="m">50 \cdot 11</span> small steps. The gradient comes from the same table with backpropagation. The weak point is the independence. For CTC, each window is decided by itself, so the network can hear “bare” and “bear” but doesn’t know which one makes sense. That’s why one adds a language model that knows.</p>
+
+<figure class="fig" data-figure="blanks">
+  <div class="fig-controls"><button type="button" class="button">Another recording</button><button type="button" class="button">The best sequence</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Twelve windows and the probabilities of the signs h, a, t and blank in each of them, with a path through the table."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> Twelve windows, and what a network hears in each of them. The stronger the colour, the surer it is. Click on a field to send the path through it, and see what your path reads. The table on the right adds up the paths for every word. The best single path and the best word needn’t be the same.</figcaption>
+</figure>
+
+<h2 id="attention">Attention</h2>
+<p>We have seen that a state with <span class="m">n</span> numbers can’t remember more than <span class="m">n</span> numbers. There is a simple way out. Don’t throw the old states away. Keep all of them, and look at the right one when you need it.</p>
+
+<h3 id="attention-look-back">Look back</h3>
+<p>Let the encoder leave a state <span class="m">h_1, \dots, h_n</span> for every token of the original. Before the decoder writes its next token, it compares its own state <span class="m">s</span> with each of them. A small network gives a score, and a softmax turns the scores into weights,<a class="cite" href="#ref-20">[20]</a></p>
+<div class="eq">e_j = v\T\tanh(Ws + Uh_j), \qquad a_j = \frac{e^{e_j}}{\sum_ie^{e_i}}, \qquad z = \sum_ja_jh_j.</div>
+<p>The decoder gets <span class="m">z</span> as an additional input. This is called <b>additive attention</b>. The <span class="m">a_j</span> are positive and add up to 1, so <span class="m">z</span> is a mixture of the states of the original. The weights for all tokens of the answer together form a table, the <b>alignment</b>. Nobody has told the network which words belong together. It has to find out itself.</p>
+<div class="statement">
+  <p><b>Theorem (a direct line).</b></p>
+  <ol>
+    <li>If the best score is larger than all others by at least <span class="nb"><span class="m">\gamma</span>,</span> the weight of the best one is at least <span class="nb"><span class="m">\frac1{1 + (n - 1)e^{-\gamma}}</span>.</span> So with large differences, attention picks a single state.</li>
+    <li>For fixed scores, <span class="nb"><span class="m">\frac{\partial z}{\partial h_j} = a_jI</span>.</span> The error gets back to each token of the original in a single step, however long ago it was.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Divide by <span class="nb"><span class="m">e^{e_{\max}}</span>.</span> Each of the other <span class="m">n - 1</span> terms in the sum is at most <span class="nb"><span class="m">e^{-\gamma}</span>.</span> 2. <span class="m">z</span> is a sum in which <span class="m">h_j</span> has the factor <span class="nb"><span class="m">a_j</span>.</span><span class="end"></span></p>
+<p>Here is an experiment. A small network reads dates like 2026-12-25 and writes “the twenty-fifth of december, 2026”. The words come in another order than in the original, and the year has to be copied digit by digit. With attention, a network with 32,000 weights writes all of 500 new dates without a mistake after 350 steps of training. The same network without attention, where only the last state of the encoder is handed on, doesn’t get a single date completely right after 4,500 steps. It knows how a date sounds, but it mixes up the digits. In a translation from one language into another one, it is the same.</p>
+
+<figure class="fig" data-figure="lookback">
+  <div class="fig-controls"><label class="slider"><span>Year</span> <input type="range" min="1800" max="2099" value="1865"> <output></output></label><label class="slider"><span>Month</span> <input type="range" min="1" max="12" value="11"> <output></output></label><label class="slider"><span>Day</span> <input type="range" min="1" max="31" value="26"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The signs of a date and the letters that the network writes, with the weights of the attention between them as a table."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> The network works on this page. Choose a date. Each column belongs to a letter that it writes, and the strong fields show where it looks while it does so. First it looks at the day, then at the month, and then it copies the year. Drag along the answer. For “twentieth” and “thirteenth”, which digit does it need first?</figcaption>
+</figure>
+
+<h3 id="attention-question-key-and-value">Question, key and value</h3>
+<p>One can put this in a more general form. Think of a library. You come with a <b>query</b> <span class="nb"><span class="m">q</span>.</span> Every book has a <b>key</b> <span class="m">k_j</span> on its back and a <b>value</b> <span class="m">v_j</span> inside. The better a key fits the query, the more of this book goes into the answer. In a network all three are computed from the same vectors with three matrices, <span class="nb"><span class="m">q = W_Qx</span>,</span> <span class="m">k = W_Kx</span> and <span class="nb"><span class="m">v = W_Vx</span>.</span> Now compare query and key with the simplest means there is, a dot product. With the queries, keys and values as the rows of <span class="nb"><span class="m">Q</span>,</span> <span class="m">K</span> and <span class="nb"><span class="m">V</span>,</span> all answers together are<a class="cite" href="#ref-21">[21]</a></p>
+<div class="eq">\text{Attention}(Q, K, V) = \text{softmax}\Big(\frac{QK\T}{\sqrt d}\Big)V,</div>
+<p>where the softmax works on each row by itself. Why three different vectors for one token? Because three different things are needed: what I am looking for, how others can find me, and what I have to say. In “the cat that chased the mice was tired”, the word “was” looks for its subject. “Cat” should be found by it, and should say “singular”.</p>
+<div class="statement">
+  <p><b>Theorem (attention chooses, but doesn’t invent).</b></p>
+  <ol>
+    <li>Each answer is a mixture of the values. No entry of it can be larger than the largest one, or smaller than the smallest one, among the values.</li>
+    <li>What has to be learned doesn’t depend on the number of tokens.</li>
+    <li>If all keys are equal, the answer is the mean of the values. If two tokens have the same key, they always get the same weight.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. The weights are positive and add up to 1. 2. Only <span class="nb"><span class="m">W_Q</span>,</span> <span class="m">W_K</span> and <span class="m">W_V</span> are learned. 3. Equal keys give equal scores.<span class="end"></span></p>
+
+<figure class="fig" data-figure="lookup">
+  <div class="fig-controls"><label class="slider"><span>Sharpness</span> <input type="range" min="0" max="100" value="45"> <output></output></label><button type="button" class="button">Other keys</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Six keys and a query as arrows in the plane, the weights that the softmax gives them, and the answer as a mixture of colours."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> Six keys in the plane, and each one has a colour as its value. Drag the query. The weights change with its direction, and also with its length. A long query is a determined one, and picks a single key. A short one asks everybody. Move a key onto another one, and see that both now share their weight.</figcaption>
+</figure>
+
+<h3 id="attention-why-the-square-root">Why the square root?</h3>
+<p>What is the <span class="m">\sqrt d</span> good for? Look at the start of the training, when all entries are random.</p>
+<div class="statement">
+  <p><b>Theorem (large scores put the softmax to sleep).</b></p>
+  <ol>
+    <li>If the entries of <span class="m">q</span> and <span class="m">k</span> are independent with the mean 0 and the variance 1, then <span class="m">q\T k</span> has the mean 0 and the variance <span class="nb"><span class="m">d</span>.</span> After the division by <span class="m">\sqrt d</span> the variance is 1 for every <span class="nb"><span class="m">d</span>.</span></li>
+    <li>The derivative of the weights with respect to the scores is <span class="nb"><span class="m">J = \diag(a) - aa\T</span>.</span> The sum of the absolute values of all its entries is at most <span class="nb"><span class="m">4\,(1 - a_{\max})</span>.</span></li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. <span class="m">q\T k = \sum_iq_ik_i</span> is a sum of <span class="m">d</span> independent terms, each with the mean 0 and the variance <span class="nb"><span class="m">\E q_i^2\,\E k_i^2 = 1</span>.</span> 2. The entries are <span class="m">a_i(1 - a_i)</span> and <span class="nb"><span class="m">-a_ia_j</span>.</span> The sum of their absolute values is <span class="nb"><span class="m">2\sum_ia_i(1 - a_i) = 2\big(1 - \sum_ia_i^2\big) \le 2\,(1 - a_{\max}^2) \le 4\,(1 - a_{\max})</span>.</span><span class="end"></span></p>
+<p>With <span class="m">d = 512</span> and without the root, the scores scatter by 23. The largest of a few dozen such numbers is far ahead of the second one. So one weight is nearly 1, all others are nearly 0, and by the second part nearly no gradient gets through. The network has decided where to look before it has learned anything, and it can’t change its mind. The root keeps the scores in a range where the softmax is still soft. We have tried it with a small transformer that has one head with 64 dimensions in each of its two layers. After the same training it needs 2.16 bits for each letter with the root, and 3.65 without it.</p>
+
+<figure class="fig" data-figure="rootd">
+  <div class="fig-controls"><label class="slider"><span>Dimensions</span> <input type="range" min="0" max="100" value="65"> <output></output></label><div class="seg" role="radiogroup" aria-label="Scaling"><button type="button" data-value="no">Without the root</button><button type="button" data-value="yes">With the root</button></div><button type="button" class="button">Other vectors</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The scores of sixteen random keys for a random query, the weights after the softmax, and the size of the gradient for all dimensions."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> A random query and 16 random keys. The bars show the scores and the weights. The curve shows how much gradient gets through the softmax on average, for vectors of all lengths. Without the root it dies out as the dimension grows. With it, it stays the same.</figcaption>
+</figure>
+
+<h3 id="attention-who-asks-whom">Who asks whom?</h3>
+<p>In the example with the dates, the decoder asks and the encoder answers. The queries come from one sequence, and the keys and values from another one. This is <b>cross-attention</b>. But a sequence can also ask itself. In <b>self-attention</b> every token puts a question to all tokens of the same text, itself included. So “it” can look for the noun it stands for. With <span class="m">m</span> queries and <span class="m">n</span> keys the table of the weights is <span class="nb"><span class="m">m \times n</span>,</span> and in self-attention it is a square.</p>
+<div class="statement">
+  <p><b>Theorem (attention doesn’t see the order).</b> Let <span class="m">P</span> shuffle the rows of a matrix.</p>
+  <ol>
+    <li>For self-attention, <span class="nb"><span class="m">f(PX) = P f(X)</span>.</span> If the tokens are shuffled, the answers are shuffled in the same way, and nothing else changes.</li>
+    <li>In cross-attention, the answers don’t change at all if the tokens that are asked are shuffled.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. <span class="nb"><span class="m">Q</span>,</span> <span class="m">K</span> and <span class="m">V</span> become <span class="nb"><span class="m">PQ</span>,</span> <span class="m">PK</span> and <span class="nb"><span class="m">PV</span>.</span> The scores become <span class="nb"><span class="m">PQK\T P\T</span>.</span> The softmax works on each row, and it doesn’t matter in which order a row stands. So the weights become <span class="nb"><span class="m">PAP\T</span>,</span> and the answers <span class="nb"><span class="m">PAP\T PV = PAV</span>.</span> 2. The weights become <span class="nb"><span class="m">AP\T</span>,</span> and <span class="nb"><span class="m">AP\T PV = AV</span>.</span><span class="end"></span></p>
+<p>So for attention a text is a bag of tokens. “The dog bites the man” and “the man bites the dog” are the same to it. This is a strange property for a language model, and we’ll have to repair it. But it is also a freedom. Attention can work with anything that comes as a set: the pieces of a picture, the atoms of a molecule, the players on a field.</p>
+
+<h3 id="attention-several-heads">Several heads</h3>
+<p>A word has more than one question. Who is the subject? What was the last word? Is this inside of a quotation? One table of weights can only answer one of them at a time. So one uses <span class="m">h</span> <b>heads</b>. Each has its own matrices, and maps the <span class="m">d</span> dimensions to only <span class="nb"><span class="m">\frac dh</span>.</span> At the end the answers of all heads are put side by side, and an <b>output projection</b> <span class="nb"><span class="m">W_O</span>,</span> a <span class="m">d \times d</span> matrix, mixes them.</p>
+<div class="statement">
+  <p><b>Theorem (what several heads can do).</b> Let <span class="m">A_1, \dots, A_h</span> be the tables of the weights.</p>
+  <ol>
+    <li>The result is <span class="nb"><span class="m">\sum_{r=1}^hA_rXM_r</span>,</span> where <span class="m">M_r</span> is the product of the value matrix of head <span class="m">r</span> and its part of <span class="nb"><span class="m">W_O</span>.</span> Its rank is at most <span class="nb"><span class="m">\frac dh</span>.</span></li>
+    <li>The number of weights is <span class="nb"><span class="m">4d^2</span>,</span> whatever <span class="m">h</span> is, if there are no biases.</li>
+    <li>A single head can’t compute the difference <span class="m">x_{i-1} - x_{i-2}</span> for all inputs, even if it may choose its weights freely by the places. Two heads can.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Head <span class="m">r</span> gives <span class="nb"><span class="m">A_rXW_V^{(r)}</span>,</span> and <span class="m">W_O</span> multiplies this with its own block of rows. 2. <span class="nb"><span class="m">W_Q</span>,</span> <span class="m">W_K</span> and <span class="m">W_V</span> have <span class="m">h</span> parts with <span class="m">d \cdot \frac dh</span> weights each, and <span class="m">W_O</span> has <span class="nb"><span class="m">d^2</span>.</span> 3. A single head gives <span class="m">\sum_ja_{ij}\,x_jM</span> with <span class="nb"><span class="m">a_{ij} \ge 0</span>.</span> For the difference one needs <span class="m">a_{i,i-1}M = I</span> and <span class="nb"><span class="m">a_{i,i-2}M = -I</span>.</span> The first says that <span class="m">M</span> is a positive multiple of <span class="nb"><span class="m">I</span>,</span> and the second that it is a negative one. With two heads, let one look back by one place with <span class="nb"><span class="m">M_1 = I</span>,</span> and the other one by two places with <span class="nb"><span class="m">M_2 = -I</span>.</span> (For the ranks this needs <span class="m">d</span> dimensions in each head. If the <span class="m">x</span> lie in a subspace with <span class="m">\frac d2</span> dimensions, the usual ones are enough.)<span class="end"></span></p>
+<p>So the heads don’t only see different things. Together they can also compare. In trained networks one finds heads with clear jobs. Some look at the token before, some at the beginning of the sentence, and some look for an earlier place where the same token stood, and see what came next there (Problem 18). Many others do nothing that one could name. The small transformer of this page has 12 heads. As the mean over many lines, one of them gives 61% of its weight to earlier copies of the same letter, if there are any. Another one gives half of it to the spaces, and a third one nearly 90% to the last three letters.</p>
+
+<figure class="fig" data-figure="heads">
+  <div class="fig-controls"><label class="textline"><span>Your text</span> <input type="text" maxlength="48" value="the queen said to alice, and alice" spellcheck="false" autocomplete="off"></label><div class="seg" role="radiogroup" aria-label="Layer"><button type="button" data-value="0">Layer 1</button><button type="button" data-value="1">Layer 2</button><button type="button" data-value="2">Layer 3</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="The tables of the attention weights of all heads of one layer of a small transformer, and one of them enlarged."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> The small transformer of this page reads your text, letter by letter. The small tables show where each head looks, and one of them is enlarged. Each row is a letter that asks, and the strong fields in it are the letters that answer. Click on a table to enlarge it. Can you find the head that looks for the same letter, and the one that likes the spaces between the words?</figcaption>
+</figure>
+
+<h3 id="attention-what-nobody-may-see">What nobody may see</h3>
+<p>A language model must not look ahead. In training the whole text is there, and without care every token would simply look at its right neighbour. So one covers part of the table. Set the score to <span class="m">-\infty</span> where a token must not look. Then the softmax gives this place the weight 0.</p>
+<div class="statement">
+  <p><b>Theorem (masks).</b></p>
+  <ol>
+    <li>With the <b>causal mask</b>, where <span class="m">i</span> sees only <span class="nb"><span class="m">j \le i</span>,</span> the answer at the place <span class="m">i</span> depends only on the first <span class="m">i</span> tokens. This remains true for any number of layers. So a single run gives the guesses for all beginnings of a text at once.</li>
+    <li>If texts with different lengths are filled up to the same length, and nobody may look at the filling (the <b>padding mask</b>), each token gets the same answer as if its text were alone.</li>
+    <li>It isn’t enough to set the weights to 0 after the softmax. Then the hidden tokens still change the answers.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. In one layer it holds by construction. For several layers use induction: the place <span class="m">i</span> of the next layer only uses the places <span class="nb"><span class="m">j \le i</span>,</span> and these only depend on the first <span class="m">j</span> tokens. 2. In each row, the hidden places contribute 0 to the sum in the softmax and to the answer. 3. The sum below the fraction still contains <span class="m">e^{s_{ij}}</span> for the hidden <span class="nb"><span class="m">j</span>.</span><span class="end"></span></p>
+<p>Here is the whole layer, with several heads and the causal mask. If one changes the fourth token, only the answers from there on change.</p>
+<pre class="code"><code>import numpy as np
+
+def attention(x, Wq, Wk, Wv, Wo, heads):          # x: tokens x d
+    n, d = x.shape
+    split = lambda W: (x @ W).reshape(n, heads, d // heads).transpose(1, 0, 2)
+    q, k, v = split(Wq), split(Wk), split(Wv)
+    s = q @ k.transpose(0, 2, 1) / np.sqrt(d // heads)
+    s[:, np.triu(np.ones((n, n), bool), 1)] = -np.inf            # no look ahead
+    a = np.exp(s - s.max(-1, keepdims=True))
+    a /= a.sum(-1, keepdims=True)
+    return (a @ v).transpose(1, 0, 2).reshape(n, d) @ Wo
+
+rng = np.random.default_rng(0)
+x, W = rng.normal(size=(6, 8)), rng.normal(size=(4, 8, 8))
+y = attention(x, *W, heads=2)
+x[3] += 1
+z = attention(x, *W, heads=2)
+np.abs(z - y).max(1).round(1).tolist()           # [0.0, 0.0, 0.0, 21.5, 1.0, 0.1]</code></pre>
+<p>The first part makes the training of transformers fast. A recurrent network has to go through a text step by step. Here all places are computed at the same time, and 1,000 tokens give 1,000 exercises in one run. A mistake in the mask is hard to find, because nothing breaks. The loss only looks too good (Problem 7).</p>
+
+<figure class="fig" data-figure="masks">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Mask"><button type="button" data-value="none">No mask</button><button type="button" data-value="causal">Causal</button><button type="button" data-value="padding">Padding</button><button type="button" data-value="both">Both</button><button type="button" data-value="late">Zero after the softmax</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two texts filled up to the same length, the table of who may see whom, and which answers change if one token is changed."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> A text of five tokens, filled up with three empty ones. Click on a token to change it, and see which answers change with it (rose). With the causal mask only places from there on change. With the padding mask nobody notices the filling. And with zeros that come too late, the secret gets out.</figcaption>
+</figure>
+
+<h2 id="transformers">Transformers</h2>
+<p>If attention can look at everything, what does one still need the recurrent network for? The answer was the title of a paper: attention is all you need.<a class="cite" href="#ref-21">[21]</a> A <b>transformer</b> is a stack of equal blocks. In each block the tokens first ask each other, and then each of them thinks for itself. Around both parts there is a residual road. No state is carried along, so all places can be computed at the same time. This section looks at the parts that are still missing.</p>
+
+<h3 id="transformers-where-am-i">Where am I?</h3>
+<p>For attention, a text is a bag of tokens. So we have to tell each token where it stands. The simplest way is to add a vector <span class="m">p_t</span> for the place <span class="m">t</span> to the vector of the token. One can learn these vectors like those of the words. That works well, but the table ends at the longest text of the training. For the place after that there is no vector.</p>
+<p>The first transformer used a clock with many hands. For the frequencies <span class="m">\omega_i = 10{,}000^{-2i/d}</span> with <span class="nb"><span class="m">i = 0, \dots, \frac d2 - 1</span>,</span> the vector <span class="m">p_t</span> has the entries <span class="m">\sin\omega_it</span> and <span class="nb"><span class="m">\cos\omega_it</span>.</span></p>
+<div class="statement">
+  <p><b>Theorem (a clock with many hands).</b></p>
+  <ol>
+    <li>For every <span class="m">k</span> there is a matrix <span class="m">R_k</span> with <span class="m">p_{t+k} = R_kp_t</span> for all <span class="nb"><span class="m">t</span>.</span> It turns each hand by the angle <span class="nb"><span class="m">\omega_ik</span>.</span></li>
+    <li><span class="m">p_s\T p_t = \sum_i\cos\omega_i(s - t)</span> only depends on the distance.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. <span class="m">(\sin\omega_it, \cos\omega_it)</span> is a point on a circle. To go on by <span class="m">k</span> places is to turn it by <span class="nb"><span class="m">\omega_ik</span>,</span> wherever it is. 2. <span class="nb"><span class="m">\sin a\sin b + \cos a\cos b = \cos(a - b)</span>.</span><span class="end"></span></p>
+<p>So “three places back” is the same linear map everywhere in the text, and a head can learn it once and for all. The fast hands tell neighbours apart, and the slow ones say roughly how far one has come. With <span class="m">d = 512</span> the slowest hand needs more than 60,000 places for one turn.</p>
+
+<figure class="fig" data-figure="clockhands">
+  <div class="fig-controls"><label class="slider"><span>Place</span> <input type="range" min="0" max="63" value="20"> <output></output></label><label class="slider"><span>Other place</span> <input type="range" min="0" max="63" value="29"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The codes of sixty-four places as a table of colours, eight clock hands for two places, and the dot product of the codes for all distances."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> Each row of the table is the code of one place. On the left the hands turn fast, and on the right slowly. The clocks show the hands for two places. Move both by the same number of steps. All hands turn, but the angles between the green and the rose ones stay the same, and so does the dot product.</figcaption>
+</figure>
+
+<h3 id="transformers-only-the-distance-counts">Only the distance counts</h3>
+<p>For a language it hardly matters whether a word stands at the place 117 or 118. What matters is that the adjective stands right before the noun. So one can put the distance directly into the attention. The simple way adds a number to each score that only depends on the distance, <span class="nb"><span class="m">s_{ij} + b_{j-i}</span>.</span> These numbers can be learned, with a common one for larger distances,<a class="cite" href="#ref-22">[22]</a> or fixed, like <span class="nb"><span class="m">-m\,|j - i|</span>.</span><a class="cite" href="#ref-23">[23]</a> The other way is to turn the vectors. Multiply the query at the place <span class="m">s</span> and the key at the place <span class="m">t</span> by rotations, <span class="m">R_sq</span> and <span class="nb"><span class="m">R_tk</span>.</span> These are the <b>rotary embeddings</b>, which most large models use.<a class="cite" href="#ref-24">[24]</a></p>
+<div class="statement">
+  <p><b>Theorem (turning is the only way).</b> Let <span class="m">R_0 = I, R_1, R_2, \dots</span> be orthogonal matrices, one for each place.</p>
+  <ol>
+    <li>If <span class="nb"><span class="m">R_t = R_1^t</span>,</span> then <span class="nb"><span class="m">(R_sq)\T(R_tk) = q\T R_{t-s}k</span>,</span> so the score only depends on the vectors and on the distance.</li>
+    <li>The other way round, if <span class="m">(R_sq)\T(R_tk)</span> only depends on <span class="nb"><span class="m">q</span>,</span> <span class="m">k</span> and <span class="nb"><span class="m">t - s</span>,</span> then <span class="nb"><span class="m">R_t = R_1^t</span>.</span> So in a suitable basis, every <span class="m">R_t</span> turns some pairs of coordinates by angles <span class="nb"><span class="m">\omega_it</span>,</span> and leaves the others alone or changes their sign.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. <span class="nb"><span class="m">R_s\T R_t = R_1^{-s}R_1^t = R_1^{t-s}</span>.</span> 2. For all <span class="m">q</span> and <span class="nb"><span class="m">k</span>,</span> <span class="m">q\T R_s\T R_tk</span> is the same for <span class="m">(s, t)</span> and <span class="nb"><span class="m">(0, t - s)</span>.</span> So <span class="m">R_s\T R_t = R_{t-s}</span> for <span class="nb"><span class="m">t \ge s</span>,</span> which is <span class="nb"><span class="m">R_t = R_sR_{t-s}</span>.</span> With <span class="m">s = 1</span> we get <span class="nb"><span class="m">R_t = R_1R_{t-1} = \dots = R_1^t</span>.</span> And every orthogonal matrix consists of rotations, 1 and −1 in a suitable orthonormal basis (<a href="../../foundations/eigenvalues-and-svd/">Eigenvalues and the SVD</a>).<span class="end"></span></p>
+<p>Turning changes no lengths, needs no additional weights, and leaves the values alone. Here is a comparison. The same small transformer has learned from our book with five ways to know the place, always with texts of 128 letters. The table shows bits for each letter on new text, first at places that occurred in the training, and then in texts that are twice as long, at the places 129 to 256.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">How the model knows the place</th><th scope="col">Places 65 to 128</th><th scope="col">Places 129 to 256</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Not at all</th><td>2.73</td><td>3.08</td></tr>
+    <tr><th scope="row">A learned vector for each place</th><td>2.26</td><td>4.17</td></tr>
+    <tr><th scope="row">A clock with many hands</th><td>2.26</td><td>3.40</td></tr>
+    <tr><th scope="row">Rotary embeddings</th><td>2.02</td><td>4.88</td></tr>
+    <tr><th scope="row">A penalty <span class="m">-m\,|j - i|</span></th><td>2.15</td><td>2.15</td></tr>
+  </tbody>
+</table></div>
+<p>(Means of two runs.) Three things stand out. Without any code the model is clearly worse, but it isn’t blind. With the causal mask each place has seen a different beginning, and the higher layers can make something of that. For the length that was trained, rotary embeddings are the best choice. And beyond this length nearly everything breaks, even the rotary embeddings, although they only see distances. Their 4.9 bits are worse than the 4.34 of somebody who only knows how frequent the letters are. Distances above 127 have never occurred, and nobody has taught the heads to ignore what is so far away. Only the fixed penalty doesn’t care, because it makes far tokens invisible by itself (Problem 15).</p>
+
+<h3 id="transformers-the-other-half">The other half</h3>
+<p>Attention only moves information from place to place, and mixes it. In the other half of each block, every token is worked on by itself, with the same small network at each place,</p>
+<div class="eq">f(x) = W_2\,\varphi(W_1x + b) + c.</div>
+<p>The hidden layer usually has <span class="m">4d</span> neurons. What is it for?</p>
+<div class="statement">
+  <p><b>Theorem (a memory with fixed keys).</b></p>
+  <ol>
+    <li>Let <span class="m">k_j</span> be the rows of <span class="m">W_1</span> and <span class="m">v_j</span> the columns of <span class="nb"><span class="m">W_2</span>.</span> Then <span class="nb"><span class="m">f(x) = c + \sum_j\varphi(k_j\T x + b_j)\,v_j</span>.</span></li>
+    <li>With <span class="m">4d</span> neurons these are <span class="m">8d^2</span> weights, without biases, and the attention has <span class="nb"><span class="m">4d^2</span>.</span> So two thirds of the weights of a block are here.</li>
+    <li>A <b>gated</b> unit computes <span class="m">(W_1x) \odot \varphi(W_3x)</span> before <span class="nb"><span class="m">W_2</span>.</span> With <span class="m">\frac83d</span> neurons it has just as many weights.</li>
+    <li>For <span class="nb"><span class="m">\varphi(z) = z\,\sigma(z)</span>,</span> two gated neurons can multiply two entries of <span class="m">x</span> exactly. No network of ReLUs can do that.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. This is how a matrix multiplies a vector. 2. <span class="nb"><span class="m">2 \cdot d \cdot 4d</span>.</span> 3. <span class="nb"><span class="m">3 \cdot d \cdot \frac83d = 8d^2</span>.</span> 4. <span class="nb"><span class="m">z\,\sigma(z) - (-z)\,\sigma(-z) = z\big(\sigma(z) + \sigma(-z)\big) = z</span>.</span> So <span class="nb"><span class="m">x_a\varphi(x_b) - x_a\varphi(-x_b) = x_ax_b</span>.</span> A network of ReLUs is linear on pieces, and <span class="m">x_ax_b</span> is curved everywhere.<span class="end"></span></p>
+<p>The first part says that this layer works like attention, too. It compares <span class="m">x</span> with a fixed list of keys, and adds up the values of those that fit. But the list belongs to the network, and not to the text. So this is a place where facts can be stored.<a class="cite" href="#ref-25">[25]</a> Gated units are older, but Shazeer tried them in this place. They worked better, and the only explanation in the paper is a joke about divine benevolence.<a class="cite" href="#ref-26">[26]</a> Today most large models use them. In our small model with 60,000 weights the difference is too small to see: 2.03 bits for each letter without gates and 2.04 with them, and the two runs of each kind differ by more than that.</p>
+
+<h3 id="transformers-before-or-after">Before or after?</h3>
+<p>Each block needs a normalisation. Where should it stand? The first transformer put it on the road, <b>after</b> the sum, <span class="nb"><span class="m">x_{l+1} = N\big(x_l + f(x_l)\big)</span>.</span> Today one puts it into the branch, <b>before</b> the work, <span class="nb"><span class="m">x_{l+1} = x_l + f\big(N(x_l)\big)</span>.</span> This looks like a detail.</p>
+<div class="statement">
+  <p><b>Theorem (what is left of the beginning).</b> Suppose that at the start each branch gives something independent of its input, with the mean 0 and the variance 1, that <span class="m">x_0</span> has the variance 1, and that <span class="m">N</span> divides by the standard deviation. In the state after <span class="m">L</span> branches, the share of the variance that comes from <span class="m">x_0</span> is</p>
+  <div class="eq">2^{-L}\ \text{ with the normalisation after the sum,} \qquad \frac1{L + 1}\ \text{ with the normalisation before.}</div>
+</div>
+<p><b>Proof.</b> After: <span class="m">x_l</span> has the variance 1, and so has the new part. The sum has the variance 2 and is divided by <span class="nb"><span class="m">\sqrt2</span>.</span> So the share of the old part is halved in each step. Before: nothing is ever divided. <span class="m">x_L = x_0 + f_1 + \dots + f_L</span> consists of <span class="m">L + 1</span> equal parts.<span class="end"></span></p>
+<p>A model with 24 blocks has 48 branches. With the normalisation after the sum, one part in <span class="m">3 \cdot 10^{14}</span> of the token would be left at the top, and the error on its way back gets as weak. With the normalisation before, it is one part in 49. That’s why the original transformer is hard to train when it gets deep, and needs a careful start with tiny learning rates.<a class="cite" href="#ref-27">[27]</a></p>
+<p>We have tried both on our book, with 6 blocks and without a slow start. Up to a learning rate of 0.003 they learn equally well. With 0.01, the network that normalises before the branch still gets to 2.19 bits for each letter after 800 steps. The other one stays at 4.34. That is exactly what one gets if one only knows how frequent each letter is, so it has learned nothing about the order.</p>
+
+<figure class="fig" data-figure="prepost">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Normalisation"><button type="button" data-value="post">After the sum</button><button type="button" data-value="pre">Before the branch</button></div><label class="slider"><span>Branches</span> <input type="range" min="1" max="24" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The parts of which the state consists after each branch, as stacked bars, with the part of the token at the bottom."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> What does the state consist of after each branch? The blue part comes from the token itself, and each other colour from one branch. With the normalisation after the sum, the newest branch always takes half, and the beginning vanishes. With the normalisation before the branch, everything that was ever said stays there.</figcaption>
+</figure>
+
+<h3 id="transformers-three-shapes">Three shapes</h3>
+<p>The mask decides what a transformer is good for. An <b>encoder</b> has no causal mask. Every token sees all others. It is made to understand a text that is already there, and gives a vector for each token. A <b>decoder</b> has the causal mask, and writes. And for a translation one can take <b>both</b>: an encoder for the original, and a decoder that asks it with cross-attention.</p>
+<p>How does one train an encoder without labels? “Guess the next token” is too easy if one sees it. So one covers some tokens, usually 15%, and lets the model guess them from both sides. This is <b>masked language modelling</b>.<a class="cite" href="#ref-16">[16]</a> It learns good vectors. But can one write a text with it? In a certain sense, the guesses contain everything.</p>
+<div class="statement">
+  <p><b>Theorem (Brook<a class="cite" href="#ref-28">[28]</a>).</b> Let <span class="m">p(x) &gt; 0</span> for all texts of the length <span class="nb"><span class="m">T</span>.</span> Then <span class="m">p</span> is determined by its conditional distributions <span class="nb"><span class="m">p(x_i \mid \text{all others})</span>.</span> For any two texts <span class="m">x</span> and <span class="nb"><span class="m">y</span>,</span></p>
+  <div class="eq">\frac{p(x)}{p(y)} = \prod_{i=1}^T\frac{p(x_i \mid x_1, \dots, x_{i-1}, y_{i+1}, \dots, y_T)}{p(y_i \mid x_1, \dots, x_{i-1}, y_{i+1}, \dots, y_T)}.</div>
+</div>
+<p><b>Proof.</b> Change <span class="m">y</span> into <span class="nb"><span class="m">x</span>,</span> one token after the other. Let <span class="nb"><span class="m">z^{(i)} = (x_1, \dots, x_i, y_{i+1}, \dots, y_T)</span>.</span> The <span class="m">i</span>-th factor is <span class="nb"><span class="m">\frac{p(z^{(i)})}{p(z^{(i-1)})}</span>,</span> because both texts agree at all other places, and what they have in common cancels. In the product only <span class="m">\frac{p(z^{(T)})}{p(z^{(0)})}</span> remains.<span class="end"></span></p>
+<p>But this holds for the conditional distributions of a true <span class="nb"><span class="m">p</span>.</span> The guesses of a network needn’t belong to any distribution at all (Problem 21). Then the result depends on the order in which one fills the gaps. This is one reason why the models that write are decoders. The other one is simple: a decoder gets an exercise out of every token, and an encoder only out of 15% of them.</p>
+
+<figure class="fig" data-figure="shapes">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Shape"><button type="button" data-value="encoder">Encoder</button><button type="button" data-value="decoder">Decoder</button><button type="button" data-value="both">Both</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="The tokens of a sentence and of its translation, with arrows from the tokens that a chosen one can see, and the table of the allowed looks."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> Who may look at whom? Click on a token. The arrows come from all tokens that it can see. In the encoder everybody sees everybody. In the decoder one only sees what has already been written. With both, the translation sees the whole original and its own past, and the original knows nothing of the translation.</figcaption>
+</figure>
+
+<h3 id="transformers-what-does-it-cost">What does it cost?</h3>
+<p>That everybody looks at everybody has its price.</p>
+<div class="statement">
+  <p><b>Theorem (what a block costs).</b> Let there be <span class="m">n</span> tokens, vectors with <span class="m">d</span> entries, and <span class="m">4d</span> neurons in the other half.</p>
+  <ol>
+    <li>A block needs <span class="m">12nd^2 + 2n^2d</span> multiplications, for any number of heads. For <span class="m">n &gt; 6d</span> the second part is the larger one.</li>
+    <li>The tables of the weights have <span class="m">hn^2</span> entries.</li>
+    <li>To write <span class="m">T</span> tokens one after the other costs <span class="m">12Td^2 + T^2d</span> in each block, if one keeps all keys and values. If one computes everything anew for each token, it costs about <span class="nb"><span class="m">6T^2d^2 + \frac23T^3d</span>.</span></li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. The four matrices of the attention cost <span class="nb"><span class="m">4nd^2</span>,</span> and the other half <span class="nb"><span class="m">8nd^2</span>.</span> The scores are <span class="m">n^2</span> dot products with <span class="m">\frac dh</span> entries in each of the <span class="m">h</span> heads, so <span class="nb"><span class="m">n^2d</span>,</span> and the mixtures cost the same. 2 is clear. 3. A new token at the place <span class="m">n</span> costs <span class="nb"><span class="m">12d^2</span>,</span> and <span class="m">2nd</span> for looking at <span class="m">n</span> tokens. Add up over <span class="nb"><span class="m">n</span>.</span> In the other case, add up the costs of part 1 for <span class="nb"><span class="m">n = 1, \dots, T</span>.</span><span class="end"></span></p>
+<p>For the smallest GPT-2, <span class="nb"><span class="m">d = 768</span>.</span> With 1,000 tokens, the attention itself makes up less than a fifth of the work. With 100,000 tokens it is 96%. A recurrent network costs only <span class="m">nd^2</span> times a small number. But it has to do <span class="m">n</span> steps one after the other, and a transformer does all of them at once. On processors with thousands of units this counts more. And the way from one token to another one is a single step long, where in a recurrent network it can be <span class="m">n</span> steps. There are many ways to make attention cheaper for long texts. We’ll come to them in <a href="../../systems/efficiency/">Efficiency</a>.</p>
+
+<figure class="fig" data-figure="cost">
+  <div class="fig-controls"><label class="slider"><span>Tokens</span> <input type="range" min="0" max="100" value="45"> <output></output></label><label class="slider"><span>Dimensions</span> <input type="range" min="0" max="6" value="3"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The work of one block for the matrices, for the other half and for the attention, over the number of tokens, on logarithmic scales."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 20.</b> The work of one block, for its three parts, on logarithmic scales. Two of them grow in proportion to the number of tokens, and the attention with its square. The marked place is where it takes over. Wider models can afford longer texts before that happens.</figcaption>
+</figure>
+
+<h3 id="transformers-pictures-as-sentences">Pictures as sentences</h3>
+<p>Can a transformer look at pictures? One token for each pixel would be far too many. So cut the picture into <b>patches</b> of <span class="m">p \times p</span> pixels, and turn each patch into a vector with one and the same linear map. A photograph with <span class="m">224 \times 224</span> pixels and patches of <span class="m">16 \times 16</span> gives 196 tokens, a sentence of moderate length. Add a code for the place, and use an encoder. That is a <b>vision transformer</b>.<a class="cite" href="#ref-29">[29]</a></p>
+<div class="statement">
+  <p><b>Theorem (patches).</b></p>
+  <ol>
+    <li>The map from the picture to the tokens is a convolution with <span class="m">d</span> filters of <span class="m">p \times p</span> pixels and the stride <span class="nb"><span class="m">p</span>.</span></li>
+    <li>With half as large patches, there are 4 times as many tokens, and the attention costs 16 times as much.</li>
+    <li>Without codes for the places, the network gives the same answer for all <span class="m">n!</span> ways to shuffle the patches, if it takes the mean over the tokens at the end.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. A linear map from the <span class="m">p \times p</span> pixels to one number is a filter, and all patches use the same one. 2. <span class="nb"><span class="m">n = \frac{HW}{p^2}</span>,</span> and the cost is <span class="nb"><span class="m">2n^2d</span>.</span> 3. Every layer only passes the shuffling on, and the mean doesn’t see it.<span class="end"></span></p>
+<p>A convolutional network knows from birth that neighbours belong together, and that a pattern means the same everywhere (<a href="../convolution-and-vision/">Convolution and vision</a>). A vision transformer has to learn both from examples. With few pictures this is a disadvantage. With very many of them it becomes an advantage, because it isn’t bound to them.<a class="cite" href="#ref-29">[29]</a> We can only show the first half of this. Here are the 1,797 handwritten digits,<a class="cite" href="#ref-30">[30]</a> cut into 16 patches of <span class="m">2 \times 2</span> pixels. All networks have about 6,000 weights. (Percentages of new digits, means of five runs.)</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Digits for training</th><th scope="col">100</th><th scope="col">300</th><th scope="col">1,200</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Convolutions</th><td>90.7</td><td>95.7</td><td>98.6</td></tr>
+    <tr><th scope="row">Patches with codes for the places</th><td>73.0</td><td>90.3</td><td>96.8</td></tr>
+    <tr><th scope="row">Patches without them</th><td>43.4</td><td>56.0</td><td>71.1</td></tr>
+  </tbody>
+</table></div>
+<p>With 100 digits the convolutions are far ahead, and with 1,200 the distance is small. Without codes for the places, the network only sees which patches there are, and not where. That is enough for 71%, and no more.</p>
+
+<figure class="fig" data-figure="picturewords">
+  <div class="fig-controls"><label class="slider"><span>Patch</span> <input type="range" min="0" max="4" value="3"> <output></output></label><button type="button" class="button">Shuffle the patches</button><button type="button" class="button">Another picture</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A picture of the sea, cut into patches, and the patches in one row like the words of a sentence."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 21.</b> A picture becomes a sentence. Choose the size of the patches, and see how many tokens there are and what the attention costs. Shuffle the patches. For a transformer without codes for the places, both pictures are the same.</figcaption>
+</figure>
+
+<h2 id="decoding">Decoding</h2>
+<p>A language model gives probabilities. It doesn’t say anything by itself. Somebody has to choose the next token, write it down, and ask again. How one chooses decides whether the text is dull, brilliant or nonsense.</p>
+
+<h3 id="decoding-the-likeliest-text">The likeliest text</h3>
+<p>The simplest rule is to take the most likely token each time. This is called <b>greedy</b>. Doesn’t this give the most likely text? No. A good beginning can lead into a dead end.</p>
+<p><b>Beam search</b> is more careful. It keeps the <span class="m">k</span> most likely beginnings, the <b>beam</b>. In each step it extends each of them by all tokens, and keeps the best <span class="m">k</span> of all these. With <span class="m">k = 1</span> this is the greedy rule.</p>
+<div class="statement">
+  <p><b>Theorem (searching for the likeliest text).</b></p>
+  <ol>
+    <li>The greedy text can be less likely than the best one by any factor.</li>
+    <li>If the next token depends only on the last one, and one keeps the best beginning for each possible last token, one finds the most likely text of each length. This takes <span class="m">TV^2</span> steps, although there are <span class="m">V^T</span> texts.</li>
+    <li>A longer text is never more likely than its beginning. So of two texts, the shorter one has an advantage that has nothing to do with quality.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Let the first token be A with 51% and B with 49%. After A, let <span class="m">m</span> tokens be equally likely, and after B only one possible. The greedy text has the probability <span class="nb"><span class="m">\frac{0.51}m</span>,</span> and the best one 0.49. 2. If the best text of the length <span class="m">t</span> ends with <span class="nb"><span class="m">w</span>,</span> its first <span class="m">t - 1</span> tokens must be the best beginning that ends with its last but one token. Otherwise one could exchange them for a better one, since the last step doesn’t notice. So it is enough to try for each of the <span class="m">V</span> last tokens all <span class="m">V</span> tokens before it. This is the algorithm of Viterbi (<a href="../../uncertainty/bayesian-inference/">Bayesian inference</a>). 3. Each further token multiplies the probability by a number that is at most 1.<span class="end"></span></p>
+<p>For a neural network the next token depends on everything, so there is no such shortcut, and the beam is only a rule of thumb. For translations it works well. The first transformer used <span class="nb"><span class="m">k = 4</span>.</span><a class="cite" href="#ref-21">[21]</a> But one shouldn’t search too well. When somebody computed the truly most likely translation, for more than half of the sentences it was the empty one.<a class="cite" href="#ref-31">[31]</a> The third part explains why. In practice one divides the logarithm of the probability by the length, or by a power of it (Problem 13).</p>
+<p>For writing freely, there is a deeper problem. The most likely text is dull, and it isn’t typical (Problem 22). Here is what our small transformer writes after “alice ”, with different rules. The second column says how many bits each letter costs in the eyes of the model, and the third one how much of the text has occurred before (pieces of ten letters).</p>
+<div class="table words"><table>
+  <thead><tr><th scope="col">Rule</th><th scope="col">Bits</th><th scope="col">Repeated</th><th scope="col">What it writes</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Greedy</th><td>1.02</td><td>42%</td><td>… she was the caterpillar and the same to the same to the same to the same to t…</td></tr>
+    <tr><th scope="row">Beam with <span class="m">k = 8</span></th><td>0.62</td><td>50%</td><td>… said the mock turtle of the mock turtle of the mock turtle, and she went on, and she went on, …</td></tr>
+    <tr><th scope="row">Dice, <span class="m">\tau = 0.7</span></th><td>1.33</td><td>1%</td><td>… could be the whole on a little had the gryphon at alice, and was looking to the close …</td></tr>
+    <tr><th scope="row">Dice as they are</th><td>1.67</td><td>0%</td><td>… “oh, i go, so dend gone, she was in the duchess; but alice thought …</td></tr>
+    <tr><th scope="row">Dice, <span class="m">\tau = 1.5</span></th><td>2.66</td><td>0%</td><td>… about’s rathe wood, a con?” said alice. “how moment dine. which prypleoses!” …</td></tr>
+    <tr><th scope="row">The book</th><td>1.98</td><td>1%</td><td>(the last two chapters)</td></tr>
+  </tbody>
+</table></div>
+<p>The two rules that look for likely texts go in circles. And look at the second column. The book costs the model 1.98 bits for each letter, and the text of the beam only 0.62. So the likeliest text isn’t like the book at all.</p>
+
+<figure class="fig" data-figure="beam">
+  <div class="fig-controls"><label class="slider"><span>Width of the beam</span> <input type="range" min="1" max="6" value="3"> <output></output></label><label class="textline"><span>Beginning</span> <input type="text" maxlength="40" value="the mock " spellcheck="false" autocomplete="off"></label><button type="button" class="button">One more step</button><button type="button" class="button">From the start</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The beginnings that beam search keeps, step by step, as a tree with their probabilities."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 22.</b> Beam search with the small transformer. Each column is a step, and the lines show from which beginning each one comes. Thin branches were given up. Go on step by step, and see how the whole beam comes from a single early choice in the end. Then compare with the width 1. Is the text of the wide beam more likely?</figcaption>
+</figure>
+
+<h3 id="decoding-throw-the-dice">Throw the dice</h3>
+<p>The other way is to draw the next token at random, with the probabilities of the model. Then a text comes out with exactly the probability that the model gives it. But a small model puts a little probability on thousands of silly tokens. Each of them is very unlikely, but together they are not. Over a long text one of them comes for sure, and then the text derails. So one makes the choice a little less random. There are three common ways.</p>
+<ul>
+  <li>With a <b>temperature</b> <span class="nb"><span class="m">\tau</span>,</span> use the probabilities <span class="nb"><span class="m">p_i^{1/\tau}</span>,</span> scaled to the sum 1. For <span class="m">\tau &lt; 1</span> the likely tokens get even more likely.</li>
+  <li><b>Top-<span class="m">k</span></b> only allows the <span class="m">k</span> most likely tokens.</li>
+  <li><b>Nucleus sampling</b> (or top-<span class="nb"><span class="m">p</span>)</span> only allows the smallest group of the most likely tokens that has at least the probability <span class="m">\pi</span> together, for example 90%.<a class="cite" href="#ref-32">[32]</a></li>
+</ul>
+<div class="statement">
+  <p><b>Theorem (what one does to the model).</b></p>
+  <ol>
+    <li>As the temperature falls, the entropy of the choice falls. For <span class="m">\tau \to 0</span> one gets the greedy rule, and for <span class="m">\tau \to \infty</span> all tokens are equally likely.</li>
+    <li>Let only tokens from a set <span class="m">S</span> be allowed, with the probability <span class="m">m</span> in the model. Of all distributions on <span class="nb"><span class="m">S</span>,</span> the one with <span class="m">q_i = \frac{p_i}m</span> is the closest to <span class="nb"><span class="m">p</span>,</span> and <span class="nb"><span class="m">D(q \,\|\, p) = -\ln m</span>.</span></li>
+    <li>So for a given number <span class="m">k</span> of tokens, the <span class="m">k</span> most likely ones change the model least. And the nucleus is the smallest set that changes it by at most <span class="nb"><span class="m">\ln\frac1\pi</span>.</span></li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. With <span class="m">\beta = \frac1\tau</span> and the scores <span class="nb"><span class="m">s_i = \ln p_i</span>,</span> the derivative of the entropy with respect to <span class="m">\beta</span> is <span class="m">-\beta\Var(s)</span> (<a href="../../foundations/calculus/">Calculus</a>, Problem 22). The limits are clear. 2. For any <span class="m">r</span> on <span class="nb"><span class="m">S</span>,</span> <span class="nb"><span class="m">D(r \,\|\, p) = \sum_Sr_i\ln\frac{r_i}{q_im} = D(r \,\|\, q) - \ln m \ge -\ln m</span>.</span> 3. <span class="m">-\ln m</span> is smallest for the largest <span class="nb"><span class="m">m</span>.</span><span class="end"></span></p>
+<pre class="code"><code>import numpy as np
+
+def choose(p, tau=1.0, k=None, nucleus=1.0):
+    q = p ** (1 / tau)
+    q /= q.sum()
+    order = np.argsort(-q)
+    before = np.cumsum(q[order]) - q[order]       # the sum of the likelier ones
+    keep = order[(before &lt; nucleus) &amp; (np.arange(len(q)) &lt; (k or len(q)))]
+    out = np.zeros_like(q)
+    out[keep] = q[keep] / q[keep].sum()
+    return out.round(3).tolist()
+
+p = np.array([0.5, 0.2, 0.15, 0.1, 0.05])
+choose(p, tau=0.5)                      # [0.769, 0.123, 0.069, 0.031, 0.008]
+choose(p, nucleus=0.8)                  # [0.588, 0.235, 0.176, 0.0, 0.0]
+choose(p, k=2)                          # [0.714, 0.286, 0.0, 0.0, 0.0]</code></pre>
+<p>The number of sensible next tokens changes from place to place. After “the queen of” there is one, and after “she said” there are hundreds. A fixed <span class="m">k</span> is too large in the first case and too small in the second one. The nucleus adapts, and that is its advantage. With all these tricks, one no longer draws from the model. If you want to know what the model believes, for example to estimate how often it is wrong, use <span class="m">\tau = 1</span> and nothing else.</p>
+
+<figure class="fig" data-figure="sampler">
+  <div class="fig-controls"><label class="slider"><span>Temperature</span> <input type="range" min="10" max="200" value="80" step="5"> <output></output></label><label class="slider"><span>Nucleus</span> <input type="range" min="10" max="100" value="95"> <output></output></label><label class="slider"><span>Top-<span class="m">k</span></span> <input type="range" min="1" max="39" value="39"> <output></output></label><button type="button" class="button">Write</button><button type="button" class="button">Begin again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The probabilities of the next letters before and after the changes, and the text that the small transformer writes with them."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 23.</b> The small transformer writes. The pale bars are its own probabilities for the next letter, and the strong ones what is left after your settings. Try a temperature near 0, and it begins to repeat itself. Try 1.5, and it makes up words. In between, it nearly sounds like the book.</figcaption>
+</figure>
+
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="text-as-tokens">
+    <summary>Why is it enough for a language model to guess the next token?</summary>
+    <p>By the chain rule, the probability of a text is the product of these guesses. Any choice of guesses gives a distribution over texts, if the text ends with probability 1.</p>
+  </details>
+  <details data-about="text-as-tokens">
+    <summary>When is the mean loss of a language model lowest?</summary>
+    <p>If it guesses with the true probabilities after every beginning. What is left then is the entropy of the text. Every wrong belief adds its distance <span class="nb"><span class="m">D(p \,\|\, q)</span>.</span></p>
+  </details>
+  <details data-about="text-as-tokens">
+    <summary>What is the perplexity? Why can’t one compare it between two tokenisers?</summary>
+    <p><span class="m">e^\ell</span> with the mean loss <span class="m">\ell</span> for each token: it is as hard as choosing among so many equally likely tokens. With longer tokens there are fewer of them, and each is harder. Compare the bits for each letter or byte.</p>
+  </details>
+  <details data-about="text-as-tokens">
+    <summary>How does byte pair encoding work?</summary>
+    <p>Begin with bytes or letters. Make the most frequent pair of neighbours a new token, and repeat. A new text is cut by using the same merges in the same order.</p>
+  </details>
+  <details data-about="text-as-tokens">
+    <summary>What is an <span class="m">n</span>-gram model, and why does it need smoothing?</summary>
+    <p>It guesses with the counts of what has followed the last <span class="m">n - 1</span> tokens. Without smoothing, everything that it hasn’t seen has the probability 0, and new text costs infinitely much.</p>
+  </details>
+  <details data-about="text-as-tokens">
+    <summary>What is the idea of Kneser and Ney?</summary>
+    <p>Take a little from every count, and give it to the tokens according to the number of <i>different</i> contexts in which they have occurred, not according to their frequency. Then the frequencies of all tokens come out right.</p>
+  </details>
+  <details data-about="text-as-tokens">
+    <summary>What do word vectors that are trained with negative sampling know?</summary>
+    <p><span class="nb"><span class="m">u_w\T v_c = \ln\frac{p(c \mid w)}{q(c)} - \ln k</span>.</span> They factor the table of the pointwise mutual information.</p>
+  </details>
+
+  <details data-about="recurrent-networks">
+    <summary>What does a recurrent network share, and what does it carry along?</summary>
+    <p>It uses the same weights at every step, and carries a state with a fixed number of entries from step to step.</p>
+  </details>
+  <details data-about="recurrent-networks">
+    <summary>How much can a state with <span class="m">n</span> numbers remember?</summary>
+    <p>If one reads it linearly, the shares of all independent inputs that can be recalled add up to at most <span class="nb"><span class="m">n</span>.</span> This is Bessel’s inequality.</p>
+  </details>
+  <details data-about="recurrent-networks">
+    <summary>Why do gradients vanish or explode over time?</summary>
+    <p>They are multiplied by one derivative for each step back. A product of <span class="m">k</span> matrices that shrink by <span class="m">\lambda</span> is at most <span class="nb"><span class="m">\lambda^k</span>,</span> and if they stretch, it grows in the same way.</p>
+  </details>
+  <details data-about="recurrent-networks">
+    <summary>What does truncated backpropagation through time give up?</summary>
+    <p>No weight is corrected because of something that lies more than <span class="m">k</span> steps back. The state itself is still handed on.</p>
+  </details>
+  <details data-about="recurrent-networks">
+    <summary>Why can an LSTM remember for longer? How should the bias of its forget gate begin?</summary>
+    <p>Its memory is only multiplied by the gate, and never by a matrix. With the gate open, nothing gets lost. To remember for <span class="m">\tau</span> steps, begin with <span class="nb"><span class="m">b = \ln(\tau - 1)</span>.</span></p>
+  </details>
+  <details data-about="recurrent-networks">
+    <summary>When may a network read from both sides, and when not?</summary>
+    <p>If the whole text is there and one wants a label or a missing word, it may. For guessing the next token it must not, since the answer would be in its input.</p>
+  </details>
+  <details data-about="recurrent-networks">
+    <summary>How do you get one vector for a whole text?</summary>
+    <p>The last state, the mean or the maximum over all places, or the state of a special token. Before that, the states must know something about the order.</p>
+  </details>
+  <details data-about="recurrent-networks">
+    <summary>What is teacher forcing, and what is exposure bias?</summary>
+    <p>In training the model always sees the true beginning, because this is what the likelihood asks for. In use it sees its own text, with mistakes that it has never met. In the worst case the number of mistakes grows like <span class="m">\varepsilon T^2</span> in place of <span class="nb"><span class="m">\varepsilon T</span>.</span></p>
+  </details>
+  <details data-about="recurrent-networks">
+    <summary>What does CTC add up?</summary>
+    <p>The probabilities of all sequences of signs and blanks that read as the right word, after merging equal neighbours and leaving out the blanks. A table does this in <span class="m">T \cdot (2U + 1)</span> small steps.</p>
+  </details>
+
+  <details data-about="attention">
+    <summary>What does attention compute?</summary>
+    <p>For each query, a softmax over its scores with all keys, and with these weights the mean of the values: <span class="nb"><span class="m">\text{softmax}(QK\T/\sqrt d)\,V</span>.</span></p>
+  </details>
+  <details data-about="attention">
+    <summary>What was wrong with the fixed vector between encoder and decoder?</summary>
+    <p>A vector of a fixed size can’t hold a text of any length. With attention the decoder can look at every state of the original, and the error gets there in one step.</p>
+  </details>
+  <details data-about="attention">
+    <summary>Why does one divide by <span class="nb"><span class="m">\sqrt d</span>?</span></summary>
+    <p>The dot product of random vectors has the variance <span class="nb"><span class="m">d</span>.</span> With large scores one weight is nearly 1, and the derivative of the softmax is nearly 0.</p>
+  </details>
+  <details data-about="attention">
+    <summary>What is the difference between self-attention and cross-attention?</summary>
+    <p>In self-attention, queries, keys and values come from the same sequence. In cross-attention the queries come from one sequence, and the keys and values from another one.</p>
+  </details>
+  <details data-about="attention">
+    <summary>What happens to the answers of self-attention if the tokens are shuffled?</summary>
+    <p>They are shuffled in the same way, and nothing else changes. So attention alone doesn’t know the order.</p>
+  </details>
+  <details data-about="attention">
+    <summary>What can several heads do that one can’t?</summary>
+    <p>Look at different places for different reasons, and compare them. A single head only takes means with positive weights, so it can’t compute a difference of two places.</p>
+  </details>
+  <details data-about="attention">
+    <summary>How is a mask applied, and what does the causal one bring?</summary>
+    <p>Set the scores of hidden places to <span class="m">-\infty</span> before the softmax. With the causal mask one run gives the guesses for all beginnings of a text.</p>
+  </details>
+
+  <details data-about="transformers">
+    <summary>Which two properties make codes of sines and cosines useful?</summary>
+    <p>Going on by <span class="m">k</span> places is the same rotation everywhere, and the dot product of two codes only depends on the distance.</p>
+  </details>
+  <details data-about="transformers">
+    <summary>What are rotary embeddings?</summary>
+    <p>Queries and keys are turned by an angle that is proportional to their place. So their dot product only depends on the vectors and the distance. Up to the basis and the angles it is the only way to do this with orthogonal matrices.</p>
+  </details>
+  <details data-about="transformers">
+    <summary>What does the feed-forward part of a block do?</summary>
+    <p>It works on each token by itself, like a memory with fixed keys and values. It has two thirds of the weights. With gates one takes <span class="m">\frac83d</span> in place of <span class="m">4d</span> neurons.</p>
+  </details>
+  <details data-about="transformers">
+    <summary>Why does one normalise before the branch, and not after the sum?</summary>
+    <p>After the sum, every step halves the share of what was there before: <span class="nb"><span class="m">2^{-L}</span>.</span> Before the branch, the share is <span class="nb"><span class="m">\frac1{L + 1}</span>,</span> and the road from the bottom to the top is never touched.</p>
+  </details>
+  <details data-about="transformers">
+    <summary>What are encoders, decoders and both together used for?</summary>
+    <p>An encoder sees everything and understands a given text. A decoder only sees the past and writes. Both together turn one sequence into another one.</p>
+  </details>
+  <details data-about="transformers">
+    <summary>How does masked language modelling work?</summary>
+    <p>Cover about 15% of the tokens, and guess them from both sides. For a true distribution these guesses determine everything, but those of a network needn’t fit together.</p>
+  </details>
+  <details data-about="transformers">
+    <summary>What does a block cost for <span class="m">n</span> tokens?</summary>
+    <p><span class="m">12nd^2 + 2n^2d</span> multiplications, and <span class="m">n^2</span> weights for each head. From <span class="m">n = 6d</span> on, the attention is the larger part.</p>
+  </details>
+  <details data-about="transformers">
+    <summary>How does a transformer look at a picture?</summary>
+    <p>It is cut into patches of <span class="m">p \times p</span> pixels. One linear map, a convolution with the stride <span class="nb"><span class="m">p</span>,</span> turns each of them into a token. Half as large patches make the attention 16 times as expensive.</p>
+  </details>
+
+  <details data-about="decoding">
+    <summary>What does beam search do, and does it find the most likely text?</summary>
+    <p>It keeps the <span class="m">k</span> most likely beginnings at each step. It finds the best text if the next token only depends on the last one and one keeps the best beginning for each last token. In general it is a rule of thumb.</p>
+  </details>
+  <details data-about="decoding">
+    <summary>Why does one correct for the length?</summary>
+    <p>Every further token makes a text less likely. So without a correction short texts win, and sometimes the empty one.</p>
+  </details>
+  <details data-about="decoding">
+    <summary>What do temperature, top-<span class="m">k</span> and the nucleus do?</summary>
+    <p>The temperature raises all probabilities to the power <span class="nb"><span class="m">\frac1\tau</span>.</span> Top-<span class="m">k</span> allows the <span class="m">k</span> most likely tokens, and the nucleus as many as are needed for a share <span class="m">\pi</span> of the probability. The rest is scaled to the sum 1.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Take a pencil. If you’re stuck, write down who may see whom. Problems with the mark “in practice” come up at work and in interviews.</p>
+
+<h3 id="problems-easy">Easy</h3>
+<p>Each of these takes a few minutes.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>A model with a perplexity of 20 for each token is better than one with a perplexity of 60.</li>
+    <li>The number of weights of a transformer grows with the length of the text.</li>
+    <li>Without a causal mask, a language model can reach a loss of nearly 0 in training.</li>
+    <li>With twice as many heads, a layer has twice as many weights.</li>
+    <li>An LSTM can’t have exploding gradients.</li>
+    <li>The answer of an attention head can be longer than all of its values.</li>
+    <li>If one shuffles the words of a sentence, a transformer without codes for the places and without a mask gives the same vector for each word as before.</li>
+    <li>A wider beam always finds a text that is at least as likely.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>Only if both use the same tokens and the same text.</li>
+      <li>False. Only learned codes for the places grow with it.</li>
+      <li>True. It copies the next token, which it can see.</li>
+      <li>False. The heads get narrower, and the number stays <span class="nb"><span class="m">4d^2</span>.</span></li>
+      <li>False. Along the memory nothing explodes, but <span class="m">h_t</span> still goes through matrices.</li>
+      <li>False. It is a mixture of them, and by the triangle inequality a mixture isn’t longer than the longest part. (The output projection can change that.)</li>
+      <li>True. The vectors only change their places.</li>
+      <li>False. A wider beam can keep beginnings that push out the one from which the narrow beam found a better end.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. Merge by hand <span>in practice</span></h4>
+  <p>The text is “low low low lower newest newest widest”. Words are cut apart first, and the spaces don’t count.</p>
+  <ol>
+    <li>Count the pairs of neighbouring letters. Which are the first three merges? (If two pairs are equally frequent, take the one that comes first in the text.)</li>
+    <li>How does the tokeniser cut the new word “lowest” after these three merges?</li>
+    <li>How many tokens has the text before and after?</li>
+    <li>A user writes “LOW”. What happens?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>“lo” and “ow” occur 4 times each, and “we”, “es” and “st” 3 times each. The first merge is lo. Now “lo|w” occurs 4 times, so the second one is low. After that, “w|e” is left only in “newest”. So the third one is es.</li>
+      <li>low|es|t.</li>
+      <li>There are <span class="m">3 \cdot 3 + 5 + 2 \cdot 6 + 6 = 32</span> letters. The merges save 4, 4 and 3 tokens, so 21 are left.</li>
+      <li>Capital letters are different signs. Nothing is merged, so there are three tokens, L|O|W, if these letters are in the vocabulary at all. The model has to learn separately that this is the same word.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Loss, bits and perplexity <span>in practice</span></h4>
+  <p>Model A has a loss of 2.0 nats for each token, and a token has 4.0 letters on average. Model B has 2.4 nats, with 5.0 letters for each token.</p>
+  <ol>
+    <li>What are the perplexities?</li>
+    <li>Which model is better? Compute the bits for each letter.</li>
+    <li>How many bytes would a file with a million letters have, if one compressed it with model B?</li>
+    <li>Before the training, a model with 50,000 tokens has a loss of 14. What do you make of that?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li><span class="m">e^2 = 7.4</span> and <span class="nb"><span class="m">e^{2.4} = 11.0</span>.</span></li>
+      <li>A needs <span class="m">\frac{2.0}{4.0 \ln2} = 0.72</span> bits for each letter, and B <span class="nb"><span class="m">\frac{2.4}{5.0\ln2} = 0.69</span>.</span> So B is better, although its perplexity is higher.</li>
+      <li>692,000 bits are 87 kilobytes (<a href="../../uncertainty/information-theory/">Information theory</a>, arithmetic coding).</li>
+      <li>If it knew nothing, it would have <span class="nb"><span class="m">\ln50{,}000 = 10.8</span>.</span> It is worse, so it has strong and wrong opinions. The weights of the last layer are probably too large at the start.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. A table by hand</h4>
+  <p>A text consists of the signs a b a b a c a b. Use pairs of neighbours.</p>
+  <ol>
+    <li>What are <span class="nb"><span class="m">p(b \mid a)</span>,</span> <span class="m">p(c \mid a)</span> and <span class="m">p(a \mid a)</span> without smoothing?</li>
+    <li>And if one adds 1 to every count?</li>
+    <li>And with Kneser and Ney and <span class="nb"><span class="m">\delta = \frac12</span>?</span></li>
+    <li>Check for the third model that <span class="nb"><span class="m">\sum_hc(h)\,p(b \mid h) = c(b)</span>,</span> where <span class="m">c(h)</span> counts the <span class="m">h</span> that are followed by something, and <span class="m">c(b)</span> the <span class="m">b</span> that follow something.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>The pairs are ab (3), ba (2), ac (1) and ca (1). After a there are four signs: <span class="nb"><span class="m">\frac34</span>,</span> <span class="m">\frac14</span> and 0.</li>
+      <li><span class="nb"><span class="m">\frac{3 + 1}{4 + 3} = \frac47</span>,</span> <span class="m">\frac27</span> and <span class="nb"><span class="m">\frac17</span>.</span></li>
+      <li>There are 4 different pairs. b and c have one context each, and a has two (b and c). So <span class="nb"><span class="m">q(a) = \frac12</span>,</span> <span class="nb"><span class="m">q(b) = q(c) = \frac14</span>.</span> After a there are <span class="m">N(a\,\cdot) = 2</span> different signs. <span class="nb"><span class="m">p(b \mid a) = \frac{2.5 + 0.5 \cdot 2 \cdot 0.25}4 = \frac{2.75}4 = 0.69</span>,</span> <span class="nb"><span class="m">p(c \mid a) = \frac{0.5 + 0.25}4 = 0.19</span>,</span> and <span class="nb"><span class="m">p(a \mid a) = \frac{0.5 \cdot 2 \cdot 0.5}4 = 0.125</span>.</span> The sum is 1.</li>
+      <li><span class="nb"><span class="m">c(a) = 4</span>,</span> <span class="m">c(b) = 2</span> and <span class="nb"><span class="m">c(c) = 1</span>.</span> After b and c only a has occurred, so <span class="m">p(b \mid b) = \frac{0.5 \cdot 1 \cdot 0.25}2 = \frac1{16}</span> and <span class="nb"><span class="m">p(b \mid c) = \frac{0.5 \cdot 0.25}1 = \frac18</span>.</span> Together <span class="nb"><span class="m">2.75 + \frac18 + \frac18 = 3</span>.</span></li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. Count the weights <span>in practice</span></h4>
+  <p>The smallest GPT-2 has 50,257 tokens, vectors with 768 entries, 12 blocks with 12 heads, 3,072 neurons in the other half, and learned codes for 1,024 places. All linear layers have biases. Each block has two normalisations with a scale and a shift for each entry, and there is one more at the end. The last layer uses the matrix of the embeddings again.</p>
+  <ol>
+    <li>How many weights does one block have?</li>
+    <li>How many does the whole model have?</li>
+    <li>Where are most of them? What changes with 24 heads?</li>
+    <li>How many would it be if the last layer had its own matrix?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>Attention: <span class="nb"><span class="m">4 \cdot (768^2 + 768) = 2{,}362{,}368</span>.</span> The other half: <span class="nb"><span class="m">768 \cdot 3{,}072 \cdot 2 + 3{,}072 + 768 = 4{,}722{,}432</span>.</span> Normalisations: <span class="nb"><span class="m">2 \cdot 2 \cdot 768 = 3{,}072</span>.</span> Together 7,087,872.</li>
+      <li>12 blocks have 85,054,464. The embeddings have <span class="nb"><span class="m">50{,}257 \cdot 768 = 38{,}597{,}376</span>,</span> the places <span class="nb"><span class="m">1{,}024 \cdot 768 = 786{,}432</span>,</span> and the last normalisation 1,536. Together 124,439,808.</li>
+      <li>46% are in the feed-forward parts, 31% in the embeddings and 23% in the attention. With 24 heads nothing changes.</li>
+      <li>38.6 million more, so 163 million.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Attention by hand</h4>
+  <p>There are three tokens. The query is <span class="nb"><span class="m">q = (1, 0)</span>,</span> the keys are <span class="nb"><span class="m">(2, 0)</span>,</span> <span class="m">(0, 3)</span> and <span class="nb"><span class="m">(2, 5)</span>,</span> and the values are 10, 20 and 40. Divide by <span class="nb"><span class="m">\sqrt2</span>.</span></p>
+  <ol>
+    <li>Compute the weights and the answer.</li>
+    <li>What if the query is <span class="nb"><span class="m">(10, 0)</span>?</span> And <span class="nb"><span class="m">(0, 0)</span>?</span></li>
+    <li>The third token gets hidden by a mask. What is the answer now?</li>
+    <li>Somebody sets the third weight to 0 <i>after</i> the softmax. What comes out, and what is wrong with it?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>The scores are <span class="nb"><span class="m">\sqrt2</span>,</span> 0 and <span class="nb"><span class="m">\sqrt2</span>.</span> <span class="nb"><span class="m">e^{\sqrt2} = 4.11</span>,</span> so the weights are 0.446, 0.108 and 0.446. The answer is <span class="nb"><span class="m">4.46 + 2.17 + 17.83 = 24.5</span>.</span></li>
+      <li>With <span class="nb"><span class="m">(10, 0)</span>,</span> the first and the third weight are <span class="m">\frac12</span> and the answer is 25. With <span class="m">(0, 0)</span> all weights are <span class="nb"><span class="m">\frac13</span>,</span> and it is 23.3.</li>
+      <li>The weights are <span class="m">\frac{4.11}{5.11} = 0.804</span> and 0.196, and the answer is 12.0.</li>
+      <li><span class="nb"><span class="m">4.46 + 2.17 = 6.6</span>.</span> The weights only add up to 0.55. So one can see from the answer that there is a hidden token, and how well it fits the query.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. The loss is too good <span>in practice</span></h4>
+  <p>You train a language model. After an hour, the loss is at 0.02 nats, although nobody has ever got below 1.5 on such texts.</p>
+  <ol>
+    <li>What is the most likely reason?</li>
+    <li>Name three other ways in which the future can leak into the input.</li>
+    <li>Write down a test that finds all of them, without looking at the code.</li>
+    <li>What will happen if you let the model write?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>It can see the token that it shall guess. Perhaps the causal mask is missing or shifted by one place, or the targets haven’t been shifted.</li>
+      <li>A normalisation or a mean that is computed over all places. A layer that reads from right to left, or a convolution whose window reaches to the right. The same document twice in the training and the test set isn’t a leak of the future, but looks similar.</li>
+      <li>Change the token at the place <span class="m">t</span> and compute all outputs again. None at the places before <span class="m">t</span> may change, not even in the last digits. Do this for several <span class="nb"><span class="m">t</span>,</span> and for texts with padding. Better still, take the derivative of an output with respect to all inputs, and look where it isn’t 0.</li>
+      <li>Nonsense. When it writes, there is nothing on the right side that it could copy, and it has learned nothing else.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. How long does it take? <span>in practice</span></h4>
+  <p>A model has 32 blocks, <span class="m">d = 4{,}096</span> and 32 heads. A processor manages <span class="m">10^{14}</span> multiplications in a second, if it is well used.</p>
+  <ol>
+    <li>How many multiplications does it take to read a text with 2,000 tokens?</li>
+    <li>With 100,000 tokens, how large is the share of the attention?</li>
+    <li>Somebody stores all attention weights for a text with 100,000 tokens, with 2 bytes for each. How much memory is that?</li>
+    <li>For writing one more token, the model needs <span class="m">12d^2</span> multiplications in each block, and all its weights have to be read from the memory. With 2 bytes for each weight and 2 terabytes in a second, how many tokens can it write in a second? What limits it?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li><span class="m">12nd^2 + 2n^2d = 4.03 \cdot 10^{11} + 3.3 \cdot 10^{10} = 4.35 \cdot 10^{11}</span> for a block, and <span class="m">1.4 \cdot 10^{13}</span> for all of them. This takes 0.14 seconds.</li>
+      <li><span class="nb"><span class="m">\frac{2n^2d}{12nd^2 + 2n^2d} = \frac n{6d + n} = 80\%</span>.</span></li>
+      <li><span class="m">32 \cdot 32 \cdot 10^{10} \cdot 2</span> bytes are 20 terabytes. So one never stores them.</li>
+      <li><span class="m">32 \cdot 12d^2 = 6.4 \cdot 10^9</span> multiplications would take 64 microseconds. But the <span class="m">6.4 \cdot 10^9</span> weights are 12.9 gigabytes, and to read them takes 6.4 milliseconds. So it writes 155 tokens in a second, and spends 99% of the time waiting for the memory. That’s why one lets it write many texts at the same time.</li>
+    </ol>
+  </details>
+</div>
+
+<h3 id="problems-medium">Medium</h3>
+<p>Here you need an idea, or a short proof.</p>
+
+<div class="problem">
+  <h4>9. Who are the strangers? <span>in practice</span></h4>
+  <p>In negative sampling, one has to decide from which distribution <span class="m">q</span> the wrong neighbours are drawn.</p>
+  <ol>
+    <li>In practice one takes <span class="nb"><span class="m">q(c) \propto p(c)^{3/4}</span>.</span> What do the vectors learn then? Which words get closer to everything?</li>
+    <li>Frequent words are often left out at random, a word <span class="m">w</span> with the probability <span class="nb"><span class="m">1 - s(w)</span>.</span> Suppose that the pairs are already made, and that a pair is lost if one of its words is. Show that this changes the table of the pointwise mutual information only by one number for each row and one for each column.</li>
+    <li>Add a number <span class="m">b_c</span> for each word <span class="nb"><span class="m">c</span>,</span> so that <span class="nb"><span class="m">x = u_w\T v_c + b_c</span>,</span> and let <span class="m">q</span> be known. How do you get the probabilities <span class="m">p(c \mid w)</span> from the trained network, without ever adding up over the whole vocabulary?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>With <span class="nb"><span class="m">q(c) = p(c)^{3/4}/Z</span>,</span> <span class="nb"><span class="m">x = \ln\frac{p(c \mid w)}{p(c)} + \frac14\ln p(c) + \ln\frac Zk</span>.</span> This is the mutual information with a bonus for frequent words. Rare neighbours lose. In the pure version, a word that has occurred once next to another one has a huge value, only by chance. So the change is useful.</li>
+      <li>Now the share of a pair is <span class="nb"><span class="m">p'(w, c) = \frac{p(w, c)\,s(w)\,s(c)}Z</span>,</span> and <span class="m">p'(w) = \frac{s(w)\,a(w)}Z</span> with <span class="nb"><span class="m">a(w) = \sum_cp(w, c)\,s(c)</span>,</span> and the same for <span class="nb"><span class="m">c</span>.</span> In <span class="m">\frac{p'(w, c)}{p'(w)\,p'(c)} = \frac{Z\,p(w, c)}{a(w)\,a(c)}</span> the factors <span class="m">s</span> cancel. So the logarithm changes by <span class="nb"><span class="m">\ln Z - \ln\frac{a(w)}{p(w)} - \ln\frac{a(c)}{p(c)}</span>.</span></li>
+      <li>By the theorem, <span class="nb"><span class="m">x = \ln\frac{p(c \mid w)}{k\,q(c)}</span>.</span> So <span class="nb"><span class="m">p(c \mid w) = k\,q(c)\,e^x</span>.</span> This already has the sum 1 at the optimum, without any normalisation. The method is called noise-contrastive estimation.<a class="cite" href="#ref-33">[33]</a> It turns the estimation of a distribution into the question “real or drawn?”.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. The same text, cut in two ways <span>in practice</span></h4>
+  <ol>
+    <li>The vocabulary is a, b and ab. A model gives the sequence [ab] the probability 0.3, and [a][b] the probability 0.1, each followed by the end. What is the probability of the text “ab”? What does one usually report?</li>
+    <li>How do you count all ways to cut a text with <span class="m">N</span> letters, without writing them down?</li>
+    <li>A user types “The capital of Fra” and asks for the rest. In training the model has only seen “␣France” as a single token. Why does it do badly, and what helps?</li>
+    <li>Numbers are cut into groups of up to three digits, from the left. How do 1234 and 98765 look below each other? What would be better for adding them up?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>0.4. Usually one only counts the way that the tokeniser would take, so 0.3. The true loss is <span class="m">\ln\frac{0.4}{0.3} = 0.29</span> nats lower.</li>
+      <li>Let <span class="m">w_i</span> be the number of ways for the first <span class="m">i</span> letters. Then <span class="m">w_0 = 1</span> and <span class="nb"><span class="m">w_i = \sum_jw_j</span>,</span> where the sum goes over all <span class="m">j &lt; i</span> for which the letters <span class="m">j + 1, \dots, i</span> form a token. This takes <span class="m">N</span> times the length of the longest token.</li>
+      <li>The end of the prompt becomes tokens like [␣Fra], and after them the model has practically never seen “nce”. One goes back by one token, and lets the model write from there. But one only allows tokens that begin with the letters that were taken back, here “␣Fra”. This is known as token healing. The simplest rule for users: don’t end a prompt in the middle of a word, or with a space.</li>
+      <li>123|4 and 987|65. The first group counts tens in the one number, and hundreds in the other one. Grouped from the right, 1|234 and 98|765, equal places are in equal groups. Single digits are simpler still, but they need more tokens.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. Gates are slow averages <span>in practice</span></h4>
+  <p>A unit of a GRU computes <span class="m">h_t = (1 - z)h_{t-1} + z\,g_t</span> with a constant gate <span class="nb"><span class="m">z</span>.</span></p>
+  <ol>
+    <li>Write <span class="m">h_T</span> as a weighted sum of all <span class="m">g_t</span> (with <span class="nb"><span class="m">h_0 = 0</span>).</span> What do the weights add up to? How old is the mean input that it remembers?</li>
+    <li>An LSTM begins with <span class="m">b = 0</span> in its forget gate. By which factor is the gradient smaller after 30 steps? And for <span class="nb"><span class="m">b = \ln29</span>?</span></li>
+    <li>In the test of the text, the gates were started with <span class="m">b = \ln(\tau - 1)</span> for random <span class="m">\tau</span> between 2 and <span class="nb"><span class="m">T</span>.</span> Why not with <span class="m">\tau = T</span> for all of them?</li>
+    <li>What do you try first if a recurrent network can’t connect things that lie far apart?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li><span class="nb"><span class="m">h_T = \sum_tz(1 - z)^{T-t}g_t</span>.</span> The weights add up to <span class="nb"><span class="m">1 - (1 - z)^T</span>.</span> For large <span class="m">T</span> the age <span class="m">a = T - t</span> has the probability <span class="nb"><span class="m">z(1 - z)^a</span>,</span> so its mean is <span class="nb"><span class="m">\frac{1 - z}z = \frac1z - 1</span>.</span> This is an exponential average.</li>
+      <li><span class="nb"><span class="m">2^{-30} \approx 10^{-9}</span>.</span> That is why the ordinary LSTM learned nothing at all. With <span class="m">b = \ln29</span> the gate is <span class="nb"><span class="m">1 - \frac1{30}</span>,</span> and after 30 steps <span class="m">0.36</span> is left.</li>
+      <li>One doesn’t know in advance how far one must look back. With many different <span class="m">\tau</span> there is always a unit that fits, and the others can take care of what is near.</li>
+      <li>Look at the start of the gates and the length of the pieces in training (truncation). Cut off gradients that are too long. If that isn’t enough, use attention.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. How many ways to say hello? <span>in practice</span></h4>
+  <ol>
+    <li>In how many ways can CTC read “hi” from 4 windows? And “hello” from 10 windows? Mind the two l.</li>
+    <li>How many windows does “hello” need at least?</li>
+    <li>There are only two windows, and in each of them the network hears “a” with 40% and blank with 60%. What is the most likely sequence of signs? What is the most likely text?</li>
+    <li>Why does one need the blank at all?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li><span class="nb"><span class="m">\binom{4 + 2}4 = 15</span>.</span> For “hello”, one of the four gaps needs at least one blank. So one unit less can be distributed, and there are <span class="m">\binom{T + U - 1}{2U} = \binom{14}{10} = 1{,}001</span> ways.</li>
+      <li>6, five letters and one blank between the two l.</li>
+      <li>The most likely sequence is blank, blank, with 36%. It reads as nothing. But “a” can be said in three ways, aa, a– and –a, and they have <span class="nb"><span class="m">16 + 24 + 24 = 64\%</span>.</span> So one has to add up before one chooses. (Beam search over texts does this.)</li>
+      <li>Without it, double letters could never be written, since equal neighbours are merged. And in a pause the network would have to say something.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Long answers lose <span>in practice</span></h4>
+  <p>A translation model gives the token “end” at least the probability <span class="m">\varepsilon = 10^{-4}</span> everywhere, just because it is never quite sure. No token ever gets more than 80%.</p>
+  <ol>
+    <li>From which length on is every translation less likely than the empty one?</li>
+    <li>One divides <span class="m">\ln p</span> by the number of tokens. Which texts win now? Name a danger.</li>
+    <li>A common compromise divides by <span class="m">\big(\frac{5 + T}6\big)^\alpha</span> with <span class="m">\alpha</span> around 0.6 or 0.7.<a class="cite" href="#ref-34">[34]</a> What are the two extreme cases of <span class="nb"><span class="m">\alpha</span>?</span></li>
+    <li>With a beam of 100 the translations get worse than with a beam of 5. Has the search got worse?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>A text with <span class="m">T</span> tokens has at most the probability <span class="nb"><span class="m">0.8^T</span>,</span> and the empty one has at least <span class="nb"><span class="m">10^{-4}</span>.</span> <span class="m">0.8^T &lt; 10^{-4}</span> for <span class="nb"><span class="m">T \ge 42</span>.</span> If the tokens get 50% at most, it is so from 14 tokens on.</li>
+      <li>Those with the best mean for each token. A long text with many easy tokens can win, for example one that repeats itself for ever.</li>
+      <li><span class="m">\alpha = 0</span> is the pure probability, which prefers short texts. For <span class="m">\alpha = 1</span> one divides by a number that is nearly proportional to the length, so one takes the mean.</li>
+      <li>No, it finds more likely texts. But the most likely text isn’t the best one. The small beam hides a mistake of the model, because it doesn’t find the short and bad candidates. If better search gives worse results, something is wrong with the goal.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. The softmax is a compromise</h4>
+  <p>Let <span class="m">s_1, \dots, s_n</span> be scores and <span class="nb"><span class="m">\tau &gt; 0</span>.</span></p>
+  <ol>
+    <li>Show that of all weights <span class="m">a_i \ge 0</span> with the sum 1, the softmax of <span class="m">\frac s\tau</span> maximises <span class="nb"><span class="m">\sum_ia_is_i + \tau H(a)</span>.</span> What is the maximum?</li>
+    <li>Now maximise <span class="nb"><span class="m">\sum_ia_is_i - \frac12\norm a^2</span>.</span> Show that the solution has the form <span class="nb"><span class="m">a_i = \max(s_i - \theta, 0)</span>.</span> What is different?</li>
+    <li>A query was made by taking one of the keys at random, all equally likely, and adding normal noise with the variance <span class="m">\sigma^2</span> to each entry. All keys have the same length. With which probability was it key <span class="nb"><span class="m">j</span>?</span> Compare with the attention, and find <span class="nb"><span class="m">\sigma^2</span>.</span></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>Let <span class="nb"><span class="m">p_i = e^{s_i/\tau}/Z</span>.</span> Then <span class="nb"><span class="m">s_i = \tau\ln p_i + \tau\ln Z</span>.</span> So the sum is <span class="nb"><span class="m">\tau\ln Z + \tau\sum_ia_i\ln\frac{p_i}{a_i} = \tau\ln Z - \tau D(a \,\|\, p)</span>.</span> This is largest for <span class="nb"><span class="m">a = p</span>,</span> with the value <span class="nb"><span class="m">\tau\ln\sum_ie^{s_i/\tau}</span>.</span> So attention takes the best score, but it is paid for staying undecided.</li>
+      <li><span class="m">-\frac12\norm{a - s}^2 + \frac12\norm s^2</span> is the same function. So <span class="m">a</span> is the point of the simplex that is nearest to <span class="nb"><span class="m">s</span>.</span> By the conditions for an optimum with bounds (<a href="../../foundations/optimisation/">Optimisation</a>), <span class="m">a_i = s_i - \theta</span> where <span class="nb"><span class="m">a_i &gt; 0</span>,</span> and <span class="m">s_i \le \theta</span> where <span class="nb"><span class="m">a_i = 0</span>.</span> The number <span class="m">\theta</span> makes the sum 1. Here weights can be exactly 0. This is called sparsemax.<a class="cite" href="#ref-35">[35]</a></li>
+      <li>By Bayes’ rule it is proportional to <span class="nb"><span class="m">e^{-\norm{q - k_j}^2/2\sigma^2}</span>.</span> With equal lengths, only <span class="m">e^{q\T k_j/\sigma^2}</span> depends on <span class="nb"><span class="m">j</span>.</span> So attention computes how likely it is that each key was meant, if <span class="nb"><span class="m">\sigma^2 = \sqrt d</span>.</span> The answer is the mean value given the query.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. Places that were never seen <span>in practice</span></h4>
+  <p>A model was trained with texts of 128 tokens, and now it gets 256 (see the table in the text).</p>
+  <ol>
+    <li>Why do learned codes fail completely?</li>
+    <li>With the penalty <span class="m">-m\,|j - i|</span> on the scores, how much weight can a token at the distance <span class="m">\Delta</span> have at most, compared with the token itself, if the scores without the penalty differ by at most <span class="nb"><span class="m">c</span>?</span> What does this mean for long texts?</li>
+    <li>What is new for rotary embeddings beyond the place 128, and what isn’t?</li>
+    <li>You have to choose a method for a model that shall read whole books later. What do you test?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>The vectors for the places 129 to 256 have never got a gradient. They are the random numbers of the start. The model reads noise that it has never met.</li>
+      <li>At most <span class="m">e^{c - m\Delta}</span> times as much. So beyond a distance of about <span class="m">\frac cm</span> nothing is seen any more. The model can read texts of any length, but it only looks through a window. It doesn’t break down, but it doesn’t use the length either.</li>
+      <li>Every distance up to 127 looks the same as before, wherever it occurs. New are only the distances from 128 on. The fast hands have turned many times in training, so they meet nothing new. The slow ones get to angles that they have never had. And the heads have learned to pick what fits best among 128 tokens. Now there are twice as many, and some of them fit by accident. In our experiment this does a lot of harm. Large models are therefore often trained a little further with longer texts, or the angles are squeezed into the old range.</li>
+      <li>Not only the mean loss, because near tokens decide most of it. Hide a fact at the beginning of a long text, and ask for it at the end, for growing lengths. A model that only looks through a window fails there.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. Somebody has to take the weight <span>in practice</span></h4>
+  <p>In large language models, many heads give most of their weight to the very first token, although it means nothing.<a class="cite" href="#ref-36">[36]</a></p>
+  <ol>
+    <li>A head looks for the closing bracket, and there is none. Show that its weights still add up to 1. What does it write into the result?</li>
+    <li>Construct a head that writes nothing if it finds nothing, with the help of a first token that is always there.</li>
+    <li>To save memory, somebody only keeps the last 1,000 tokens. The model starts to write nonsense as soon as the first token falls out. Why? What is the cure?</li>
+    <li>How would you change the attention so that no such token is needed?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>The softmax is always normalised. If no key fits, all scores are equally small, and the head writes the mean of all values. This is noise for the layers above.</li>
+      <li>Let the value of the first token be 0, and its score a constant <span class="nb"><span class="m">\theta</span>.</span> If a token fits with a score far above <span class="nb"><span class="m">\theta</span>,</span> it gets nearly all the weight. If none does, <span class="m">\theta</span> is the largest score, the first token gets the weight, and the head adds 0.</li>
+      <li>Without this token the weight has to go to somebody else, and all heads that had nothing to say begin to talk. Keep the first few tokens for ever, together with the last 1,000.</li>
+      <li>Add a 1 in the sum below the fraction, <span class="nb"><span class="m">\frac{e^{s_j}}{1 + \sum_ie^{s_i}}</span>.</span> This is an invisible token with the score 0 and the value 0. Or multiply the result of each head with a gate.</li>
+    </ol>
+  </details>
+</div>
+
+<h3 id="problems-tough">Tough</h3>
+<p>These take an evening. Some of them were research papers.</p>
+
+<div class="problem">
+  <h4>17. What have I not seen yet?</h4>
+  <p>You draw <span class="m">n</span> words, each one independently with the unknown probabilities <span class="nb"><span class="m">p_w</span>.</span> How likely is it that the next word is a new one? Let <span class="m">M</span> be this probability, the <i>missing mass</i>. Let <span class="m">N_1</span> be the number of words that you have seen exactly once. Good and Turing proposed the estimate <span class="nb"><span class="m">\frac{N_1}n</span>.</span> It only uses what you have seen to say something about what you haven’t.<a class="cite" href="#ref-37">[37]</a></p>
+  <ol>
+    <li>Show that <span class="nb"><span class="m">\frac{\E N_1}n - \frac1n \le \E M \le \frac{\E N_1}n</span>.</span></li>
+    <li>There is also a proof without a formula. Draw <span class="m">n + 1</span> words and set one of them aside.</li>
+    <li>Show that with the probability <span class="nb"><span class="m">1 - \delta</span>,</span> <span class="m">\frac{N_1}n</span> is closer to its mean than <span class="nb"><span class="m">\sqrt{\frac{2\ln(2/\delta)}n}</span>.</span></li>
+    <li>The first ten chapters of our book have 22,581 words, and 1,058 different words occur exactly once. In the last two chapters, 8.1% of the words are new. What went wrong? If one shuffles all words of the book first and tries again, the estimate is 4.78% on average, and 4.79% of the words are new.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li><span class="m">\E N_1 = \sum_wnp_w(1 - p_w)^{n-1}</span> and <span class="nb"><span class="m">\E M = \sum_wp_w(1 - p_w)^n</span>.</span> The difference <span class="m">\frac{\E N_1}n - \E M</span> is <span class="nb"><span class="m">\sum_wp_w \cdot p_w(1 - p_w)^{n-1}</span>.</span> This is a mean of the numbers <span class="nb"><span class="m">p(1 - p)^{n-1}</span>.</span> They are at least 0. The largest one, at <span class="nb"><span class="m">p = \frac1n</span>,</span> is at most <span class="nb"><span class="m">\frac1n</span>.</span></li>
+      <li>Let the word that is set aside be a random one of the <span class="nb"><span class="m">n + 1</span>.</span> It is new for the others exactly if it occurs once among all <span class="m">n + 1</span> words. So <span class="nb"><span class="m">\E M_n = \frac{\E N_1^{(n+1)}}{n + 1}</span>,</span> without any error.</li>
+      <li>If one word is exchanged, <span class="m">N_1</span> changes by at most 2: by at most 1 for the word that goes, and by at most 1 for the one that comes. McDiarmid’s inequality (<a href="../../learning/learning-theory/">Learning theory</a>) with <span class="m">c_i = \frac2n</span> gives <span class="nb"><span class="m">2e^{-nt^2/2}</span>.</span></li>
+      <li>The estimate is <span class="nb"><span class="m">\frac{1{,}058}{22{,}581} = 4.7\%</span>.</span> The theorem needs independent draws, and a story isn’t one. In the last chapters there is a court, and with it come “witness”, “evidence” and “verdict”. After shuffling, the words are exchangeable, and the estimate is perfect. This is a warning for language models, too. A test on shuffled pieces of the same books says little about the next book.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. Copy the pattern <span>in practice</span></h4>
+  <p>Somewhere in a text stands … A B …, and now it ends with A. A good guess for the next token is B. In large models one finds heads that do exactly this, for any A and B. They are called <i>induction heads</i>.<a class="cite" href="#ref-38">[38]</a> Look at networks that consist only of attention.</p>
+  <ol>
+    <li>One layer with a single head gives the token <span class="m">w</span> the score <span class="nb"><span class="m">g_w + \sum_ja_jf_w(x_j)</span>.</span> The weights <span class="m">a_j</span> are a softmax of numbers that depend on <span class="nb"><span class="m">x_j</span>,</span> on the place <span class="m">j</span> and on the last token. Show that no such network guesses right for all four texts ABCDA, CBADA, ADCBA and CDABA.</li>
+    <li>Construct a network with two layers and one head in each that can do it.</li>
+    <li>What does this have to do with learning from examples in a prompt?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>
+        <p>The right answers are B, D, D and B. Let <span class="m">\Delta</span> be the score of B minus the score of D. Multiply it by the sum below the fraction of the softmax, which is positive. Because the <span class="m">a_j</span> add up to 1, the result is <span class="m">\sum_j\varphi(x_j, j)</span> for some function <span class="m">\varphi</span> of token and place. (The last token is the same in all four texts.) Now compare the first and the last text with the two in the middle:</p>
+        <p>ABCDA and CDABA contain A, B, C, D, A at the places 1 to 5, and C, D, A, B, A. CBADA and ADCBA contain C, B, A, D, A and A, D, C, B, A. At each place, both pairs contain the same two tokens. So the sums for the first pair and for the second pair are equal. But they would have to be positive for the first pair, and negative for the second one.</p>
+      </li>
+      <li>The head of the first layer always looks at the token before, and writes it into free coordinates of the vector. Now each place knows two things, “I am B” and “before me stood A”. In the second layer the query is the own token, and the key is the noted one. So the last A looks at all places before which an A stood. The value is the token there, B.</li>
+      <li>A prompt like “cat: Katze, dog: Hund, cat:” is solved by such a copy. We have tested it with random lines that are written twice. In the second half, one layer gets 15% of the tokens right with one head and 22% with four. Two layers get 90% and 97%. (Guessing gives 5%.) In large models, the ability to use examples in the prompt appears at the same time as these heads.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. A shortcut for machines</h4>
+  <p>A machine with finitely many states reads a text of <span class="m">n</span> signs. Every sign <span class="m">x</span> is a map <span class="m">\delta_x</span> from the states to the states. The recurrent network is made for this: one step for each sign. Can a transformer do it with fewer layers than there are signs?</p>
+  <ol>
+    <li>Write the state after <span class="m">t</span> signs as a composition of maps. Which law allows one to do the work in another order?</li>
+    <li>Show that <span class="m">\lceil\log_2n\rceil</span> layers are enough, each with an attention that looks back by a fixed distance, and a table that composes two maps.</li>
+    <li>Take the machine that says whether the number of ones is even. How many layers does it take for <span class="nb"><span class="m">n = 1{,}000</span>?</span> Find a way with a single layer of attention.</li>
+    <li>What is the price, compared with the recurrent network?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li><span class="nb"><span class="m">q_t = (\delta_{x_t} \circ \cdots \circ \delta_{x_1})(q_0)</span>.</span> To compose maps is associative, so one can put the brackets as one likes.</li>
+      <li>Before layer <span class="nb"><span class="m">l</span>,</span> let the place <span class="m">t</span> know the composition <span class="m">g_l(t)</span> of its last <span class="m">2^{l-1}</span> signs (or of all signs up to <span class="nb"><span class="m">t</span>,</span> if there are fewer). For <span class="m">l = 1</span> this is <span class="nb"><span class="m">\delta_{x_t}</span>.</span> In layer <span class="nb"><span class="m">l</span>,</span> the head looks at the place <span class="nb"><span class="m">t - 2^{l-1}</span>,</span> and the feed-forward part computes <span class="nb"><span class="m">g_l(t) \circ g_l(t - 2^{l-1})</span>.</span> This is a table with finitely many entries. Now the place knows its last <span class="m">2^l</span> signs. After <span class="m">\lceil\log_2n\rceil</span> layers these are all.</li>
+      <li>10 layers. With one layer: let the head give all places <span class="m">j \le t</span> the same weight. It reads the share of ones, and with the place <span class="m">t</span> the network knows their number. A feed-forward part can tell even from odd numbers up to 1,000. This works because the maps commute, so that only the number counts.</li>
+      <li>In total, <span class="m">n\log_2n</span> steps of work in place of <span class="nb"><span class="m">n</span>.</span> But only <span class="m">\log_2n</span> steps one after the other. And the solution depends on <span class="nb"><span class="m">n</span>:</span> for longer texts there aren’t enough layers. It has been shown that such shortcuts always exist, and that trained networks find them, though they fail on longer texts.<a class="cite" href="#ref-39">[39]</a></li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. A kind teacher teaches something false <span>in practice</span></h4>
+  <p>Against exposure bias, <i>scheduled sampling</i> replaces some of the true tokens of the beginning by the model’s own guesses, with the probability <span class="nb"><span class="m">\varepsilon</span>.</span> The target stays the true next token.<a class="cite" href="#ref-18">[18]</a> Take the smallest language there is. The first token is 0 or 1 with 50% each, and the second one is always equal to the first.</p>
+  <ol>
+    <li>The model already knows the first token. Which probability does it learn for “the second is 1, given that the first is 1”, with endless data?</li>
+    <li>What does it learn for <span class="nb"><span class="m">\varepsilon = 1</span>?</span></li>
+    <li>For which languages does the method do no harm? Compare with teacher forcing.</li>
+    <li>Why can it help nevertheless?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>The model sees <span class="nb"><span class="m">\tilde x_1</span>.</span> This is the true <span class="m">x_1</span> with the probability <span class="nb"><span class="m">1 - \varepsilon</span>,</span> and otherwise a guess that has nothing to do with it. The target is <span class="nb"><span class="m">x_2 = x_1</span>.</span> The cross entropy is lowest for <span class="nb"><span class="m">P(x_2 = 1 \mid \tilde x_1 = 1) = (1 - \varepsilon) + \varepsilon \cdot \frac12 = 1 - \frac\varepsilon2</span>.</span> The truth is 1.</li>
+      <li><span class="nb"><span class="m">\frac12</span>.</span> Both tokens come out with the right frequency, but the model doesn’t know any more that they belong together.</li>
+      <li>If the tokens are independent, nothing changes. In all other cases the model learns to trust the beginning less than it should. Teacher forcing learns the truth, if there are enough data and the model can represent it.<a class="cite" href="#ref-40">[40]</a></li>
+      <li>Real models are not perfect, and their own beginnings contain mistakes. A model that doesn’t trust them blindly is more robust. So one pays with a little falsehood for a little robustness. With large models and much text, the first mistakes are rare enough, and one simply uses teacher forcing.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Guesses that don’t fit together <span>in practice</span></h4>
+  <p>A masked language model for texts of two tokens, 0 or 1, says the following. If the second token is 1, the first one is 1 with 90%. If the second token is 0, the first one is 1 with 10%. And the second one is 1 with 50%, whatever the first one is.</p>
+  <ol>
+    <li>Use Brook’s formula in two ways to compute <span class="nb"><span class="m">\frac{p(1, 1)}{p(0, 0)}</span>.</span> What follows?</li>
+    <li>When do the guesses for two tokens belong to a common distribution?</li>
+    <li>Such a model is trained with the loss <span class="nb"><span class="m">-\sum_i\ln q(x_i \mid \text{the others})</span>.</span> Show that with endless data its lowest point is at the true conditional distributions, although this isn’t the likelihood of the text.</li>
+    <li>How can one write a text with a model that fills gaps? Name two ways, and what is wrong with them.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>If one changes the first token first, one gets <span class="nb"><span class="m">\frac{q(1 \mid x_2 = 0)}{q(0 \mid x_2 = 0)} \cdot \frac{0.5}{0.5} = \frac19</span>.</span> If one changes the second token first, one gets <span class="nb"><span class="m">\frac{0.5}{0.5} \cdot \frac{q(1 \mid x_2 = 1)}{q(0 \mid x_2 = 1)} = 9</span>.</span> So there is no distribution over texts that has these conditional distributions. The first guess says that the tokens depend on each other, and the second one that they don’t.</li>
+      <li>If both ways round give the same product for every choice of two values for each token. Then one can define <span class="m">p</span> by Brook’s formula, and everything fits.</li>
+      <li>Each term is a cross entropy between the true conditional distribution and the guess, averaged over the other tokens. By Gibbs’ inequality it is lowest if they are equal, and all terms can reach this at the same time. This is Besag’s <i>pseudo-likelihood</i>.<a class="cite" href="#ref-41">[41]</a></li>
+      <li>Cover one token after the other and draw it again, many times (Gibbs sampling, <a href="../../uncertainty/bayesian-inference/">Bayesian inference</a>). This is slow, and without a common distribution it isn’t clear what comes out. Or begin with a text that is covered completely, and uncover the tokens in a random order. For this the model must have been trained with all numbers of covered tokens, not only with 15%. Then each order gives a proper distribution, but different orders give different ones. Language models that work like diffusion go this way.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. The most likely text is not typical <span>in practice</span></h4>
+  <p>A language consists of coin flips, with 60% heads. A text has 1,000 flips.</p>
+  <ol>
+    <li>Which text is the most likely one? How likely is it?</li>
+    <li>How many bits does a text cost for each flip, if it is drawn at random? And the most likely one?</li>
+    <li>Show for any distribution that the surprise of the most likely text is at most the entropy. When are they equal?</li>
+    <li>How likely is it that a random text of this language costs less than 0.9 bits for each flip? Use Chernoff’s bound. What does this say about texts that beam search finds?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>Heads, 1,000 times. <span class="nb"><span class="m">0.6^{1000} = 10^{-222}</span>.</span> Nobody will ever see it.</li>
+      <li>On average the entropy, <span class="m">0.6\log_2\frac1{0.6} + 0.4\log_2\frac1{0.4} = 0.971</span> bits, and nearly every text is close to it (<a href="../../uncertainty/information-theory/">Information theory</a>). The most likely one costs <span class="m">\log_2\frac1{0.6} = 0.737</span> bits.</li>
+      <li>The entropy is the mean of the surprise, and the most likely text has the smallest one. They are equal only if all texts that can occur are equally likely.</li>
+      <li>With a share <span class="m">h</span> of heads, the cost is <span class="nb"><span class="m">0.737h + 1.322(1 - h)</span>.</span> This is below 0.9 for <span class="nb"><span class="m">h &gt; 0.721</span>.</span> The distance is <span class="m">D(0.721 \,\|\, 0.6) = 0.032</span> nats, so the probability is at most <span class="nb"><span class="m">e^{-32} \approx 10^{-14}</span>.</span> A text with constantly low surprise isn’t what the language is like. It is too predictable. People notice this, and find it dull. One can use this as a rule, and prefer tokens whose surprise is close to the entropy of the moment.<a class="cite" href="#ref-42">[42]</a></li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. A transformer that is a recurrent network <span>in practice</span></h4>
+  <p>In causal attention, replace <span class="m">e^{q\T k}</span> by <span class="nb"><span class="m">\varphi(q)\T\varphi(k)</span>,</span> where <span class="m">\varphi</span> gives <span class="m">m</span> positive numbers. So the answer at the place <span class="m">i</span> is</p>
+  <div class="eq">y_i = \frac{\sum_{j \le i}\varphi(q_i)\T\varphi(k_j)\,v_j}{\sum_{j \le i}\varphi(q_i)\T\varphi(k_j)}.</div>
+  <ol>
+    <li>Show that one can compute all <span class="m">y_i</span> from left to right, with a state whose size doesn’t depend on the length of the text. What does it cost for <span class="m">n</span> tokens?<a class="cite" href="#ref-43">[43]</a></li>
+    <li>A state of a fixed size has to forget. Show: if for any <span class="m">n</span> values one can get each of them back exactly with a suitable query, then <span class="nb"><span class="m">m \ge n</span>.</span></li>
+    <li>What does this mean for a model that shall look up a name in a long text?</li>
+    <li>Is there a <span class="m">\varphi</span> that gives the softmax exactly?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>Let <span class="m">S_i = S_{i-1} + \varphi(k_i)\,v_i\T</span> and <span class="nb"><span class="m">z_i = z_{i-1} + \varphi(k_i)</span>.</span> Then <span class="nb"><span class="m">y_i\T = \frac{\varphi(q_i)\T S_i}{\varphi(q_i)\T z_i}</span>.</span> The state has <span class="m">m \cdot d</span> and <span class="m">m</span> numbers. This takes about <span class="m">2nmd</span> multiplications, which is linear in <span class="nb"><span class="m">n</span>.</span> (See also the brackets in Problem 2 of <a href="../../foundations/linear-algebra/">Linear algebra</a>.)</li>
+      <li>Let <span class="m">\Phi</span> have the rows <span class="m">\varphi(k_j)\T</span> and <span class="m">V</span> the rows <span class="nb"><span class="m">v_j\T</span>.</span> All that is left of the values is <span class="nb"><span class="m">\Phi\T V</span>,</span> a matrix with <span class="m">m</span> rows. The keys are fixed, so <span class="m">z</span> says nothing about <span class="nb"><span class="m">V</span>.</span> If every value can be read, <span class="m">V</span> is determined by <span class="nb"><span class="m">\Phi\T V</span>.</span> A linear map from <span class="m">n</span> to <span class="m">m</span> dimensions that loses nothing needs <span class="nb"><span class="m">m \ge n</span>.</span> This is the theorem on the memory of a state in another dress.</li>
+      <li>Ordinary attention finds one entry among 100,000 without any trouble, because it has kept them all. With a state, the entries mix as soon as there are more of them than features. Such models are fast and good at the gist, and weaker at exact recall. Many designs therefore mix both kinds of layers.</li>
+      <li><span class="m">e^{q\T k}</span> is a dot product of features, but there are infinitely many of them. Random features approximate it (<a href="../../learning/learning-theory/">Learning theory</a>), and the sharper the attention is, the more one needs.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. Attention alone forgets who is who <span>in practice</span></h4>
+  <p>Stack <span class="m">L</span> layers of attention, without roads and without feed-forward parts, so <span class="nb"><span class="m">X_{l+1} = A_lX_lM_l</span>.</span> Look at the tokens only: let <span class="nb"><span class="m">M_l = I</span>.</span> All entries of the <span class="m">A_l</span> are at least <span class="nb"><span class="m">\frac\varepsilon n</span>.</span></p>
+  <ol>
+    <li>For a column <span class="m">x</span> let <span class="nb"><span class="m">r(x) = \max_ix_i - \min_ix_i</span>.</span> Show that <span class="nb"><span class="m">r(Ax) \le (1 - \varepsilon)\,r(x)</span>.</span> What do the tokens look like after many layers?</li>
+    <li>Now add the road, <span class="nb"><span class="m">x \mapsto x + Ax</span>.</span> Take the worst case, where <span class="m">A</span> gives everybody the mean. What happens to the difference of two tokens?</li>
+    <li>With a causal mask, the entries above the diagonal are 0. What is the limit now?</li>
+    <li>In which other kind of network have you met this?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>Write <span class="nb"><span class="m">A = \varepsilon\,\frac1n\mathbf 1\mathbf 1\T + (1 - \varepsilon)B</span>.</span> Then <span class="m">B</span> has no negative entries, and its rows add up to 1. <span class="m">Ax</span> is a constant plus <span class="nb"><span class="m">(1 - \varepsilon)Bx</span>,</span> and means never lie outside of the range, so <span class="nb"><span class="m">r(Bx) \le r(x)</span>.</span> After <span class="m">L</span> layers the range is at most <span class="nb"><span class="m">(1 - \varepsilon)^Lr(x)</span>.</span> All tokens become equal. With matrices <span class="m">M_l</span> and a softmax this can go even faster: the more similar the tokens are, the more evenly they look at each other.<a class="cite" href="#ref-44">[44]</a></li>
+      <li><span class="m">Ax</span> is the same for all tokens. So <span class="nb"><span class="m">(x + Ax)_i - (x + Ax)_j = x_i - x_j</span>.</span> The road keeps every difference, however bad the attention is. This is one more reason why transformers need it.</li>
+      <li>The first token only sees itself, so it never changes. All others get closer and closer to it, since each layer pulls them towards what stands before. In the end all tokens are equal to the first one.</li>
+      <li>In graph networks, where the mean over the neighbours makes all nodes equal after many layers (oversmoothing, <a href="../../learning/neural-networks/">Neural networks</a>). A transformer is a graph network on the complete graph.</li>
+    </ol>
+  </details>
+</div>
+
+
+<h2 id="references">References</h2>
+<p>To read on: Jurafsky and Martin have written the textbook on language and speech, and keep it up to date online.<a class="cite" href="#ref-45">[45]</a> Phuong and Hutter write down all transformers as exact algorithms, without any code.<a class="cite" href="#ref-46">[46]</a> And Elhage and others take small transformers apart, and show how their heads work together.<a class="cite" href="#ref-47">[47]</a></p>
+<ol class="references">
+  <li id="ref-1">L. Carroll. <a href="https://www.gutenberg.org/ebooks/11">Alice’s Adventures in Wonderland</a>. 1865. We use small letters and 39 different signs, 142,000 in all. The first ten chapters are for learning, and the last two for testing.</li>
+  <li id="ref-2">R. Sennrich, B. Haddow and A. Birch. Neural Machine Translation of Rare Words with Subword Units. ACL 2016. <a href="https://arxiv.org/abs/1508.07909">arXiv:1508.07909</a></li>
+  <li id="ref-3">A. A. Markov. An Example of Statistical Investigation of the Text Eugene Onegin Concerning the Connection of Samples in Chains. 1913, translated in Science in Context 19(4), 2006.</li>
+  <li id="ref-4">C. E. Shannon. A Mathematical Theory of Communication. Bell System Technical Journal 27, 1948.</li>
+  <li id="ref-5">R. Kneser and H. Ney. Improved Backing-off for M-gram Language Modeling. ICASSP 1995.</li>
+  <li id="ref-6">T. Mikolov, I. Sutskever, K. Chen, G. Corrado and J. Dean. Distributed Representations of Words and Phrases and their Compositionality. NIPS 2013. <a href="https://arxiv.org/abs/1310.4546">arXiv:1310.4546</a></li>
+  <li id="ref-7">O. Levy and Y. Goldberg. <a href="https://proceedings.neurips.cc/paper/2014/hash/b78666971ceae55a8e87efb7cbfd9ad4-Abstract.html">Neural Word Embedding as Implicit Matrix Factorization</a>. NIPS 2014.</li>
+  <li id="ref-8">A. Caliskan, J. J. Bryson and A. Narayanan. Semantics derived automatically from language corpora contain human-like biases. Science 356, 2017. <a href="https://arxiv.org/abs/1608.07187">arXiv:1608.07187</a></li>
+  <li id="ref-9">H. Jaeger. Short Term Memory in Echo State Networks. GMD Report, 2001.</li>
+  <li id="ref-10">R. Pascanu, T. Mikolov and Y. Bengio. On the difficulty of training Recurrent Neural Networks. ICML 2013. <a href="https://arxiv.org/abs/1211.5063">arXiv:1211.5063</a></li>
+  <li id="ref-11">Y. Bengio, P. Simard and P. Frasconi. Learning Long-Term Dependencies with Gradient Descent is Difficult. IEEE Transactions on Neural Networks 5(2), 1994.</li>
+  <li id="ref-12">S. Hochreiter and J. Schmidhuber. Long Short-Term Memory. Neural Computation 9(8), 1997.</li>
+  <li id="ref-13">F. A. Gers, J. Schmidhuber and F. Cummins. Learning to Forget: Continual Prediction with LSTM. Neural Computation 12(10), 2000.</li>
+  <li id="ref-14">C. Tallec and Y. Ollivier. Can recurrent neural networks warp time? ICLR 2018. <a href="https://arxiv.org/abs/1804.11188">arXiv:1804.11188</a></li>
+  <li id="ref-15">K. Cho, B. van Merrienboer, C. Gulcehre, et al. Learning Phrase Representations using RNN Encoder-Decoder for Statistical Machine Translation. EMNLP 2014. <a href="https://arxiv.org/abs/1406.1078">arXiv:1406.1078</a></li>
+  <li id="ref-16">J. Devlin, M.-W. Chang, K. Lee and K. Toutanova. BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. NAACL 2019. <a href="https://arxiv.org/abs/1810.04805">arXiv:1810.04805</a></li>
+  <li id="ref-17">I. Sutskever, O. Vinyals and Q. V. Le. Sequence to Sequence Learning with Neural Networks. NIPS 2014. <a href="https://arxiv.org/abs/1409.3215">arXiv:1409.3215</a></li>
+  <li id="ref-18">S. Bengio, O. Vinyals, N. Jaitly and N. Shazeer. Scheduled Sampling for Sequence Prediction with Recurrent Neural Networks. NIPS 2015. <a href="https://arxiv.org/abs/1506.03099">arXiv:1506.03099</a></li>
+  <li id="ref-19">A. Graves, S. Fernández, F. Gomez and J. Schmidhuber. Connectionist Temporal Classification: Labelling Unsegmented Sequence Data with Recurrent Neural Networks. ICML 2006.</li>
+  <li id="ref-20">D. Bahdanau, K. Cho and Y. Bengio. Neural Machine Translation by Jointly Learning to Align and Translate. ICLR 2015. <a href="https://arxiv.org/abs/1409.0473">arXiv:1409.0473</a></li>
+  <li id="ref-21">A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser and I. Polosukhin. Attention Is All You Need. NIPS 2017. <a href="https://arxiv.org/abs/1706.03762">arXiv:1706.03762</a></li>
+  <li id="ref-22">C. Raffel, N. Shazeer, A. Roberts, et al. Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer. JMLR 21, 2020. <a href="https://arxiv.org/abs/1910.10683">arXiv:1910.10683</a></li>
+  <li id="ref-23">O. Press, N. A. Smith and M. Lewis. Train Short, Test Long: Attention with Linear Biases Enables Input Length Extrapolation. ICLR 2022. <a href="https://arxiv.org/abs/2108.12409">arXiv:2108.12409</a></li>
+  <li id="ref-24">J. Su, Y. Lu, S. Pan, A. Murtadha, B. Wen and Y. Liu. RoFormer: Enhanced Transformer with Rotary Position Embedding. 2021. <a href="https://arxiv.org/abs/2104.09864">arXiv:2104.09864</a></li>
+  <li id="ref-25">M. Geva, R. Schuster, J. Berant and O. Levy. Transformer Feed-Forward Layers Are Key-Value Memories. EMNLP 2021. <a href="https://arxiv.org/abs/2012.14913">arXiv:2012.14913</a></li>
+  <li id="ref-26">N. Shazeer. GLU Variants Improve Transformer. 2020. <a href="https://arxiv.org/abs/2002.05202">arXiv:2002.05202</a></li>
+  <li id="ref-27">R. Xiong, Y. Yang, D. He, et al. On Layer Normalization in the Transformer Architecture. ICML 2020. <a href="https://arxiv.org/abs/2002.04745">arXiv:2002.04745</a></li>
+  <li id="ref-28">D. Brook. On the Distinction Between the Conditional Probability and the Joint Probability Approaches in the Specification of Nearest-Neighbour Systems. Biometrika 51, 1964.</li>
+  <li id="ref-29">A. Dosovitskiy, L. Beyer, A. Kolesnikov, et al. An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale. ICLR 2021. <a href="https://arxiv.org/abs/2010.11929">arXiv:2010.11929</a></li>
+  <li id="ref-30">E. Alpaydin and C. Kaynak. <a href="https://doi.org/10.24432/C50P49">Optical Recognition of Handwritten Digits</a>. UCI Machine Learning Repository, 1998. Licence CC BY 4.0. We use the 1,797 pictures that come with scikit-learn.</li>
+  <li id="ref-31">F. Stahlberg and B. Byrne. On NMT Search Errors and Model Errors: Cat Got Your Tongue? EMNLP 2019. <a href="https://arxiv.org/abs/1908.10090">arXiv:1908.10090</a></li>
+  <li id="ref-32">A. Holtzman, J. Buys, L. Du, M. Forbes and Y. Choi. The Curious Case of Neural Text Degeneration. ICLR 2020. <a href="https://arxiv.org/abs/1904.09751">arXiv:1904.09751</a></li>
+  <li id="ref-33">M. Gutmann and A. Hyvärinen. <a href="https://proceedings.mlr.press/v9/gutmann10a.html">Noise-contrastive estimation: A new estimation principle for unnormalized statistical models</a>. AISTATS 2010.</li>
+  <li id="ref-34">Y. Wu, M. Schuster, Z. Chen, et al. Google's Neural Machine Translation System: Bridging the Gap between Human and Machine Translation. 2016. <a href="https://arxiv.org/abs/1609.08144">arXiv:1609.08144</a></li>
+  <li id="ref-35">A. F. T. Martins and R. F. Astudillo. From Softmax to Sparsemax: A Sparse Model of Attention and Multi-Label Classification. ICML 2016. <a href="https://arxiv.org/abs/1602.02068">arXiv:1602.02068</a></li>
+  <li id="ref-36">G. Xiao, Y. Tian, B. Chen, S. Han and M. Lewis. Efficient Streaming Language Models with Attention Sinks. ICLR 2024. <a href="https://arxiv.org/abs/2309.17453">arXiv:2309.17453</a></li>
+  <li id="ref-37">I. J. Good. The Population Frequencies of Species and the Estimation of Population Parameters. Biometrika 40, 1953.</li>
+  <li id="ref-38">C. Olsson, N. Elhage, N. Nanda, et al. In-context Learning and Induction Heads. 2022. <a href="https://arxiv.org/abs/2209.11895">arXiv:2209.11895</a></li>
+  <li id="ref-39">B. Liu, J. T. Ash, S. Goel, A. Krishnamurthy and C. Zhang. Transformers Learn Shortcuts to Automata. ICLR 2023. <a href="https://arxiv.org/abs/2210.10749">arXiv:2210.10749</a></li>
+  <li id="ref-40">F. Huszár. How (not) to Train your Generative Model: Scheduled Sampling, Likelihood, Adversary? 2015. <a href="https://arxiv.org/abs/1511.05101">arXiv:1511.05101</a></li>
+  <li id="ref-41">J. Besag. Statistical Analysis of Non-Lattice Data. The Statistician 24(3), 1975.</li>
+  <li id="ref-42">C. Meister, T. Pimentel, G. Wiher and R. Cotterell. Locally Typical Sampling. TACL 11, 2023. <a href="https://arxiv.org/abs/2202.00666">arXiv:2202.00666</a></li>
+  <li id="ref-43">A. Katharopoulos, A. Vyas, N. Pappas and F. Fleuret. Transformers are RNNs: Fast Autoregressive Transformers with Linear Attention. ICML 2020. <a href="https://arxiv.org/abs/2006.16236">arXiv:2006.16236</a></li>
+  <li id="ref-44">Y. Dong, J.-B. Cordonnier and A. Loukas. Attention is Not All You Need: Pure Attention Loses Rank Doubly Exponentially with Depth. ICML 2021. <a href="https://arxiv.org/abs/2103.03404">arXiv:2103.03404</a></li>
+  <li id="ref-45">D. Jurafsky and J. H. Martin. <a href="https://web.stanford.edu/~jurafsky/slp3/">Speech and Language Processing</a>. Draft of the third edition, online.</li>
+  <li id="ref-46">M. Phuong and M. Hutter. Formal Algorithms for Transformers. 2022. <a href="https://arxiv.org/abs/2207.09238">arXiv:2207.09238</a></li>
+  <li id="ref-47">N. Elhage, N. Nanda, C. Olsson, et al. <a href="https://transformer-circuits.pub/2021/framework/index.html">A Mathematical Framework for Transformer Circuits</a>. Transformer Circuits Thread, 2021.</li>
+</ol>
 <section class="known" data-chapter="modelling/sequence-models-and-attention">
-<p class="unwritten">This chapter isn’t written yet. It will cover the sections below. Tick the ones you already know by heart.</p>
+<h2>What do you know by heart?</h2>
 <ul class="outline">
-  <li id="text-as-tokens"><input type="checkbox" class="tick" id="known-1" data-part="modelling/sequence-models-and-attention/text-as-tokens"><div><label for="known-1">Text as tokens.</label> Tokenisation by byte pair encoding; n-gram language models and smoothing; Word embeddings with skip-gram and negative sampling; Autoregressive factorisation and the chain rule of probability; Next-token prediction and causal language modelling; Language model perplexity and token log-likelihood</div></li>
-  <li id="recurrent-networks"><input type="checkbox" class="tick" id="known-2" data-part="modelling/sequence-models-and-attention/recurrent-networks"><div><label for="known-2">Recurrent networks.</label> Recurrent hidden states and parameter sharing through time; Backpropagation through time and truncation; Long short-term memory cells and gating; Bidirectional RNNs and access to future context; Sequence classification with pooling and special tokens; Sequence-to-sequence encoder–decoder models; Teacher forcing and exposure bias; Spectrograms, CTC and speech recognition</div></li>
-  <li id="attention"><input type="checkbox" class="tick" id="known-3" data-part="modelling/sequence-models-and-attention/attention"><div><label for="known-3">Attention.</label> Additive attention and alignment scores; Query, key and value projections in attention; Scaled dot-product attention and the square-root scaling factor; Self-attention versus cross-attention; Multi-head attention and output projection; Causal masks and padding masks</div></li>
-  <li id="transformers"><input type="checkbox" class="tick" id="known-4" data-part="modelling/sequence-models-and-attention/transformers"><div><label for="known-4">Transformers.</label> Sinusoidal and learned positional encodings; Relative positional encodings and rotary embeddings; Transformer feed-forward blocks and gated linear units; Pre-norm versus post-norm Transformers; Encoder-only, decoder-only and encoder–decoder Transformers; Masked language modelling and bidirectional context; Attention time and memory complexity in sequence length; Patch embeddings and vision Transformers</div></li>
-  <li id="decoding"><input type="checkbox" class="tick" id="known-5" data-part="modelling/sequence-models-and-attention/decoding"><div><label for="known-5">Decoding.</label> Greedy decoding and beam search; Temperature, top-k and nucleus sampling</div></li>
+  <li><input type="checkbox" class="tick" id="known-1" data-part="modelling/sequence-models-and-attention/text-as-tokens"><div><label for="known-1">Text as tokens.</label> Tokenisation by byte pair encoding; n-gram language models and smoothing; Word embeddings with skip-gram and negative sampling; Autoregressive factorisation and the chain rule of probability; Next-token prediction and causal language modelling; Language model perplexity and token log-likelihood</div></li>
+  <li><input type="checkbox" class="tick" id="known-2" data-part="modelling/sequence-models-and-attention/recurrent-networks"><div><label for="known-2">Recurrent networks.</label> Recurrent hidden states and parameter sharing through time; Backpropagation through time and truncation; Long short-term memory cells and gating; Bidirectional RNNs and access to future context; Sequence classification with pooling and special tokens; Sequence-to-sequence encoder–decoder models; Teacher forcing and exposure bias; Spectrograms, CTC and speech recognition</div></li>
+  <li><input type="checkbox" class="tick" id="known-3" data-part="modelling/sequence-models-and-attention/attention"><div><label for="known-3">Attention.</label> Additive attention and alignment scores; Query, key and value projections in attention; Scaled dot-product attention and the square-root scaling factor; Self-attention versus cross-attention; Multi-head attention and output projection; Causal masks and padding masks</div></li>
+  <li><input type="checkbox" class="tick" id="known-4" data-part="modelling/sequence-models-and-attention/transformers"><div><label for="known-4">Transformers.</label> Sinusoidal and learned positional encodings; Relative positional encodings and rotary embeddings; Transformer feed-forward blocks and gated linear units; Pre-norm versus post-norm Transformers; Encoder-only, decoder-only and encoder–decoder Transformers; Masked language modelling and bidirectional context; Attention time and memory complexity in sequence length; Patch embeddings and vision Transformers</div></li>
+  <li><input type="checkbox" class="tick" id="known-5" data-part="modelling/sequence-models-and-attention/decoding"><div><label for="known-5">Decoding.</label> Greedy decoding and beam search; Temperature, top-k and nucleus sampling</div></li>
 </ul>
 <p class="tally" aria-live="polite"></p>
 </section>
@@ -81,7 +1447,7 @@
       <li><a href="https://scholar.google.com/citations?hl=en&user=58uDMx8AAAAJ">Google Scholar</a></li>
       <li><a href="https://x.com/blindlamp">X</a></li>
     </ul>
-    <p class="foot-state"><span>22 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
+    <p class="foot-state"><span>23 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
   </div>
 </footer>
 </body>
