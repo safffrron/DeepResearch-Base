@@ -103,4 +103,5 @@ export function setupChapter() {
   setupFigures();
   setupCopy();
   setupContents();
+  if ($('.guess')) import('./guess.js').then((m) => m.setupGuesses());
 }
