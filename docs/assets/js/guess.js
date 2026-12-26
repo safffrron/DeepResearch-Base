@@ -60,7 +60,7 @@ const el = (name, props = {}, ...children) => { const e = Object.assign(document
 /** Turns every <p class="guess" data-answer="2/3">question</p> into a field, and with data-choices="Stay; Switch" into buttons. */
 export function setupGuesses(root = document) {
   $$('p.guess', root).forEach((p, n) => {
-    const { answer, choices } = p.dataset, asked = p.textContent.trim() || 'Your answer', said = el('span', { className: 'verdict' });
+    const { answer, choices } = p.dataset, asked = el(choices ? 'span' : 'label', { className: 'asked', id: `asked-${n}` }, ...(p.textContent.trim() ? p.childNodes : ['Your answer'])), said = el('span', { className: 'verdict' }); // the question is moved, not copied, because it may hold formulas
     said.setAttribute('role', 'status');
     const form = el('form', { className: 'guess ready' });
     const show = (how, words = SAYS[how]) => {
@@ -75,11 +75,11 @@ export function setupGuesses(root = document) {
         b.addEventListener('click', () => { for (const q of group.children) q.setAttribute('aria-pressed', q === b); show(c === answer ? 'right' : 'wrong', c === answer ? 'Right.' : 'Not quite. Think again.'); });
         b.setAttribute('aria-pressed', 'false'); group.append(b);
       }
-      group.setAttribute('role', 'group'); group.setAttribute('aria-label', asked); form.append(el('span', { className: 'asked', textContent: asked }), group, said);
+      group.setAttribute('role', 'group'); group.setAttribute('aria-labelledby', asked.id); form.append(asked, group, said);
       form.addEventListener('submit', (e) => e.preventDefault());
     } else {
       const field = el('input', { type: 'text', id: `guess-${n}`, autocomplete: 'off', spellcheck: false });
-      form.append(el('label', { htmlFor: field.id, className: 'asked', textContent: asked }), field, el('button', { className: 'button', textContent: 'Check' }), said);
+      asked.htmlFor = field.id; form.append(asked, field, el('button', { className: 'button', textContent: 'Check' }), said);
       form.addEventListener('submit', (e) => { e.preventDefault(); if (field.value.trim()) show(judge(field.value, answer)); });
       field.addEventListener('input', () => { delete form.dataset.how; said.textContent = ''; });
     }
