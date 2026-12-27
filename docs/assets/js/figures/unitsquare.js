@@ -1,0 +1,31 @@
+// Questions about two random numbers as regions of a square: two witches in a coffee shop, and the ratio of two numbers.
+
+import { $, $$, choices, color, onCanvas, say, slider } from '../kit.js';
+import { randomFrom } from '../maze.js';
+
+/** The first digit of a positive number. */
+export const digit = (v) => Math.min(9, Math.floor(v / 10 ** Math.floor(Math.log10(v) + 1e-12) + 1e-12));
+export const HOLDS = { meet: (x, y, t) => Math.abs(x - y) < t, ratio: (x, y) => x > y && x < 2 * y, even: (x, y) => Math.round(x / y) % 2 === 0, one: (x, y) => digit(x / y) === 1 };
+/** The exact share of the square. */
+export const AREA = { meet: (t) => 1 - (1 - t) ** 2, ratio: () => 1 / 4, even: () => (5 - Math.PI) / 4, one: () => 1 / 3 };
+/** For the questions about x/y: the ranges of this ratio in which the answer is yes. */
+export const RANGES = { ratio: [[1, 2]], even: [[0, 0.5], ...Array.from({ length: 60 }, (_, k) => [2 * k + 1.5, 2 * k + 2.5])], one: [-4, -3, -2, -1, 0, 1, 2, 3].map((k) => [10 ** k, 2 * 10 ** k]) };
+/** The end of the line on which x/y = r, on the border of the square. */
+export const end = (r) => (r <= 1 ? [r, 1] : [1, 1 / r]);
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), [one, many] = $$('.fig-controls > .button', fig), meet = fig.dataset.question === 'meet'; let kind = meet ? 'meet' : 'ratio', t = 0.5, seed = 1, P = [], hits = 0, all = 0, ready = false, redraw = () => {};
+  const add = (k, g = Math.random) => { for (let i = 0; i < k; i++) { const p = [g(), g()]; P.push(p); all++; if (HOLDS[kind](p[0], p[1], t)) hits++; } if (P.length > 3000) P = P.slice(-3000); }, reset = () => { P = []; hits = all = 0; add(1, randomFrom(`square ${kind} ${seed}`)); }, clock = (v) => { const m = Math.round(v * 60); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; }; reset();
+  redraw = onCanvas(canvas, (c, w, h) => {
+    const wide = w >= 560, s = wide ? 250 : Math.min(250, w - 60), X = wide ? 42 : (w - s) / 2 + 12, Y = 12, x = (v) => X + v * s, y = (v) => Y + (1 - v) * s; c.fillStyle = color('panel-2'); c.fillRect(X, Y, s, s); c.save(); c.beginPath(); c.rect(X, Y, s, s); c.clip(); c.fillStyle = color('one'); c.globalAlpha = 0.24;
+    if (kind === 'meet') { c.beginPath(); [[0, 0], [t, 0], [1, 1 - t], [1, 1], [1 - t, 1], [0, t]].forEach(([a, b]) => c.lineTo(x(a), y(b))); c.fill(); } else for (const [a, b] of RANGES[kind]) { const p = end(a), q = end(b); c.beginPath(); c.moveTo(x(0), y(0)); c.lineTo(x(p[0]), y(p[1])); if (a < 1 && b > 1) c.lineTo(x(1), y(1)); c.lineTo(x(q[0]), y(q[1])); c.fill(); }
+    c.globalAlpha = 1; const r = all > 400 ? 1.5 : 2.4; for (const [a, b] of P) { c.fillStyle = color(HOLDS[kind](a, b, t) ? 'one' : 'ink-3'); c.beginPath(); c.arc(x(a), y(b), r, 0, 7); c.fill(); } const [a, b] = P[P.length - 1]; c.restore(); c.strokeStyle = color('ink-3'); c.lineWidth = 1; c.strokeRect(X + 0.5, Y + 0.5, s - 1, s - 1); c.fillStyle = color('two'); c.beginPath(); c.arc(x(a), y(b), 5.5, 0, 7); c.fill();
+    if (meet) { say(c, '0:00', X, Y + s + 13, { align: 'center', size: 11 }); say(c, '1:00', X + s, Y + s + 13, { align: 'center', size: 11 }); say(c, 'first witch', X + s / 2, Y + s + 13, { align: 'center', size: 11 }); say(c, '1:00', X - 6, Y + 5, { align: 'right', size: 11 }); c.save(); c.translate(X - 13, Y + s / 2); c.rotate(-Math.PI / 2); say(c, 'second witch', 0, 0, { align: 'center', size: 11 }); c.restore(); } else { say(c, '0', X - 8, Y + s + 10, { align: 'center', size: 11 }); say(c, 'p', X + s / 2, Y + s + 13, { align: 'center', size: 12 }); say(c, '1', X + s, Y + s + 13, { align: 'center', size: 11 }); say(c, 'q', X - 12, Y + s / 2, { align: 'center', size: 12 }); say(c, '1', X - 9, Y + 5, { align: 'center', size: 11 }); }
+    const rx = wide ? X + s + 56 : 8, rw = w - rx - (wide ? 14 : 8), share = AREA[kind](t); let ry = wide ? 44 : Y + s + 50; const yes = HOLDS[kind](a, b, t);
+    if (meet) { const u = rw / 2.02, at = (v) => rx + v * u; say(c, 'The last night', rx, ry - 18, { size: 11 }); [[a, 'one'], [b, 'four']].forEach(([v, ink], i) => { c.fillStyle = color(ink); c.beginPath(); c.roundRect(at(v), ry + i * 24, Math.max(2, t * u), 17, 4); c.fill(); }); if (yes) { const l = Math.max(a, b), e = Math.min(a, b) + t; c.fillStyle = color('two'); c.globalAlpha = 0.35; c.fillRect(at(l), ry - 5, (e - l) * u, 51); c.globalAlpha = 1; } c.strokeStyle = color('ink-3'); c.lineWidth = 1; c.beginPath(); c.moveTo(rx, ry + 51.5); c.lineTo(at(2), ry + 51.5); c.stroke(); for (const v of [0, 1, 2]) say(c, `${v}:00`, v === 2 ? at(v) : at(v) + (v ? 0 : 0), ry + 64, { align: v === 2 ? 'right' : v ? 'center' : 'left', size: 11 }); ry += 112; }
+    say(c, all === 1 ? 'So far one try' : `Share in ${all.toLocaleString('en-US')} tries`, rx, ry - 14, { size: 11 }); c.fillStyle = color('panel-2'); c.fillRect(rx, ry, rw, 20); c.fillStyle = color('one'); c.fillRect(rx, ry, (rw * hits) / all, 20); c.strokeStyle = color('ink-strong'); c.lineWidth = 2; c.beginPath(); c.moveTo(rx + rw * share, ry - 5); c.lineTo(rx + rw * share, ry + 25); c.stroke(); say(c, `area ${(100 * share).toFixed(1)}%`, Math.min(rx + rw - 30, Math.max(rx + 34, rx + rw * share)), ry + 38, { align: 'center', size: 12, weight: 500, ink: 'ink-strong' });
+    const so = all > 1 ? ` In ${all.toLocaleString('en-US')} tries it was ${((100 * hits) / all).toFixed(1)}%.` : ''; out.innerHTML = meet ? `They come at ${clock(a)} and ${clock(b)}, and ${yes ? '<b>they meet</b>' : 'they <b>don’t</b> meet'}. The blue band has the area <b>${(100 * share).toFixed(1)}%</b>.${so}` : `p = ${a.toFixed(3)} and q = ${b.toFixed(3)}, so p/q = <b>${a / b < 0.01 ? (a / b).toPrecision(2) : (a / b).toFixed(a / b < 10 ? 3 : 1)}</b>. The blue region has the area <b>${(100 * share).toFixed(1)}%</b>.${so}`;
+  }, (w) => (w >= 560 ? 292 : meet ? Math.min(250, w - 60) + 12 + 50 + 112 + 52 : Math.min(250, w - 60) + 12 + 50 + 52));
+  if (meet) slider($('.slider', fig), (v) => { t = v / 60; if (ready) { hits = P.filter(([a, b]) => HOLDS.meet(a, b, t)).length; all = P.length; redraw(); } }, (v) => `${v} minutes`); else choices($('.seg', fig), kind, (v) => { kind = v; seed++; reset(); redraw(); });
+  one.addEventListener('click', () => { add(1); redraw(); }); many.addEventListener('click', () => { add(1000); redraw(); }); ready = true; redraw();
+}
