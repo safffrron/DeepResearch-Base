@@ -207,3 +207,21 @@ export function turns(canvas, name, inside, onTurn) {
   b.addEventListener('keydown', (e) => { const d = { ArrowLeft: -12, ArrowRight: 12 }[e.key]; if (d) { e.preventDefault(); onTurn(d, 0); } });
   canvas.after(b);
 }
+
+/**
+ * Things on a canvas that can be clicked, such as hats or cells. spots() gives them as [x, y, width, height, what], in the order in which the
+ * arrow keys go through them, and onPick(what) receives the chosen one. Returns a function that gives the spot at which the keyboard is, or
+ * null, so that the figure can draw a ring around it. Call it before onCanvas().
+ */
+export function picks(canvas, name, spots, onPick, redraw) {
+  const b = document.createElement('button'), under = (e) => { const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return spots().find((s) => x >= s[0] && x < s[0] + s[2] && y >= s[1] && y < s[1] + s[3]); };
+  let at = 0, held = false;
+  b.type = 'button'; b.className = 'grip'; b.setAttribute('aria-label', `${name}. Choose one with the arrow keys, then press Enter.`);
+  b.addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key], n = spots().length; if (!d || !n) return; e.preventDefault(); at = (at + d + n) % n; redraw(); });
+  b.addEventListener('click', () => { const s = spots()[at]; if (s) onPick(s[4]); });
+  for (const type of ['focus', 'blur']) b.addEventListener(type, () => { held = type === 'focus'; redraw(); });
+  canvas.after(b);
+  canvas.addEventListener('pointermove', (e) => { canvas.style.cursor = under(e) ? 'pointer' : ''; });
+  canvas.addEventListener('click', (e) => { const s = under(e); if (s) onPick(s[4]); });
+  return () => (held ? spots()[at] ?? null : null);
+}
