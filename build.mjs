@@ -422,12 +422,14 @@ ${chapters.flatMap((c) => Object.entries(c.questions ?? {}).map(([id, list]) => 
 };
 `;
   const save = async (path, html) => { const f = join(out, path); await mkdir(dirname(f), { recursive: true }); await writeFile(f, html); };
+  // Everything is ready before the first file is written, and the copy makes the folder assets/ that two of the files go into.
+  const pattern = await template();
+  await cp(join(here, 'src'), join(out, 'assets'), { recursive: true });
   await Promise.all([
-    cp(join(here, 'src'), join(out, 'assets'), { recursive: true }),
     save('.nojekyll', ''),
     save('index.html', front()),
     save('404.html', lost()),
-    save('template/index.html', await template()),
+    save('template/index.html', pattern),
     save('progress/index.html', progress()),
     save('assets/js/outline.js', outlineScript),
     save('assets/js/contents.js', contentsScript),
