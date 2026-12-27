@@ -1,6 +1,6 @@
 // The puzzle with fifteen tiles, and the sum that no move can change.
 
-import { $, color, onCanvas, say } from '../kit.js';
+import { $, color, onCanvas, say, night } from '../kit.js';
 
 export const HOME = Array.from({ length: 16 }, (_, i) => i + 1); // the gap is number 16
 /** Pairs that stand in the wrong order. */
@@ -16,7 +16,7 @@ export default function (fig) {
 
   let redraw = () => {};
   redraw = onCanvas(canvas, (c, w, h) => {
-    const s = Math.min(w, h - 4) / 4, ink = color('ink-strong'), soft = color('panel-2'), blue = color('one'), amber = color('two'), panel = color('panel'); g = [(w - 4 * s) / 2, 2, s]; row.forEach((v, i) => { const x = g[0] + (i % 4) * s, y = g[1] + Math.floor(i / 4) * s, dark = ((i % 4) + Math.floor(i / 4)) % 2; c.fillStyle = dark ? color('ink-3') : soft; c.globalAlpha = dark ? 0.55 : 1; c.fillRect(x, y, s, s); c.globalAlpha = 1; if (v === 16) { if (focus) { c.strokeStyle = ink; c.lineWidth = 3; c.strokeRect(x + 4, y + 4, s - 8, s - 8); } return; } c.beginPath(); c.roundRect(x + 4, y + 4, s - 8, s - 8, 7); c.fillStyle = v === i + 1 ? blue : amber; c.globalAlpha = 0.88; c.fill(); c.globalAlpha = 1; c.strokeStyle = panel; c.lineWidth = 1; c.stroke(); say(c, String(v), x + s / 2, y + s / 2 + 1, { align: 'center', ink: 'panel', size: s * 0.36, weight: 500 }); });
+    const s = Math.min(w, h - 4) / 4, ink = color('ink-strong'), soft = color('panel-2'), blue = color('one'), amber = color('two'), panel = color('panel'); g = [(w - 4 * s) / 2, 2, s]; row.forEach((v, i) => { const x = g[0] + (i % 4) * s, y = g[1] + Math.floor(i / 4) * s, grey = ((i % 4) + Math.floor(i / 4)) % 2 === (night() ? 0 : 1); c.fillStyle = grey ? color('ink-3') : soft; c.globalAlpha = grey ? 0.55 : 1; c.fillRect(x, y, s, s); c.globalAlpha = 1; if (v === 16) { if (focus) { c.strokeStyle = ink; c.lineWidth = 3; c.strokeRect(x + 4, y + 4, s - 8, s - 8); } return; } c.beginPath(); c.roundRect(x + 4, y + 4, s - 8, s - 8, 7); c.fillStyle = v === i + 1 ? blue : amber; c.globalAlpha = 0.88; c.fill(); c.globalAlpha = 1; c.strokeStyle = panel; c.lineWidth = 1; c.stroke(); say(c, String(v), x + s / 2, y + s / 2 + 1, { align: 'center', ink: 'panel', size: s * 0.36, weight: 500 }); });
     const k = wrong(row), d = shade(row), sum = (k + d) % 2; out.innerHTML = `${k} ${k === 1 ? 'pair stands' : 'pairs stand'} in the wrong order, so the row is <b>${k % 2 ? 'odd' : 'even'}</b>. The gap is on a <b>${d ? 'dark' : 'light'}</b> place. The sum is <b>${sum ? 'odd' : 'even'}</b>${row === HOME || (k === 0 && !d) ? ', and everything is in order.' : sum ? ', so order can never be reached from here.' : `. ${moves} ${moves === 1 ? 'push' : 'pushes'} so far.`}`;
   }, (w) => Math.min(w, 320) + 4);
   const hit = (e) => { const q = canvas.getBoundingClientRect(), x = Math.floor((e.clientX - q.left - g[0]) / g[2]), y = Math.floor((e.clientY - q.top - g[1]) / g[2]); return x >= 0 && y >= 0 && x < 4 && y < 4 ? x + 4 * y : -1; }; canvas.addEventListener('pointermove', (e) => { const i = hit(e); canvas.style.cursor = i >= 0 && push(row, i) ? 'pointer' : ''; }); canvas.addEventListener('click', (e) => { const i = hit(e); if (i >= 0) go(i); });

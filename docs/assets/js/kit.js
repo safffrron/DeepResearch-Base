@@ -14,6 +14,8 @@ export const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** The page's own colors, by name: color('one') to color('four') for figures, color('ink-3'), color('panel')... */
 export const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
+/** Does the page wear its night colors? Then ink-3 is lighter than panel-2, so dark and light squares have to swap them. */
+export const night = () => document.documentElement.dataset?.theme === 'dark';
 
 /** Text on a canvas, edged in the panel color so that no line behind it runs through the letters. */
 export function label(c, text, x, y, align = 'left') {

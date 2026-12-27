@@ -1,6 +1,6 @@
 // Which strips get a drop from which bottle, and how the black strips spell the number of the poisoned one. With one round of tests or with two.
 
-import { $, choices, color, onCanvas, picks, say } from '../kit.js';
+import { $, choices, color, night, onCanvas, picks, say } from '../kit.js';
 
 export const PLANS = { one: { base: 2, strips: 5 }, two: { base: 3, strips: 3 } };
 /** The digits of a number in the base b, the lowest first. With one round a 1 means a drop. With two rounds the digit is the day of the drop, and 0 means none. */
@@ -17,7 +17,7 @@ export default function (fig) {
     for (let j = 0; j < strips; j++) {
       const y = top + (j + 0.5) * H, hit = D[j]; say(c, wide ? `Strip ${j + 1}` : String(j + 1), 2, y, { size: 12, ink: 'ink-2' }); c.fillStyle = color('panel-2'); c.fillRect(X, y - H * 0.34, n * u, H * 0.68);
       for (let i = 0; i < n; i++) { const d = digits(i, base, strips)[j], x = X + (i + 0.5) * u; if (!d) continue; if (base === 2) { c.fillStyle = color(i === bad ? 'four' : 'ink-3'); c.beginPath(); c.arc(x, y, Math.min(4.5, u * 0.3), 0, 7); c.fill(); } else say(c, String(d), x, y + 0.5, { align: 'center', size: Math.min(13, u * 0.9), weight: i === bad ? 700 : 400, ink: i === bad ? 'four' : 'ink-2' }); }
-      const x = w - R + 8; c.fillStyle = color(hit ? 'ink-strong' : 'panel'); c.strokeStyle = color('ink-3'); c.lineWidth = 1; c.beginPath(); c.roundRect(x, y - 9, 18, 18, 4); c.fill(); c.stroke(); if (base === 3 && hit) say(c, String(hit), x + 9, y + 0.5, { align: 'center', size: 12, weight: 600, ink: 'panel' }); if (wide) say(c, String(hit * base ** j), w - 6, y, { align: 'right', size: 12, ink: hit ? 'ink-strong' : 'ink-3', weight: hit ? 600 : 400 });
+      const x = w - R + 8; c.fillStyle = color(!hit === night() ? 'ink-strong' : 'panel'); c.strokeStyle = color('ink-3'); c.lineWidth = 1; c.beginPath(); c.roundRect(x, y - 9, 18, 18, 4); c.fill(); c.stroke(); if (base === 3 && hit) say(c, String(hit), x + 9, y + 0.5, { align: 'center', size: 12, weight: 600, ink: night() ? 'ink-strong' : 'panel' }); if (wide) say(c, String(hit * base ** j), w - 6, y, { align: 'right', size: 12, ink: hit ? 'ink-strong' : 'ink-3', weight: hit ? 600 : 400 });
     }
     const key = chosen(); if (key) { c.strokeStyle = color('ink-strong'); c.lineWidth = 2; c.strokeRect(key[0], key[1], key[2], key[3]); }
     const parts = D.map((v, j) => v * base ** j).filter((v) => v), black = D.map((v, j) => [v, j + 1]).filter(([v]) => v), list = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}` : l[0]);

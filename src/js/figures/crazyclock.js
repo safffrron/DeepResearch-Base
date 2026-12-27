@@ -1,0 +1,22 @@
+// Two hands that turn in opposite directions with changing speeds. Seen from one of them, the other one makes the sum of both numbers of rounds.
+
+import { $, $$, color, line, motion, onCanvas, say, slider } from '../kit.js';
+import { axes, plane } from '../plane.js';
+import { randomFrom } from '../maze.js';
+
+/** A time table that only goes forward, from 0 to 1, as values at equal moments. */
+export function table(random, n = 240) { const v = [0]; let a = 0; for (let i = 0; i < n; i++) { a = 0.9 * a + random() - 0.5; v.push(v[i] + Math.exp(1.6 * a)); } return v.map((x) => x / v[n]); }
+export const read = (T, s) => { const k = s * (T.length - 1), i = Math.min(T.length - 2, Math.floor(k)); return T[i] + (k - i) * (T[i + 1] - T[i]); };
+/** The moments strictly between the beginning and the end at which the hands meet. a and b are the numbers of rounds. */
+export function meetings(F, G, a, b) { const f = (s) => a * read(F, s) + b * read(G, s), M = []; for (let k = 1; k < a + b; k++) { let lo = 0, hi = 1; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (f(m) < k) lo = m; else hi = m; } M.push(hi); } return M; }
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), S = $$('.slider', fig), [run, fresh] = $$('.fig-controls > .button', fig), g = randomFrom('clock 5'); let a = 5, b = 4, s = 0.3, F = table(g), G = table(g), m = { on: false, stop() {}, go() {} }, ready = false, redraw = () => {}, input = null;
+  redraw = onCanvas(canvas, (c, w, h) => {
+    const wide = w >= 560, D = 220, cx = wide ? D / 2 + 4 : w / 2, cy = D / 2 + 2, R = D / 2 - 6, T = Math.PI * 2, x = a * read(F, s), y = b * read(G, s), M = meetings(F, G, a, b), past = M.filter((v) => v <= s).length, hand = (t, r, k, wd) => { const q = -Math.PI / 2 + t * T; c.strokeStyle = color(k); c.lineWidth = wd; c.lineCap = 'round'; line(c, [cx, cy], [cx + r * Math.cos(q), cy + r * Math.sin(q)]); c.lineCap = 'butt'; }; c.fillStyle = color('panel-2'); c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fill(); for (let i = 0; i < 12; i++) { const q = (i * T) / 12 - Math.PI / 2; c.strokeStyle = color('ink-3'); c.lineWidth = i ? 1.5 : 3.5; line(c, [cx + (R - 9) * Math.cos(q), cy + (R - 9) * Math.sin(q)], [cx + (R - 2) * Math.cos(q), cy + (R - 2) * Math.sin(q)]); } hand(x, R - 16, 'one', 4); hand(-y, R - 40, 'two', 6); c.fillStyle = color('ink-strong'); c.beginPath(); c.arc(cx, cy, 5, 0, 7); c.fill();
+    const P = plane(wide ? [D + 62, 26, w - D - 76, h - 62] : [34, D + 32, w - 46, h - D - 66], [0, 1, 0, a + b]); axes(c, P, { ys: Array.from({ length: a + b + 1 }, (_, i) => i).filter((i) => a + b < 9 || i % 2 === 0 || i === a + b), xs: [] }); say(c, 'Rounds of one hand as seen from the other', P.box[0] - 24, P.box[1] - 14, { size: 11.5, ink: 'ink-2' }); c.strokeStyle = color('three'); c.lineWidth = 2.5; c.beginPath(); for (let i = 0; i <= 240; i++) { const q = i / 240; c.lineTo(...P.at(q, a * read(F, q) + b * read(G, q))); } c.stroke(); M.forEach((q, i) => { const p = P.at(q, i + 1); c.fillStyle = color(q <= s ? 'four' : 'panel'); c.strokeStyle = color('four'); c.lineWidth = 2; c.beginPath(); c.arc(...p, 4.5, 0, 7); c.fill(); c.stroke(); }); c.strokeStyle = color('ink-3'); c.setLineDash([4, 4]); c.lineWidth = 1; line(c, [P.x(s), P.box[1]], [P.x(s), P.box[1] + P.box[3]]); c.setLineDash([]); say(c, 'time', P.box[0] + P.box[2], P.box[1] + P.box[3] + 13, { align: 'right', size: 11 });
+    out.innerHTML = `${past ? `The hands have met <b>${past === 1 ? 'once' : `${past} times`}</b> so far.` : 'The hands haven’t met yet.'} In the end it will be ${a + b - 1}, because ${a} + ${b} rounds are ${a + b}, and the last meeting is the end itself.`; run.textContent = m.on ? 'Stop' : 'Run';
+  }, (w) => (w >= 560 ? 226 : 220 + 200));
+  m = motion(canvas, (dt) => { s = Math.min(1, s + dt / 16); if (s >= 1) m.stop(); input.value = String(Math.round(100 * s)); $$('output', fig)[0].textContent = `${Math.round(100 * s)}%`; redraw(); }); m.stop();
+  input = slider(S[0], (v) => { s = v / 100; m.stop(); if (ready) redraw(); }, (v) => `${v}%`); slider(S[1], (v) => { a = v; if (ready) redraw(); }, (v) => String(v)); slider(S[2], (v) => { b = v; if (ready) redraw(); }, (v) => String(v)); run.addEventListener('click', () => { if (m.on) m.stop(); else { if (s >= 1) s = 0; m.go(); } redraw(); }); fresh.addEventListener('click', () => { F = table(g); G = table(g); redraw(); }); ready = true; redraw();
+}
