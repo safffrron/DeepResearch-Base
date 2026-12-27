@@ -156,6 +156,8 @@ export function slider(root, onInput, format = String) {
   const run = () => { out.textContent = format(Number(input.value)); onInput(Number(input.value)); };
   input.addEventListener('input', run);
   run();
+  // Moved before the figure was there, or put back by the browser after a reload: tell the figure once more when all of it is ready.
+  if (input.value !== input.defaultValue) queueMicrotask(run);
   return input;
 }
 
