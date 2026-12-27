@@ -1,0 +1,20 @@
+// The edit distance of two words. Every place in the table holds the distance of two beginnings, and depends only on three neighbours.
+
+import { $, $$, color, onCanvas, picks, say } from '../kit.js';
+
+export function table(a, b) { const D = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (__, j) => (i ? (j ? 0 : i) : j))); for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) D[i][j] = Math.min(D[i - 1][j] + 1, D[i][j - 1] + 1, D[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return D; }
+/** One cheapest way back from the place (i, j): a list of steps { i, j, what }, from the start on. */
+export function trace(D, a, b, i = a.length, j = b.length) { const out = []; while (i || j) { let what; if (i && j && D[i][j] === D[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)) what = a[i - 1] === b[j - 1] ? 'keep' : 'replace'; else if (i && D[i][j] === D[i - 1][j] + 1) what = 'remove'; else what = 'add'; out.unshift({ i, j, what }); if (what !== 'add') i--; if (what !== 'remove') j--; } return out; }
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), F = $$('input', fig), INK = { keep: 'one', replace: 'two', remove: 'four', add: 'three' }; let [a, b] = F.map((f) => f.value), end = null, spots = [], redraw = () => {};
+  const key = picks(canvas, 'A place in the table', () => spots, (p) => { end = p; redraw(); }, () => redraw());
+  redraw = onCanvas(canvas, (c, w) => {
+    const D = table(a, b), [ei, ej] = end ?? [a.length, b.length], way = trace(D, a, b, ei, ej), wide = w >= 560, s = Math.min(wide ? 27 : 30, (wide ? w * 0.55 : w) / (b.length + 2)), on = new Map(way.map((p) => [`${p.i} ${p.j}`, p.what])); on.set('0 0', 'keep'); spots = [];
+    [...a].forEach((ch, i) => say(c, ch, s * 0.5, (i + 2.5) * s, { align: 'center', size: 14, weight: 600, ink: i < ei ? 'ink-strong' : 'ink-3' })); [...b].forEach((ch, j) => say(c, ch, (j + 2.5) * s, s * 0.5, { align: 'center', size: 14, weight: 600, ink: j < ej ? 'ink-strong' : 'ink-3' }));
+    D.forEach((r, i) => r.forEach((v, j) => { const x = (j + 1) * s, y = (i + 1) * s, k = on.get(`${i} ${j}`); c.fillStyle = color(k ? INK[k] : 'panel-2'); c.globalAlpha = k ? 0.85 : i <= ei && j <= ej ? 1 : 0.5; c.fillRect(x, y, s - 1.5, s - 1.5); c.globalAlpha = 1; say(c, v, x + s / 2 - 0.7, y + s / 2, { align: 'center', size: 12.5, weight: k ? 600 : 400, ink: k ? 'panel' : 'ink-2' }); spots.push([x, y, s - 1.5, s - 1.5, [i, j]]); }));
+    const x0 = wide ? (b.length + 2) * s + 26 : 0, y0 = wide ? 60 : (a.length + 2) * s + 26, u = Math.min(24, (w - x0) / Math.max(1, way.length)); way.forEach((p, q) => { const x = x0 + (q + 0.5) * u; if (p.what !== 'add') say(c, a[p.i - 1], x, y0, { align: 'center', size: 15, ink: 'ink-strong' }); if (p.what !== 'remove') say(c, b[p.j - 1], x, y0 + 38, { align: 'center', size: 15, ink: 'ink-strong' }); c.strokeStyle = color(INK[p.what]); c.lineWidth = p.what === 'keep' ? 1.5 : 3; c.beginPath(); c.moveTo(x, y0 + 11); c.lineTo(x, y0 + 27); c.stroke(); }); const f = key(); if (f) { c.strokeStyle = color('ink-strong'); c.lineWidth = 2; c.strokeRect(...f.slice(0, 4)); }
+    const N = (k) => way.filter((p) => p.what === k).length, from = a.slice(0, ei), to = b.slice(0, ej); out.innerHTML = `From “${from}” to “${to}” it takes <b>${D[ei][ej]}</b> step${D[ei][ej] === 1 ? '' : 's'}: replace ${N('replace')} (amber), remove ${N('remove')} (red), add ${N('add')} (green), and keep ${N('keep')} (blue). Click a place to see it for two beginnings.`;
+  }, (w) => { const wide = w >= 560, s = Math.min(wide ? 27 : 30, (wide ? w * 0.55 : w) / (b.length + 2)); return Math.max(wide ? 130 : 0, (a.length + 2) * s + (wide ? 6 : 82)); });
+  F.forEach((f, q) => f.addEventListener('input', () => { const v = f.value.toLowerCase().replace(/[^a-z]/g, '').slice(0, 11); if (q) b = v; else a = v; end = null; redraw(); })); $('.fig-controls > .button', fig).addEventListener('click', () => { [a, b] = [b, a]; [F[0].value, F[1].value] = [a, b]; end = null; redraw(); });
+}
