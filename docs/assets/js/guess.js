@@ -2,7 +2,7 @@
 
 import { $, $$ } from './kit.js';
 
-const FUNCTIONS = { sqrt: Math.sqrt, ln: Math.log, exp: Math.exp }, NAMES = { pi: Math.PI, e: Math.E };
+const FUNCTIONS = { sqrt: Math.sqrt, ln: Math.log, exp: Math.exp }, NAMES = { pi: Math.PI, e: Math.E, thousand: 1e3, million: 1e6, billion: 1e9 };
 const factorial = (n) => { if (!Number.isInteger(n) || n < 0 || n > 170) return NaN; let p = 1; for (let k = 2; k <= n; k++) p *= k; return p; };
 
 /** Brings an answer into a form that the parser below can read: signs, commas, "1 in 3" and mixed numbers such as "13 1/2". */
@@ -10,7 +10,7 @@ const tidy = (text) => text.trim().toLowerCase()
   .replace(/[\u2212\u2013]/g, '-').replace(/[\u00d7\u00b7]/g, '*').replace(/\u03c0/g, 'pi').replace(/\u221a/g, 'sqrt ')
   .replace(/^=\s*|\.$/g, '').replace(/\s+in\s+/g, ' / ')
   .replace(/(^|[^\d.])0,(?=\d)/g, '$10.').replace(/(\d),(?=\d{3}(?:\D|$))/g, '$1').replace(/(\d),(?=\d)/g, '$1.')
-  .replace(/^(\d+)\s+(\d+)\s*\/\s*(\d+)$/, '$1 + $2/$3');
+  .replace(/^(\d+)\s+(\d+)\s*\/\s*(\d+)$/, '$1 + $2/$3').replace(/^\d{1,3}(?: \d{3})+$/, (t) => t.replace(/ /g, ''));
 
 /** The value of an answer as people write it: 2/3, 0.667, 66.7%, 1 in 3, 13 1/2, 1 - 1/e, sqrt(3)/2. Null if it makes no sense. */
 export function value(text) {
@@ -41,10 +41,14 @@ export function value(text) {
   try { const v = sum(); return i === tokens.length && Number.isFinite(v) ? v : null; } catch { return null; }
 }
 
-/** Compares an answer with the right one: 'right', 'small', 'large' or 'unclear'. A decimal counts as right if it is rounded correctly and has two digits. */
-export function judge(text, answer) {
+/**
+ * Compares an answer with the right one: 'right', 'small', 'large' or 'unclear'. A decimal counts as right if it is rounded correctly and has two digits.
+ * With `within`, everything counts that differs from the right one by at most this factor: 3 for a rough estimate, 1 if every digit matters.
+ */
+export function judge(text, answer, within) {
   const v = value(text), a = value(answer);
   if (v === null) return 'unclear';
+  if (within) return v > 0 && Math.max(v / a, a / v) <= within * (1 + 1e-12) ? 'right' : v < a ? 'small' : 'large';
   const plain = tidy(text).match(/^-?(\d*)\.?(\d*)\s*(%?)$/), d = Math.abs(v - a);
   if (plain) {
     const last = 10 ** -(plain[2].length + (plain[3] ? 2 : 0)); // what its last digit is worth
@@ -60,7 +64,7 @@ const el = (name, props = {}, ...children) => { const e = Object.assign(document
 /** Turns every <p class="guess" data-answer="2/3">question</p> into a field, and with data-choices="Stay; Switch" into buttons. */
 export function setupGuesses(root = document) {
   $$('p.guess', root).forEach((p, n) => {
-    const { answer, choices } = p.dataset, asked = el(choices ? 'span' : 'label', { className: 'asked', id: `asked-${n}` }, ...(p.textContent.trim() ? p.childNodes : ['Your answer'])), said = el('span', { className: 'verdict' }); // the question is moved, not copied, because it may hold formulas
+    const { answer, choices, within } = p.dataset, asked = el(choices ? 'span' : 'label', { className: 'asked', id: `asked-${n}` }, ...(p.textContent.trim() ? p.childNodes : ['Your answer'])), said = el('span', { className: 'verdict' }); // the question is moved, not copied, because it may hold formulas
     said.setAttribute('role', 'status');
     const form = el('form', { className: 'guess ready' });
     const show = (how, words = SAYS[how]) => {
@@ -80,7 +84,7 @@ export function setupGuesses(root = document) {
     } else {
       const field = el('input', { type: 'text', id: `guess-${n}`, autocomplete: 'off', spellcheck: false });
       asked.htmlFor = field.id; form.append(asked, field, el('button', { className: 'button', textContent: 'Check' }), said);
-      form.addEventListener('submit', (e) => { e.preventDefault(); if (field.value.trim()) show(judge(field.value, answer)); });
+      form.addEventListener('submit', (e) => { e.preventDefault(); if (!field.value.trim()) return; const how = judge(field.value, answer, Number(within)); show(how, how === 'right' && within > 1 ? `Good, that’s within a factor of ${within}.` : SAYS[how]); });
       field.addEventListener('input', () => { delete form.dataset.how; said.textContent = ''; });
     }
     p.replaceWith(form);

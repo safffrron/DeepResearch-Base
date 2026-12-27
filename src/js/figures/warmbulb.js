@@ -1,0 +1,22 @@
+// Three switches, one old bulb in a closed room, and only one look at it. A bulb has two things to tell: whether it's on, and whether it's warm.
+
+import { $, $$, color, line, onCanvas, picks, say } from '../kit.js';
+import { randomFrom } from '../maze.js';
+
+/** The warmth of the bulb after a list of steps, each with the switch position and its minutes: it needs ten minutes to get warm or cold. */
+export function warmth(steps) { let t = 0; for (const [on, minutes] of steps) t = Math.min(1, Math.max(0, t + ((on ? 1 : -1) * minutes) / 10)); return t; }
+/** What one finds in the room, as 'on' or 'off' and 'warm' or 'cold'. */
+export const finds = (steps) => [steps.length && steps[steps.length - 1][0] ? 'on' : 'off', warmth(steps) > 0.5 ? 'warm' : 'cold'];
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), [wait, enter, again] = $$('.fig-controls > .button', fig), g = randomFrom('bulb 7'); let mine = Math.floor(3 * g()), up = [false, false, false], log = [], minutes = 0, seen = null, said = null, spots = [], redraw = () => {};
+  const note = (m) => { log.push([up[mine], m]); minutes += m; }, press = (i) => { if (said !== null) return; if (seen) said = i; else { up[i] = !up[i]; log.push([up[mine], 0]); } redraw(); }, chosen = picks(canvas, 'A switch', () => spots, press, () => redraw());
+  redraw = onCanvas(canvas, (c, w, h) => {
+    const u = Math.min(92, (w * 0.56) / 3), x0 = 8, y0 = 46; spots = up.map((_, i) => [x0 + i * u, y0 - 12, u, 132, i]); say(c, 'the switches', x0 + 4, 12, { size: 12, ink: 'ink-2' });
+    up.forEach((on, i) => { const x = x0 + i * u + u / 2, W = Math.min(46, u - 18), y = y0; c.fillStyle = color('panel-2'); c.strokeStyle = color(said === i ? (i === mine ? 'three' : 'four') : 'ink-3'); c.lineWidth = said === i ? 3.5 : 1.25; c.beginPath(); c.roundRect(x - W / 2, y, W, 78, 9); c.fill(); c.stroke(); c.fillStyle = color(on ? 'two' : 'ink-3'); c.beginPath(); c.roundRect(x - W / 2 + 8, y + (on ? 9 : 41), W - 16, 28, 5); c.fill(); say(c, String(i + 1), x, y + 96, { align: 'center', size: 16, weight: 600, ink: 'ink-strong' }); say(c, on ? 'on' : 'off', x, y + 113, { align: 'center', size: 11.5 }); });
+    const X = x0 + 3 * u + 18, Wd = w - X - 6, Hd = 158, cx = X + Wd / 2, cy = 66; c.strokeStyle = color('ink-3'); c.lineWidth = 2; c.beginPath(); c.roundRect(X, 6, Wd, Hd, 10); c.stroke(); if (!seen) { c.fillStyle = color('panel-2'); c.fill(); say(c, 'the room', cx, 74, { align: 'center', size: 14, weight: 600, ink: 'ink-2' }); say(c, 'the door is closed', cx, 94, { align: 'center', size: 12 }); } else { const [on, warm] = seen; if (on === 'on') { c.fillStyle = color('two'); c.globalAlpha = 0.18; c.beginPath(); c.arc(cx, cy, 46, 0, 7); c.fill(); c.globalAlpha = 1; } c.fillStyle = color(on === 'on' ? 'two' : 'panel-2'); c.strokeStyle = color('ink-2'); c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, 24, 0, 7); c.fill(); c.stroke(); c.fillStyle = color('ink-2'); c.fillRect(cx - 9, cy - 36, 18, 13); line(c, [cx, 7], [cx, cy - 36]); if (warm === 'warm') { c.strokeStyle = color('four'); c.lineWidth = 2.25; for (const d of [-13, 0, 13]) { c.beginPath(); for (let k = 0; k <= 12; k++) c.lineTo(cx + d + 3 * Math.sin(k * 0.9), cy + 32 + k * 1.7); c.stroke(); } } say(c, `${on} and ${warm}`, cx, 142, { align: 'center', size: 15, weight: 600, ink: 'ink-strong' }); }
+    const key = chosen(); if (key) { c.strokeStyle = color('ink-strong'); c.lineWidth = 2; c.strokeRect(...key.slice(0, 4)); }
+    out.innerHTML = said !== null ? (said === mine ? `<b>Right, it’s switch ${mine + 1}.</b> ${minutes ? 'The warmth has told you what the light alone couldn’t.' : 'But was that knowledge or luck?'}` : `No, it was switch <b>${mine + 1}</b>. Try again, and give the bulb time to get warm.`) : seen ? `The bulb is <b>${seen[0]} and ${seen[1]}</b>. Now click the switch that you think it belongs to.` : `${minutes ? `${minutes} minutes have passed. ` : ''}Click the switches as often as you like. You may go into the room only once.`; wait.disabled = enter.disabled = !!seen; again.disabled = !log.length && !seen;
+  }, () => 172);
+  wait.addEventListener('click', () => { note(10); redraw(); }); enter.addEventListener('click', () => { if (!log.length) log.push([up[mine], 0]); seen = finds(log); redraw(); }); again.addEventListener('click', () => { mine = Math.floor(3 * g()); up = [false, false, false]; log = []; minutes = 0; seen = said = null; redraw(); });
+}
