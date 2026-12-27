@@ -1,0 +1,24 @@
+// A submarine sails away in an unknown direction. An aircraft that is q times as fast stays on the growing circle and flies round it.
+
+import { $, $$, color, line, motion, num, onCanvas, say, slider } from '../kit.js';
+
+/** By how much the circle grows while the aircraft flies round by the angle a. */
+export const growth = (q, a) => Math.exp(a / Math.sqrt(q * q - 1));
+/** When the aircraft reaches the circle if it begins at the distance d, in hours of the submarine. */
+export const join = (q, d) => d / (q + 1);
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), S = $$('.slider', fig), [play, again] = $$('.fig-controls > .button', fig), TURN = 2 * Math.PI; let q = 2, dir = 210, a = 0, m = { on: false, stop() {}, go() {} }, ready = false, redraw = () => {};
+  const goal = () => (dir / 360) * TURN;
+  redraw = onCanvas(canvas, (c, w, h) => {
+    const wide = w >= 560, B = wide ? h - 8 : w - 40, cx = wide ? B / 2 + 8 : w / 2, cy = wide ? h / 2 : B / 2 + 6, now = Math.min(a, goal()), r = growth(q, now), R = B / 2 - 12, k = R / r, P = (angle, rad) => [cx + k * rad * Math.cos(angle), cy - k * rad * Math.sin(angle)], got = a >= goal();
+    c.save(); c.beginPath(); c.rect(cx - B / 2, cy - B / 2, B, B); c.clip(); c.fillStyle = color('one'); c.globalAlpha = 0.08; c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fill(); c.globalAlpha = 1; c.strokeStyle = color('one'); c.globalAlpha = 0.5; c.lineWidth = 1.25; c.beginPath(); c.arc(cx, cy, R, 0, 7); c.stroke(); c.globalAlpha = 1;
+    for (let i = 0; i < 72; i++) { const t = ((i + 0.5) * TURN) / 72, gone = t < now, [x, y] = P(t, r); c.fillStyle = color(gone ? 'ink-3' : 'one'); c.globalAlpha = gone ? 0.35 : 0.9; c.beginPath(); c.arc(x, y, gone ? 1.75 : 2.75, 0, 7); c.fill(); } c.globalAlpha = 1;
+    const enter = P(0, 1 + 1 * q); c.strokeStyle = color('two'); c.lineWidth = 2.75; c.lineJoin = 'round'; c.beginPath(); c.moveTo(...enter); for (let i = 0; i <= 240; i++) { const t = (now * i) / 240; c.lineTo(...P(t, growth(q, t))); } c.stroke();
+    const sub = P(goal(), r), air = P(now, r); c.strokeStyle = color('one'); c.setLineDash([3, 4]); c.lineWidth = 1.5; line(c, [cx, cy], sub); c.setLineDash([]); c.fillStyle = color('one'); c.beginPath(); c.ellipse(sub[0], sub[1], 10, 5, -goal(), 0, 7); c.fill(); c.fillStyle = color('ink-strong'); c.beginPath(); c.arc(cx, cy, 3, 0, 7); c.fill(); c.fillStyle = color('two'); c.beginPath(); c.arc(...air, 7, 0, 7); c.fill(); if (got) { c.strokeStyle = color('ink-strong'); c.lineWidth = 2.5; c.beginPath(); c.arc(...air, 13, 0, 7); c.stroke(); } c.restore();
+    const x0 = wide ? B + 62 : 40, y0 = wide ? 34 : B + 46, W = w - x0 - 12, H = wide ? h - 84 : 96, top = growth(q, TURN), px = (t) => x0 + (W * t) / TURN, py = (v) => y0 + H * (1 - Math.log(v) / Math.log(top)); c.strokeStyle = color('ink-3'); c.lineWidth = 1; line(c, [x0, y0 + H], [x0 + W, y0 + H]); say(c, 'The circle has grown', x0 - 28, y0 - 14, { size: 11 }); for (const v of [1, 10, 100, 1000, 10000, 100000]) if (v < top) { c.strokeStyle = color('panel-2'); if (v > 1) line(c, [x0, py(v)], [x0 + W, py(v)]); say(c, v < 1000 ? `${v}×` : `${v / 1000}k×`, x0 - 5, py(v), { align: 'right', size: 10.5 }); } c.strokeStyle = color('two'); c.lineWidth = 2; c.globalAlpha = 0.35; line(c, [px(0), py(1)], [px(TURN), py(top)]); c.globalAlpha = 1; line(c, [px(0), py(1)], [px(now), py(r)]); c.fillStyle = color('two'); c.beginPath(); c.arc(px(now), py(r), 5, 0, 7); c.fill(); for (const [t, l] of [[0, '0°'], [TURN / 2, '180°'], [TURN, '360°']]) say(c, l, px(t), y0 + H + 13, { align: t ? (t === TURN ? 'right' : 'center') : 'left', size: 11 });
+    const big = (v) => (v >= 1000 ? Math.round(v).toLocaleString('en-US') : num(v, 1)); out.innerHTML = got ? `<b>Found.</b> The circle has grown to ${big(r)} times its size since the aircraft joined it. For the worst direction it would be <b>${big(top)} times</b>.` : !a ? 'The aircraft has just reached the circle on which the submarine must be. Nobody knows the direction yet.' : `The aircraft has tested the directions up to ${Math.round((now / TURN) * 360)}°. The circle is now ${big(r)} times as large as when it joined it, and the picture is drawn smaller and smaller.`; play.textContent = m.on && !got ? 'Stop' : 'Fly on'; play.disabled = got; again.disabled = !a;
+  }, (w) => (w >= 560 ? 300 : w - 40 + 176));
+  m = motion(canvas, (dt) => { a += dt * 0.9; if (a >= goal()) { a = goal(); m.stop(); } redraw(); }); m.stop(); const back = () => { a = 0; m.stop(); if (ready) redraw(); };
+  slider(S[0], (v) => { q = v / 10; back(); }, (v) => `${(v / 10).toFixed(1)} times`); slider(S[1], (v) => { dir = v; back(); }, (v) => `${v}°`); play.addEventListener('click', () => { if (m.on) m.stop(); else m.go(); redraw(); }); again.addEventListener('click', back); ready = true; redraw();
+}
