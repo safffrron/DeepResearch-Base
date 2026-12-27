@@ -1,0 +1,24 @@
+// Collecting pictures from boxes: how the album fills up, and how many boxes a full one takes.
+
+import { $, $$, color, onCanvas, say, slider } from '../kit.js';
+import { axes, dot, plane } from '../plane.js';
+import { randomFrom } from '../maze.js';
+
+/** The probabilities of n pictures. With `uneven` from 0 to 1 they fall off, and the last one is up to 20 times rarer than the first. */
+export function rarity(n, uneven) { const w = Array.from({ length: n }, (_, i) => 20 ** ((-uneven * i) / Math.max(1, n - 1))), s = w.reduce((a, b) => a + b, 0); return w.map((v) => v / s); }
+/** After how many boxes each new picture came: a list with one number for each picture. */
+export function collect(p, random = Math.random) { const sums = []; p.reduce((s, v) => (sums.push(s + v), s + v), 0); const have = new Array(p.length).fill(false), when = []; for (let k = 1; when.length < p.length && k < 1e6; k++) { const u = random() * sums[p.length - 1]; let a = 0, b = p.length - 1; while (a < b) { const m = (a + b) >> 1; if (u < sums[m]) b = m; else a = m + 1; } if (!have[a]) { have[a] = true; when.push(k); } } return when; }
+/** The mean number of boxes for a full album, by the integral of the probability of not being done. */
+export function mean(p) { const rare = Math.min(...p), end = 40 / rare, f = (t) => { let q = 1; for (const v of p) q *= 1 - Math.exp(-v * t); return 1 - q; }, N = 4000; let s = 0; for (let i = 0; i < N; i++) { const a = end * (i / N) ** 2, b = end * ((i + 1) / N) ** 2; s += ((b - a) * (f(a) + 4 * f((a + b) / 2) + f(b))) / 6; } return s; }
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), S = fig.querySelectorAll('.slider'), [again, many] = $$('.fig-controls > .button', fig); let n = 50, uneven = 0, seed = 3, p = null, when = null, all = [], m = 0, ready = false, redraw = () => {};
+  const fresh = () => { when = collect(p, randomFrom(`album ${seed} ${n} ${uneven}`)); all.push(when[n - 1]); }, reset = () => { p = rarity(n, uneven); m = mean(p); all = []; fresh(); }; reset();
+  redraw = onCanvas(canvas, (c, w, h) => {
+    const top = Math.max(when[n - 1], m) * 1.6, P = plane([34, 22, w - 46, 176], [0, top, 0, n]), step = 10 ** Math.floor(Math.log10(top / 2)), gap = top / step > 6 ? 2 * step : step, xs = []; for (let v = 0; v <= top; v += gap) xs.push(v || 1e-9); axes(c, P, { xs, ys: [1e-9, n / 2, n], fx: (v) => Math.round(v).toLocaleString('en-US'), fy: (v) => String(Math.round(v)) }); say(c, 'Different pictures', 4, 9, { size: 11 }); say(c, 'Boxes', w - 12, 222, { align: 'right', size: 11 });
+    c.strokeStyle = color('one'); c.lineWidth = 2; c.beginPath(); for (let i = 0; i <= 160; i++) { const t = (top * i) / 160; let s = 0; for (const v of p) s += 1 - Math.exp(-v * t); c.lineTo(P.x(t), P.y(s)); } c.globalAlpha = 0.45; c.stroke(); c.globalAlpha = 1; c.strokeStyle = color('two'); c.lineWidth = 2.5; c.lineJoin = 'round'; c.beginPath(); c.moveTo(P.x(0), P.y(0)); when.forEach((k, i) => { c.lineTo(P.x(k), P.y(i)); c.lineTo(P.x(k), P.y(i + 1)); }); c.stroke(); dot(c, P.at(when[n - 1], n), color('two'), { r: 5 });
+    const Y = 250, H = h - Y - 26, bins = new Array(w >= 560 ? 40 : 24).fill(0); all.forEach((k) => { const i = Math.floor((k / top) * bins.length); if (i < bins.length) bins[i]++; }); const most = Math.max(...bins, 1), U = P.box[2] / bins.length; say(c, all.length === 1 ? 'The first full album' : `When ${all.length} albums were full`, 4, Y - 14, { size: 11 }); bins.forEach((v, i) => { c.fillStyle = color('three'); const t = (H * v) / most; c.fillRect(P.box[0] + i * U + 0.75, Y + H - t, U - 1.5, t); }); c.strokeStyle = color('ink-3'); c.lineWidth = 1; c.beginPath(); c.moveTo(P.box[0], Y + H + 0.5); c.lineTo(P.box[0] + P.box[2], Y + H + 0.5); c.stroke(); const x = P.x(m); c.strokeStyle = color('ink-strong'); c.lineWidth = 2; c.beginPath(); c.moveTo(x, Y - 4); c.lineTo(x, Y + H); c.stroke(); say(c, 'mean', x, Y + H + 13, { align: 'center', size: 11 });
+    const half = when[Math.ceil(n / 2) - 1], own = all.reduce((a, b) => a + b, 0) / all.length; out.innerHTML = `Half of this album was full after ${half} boxes, and all of it after <b>${when[n - 1].toLocaleString('en-US')}</b>. On average it takes <b>${Math.round(m).toLocaleString('en-US')}</b> boxes${all.length > 1 ? `, and your ${all.length} albums took ${Math.round(own).toLocaleString('en-US')}` : ''}.`;
+  }, () => 356);
+  slider(S[0], (v) => { n = v; if (ready) { reset(); redraw(); } }, String); slider(S[1], (v) => { uneven = v / 100; if (ready) { reset(); redraw(); } }, (v) => (v ? `up to ${(20 ** (v / 100)).toFixed(20 ** (v / 100) < 9.95 ? 1 : 0)} times rarer` : 'all alike')); again.addEventListener('click', () => { seed++; fresh(); redraw(); }); many.addEventListener('click', () => { for (let i = 0; i < 200; i++) all.push(collect(p)[n - 1]); redraw(); }); ready = true; redraw();
+}
