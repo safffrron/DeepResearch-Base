@@ -1,0 +1,23 @@
+// Tossing a coin until heads has come n times in a row: the present row of heads, toss by toss, and how long it takes in many tries.
+
+import { $, $$, color, line, num, onCanvas, say, slider } from '../kit.js';
+import { randomFrom } from '../maze.js';
+
+/** Tosses a coin that shows heads with p until there are n heads in a row. Returns the number of heads in a row after each toss. */
+export function attempt(n, p, random = Math.random) { const rows = []; let k = 0; while (k < n) { k = random() < p ? k + 1 : 0; rows.push(k); } return rows; }
+export const mean = (n, p) => { let s = 0; for (let k = 1; k <= n; k++) s += p ** -k; return s; };
+/** The probabilities that it takes exactly 1, 2, 3, ... tosses, up to the number `most`. */
+export function law(n, p, most) { let at = new Array(n).fill(0); at[0] = 1; const out = [0]; for (let t = 1; t <= most; t++) { const all = at.reduce((a, b) => a + b, 0), done = at[n - 1] * p, next = new Array(n).fill(0); next[0] = all * (1 - p); for (let k = 1; k < n; k++) next[k] = at[k - 1] * p; at = next; out.push(done); } return out; }
+
+export default function (fig) {
+  const canvas = $('canvas', fig), out = $('.readout', fig), S = fig.querySelectorAll('.slider'), [again, many] = $$('.fig-controls > .button', fig), BINS = 32; let n = 5, p = 0.5, now = [], times = [], m = 62, step = 8, exact = [], ready = false, redraw = () => {};
+  const fresh = (g) => { now = attempt(n, p, g); times.push(now.length); }, reset = () => { m = mean(n, p); step = Math.max(1, Math.ceil((4 * m) / BINS)); const L = law(n, p, step * BINS); exact = Array.from({ length: BINS }, (_, i) => { let s = 0; for (let t = i * step + 1; t <= (i + 1) * step; t++) s += L[t]; return s; }); times = []; fresh(randomFrom(`ladder ${n} ${p}`)); }; reset();
+  redraw = onCanvas(canvas, (c, w, h) => {
+    const shown = w >= 560 ? 96 : 44, last = now.slice(-shown), X = 24, W = w - X - 10, u = W / Math.max(24, last.length), top = 24, H = 92, y = (k) => top + H * (1 - k / n); say(c, now.length > shown ? `Heads in a row, the last ${shown} of ${now.length.toLocaleString('en-US')} tosses` : 'Heads in a row, toss by toss', 4, 9, { size: 11 }); for (let k = 0; k <= n; k++) { c.strokeStyle = color(k === n ? 'two' : k ? 'panel-2' : 'ink-3'); c.lineWidth = k === n ? 1.5 : 1; line(c, [X, y(k)], [X + W, y(k)]); if (k === 0 || k === n || n < 6) say(c, String(k), X - 7, y(k), { align: 'right', size: 11 }); }
+    last.forEach((k, i) => { c.fillStyle = color(k === n ? 'two' : k ? 'one' : 'ink-3'); c.fillRect(X + i * u + u * 0.12, k ? y(k) : y(0) - 2.5, Math.max(1.5, u * 0.76), k ? (H * k) / n : 2.5); });
+    const Y = top + H + 46, G = h - Y - 30, B = W / BINS, share = new Array(BINS).fill(0); for (const t of times) { const i = Math.floor((t - 1) / step); if (i < BINS) share[i] += 1 / times.length; } const most = Math.max(...exact, times.length > 20 ? Math.max(...share) : 0) * 1.1; say(c, times.length === 1 ? 'How many tosses it takes, in theory' : `How many tosses it took, in ${times.length.toLocaleString('en-US')} tries`, 4, Y - 14, { size: 11 });
+    for (let i = 0; i < BINS; i++) { const x = X + i * B; if (times.length > 1) { c.fillStyle = color('one'); const t = Math.min(G, (G * share[i]) / most); c.fillRect(x + 0.75, Y + G - t, B - 1.5, t); } const v = Y + G * (1 - exact[i] / most); c.strokeStyle = color('ink-strong'); c.lineWidth = 1.75; line(c, [x + 0.5, v], [x + B - 0.5, v]); } c.strokeStyle = color('ink-3'); c.lineWidth = 1; line(c, [X, Y + G + 0.5], [X + W, Y + G + 0.5]); for (const i of [0, BINS / 2, BINS]) say(c, Math.round(i * step).toLocaleString('en-US'), X + i * B, Y + G + 13, { align: i ? (i === BINS ? 'right' : 'center') : 'left', size: 11 }); const x = X + (m / (step * BINS)) * W; c.strokeStyle = color('two'); c.lineWidth = 2; line(c, [x, Y], [x, Y + G]); say(c, 'mean', x + 6, Y + 7, { size: 11 });
+    const own = times.reduce((a, b) => a + b, 0) / times.length; out.innerHTML = `This try took <b>${now.length.toLocaleString('en-US')}</b> tosses. On average it takes <b>${m < 1000 ? num(m, m % 1 < 1e-9 ? 0 : 1) : Math.round(m).toLocaleString('en-US')}</b>${times.length > 1 ? `, and your ${times.length.toLocaleString('en-US')} tries took ${own < 1000 ? num(own, 1) : Math.round(own).toLocaleString('en-US')}` : ''}.`;
+  }, () => 312);
+  slider(S[0], (v) => { n = v; if (ready) { reset(); redraw(); } }, String); slider(S[1], (v) => { p = v / 100; if (ready) { reset(); redraw(); } }, (v) => `${v}%`); again.addEventListener('click', () => { fresh(); redraw(); }); many.addEventListener('click', () => { for (let i = 0; i < 1000; i++) fresh(); redraw(); }); ready = true; redraw();
+}
