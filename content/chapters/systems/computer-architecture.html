@@ -1,0 +1,1060 @@
+<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>The way is long.</b> In the time that a single number needs to come from the memory, one core of a processor can do ten thousand calculations. So the time of a program is mostly the time that its data spend on the road. Count bytes before you count operations. <b>Never wait alone.</b> Nobody can make the way shorter. But many things can be on their way at the same time. Pipelines, vectors, threads and graphics processors are all answers to one question: what can be done in the meantime?</p>
+<p>Two programs multiply the same two matrices, with the same two billion operations. One takes 23 milliseconds, and the other one 5,697. Nothing in the theory of algorithms tells you why. For that one has to open the box and look at how the machine works. This chapter does it, from the caches to the bridge that leads to a graphics processor. We measured everything on one laptop with an Apple M1, and you can repeat it on yours. There are 18 figures and 24 problems.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../cpp/">C++</a>: addresses, tables that are stored by rows, and for the third section threads and atomic numbers.</li>
+      <li>From <a href="../algorithms/">Algorithms and data structures</a>: how one counts steps, and that a product of matrices needs at least about $2n^3/\sqrt M$ trips to the memory.</li>
+      <li>One proof uses a Markov chain with four states, from <a href="../../uncertainty/stochastic-processes/">Stochastic processes</a>.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="the-memory-hierarchy">The memory hierarchy</h2>
+<p>A core has some hundred numbers right at hand, a few megabytes nearby, and gigabytes far away. Each of these stores is larger than the one before, and slower. This section is about how to live with that.</p>
+
+<h3 data-covers="Registers, caches and main memory latency">How far is it?</h3>
+<p>Here’s an experiment. Take a piece of memory, and write into each line the address of another one, so that all of them form a single ring in random order. Then walk around the ring. Read an address, go there, and read the next one. No step can begin before the last one has ended, and nobody can guess where it leads. So each step shows the full time of one trip. This is called <b>pointer chasing</b>.</p>
+<figure class="fig" data-figure="farcurve">
+  <div class="fig-controls"><label class="slider"><span>Size of the ring</span> <input type="range" min="0" max="21" value="21"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The time of one step against the size of the data, with three flat parts: below one nanosecond in the first cache, about five in the second one, and about a hundred in the memory."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> The time for one step around the ring, on one core of an Apple M1. Both axes go up by factors.</figcaption>
+</figure>
+<p>There are three floors. What the core is working on lies in its <b>registers</b>, a few dozen places that cost no time at all. What was used a short while ago lies in the first <b>cache</b>, called L1. Here it has 128 KB, and a step takes 0.94 nanoseconds. That’s 3 beats of a clock that ticks 3.2 billion times in a second. Then comes the second cache, L2, with 12 MB for four cores and 18 beats. Everything else is in the main memory. A trip there takes 105 nanoseconds, or 340 beats.</p>
+<p>Why isn’t all memory as fast as the first cache? Because a large store is a slow one. The signal has to find one place among billions, and it has to travel there and back. Besides, a fast cell takes six transistors for each bit, and a slow one only takes one. And the distance doesn’t only cost time. It costs energy. For an older technology there are public numbers. To multiply two numbers with 32 bits takes 3.7 picojoules. To read 8 bytes takes 10 to 20 from a small cache, and 1,300 to 2,600 from the main memory.<a class="cite" href="#ref-1">[1]</a></p>
+<div class="statement">
+  <p><b>Rule (mean time of an access).</b> Let a share $m_1$ of all accesses miss in the first cache, and let a share $m_2$ of these also miss in the second one. If the three stores take the times $t_1$, $t_2$ and $t_3$, an access takes on average</p>
+  <p>$$(1 - m_1)\,t_1 + m_1(1 - m_2)\,t_2 + m_1m_2\,t_3.$$</p>
+</div>
+<figure class="fig" data-figure="meanway">
+  <div class="fig-controls"><label class="slider"><span>Misses in L1</span> <input type="range" min="0" max="30" step="1" value="5"> <output></output></label><label class="slider"><span>of these, misses in L2</span> <input type="range" min="0" max="100" step="5" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two bars. The first shows how many accesses end in each store, and the second how much of the time each of them takes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> Few accesses go far, but they take most of the time. Look at the red part of both bars.</figcaption>
+</figure>
+<p>So the last percent counts. If 1 of 100 accesses goes to the memory in place of none, the mean time doubles.</p>
+
+<h3 data-covers="Temporal and spatial locality">What was just here, and what’s next door</h3>
+<p>A cache can’t know the future. But it knows the habits of programs, and makes two bets. What was used just now will soon be used again. That’s <b>temporal locality</b>. And if something was used, its neighbours will be used soon. That’s <b>spatial locality</b>. For the second bet, numbers always come in whole <b>lines</b>, of 64 bytes on most processors, and of 128 on this one. For the first bet, a new line takes the place of the one that wasn’t used for the longest time. This rule is called LRU, for “least recently used”. When exactly does it work?</p>
+<div class="statement">
+  <p><b>Theorem (reuse distance).</b> For an access to a line, let $d$ be the number of different other lines that were used since the last access to it. (If there was none, let $d = \infty$.) A cache with $C$ places and the rule LRU has this line exactly if $d &lt; C$.</p>
+</div>
+<p><b>Proof.</b> Put all lines into a row, with the one that was used last at the front. An access moves its line to the front, and the ones that stood before it go back by one place. The cache always holds the first $C$ lines of this row. That’s true at the beginning, and it stays true: a line that comes in pushes out the last of the $C$, which is just the one that LRU throws out. Now look at a line that was used, and then not for a while. The lines that stand before it are those that were used in the meantime, each one once. That’s $d$ lines, so ours has place $d + 1$. It’s in the cache exactly if $d + 1 \le C$.<span class="end"></span></p>
+<p>So a program has its misses for caches of all sizes written in it from the beginning. One only has to go through it once and note the distances.<a class="cite" href="#ref-2">[2]</a> It also follows that with LRU more room never makes more misses. That sounds obvious, but it isn’t. If one throws out the line that came first, it can be wrong.<a class="cite" href="#ref-3">[3]</a> Try it in the figure.</p>
+<figure class="fig" data-figure="stackdepth">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The accesses"><button type="button" data-value="loop">A loop over six</button><button type="button" data-value="hot">A few favourites</button><button type="button" data-value="belady">Belady’s row</button></div><div class="seg" role="radiogroup" aria-label="Who has to go"><button type="button" data-value="lru">Longest unused</button><button type="button" data-value="fifo">First in, first out</button></div><label class="slider"><span>Places</span> <input type="range" min="1" max="8" value="5"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A row of accesses, green if the cache has the line and red if not, with their reuse distances. Below, the number of misses for caches with one to eight places."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Red accesses miss. The small numbers are the reuse distances. Take Belady’s row with “first in, first out”, and go from 3 places to 4.</figcaption>
+</figure>
+<p>The first row holds a warning. A loop goes over six lines, again and again, and the cache has five places. Then the reuse distance is always 5, and <b>every</b> access misses. A loop that’s only one line too long gets nothing from the cache at all. That’s why Figure 1 rises so steeply just behind 128 KB. (Problem 10 shows that a cache that throws out lines by chance does much better here.)</p>
+
+<h3 data-covers="Cache lines, associativity and conflict misses">Parking by number plate</h3>
+<p>For real LRU, the cache would have to compare each address with all of its lines, in less than a nanosecond. So one helps it. The number of a line decides on one <b>set</b>, and within the set there are only a few places, called <b>ways</b>. It’s like a street where the last digits of your number plate say where you may park. If the place is taken, somebody has to leave, even if the rest of the street is empty.</p>
+<div class="statement">
+  <p><b>Theorem (steps and sets).</b> A cache has $S$ sets, and line number $\ell$ belongs to the set $\ell \bmod S$. If a program goes through the memory in steps of $s$ lines, it uses only $S/\gcd(s, S)$ of the sets.</p>
+</div>
+<p><b>Proof.</b> Let $g = \gcd(s, S)$. The lines $is$ and $js$ share a set exactly if $S$ divides $(i - j)\,s$, or $S/g$ divides $(i - j)\,s/g$. Now $S/g$ and $s/g$ have no common divisor, so this means that $S/g$ divides $i - j$. So the first $S/g$ lines all lie in different sets, and then it begins again with the same ones.<span class="end"></span></p>
+<figure class="fig" data-figure="parkingsets">
+  <div class="fig-controls"><label class="slider"><span>Step</span> <input type="range" min="1" max="24" value="4"> <output></output></label><label class="slider"><span>Lines</span> <input type="range" min="1" max="64" value="32"> <output></output></label><label class="slider"><span>Ways</span> <input type="range" min="0" max="3" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Sixteen sets as columns with a few places each. The lines that the program uses are stacked in their sets, and those that don’t fit are red."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> A cache with 16 sets. Move the step from 4 to 5, and see where the lines go.</figcaption>
+</figure>
+<p>The number of sets is always a power of two. So steps that are powers of two are the worst ones. One can see it on the real machine. The first cache of the M1 has 8 ways with 16 KB each. Take 8 lines at distances of 16 KB, which all belong to the same set, and walk around them: 0.95 nanoseconds for a step. With a ninth line it’s 6.4. Nine lines are nothing for a cache with room for a thousand, but they all want the same eight places. Move each one by another 128 bytes, and it’s 1.0 again.</p>
+<p>This happens to tables whose width is a power of two. If one walks down a column of a table with 1,024 × 1,024 floats, each step is 4,096 bytes long, and the whole column shares a few sets. With 1,008 × 1,008 it doesn’t. The slowest of our matrix programs walks down columns. It took 5,697 milliseconds for the first size, and 492 for the second one. The cure is simple: add a few empty columns, or copy the part that you need into an array of its own.</p>
+<p>There’s a tidy way to sort the misses. Some come because a line is used for the first time. Some come because the cache is too small, so the reuse distance is too large. And the rest are these, the <b>conflict misses</b>.</p>
+
+<h3 data-covers="Virtual memory, page tables and TLB misses">Every address is a nickname</h3>
+<p>The addresses in your program aren’t the real ones. Every program lives in a world of its own, where the memory seems to begin at zero and to belong to nobody else. For each access, the processor translates the nickname into a real place. So no program can look into another one, and the system can give out memory in pieces, wherever there’s room. The pieces are called <b>pages</b>. They have 4 KB on most computers, and 16 KB on this one.</p>
+<p>Somewhere the translation has to be written down. An address has 48 bits, and with pages of 4 KB, the last 12 are the place in the page. For the other 36 a simple table would need $2^{36}$ entries of 8 bytes. That’s 512 gigabytes for every program. So the table is a tree, and only those branches exist that somebody uses.</p>
+<figure class="fig" data-figure="pagetree">
+  <div class="fig-controls"><button type="button" class="button">The next page</button><button type="button" class="button">Another address</button><label class="slider"><span>Memory in use</span> <input type="range" min="12" max="40" value="30"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="An address with 48 bits, cut into four pieces with 9 bits and one with 12. Each piece chooses an entry in a table that leads to the next table, and at last to the page."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> The way through the tree. Each piece of the address chooses one of 512 entries, and the last one a byte in the page.</figcaption>
+</figure>
+<div class="statement">
+  <p><b>Theorem (a thin tree).</b> If a program uses $P$ pages in one piece, the tree has fewer than $P/511 + 8$ tables.</p>
+</div>
+<p><b>Proof.</b> A table of the lowest level speaks for 512 pages. $P$ pages in a row touch at most $P/512 + 2$ such groups, because at both ends a group may be used only in part. In the same way there are at most $P/512^2 + 2$ tables on the next level, and so on. The sum over four levels is less than $P\,(1/512 + 1/512^2 + \cdots) + 8 = P/511 + 8$.<span class="end"></span></p>
+<p>So the tables only take about 0.2% of the memory. But they cost time. Before the processor can read a number, it has to read four entries of the tree. That would make every access five times as slow. Of course there’s a cache for this as well. It’s called the <b>TLB</b>, and it keeps the last translations. One can measure it, too. If each step around the ring goes to another page, a step takes 0.94 nanoseconds for up to 160 pages. For 256 pages it’s 2.8, and beyond 3,000 it’s 13 and more.</p>
+<div class="statement">
+  <p><b>Rule (reach).</b> The TLB covers its number of entries times the size of a page. Whoever jumps around in more memory than that pays for the translation almost every time.</p>
+</div>
+<p>With 3,000 entries and pages of 4 KB, that’s only 12 MB. So for large tables of word vectors or for databases, one asks the system for <b>huge pages</b> with 2 MB. (Problem 11.)</p>
+
+<h3 data-covers="Memory bandwidth versus access latency">A long road, but a wide one</h3>
+<p>If each line of 128 bytes takes 105 nanoseconds, one gets 1.2 gigabytes in a second. But the same core reads an array from the beginning to the end with 60. How can that be? It doesn’t wait for one line before it asks for the next one. The hardware sees that somebody walks along steadily, and sends for the lines ahead. This is called <b>prefetching</b>.</p>
+<p>So there are two different numbers. The <b>latency</b> is the time of one trip. The <b>bandwidth</b> is how much arrives in a second. A simple law connects them, and it holds for every queue in the world.</p>
+<div class="statement">
+  <p><b>Theorem (Little’s law).</b> Things come in, stay for a while, and leave. In a time $T$, let $\lambda$ be the number that comes in per unit of time, let $W$ be their mean stay, and let $L$ be the mean number of things inside. If nothing is inside at the beginning and at the end, then $L = \lambda W$.</p>
+</div>
+<p><b>Proof.</b> Draw each thing as a bar, from the moment when it comes to the moment when it leaves, and add up all lengths. If $N$ things have come, that’s $NW$. Now add in another way. At each moment, count the bars that are there. The mean of this count is $L$, so the sum over the whole time is $TL$. It’s the same sum. So $L = NW/T = \lambda W$.<span class="end"></span></p>
+<p>For the memory: 60 bytes come in every nanosecond, and each one is on its way for 106. So $60 \cdot 106 = 6{,}400$ bytes have to be on the road at every moment, and that’s 50 lines. Who asks for one line at a time only gets a fiftieth of what this road can carry.</p>
+<figure class="fig" data-figure="manytrucks">
+  <div class="fig-controls"><label class="slider"><span>Lines on the way</span> <input type="range" min="1" max="64" value="8"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Requests that travel from the core to the memory, and lines that travel back. Below, a graph of the bandwidth against the number of lines on the way, which rises and then stays flat."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> What Little’s law allows. The amber points in the graph are measured, for a core that follows several rings at the same time.</figcaption>
+</figure>
+<p>The walk around the ring can’t be sped up, because nobody knows the next address before the last line has come. But if there are 32 rings that have nothing to do with each other, one core can follow all of them at once. Then a step takes only 7 nanoseconds, in place of 106. We’ll come back to this.</p>
+
+<h3 data-covers="Matrix blocking for cache reuse">Work in tiles</h3>
+<p>Now we can understand the matrices from the beginning. All these programs do the same $2n^3$ operations, for $n = 1{,}024$ about 2.1 billion.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Order of the loops</th><th scope="col">$n = 1{,}024$</th><th scope="col">$n = 1{,}008$</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">j, k, i: down the columns of two matrices</th><td>5,697 ms</td><td>492 ms</td></tr>
+    <tr><th scope="row">i, j, k: row times column</th><td>1,290 ms</td><td>1,198 ms</td></tr>
+    <tr><th scope="row">i, k, j: only along rows</th><td>83 ms</td><td>79 ms</td></tr>
+    <tr><th scope="row">tiles, copied, and four rows at once</th><td>23 ms</td><td>22 ms</td></tr>
+    <tr><th scope="row">Apple’s library, with a special unit</th><td>1.8 ms</td><td>1.5 ms</td></tr>
+  </tbody>
+</table></div>
+<p>The formula in every textbook, row times column, walks down a column of the second matrix. Each number lies in another line, and of 32 numbers that come only one is used. If one swaps the two inner loops, all three matrices are used along their rows, and it’s about 16 times as fast. But that still isn’t the best. By the time a row of the second matrix is needed again, the whole matrix has gone by, and that’s 4 megabytes.</p>
+<p>In <a href="../algorithms/">Algorithms and data structures</a> we saw that every order needs at least about $2n^3/\sqrt M$ trips if $M$ numbers fit into the cache, and that <b>tiles</b> get there. Cut the matrices into squares, so small that three of them fit into the cache together. Then finish each product of two tiles before you go on. But there’s a first cache, a second one, and a TLB. Does one need a size of tiles for each of them? There’s a wonderful trick that needs none.</p>
+<div class="statement">
+  <p><b>Theorem (cut in halves).</b> Let $n$ be a power of two. Multiply two $n \times n$ matrices, stored by rows, like this: cut each into four quarters, do the eight products of quarters in the same way, and go on until only single numbers are left. Let a cache with LRU have room for $M$ numbers, in lines with $B$ numbers, and let $M \ge 9B^2$. If $n &gt; \frac13\sqrt M$, there are at most $90\,n^3/(B\sqrt M)$ misses.</p>
+</div>
+<details><summary>Proof</summary>
+  <p>Look at the moment when the pieces have become so small that everything fits. A square with $m \times m$ numbers has $m$ rows, and each of them touches at most $m/B + 2$ lines. So the three squares of a product take at most $3m\,(m/B + 2)$ lines, and these lines have room for $3m^2 + 6mB$ numbers. For $m \le \frac13\sqrt M$ and $B \le \frac13\sqrt M$ this is at most $\frac13M + \frac23M = M$. So all lines that this product needs fit into the cache together. Then, by the theorem on reuse distances, each of them misses at most once while the product is being worked on.</p>
+  <p>Let $m$ be the first size with $m \le \frac13\sqrt M$. Since the size was cut in half each time, $m &gt; \frac16\sqrt M$. There are $(n/m)^3$ products of this size, so the number of misses is at most</p>
+  <p>$$\frac{n^3}{m^3}\Bigl(\frac{3m^2}B + 6m\Bigr) = n^3\Bigl(\frac3{mB} + \frac6{m^2}\Bigr) \le n^3\Bigl(\frac{18}{B\sqrt M} + \frac{216}M\Bigr).$$</p>
+  <p>Because of $B \le \frac13\sqrt M$, the last term is at most $72/(B\sqrt M)$, and together that’s $90/(B\sqrt M)$.<span class="end"></span></p>
+</details>
+<p>The program doesn’t contain $M$ or $B$ anywhere. So the theorem holds for the first cache and the second one, and for the TLB, at the same time. Such methods are called <b>cache-oblivious</b>.<a class="cite" href="#ref-4">[4]</a> And because no order can do with fewer than about $2n^3/(B\sqrt M)$ lines, this one is within a constant factor of the best on every machine, even on machines that haven’t been built yet.</p>
+<figure class="fig" data-figure="everycache">
+  <div class="fig-controls"><label class="slider"><span>Size of the cache</span> <input type="range" min="2" max="10" value="6"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The number of misses against the size of the cache for four orders of the same matrix product. The method that cuts in halves is low for every size."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Two matrices with 32 × 32 numbers, and lines with four numbers. Tiles have one good size. Cutting in halves is good at every size.</figcaption>
+</figure>
+<p>Real libraries still use fixed tiles for each cache, because they can be tuned a little better. In the innermost loop they work on a tiny tile that fits into the registers.<a class="cite" href="#ref-5">[5]</a> Our own program with a tile of 4 × 16 numbers there reached 93% of what the core can do at all. What that is, and why the first programs were so far from it, is the subject of the next section.</p>
+
+<h2 id="inside-a-core">Inside a core</h2>
+<p>A core is a small factory. A clock gives the beat, on the M1 3.2 billion times in a second. The question is the same as before: how does one keep everybody busy?</p>
+
+<h3 data-covers="Instruction pipelines and data hazards">Like a laundry</h3>
+<p>You have five loads of washing. Each one has to be washed, dried, ironed and folded. Nobody waits with the second load until the first one is in the cupboard. As soon as the washing machine is free, the next load goes in. A core does the same with its instructions. Each one passes some stations: it’s fetched, it reads its inputs, something is calculated, the memory is used, and the result is written. This is called a <b>pipeline</b>. Every instruction still needs five beats, but one is finished in every beat.</p>
+<div class="statement">
+  <p><b>Rule (speed of a pipeline).</b> With $k$ stations, $n$ instructions take $n + k - 1$ beats in place of $nk$. If some of them have to wait, the beats for each instruction are 1, plus the sum of all “how often” times “how many beats are lost”.</p>
+</div>
+<p>Why should one have to wait? Because it needs a result that isn’t there yet. That’s called a <b>hazard</b>.</p>
+<figure class="fig" data-figure="washline">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The program"><button type="button" data-value="free">Nobody needs anybody</button><button type="button" data-value="chain">A chain</button><button type="button" data-value="load">Load and use</button><button type="button" data-value="jump">A jump</button></div><div class="seg" role="radiogroup" aria-label="Shortcuts"><button type="button" data-value="without">Without shortcuts</button><button type="button" data-value="with">With shortcuts</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Five instructions as rows, and the beats as columns. Coloured boxes show at which of the five stations each instruction is. Pale parts are waiting."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> F means fetch, R read, C calculate, M memory, and W write. In the pale parts an instruction waits at its station.</figcaption>
+</figure>
+<p>Against the first kind of waiting there’s a simple cure. The result is there as soon as it’s calculated, two beats before it’s written down. So one lays a wire from the end of the calculating station back to its beginning. These shortcuts are called <b>forwarding</b>. Only if a number is loaded and used right away, one beat is still lost.</p>
+<p>The second kind is worse. After an <code>if</code>, nobody knows which instruction comes next until the condition has been calculated. A modern core has many more stations than five, and it starts up to eight instructions in each beat. To wait would be a catastrophe. So it guesses, and goes on as if the guess was right. If it was wrong, everything that was begun since then is thrown away.</p>
+<p>How much does that matter? Take a long row of random numbers from 0 to 255, and add up those that are at least 128. This took 3.11 nanoseconds for each number. Then sort the numbers before, and do exactly the same. Now it’s 0.31, <b>ten times as fast</b>. Sorted, the answer is “no” for a long time, and then “yes” for a long time, so every guess is right. For other limits the time was always close to 0.31 plus 5.6 nanoseconds for each wrong guess. So a wrong guess costs 18 beats.</p>
+<p>How does one guess? The simplest good method uses a counter from 0 to 3 for each branch. If the branch is taken, the counter goes up, and otherwise down. At 2 and 3 the guess is “taken”. So a single exception doesn’t change its mind.<a class="cite" href="#ref-6">[6]</a></p>
+<div class="statement">
+  <p><b>Theorem (a counter that guesses).</b> If a branch is taken with the chance $p$ each time, whatever happened before, the counter is wrong in the long run with the chance</p>
+  <p>$$\frac{pq}{1 - 2pq}, \qquad q = 1 - p.$$</p>
+  <p>That’s never more than $\frac12(1 + \sqrt2) \approx 1.21$ times as much as for the best fixed guess.</p>
+</div>
+<p><b>Proof.</b> The counter is a Markov chain with four states. In the long run it goes from $i$ to $i + 1$ as often as back, so $\pi_i\,p = \pi_{i+1}\,q$, and $\pi_i$ is proportional to $r^i$ with $r = p/q$. Because of $1 + r + r^2 + r^3 = (1 + r)(1 + r^2)$, the states 0 and 1 together have the chance $1/(1 + r^2) = q^2/(p^2 + q^2)$, and the other two have $p^2/(p^2 + q^2)$. The guess is wrong if the counter is low and the branch is taken, or if it’s high and the branch isn’t. Together that’s</p>
+<p>$$\frac{q^2p + p^2q}{p^2 + q^2} = \frac{pq}{p^2 + q^2} = \frac{pq}{1 - 2pq}.$$</p>
+<p>Now let $p \ge \frac12$. The best fixed guess is wrong with the chance $q$, so the ratio is $p/(p^2 + q^2)$. Its derivative is 0 where $p^2 + q^2 = p\,(2p - 2q)$, or $q^2 + 2pq = p^2$. With $q = 1 - p$ that’s $1 - p^2 = p^2$, so $p = 1/\sqrt2$. There the ratio is $\frac12(1 + \sqrt2)$.<span class="end"></span></p>
+<figure class="fig" data-figure="habitbit">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The branch"><button type="button" data-value="loop">The end of a loop</button><button type="button" data-value="turns">Every second time</button><button type="button" data-value="random">By chance</button></div><label class="slider"><span>taken</span> <input type="range" min="0" max="100" step="5" value="70"> <output></output></label><button type="button" class="button">Once more</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A row of branches that were taken or not, the counter before each of them, and whether its guess was right. Below, the share of wrong guesses against the chance that the branch is taken."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Blue boxes in the first row are branches that were taken. In the second row, green guesses were right.</figcaption>
+</figure>
+<p>Real cores also look for patterns in the last few hundred branches. We gave the M1 a row of random answers that began again after 4,096 numbers. It learned it by heart, and took 0.67 nanoseconds in place of 3.12. If the answers are really random, no memory helps. Then it’s better to have no branch at all: calculate both cases, and choose with <span class="nb"><code>x &gt;= 128 ? x : 0</code></span>. That took 0.35 nanoseconds, sorted or not.</p>
+<p>There’s a dark side. A wrong guess is undone, but not all of its traces. What was loaded in vain is still in the cache, and one can measure that. In 2018 it turned out that one can read the secrets of other programs in this way. The attack is called Spectre.<a class="cite" href="#ref-7">[7]</a></p>
+
+<h3 data-covers="Instruction-level parallelism and out-of-order execution">Whoever is ready goes first</h3>
+<p>On a belt, everybody waits behind the slowest. A modern core gave that up long ago.<a class="cite" href="#ref-8">[8]</a> It looks at some hundred instructions at once. Each one starts as soon as its inputs are there and a unit is free, whatever its place in the program. Only the results become visible in the old order, so that nobody notices. This is called <b>out-of-order execution</b>.</p>
+<figure class="fig" data-figure="readyfirst">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Who may start"><button type="button" data-value="order">In order</button><button type="button" data-value="ready">Whoever is ready</button></div><label class="slider"><span>Starts per beat</span> <input type="range" min="1" max="4" value="2"> <output></output></label><label class="slider"><span>Window</span> <input type="range" min="1" max="9" value="9"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Nine small steps as bars on a time axis. A dashed line shows the length of the longest chain."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Nine steps. Amber ones load from the memory, and blue ones need the results of others.</figcaption>
+</figure>
+<p>But no trick can beat the chain of steps that need each other. Two limits always hold.</p>
+<div class="statement">
+  <p><b>Theorem (two limits).</b> A program has $n$ additions, and each one takes $\ell$ beats. In every beat, $u$ additions can start. If all of them form a single chain, they take $n\ell$ beats. If the sum is split into $k$ partial sums, the mean time for each addition is at least $\max(\ell/k,\ 1/u)$ beats, for large $n$, and one can get there.</p>
+</div>
+<p><b>Proof.</b> Additions to the same partial sum have to wait for each other. One of the $k$ sums has at least $n/k$ of them, and they take $n\ell/k$ beats. And in each beat at most $u$ can start, so it takes at least $n/u$ beats until all have started. To get there, give out the numbers in turn, and start each addition as soon as its sum is ready. If $k \ge \ell u$, there’s always one that’s ready, so $u$ start in every beat. If $k &lt; \ell u$, each sum gets its next number as soon as it’s ready. (The $k$ sums to join at the end don’t matter for large $n$.)<span class="end"></span></p>
+<figure class="fig" data-figure="splitsums">
+  <div class="fig-controls"><label class="slider"><span>Partial sums</span> <input type="range" min="1" max="16" value="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four adders and the beats in which they start with a new number, coloured by partial sum. Below, the time for each number against the number of partial sums."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> An addition takes 3 beats, and four can start in each beat. The amber points were measured on the M1.</figcaption>
+</figure>
+<p>So one needs $\ell u = 12$ partial sums to keep all adders busy. That’s Little’s law once more: things under way are latency times throughput. The naive loop <span class="nb"><code>s += x[i]</code></span> has only one sum. It runs at a twelfth of what’s possible. The compiler sees this very well. But it isn’t allowed to change it, because with floating-point numbers another order gives another result. You have to split the sum yourself, or allow it with <span class="nb"><code>-ffast-math</code></span>.</p>
+<p>And what about the memory? The M1 can have about 600 instructions under way,<a class="cite" href="#ref-9">[9]</a> and it could start 8 in each beat. While it waits 340 beats for a number, it could start 2,700. So its window is full after a quarter of the time, and then the whole core stands still. No core can hide a trip to the memory if everything else waits for it.</p>
+
+<h3 data-covers="SIMD vectorisation and vector lanes">One order for many</h3>
+<p>To fetch an instruction, to understand it, and to find its inputs is more work than the calculation itself. So why not let one instruction do several calculations? A <b>vector register</b> holds a few numbers side by side, on the M1 four floats, and on large servers sixteen. One instruction adds all of them to four others at once, each in its own <b>lane</b>. This is called <b>SIMD</b>, “single instruction, multiple data”.</p>
+<p>Here’s the sum of 8,192 numbers from the first cache, on one core. The mathematics is the same in each line.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Program</th><th scope="col">Time for each number</th><th scope="col">Faster by</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">one sum</th><td>0.941 ns</td><td>1</td></tr>
+    <tr><th scope="row">16 partial sums</th><td>0.091 ns</td><td>10</td></tr>
+    <tr><th scope="row">one vector with 4 sums</th><td>0.235 ns</td><td>4</td></tr>
+    <tr><th scope="row">16 vectors with 4 sums</th><td>0.026 ns</td><td>36</td></tr>
+  </tbody>
+</table></div>
+<p>Often the compiler finds this by itself. You can help it. The rounds of a loop mustn’t need each other. The numbers should lie side by side, so sort them by kind, as in <a href="../cpp/#layout">C++</a>. And there shouldn’t be a branch in the innermost loop. If there has to be a choice, all lanes calculate both cases, and a <b>mask</b> decides in each lane which one counts.</p>
+<p>But what if the lanes have different amounts of work? If each one runs its own loop, the group is only done when the last one is done.</p>
+<div class="statement">
+  <p><b>Theorem (waiting for the slowest).</b> The lengths of the tasks are independent and exponential with the same mean. If $w$ of them run side by side, and the next group begins when all are done, the lanes are busy only for the share $1/H_w$ of the time, with $H_w = 1 + \frac12 + \frac13 + \dots + \frac1w$.</p>
+</div>
+<p><b>Proof.</b> Let the mean be 1. As long as $j$ tasks are running, the next one of them ends after $1/j$ on average, since the smallest of $j$ independent exponential times is exponential with mean $1/j$. And an exponential time has no memory, so the others begin afresh. So the last one ends after $\frac1w + \frac1{w-1} + \dots + 1 = H_w$ on average. In this time the $w$ lanes could have done $wH_w$, and they did $w$. Over many groups the shares follow the means, by the law of large numbers.<span class="end"></span></p>
+<figure class="fig" data-figure="masklanes">
+  <div class="fig-controls"><label class="slider"><span>Lanes</span> <input type="range" min="0" max="4" value="2"> <output></output></label><button type="button" class="button">Sort them first</button><button type="button" class="button">Other tasks</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Sixteen tasks as bars in groups. Behind each bar, a pale part shows how long its lane waits for the longest task of the group."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> Sixteen tasks. The dark bars are work, and the pale parts are lanes that wait for the longest task of their group.</figcaption>
+</figure>
+<p>With 4 lanes 48% are used, and with 32 lanes only 25%. This isn’t only about processors. A batch of texts with different lengths, filled up with zeros, is just the same. And on a graphics processor 32 threads always run in step. The cure is to put tasks of a similar length together.</p>
+
+<h3 data-covers="Fused multiply–add and floating-point operation counts">Multiply and add in one go</h3>
+<p>Nearly everything in linear algebra has the form $ab + c$. So cores have an instruction for exactly that, the <b>fused multiply–add</b>, or FMA. It counts as two operations. So the peak of one core of the M1 is</p>
+<p>$$4 \text{ units} \times 4 \text{ lanes} \times 2 \text{ operations} \times 3.2 \text{ GHz} = 102.4 \text{ billion per second}.$$</p>
+<p>Can one get there? An FMA takes 4 beats, so by the last theorem one needs $4 \times 4 = 16$ independent chains of vectors. We measured 6.4 billion with one chain, 25.4 with 4, 50 with 8, and 99.3 with 16. More chains don’t help. It’s the theorem, almost to the digit.</p>
+<p>“Fused” means more than speed. The product isn’t rounded before $c$ is added. There’s only a single rounding at the end. And that gives a small miracle.</p>
+<div class="statement">
+  <p><b>Theorem (the error comes out exactly).</b> Let $a$ and $b$ be floating-point numbers with $t$ binary digits, and let $p$ be the product $ab$, rounded to the nearest one. If nothing gets too large or too small, then $ab - p$ is itself a floating-point number. So <span class="nb"><code>fma(a, b, -p)</code></span> gives it without any error.</p>
+</div>
+<p><b>Proof.</b> Write $a = A \cdot 2^i$ and $b = B \cdot 2^j$ with whole numbers $|A|, |B| &lt; 2^t$. So $ab = AB \cdot 2^{i+j}$, and $AB$ is a whole number with at most $2t$ digits. If it has at most $t$, nothing is rounded, and the error is 0. Otherwise let it have $t + s$ digits, with $s \le t$. To round it means to take the nearest multiple of $2^s$. So the error is a whole number of at most $2^{s-1} &lt; 2^t$, times $2^{i+j}$. That fits into $t$ digits.<span class="end"></span></p>
+<figure class="fig" data-figure="oneround">
+  <div class="fig-controls"><label class="slider"><span>a</span> <input type="range" min="100" max="999" value="317"> <output></output></label><label class="slider"><span>b</span> <input type="range" min="100" max="999" value="246"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A number line with the numbers that have three digits. The exact product lies between two of them, and a red line shows its distance to the nearest one."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> The same with three decimal digits. The amber point is the exact product, and the blue one is what gets stored. The red piece never has more than three digits.</figcaption>
+</figure>
+<p>With such pairs of a result and its error, one can calculate with twice the number of digits, on ordinary hardware. (Problem 21.) But watch out when you count. Some papers count an FMA as one operation, called a MAC, and others as two, called FLOPs. That’s a factor of two between tables that look alike.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Task</th><th scope="col">Operations (an FMA counts as two)</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">dot product of $n$ numbers</th><td>$2n$</td></tr>
+    <tr><th scope="row">matrix $m \times n$ times vector</th><td>$2mn$</td></tr>
+    <tr><th scope="row">matrix $m \times k$ times matrix $k \times n$</th><td>$2mkn$</td></tr>
+    <tr><th scope="row">convolution, $k \times k$, from $c$ to $c'$ channels, on $h \times w$ places</th><td>$2k^2cc'hw$</td></tr>
+    <tr><th scope="row">scores of attention, $n$ words, $d$ numbers each</th><td>$2n^2d$</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="many-cores">Many cores</h2>
+<p>For thirty years, each new processor was simply faster. Around 2005 that came to an end, because the chips would have melted. Since then we get more cores in place of faster ones. More hands help, but they also have to agree with each other.</p>
+
+<h3 data-covers="Cache coherence and false sharing">Who has the newest copy?</h3>
+<p>Each core has a first cache of its own. So the same line can be in several caches at the same time. If core A changes it, the copy of core B is out of date. The hardware makes sure that B never sees that. This is called <b>cache coherence</b>. The rule is as in a library with one precious book: many people may read copies of it, but whoever wants to write into it has to collect all copies first.</p>
+<p>For this, each cache notes one of four letters beside each line.<a class="cite" href="#ref-10">[10]</a></p>
+<ul>
+  <li><b>M</b>, modified: I’ve changed it, and nobody else has it. The memory is out of date.</li>
+  <li><b>E</b>, exclusive: nobody else has it, and it’s the same as in the memory.</li>
+  <li><b>S</b>, shared: others may have it, too. Only for reading.</li>
+  <li><b>I</b>, invalid: I don’t have it.</li>
+</ul>
+<figure class="fig" data-figure="copystates">
+  <div class="fig-controls"><button type="button" class="button">A reads</button><button type="button" class="button">A writes</button><button type="button" class="button">B reads</button><button type="button" class="button">B writes</button><button type="button" class="button">Write by turns, 20 times</button><button type="button" class="button">Begin again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The caches of two cores with the state and the value of one line, and the memory below them."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> One line and two cores. Each write puts a new number into it. Count the trips.</figcaption>
+</figure>
+<div class="statement">
+  <p><b>Theorem (one writer, or many readers).</b> At every moment, for every line: either one core has it in the state M or E, and all others are in the state I, or no core is in the state M or E.</p>
+</div>
+<p><b>Proof.</b> At the beginning all are in the state I, so it’s true. Now go through all steps, and suppose that it was true before. If a core reads and has a copy, nothing changes. If it reads and doesn’t have one, there are two cases. If nobody has the line, it gets it as E, and all others are I. If somebody has it, all of them go to S, the reader too, so nobody is in M or E. If a core writes, all others go to I, and it goes to M. Every step leads to one of the two allowed pictures.<span class="end"></span></p>
+<p>So as long as one core works alone on a line, nothing has to travel. But if two cores write to it by turns, the line travels with each write, back and forth. And now comes the trap. The hardware only knows lines, and not variables. If two threads each count in a variable of their own, and both variables lie in the same line, the line travels all the same. That’s <b>false sharing</b>. We let each thread add 1 to its own atomic number, again and again.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Threads</th><th scope="col">1</th><th scope="col">2</th><th scope="col">4</th><th scope="col">8</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">neighbours in one line</th><td>2.2 ns</td><td>9.5 ns</td><td>37 ns</td><td>115 ns</td></tr>
+    <tr><th scope="row">128 bytes apart</th><td>2.2 ns</td><td>2.2 ns</td><td>2.3 ns</td><td>2.8 ns</td></tr>
+  </tbody>
+</table></div>
+<p>With eight threads, each step took 41 times as long, although nobody shares anything. And no test shows it, because all results are right. The cure is to give each thread a line of its own, with <code>alignas(128)</code> or some empty space in between. It’s better still to count in a local variable, and to write it down once at the end.</p>
+
+<h3 data-covers="Amdahl’s law and limits to parallel speedup">The part that can’t be shared</h3>
+<p>Let a program take one hour, and let a share $a$ of it be work that only one core can do: reading a file, or joining the results. With $N$ cores, only the rest gets faster. So the program is faster by the factor</p>
+<p>$$S(N) = \frac1{a + (1 - a)/N} &lt; \frac1a.$$</p>
+<p>This is <b>Amdahl’s law</b>.<a class="cite" href="#ref-11">[11]</a> If 5% can’t be shared, no number of cores will ever be more than 20 times as fast. That’s sobering, but there are two sides to it. With more cores, people don’t only want the same answer sooner. They take a larger model, or more data. Then the part that can be shared grows, and the other one often doesn’t. This was Gustafson’s reply.<a class="cite" href="#ref-12">[12]</a></p>
+<p>In practice there’s something else. The cores have to talk to each other: about locks, about lines, about results. If each one has to agree with each other one, that’s a cost for each of the $N(N - 1)$ pairs. Gunther put it into one formula with two numbers, the part $a$ that can’t be shared, and the cost $b$ for a pair.<a class="cite" href="#ref-13">[13]</a></p>
+<div class="statement">
+  <p><b>Theorem (the best number of cores).</b> If $N$ cores are faster than one by the factor</p>
+  <p>$$S(N) = \frac N{1 + a(N - 1) + bN(N - 1)}, \qquad b &gt; 0,$$</p>
+  <p>then $S$ is largest at $N = \sqrt{(1 - a)/b}$. With more cores the program gets slower again.</p>
+</div>
+<p><b>Proof.</b> Look at $1/S$, which should be as small as possible. It’s $\frac{1 - a}N + a - b + bN$. The first part falls and the last one grows. The derivative $-\frac{1 - a}{N^2} + b$ is negative before $N = \sqrt{(1 - a)/b}$, and positive behind it.<span class="end"></span></p>
+<figure class="fig" data-figure="bestcrew">
+  <div class="fig-controls"><label class="slider"><span>Can’t be shared</span> <input type="range" min="0" max="30" value="5"> <output></output></label><label class="slider"><span>Cost for a pair</span> <input type="range" min="0" max="100" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three curves of the gain against the number of cores: a straight line, one that flattens, and one that rises and falls again. A dot marks the best number of cores."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> How much faster do more cores make a program? The dot is the best number of them.</figcaption>
+</figure>
+<p>Cores also share the way to the memory. On the M1, a single core can already use nearly all of the bandwidth, 60 gigabytes per second. So four cores that only read large arrays aren’t faster than one. Before you add threads, ask what the limit is. If it’s the memory, more threads don’t help. And beware of beautiful curves. A slow program scales very well, because each core has so much to do.</p>
+
+<h3 data-covers="Latency hiding with independent work">Always something else to do</h3>
+<p>Now we can see the pattern behind everything so far. Something takes a long time, and nobody can make it faster. So one keeps many of them under way, and none of them may need another one. By Little’s law, one needs</p>
+<p>$$\text{things under way} = \text{latency} \times \text{throughput}.$$</p>
+<div class="table"><table>
+  <thead><tr><th scope="col"></th><th scope="col">Latency</th><th scope="col">Throughput</th><th scope="col">Under way</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">additions, one core of the M1</th><td>3 beats</td><td>4 per beat</td><td>12</td></tr>
+    <tr><th scope="row">FMA on vectors, one core of the M1</th><td>4 beats</td><td>4 per beat</td><td>16</td></tr>
+    <tr><th scope="row">lines from the memory, M1</th><td>106 ns</td><td>60 GB/s</td><td>50</td></tr>
+  </tbody>
+</table></div>
+<p>Who takes care of that? Sometimes the hardware does, with prefetching and out-of-order execution. If it can’t, you have to arrange the program so that the independent things stand next to each other. Suppose that you have to look up many words in a huge table. One after the other, each one waits for the memory. But the look-ups don’t need each other. So follow several of them at the same time.</p>
+<pre class="code"><code>#include &lt;algorithm&gt;
+#include &lt;array&gt;
+#include &lt;numeric&gt;
+#include &lt;print&gt;
+#include &lt;random&gt;
+#include &lt;vector&gt;
+
+using Table = std::vector&lt;unsigned&gt;;       // next[i] is where to go from i
+
+template &lt;int K&gt;                            // K walks at once
+unsigned walk(const Table&amp; next, std::array&lt;unsigned, K&gt; at, int steps) {
+    for (int s = 0; s &lt; steps; s++)
+        for (int k = 0; k &lt; K; k++) at[k] = next[at[k]];   // all independent
+    return std::accumulate(at.begin(), at.end(), 0u);
+}
+
+int main() {
+    const unsigned n = 1'000'000;
+    std::vector&lt;unsigned&gt; order(n);
+    std::iota(order.begin(), order.end(), 0u);
+    std::shuffle(order.begin(), order.end(), std::mt19937(1));
+    Table next(n);                          // one ring through all places
+    for (unsigned i = 0; i &lt; n; i++) next[order[i]] = order[(i + 1) % n];
+    unsigned one = walk&lt;1&gt;(next, {0}, n);   // once around, and back to 0
+    std::println("{}", one);                // 0
+}</code></pre>
+<p>In a ring of 256 MB, one walk needed 106 nanoseconds for a step. With 8 walks at once it was 16, with 16 it was 10, and with 32 it was 7. The program does the same work and gets the same results. It’s only faster because the core never waits for one line alone.</p>
+<p>Graphics processors turn this into a principle. They have no clever guessing and no large window. They have thousands of threads, and as soon as one waits for the memory, another one goes on. In the large, the same idea appears when a data loader prepares the next batches while the model is still calculating, or when a server asks for many files at the same time.</p>
+
+<h2 id="what-limits-performance">What limits performance</h2>
+<p>You have a program, and you want to know whether it’s fast. Not compared with yesterday, but compared with what the machine can do. This section gives an answer that fits on the back of an envelope.</p>
+
+<h3 data-covers="Peak versus sustained memory bandwidth">What the box says</h3>
+<p>The memory of the M1 has 128 wires, and each one can carry 4.27 billion bits in a second. That’s 68 gigabytes per second, and it’s what the data sheet says.<a class="cite" href="#ref-14">[14]</a> Nobody ever gets it. The cells lose their charge, and have to be refreshed again and again. To open another row of the memory takes time. And if reading and writing alternate, the wires have to be turned around. What one gets for a long time is the <b>sustained</b> bandwidth. We measured it with one core and 256 MB.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Loop</th><th scope="col">Bandwidth</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">only reading: add up x[i]</th><td>60 GB/s</td></tr>
+    <tr><th scope="row">in place: x[i] *= c</th><td>55 GB/s</td></tr>
+    <tr><th scope="row">copy: a[i] = b[i]</th><td>53 GB/s</td></tr>
+    <tr><th scope="row">triad: a[i] = b[i] + s c[i]</th><td>47 GB/s</td></tr>
+    <tr><th scope="row">pointer chasing in random order</th><td>1.2 GB/s</td></tr>
+  </tbody>
+</table></div>
+<p>The last line is as true as the others. It’s 2% of the peak. So a data sheet tells you what will never be exceeded, and only a measurement tells you what to expect. For the loops in the middle there’s a famous benchmark called STREAM.<a class="cite" href="#ref-15">[15]</a></p>
+<p>When you count bytes, don’t forget the ones that nobody asked for. To write a single number, most caches first fetch the whole line. That’s called <b>write allocate</b>. So a copy may move three bytes for each one that you copy: one is read, one is fetched in vain, and one is written. (The M1 notices if a whole line is overwritten, and saves the trip.)</p>
+
+<h3 data-covers="Arithmetic intensity in FLOPs per byte">Calculations for each byte</h3>
+<p>A program needs two things: calculations, and bytes from the memory. What counts is how many calculations it gets out of each byte.</p>
+<div class="statement">
+  <p><b>Definition.</b> The <b>arithmetic intensity</b> $I$ of a program is the number of its operations, divided by the number of bytes that move between the memory and the caches.</p>
+</div>
+<div class="table"><table>
+  <thead><tr><th scope="col">Program, with floats of 4 bytes</th><th scope="col">Operations</th><th scope="col">Bytes</th><th scope="col">$I$</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">y[i] += a x[i]</th><td>2</td><td>12</td><td>0.17</td></tr>
+    <tr><th scope="row">add up x[i]</th><td>1</td><td>4</td><td>0.25</td></tr>
+    <tr><th scope="row">large matrix times vector</th><td>2 for each entry</td><td>4</td><td>0.5</td></tr>
+    <tr><th scope="row">matrix times matrix, in good tiles</th><td>$2n^3$</td><td>$8n^3/\sqrt M$</td><td>$\sqrt M/4$</td></tr>
+  </tbody>
+</table></div>
+<p>Most programs have a fixed intensity, and nothing can be done about it. The product of matrices is the great exception. By the lower bound, at least about $2n^3/\sqrt M$ numbers have to move, with $M$ the number of floats in the cache. For the 12 MB of the M1 that’s an intensity of up to 440. It’s the only common task that uses each number many times. That’s why machine learning is built around it, and why one should turn as much as possible into products of large matrices.</p>
+<p>The intensity isn’t only a property of the formula. The product in the order “row times column” has the same operations, but it moves far more bytes. And with everything in the cache, no bytes move at all.</p>
+
+<h3 data-covers="The Roofline model and the compute–bandwidth crossover">A roof over every program</h3>
+<div class="statement">
+  <p><b>Theorem (roofline).</b> A machine can do at most $P$ operations in a second, and move at most $B$ bytes. Then a program with the intensity $I$ does at most</p>
+  <p>$$\min(P,\ I \cdot B)$$</p>
+  <p>operations in a second.</p>
+</div>
+<p><b>Proof.</b> Let it do $W$ operations. The calculation takes at least $W/P$ seconds. It moves $W/I$ bytes, and that takes at least $W/(IB)$. Even if both happen at the same time, it takes at least the larger one. So the speed is at most $W/\max\bigl(\frac WP, \frac W{IB}\bigr) = \min(P, IB)$.<span class="end"></span></p>
+<p>Draw this over $I$, with both axes going up by factors, and you get the outline of a roof: a slope, and a flat part.<a class="cite" href="#ref-16">[16]</a> The corner is at $I = P/B$. A program to the left of it waits for the memory. More cores and better vectors don’t help it. One to the right of it waits for the calculation, and faster memory doesn’t help. So before you improve anything, find out on which side you are.</p>
+<figure class="fig" data-figure="roofheights">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The machine"><button type="button" data-value="m1">One core of the M1</button><button type="button" data-value="h100">An H100</button></div><label class="slider"><span>Operations for each byte</span> <input type="range" min="-16" max="24" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A roof that rises with the number of operations for each byte and then becomes flat. Dots show measured programs, or typical tasks of a language model."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> The roof of two machines. For the M1, the amber points are measured. For the H100, the roof comes from the data sheet, and the points are tasks of a language model with 2 bytes for each weight.</figcaption>
+</figure>
+<p>For one core of the M1 the corner is at 1.7 operations for each byte. For an H100 it’s at 295.<a class="cite" href="#ref-17">[17]</a> Think about what that means. When a language model writes a single new word, each weight is read once, and used for one multiplication and one addition. With 2 bytes for each weight, the intensity is 1. So the expensive chip runs at 0.3% of its peak. Only if about 300 texts are written at the same time, and use each weight together, does it get to work. That’s why everybody who serves language models collects requests into batches.</p>
+<p>And the corner keeps moving. In twenty years, the peak of the large machines grew by a factor of 60,000, the bandwidth of the memory by 100, and the bandwidth between machines by 30.<a class="cite" href="#ref-18">[18]</a> So each generation needs programs with a higher intensity than the one before. This is known as the <b>memory wall</b>.</p>
+
+<h2 id="talking-to-accelerators">Talking to accelerators</h2>
+<p>A graphics processor is a second computer inside of the first one. It has its own memory, its own programs, and it’s connected by a bridge. Much of what goes wrong happens on this bridge.</p>
+
+<h3 data-covers="PCIe transfers, device interconnects and transfer overhead">The bridge</h3>
+<p>Here’s how long it takes to bring the weights of a language model, 14 gigabytes, to the place where they’re used.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Way</th><th scope="col">Bandwidth</th><th scope="col">Time for 14 GB</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">from the memory of an H100</th><td>3,350 GB/s</td><td>4 ms</td></tr>
+    <tr><th scope="row">from another card, over NVLink 4</th><td>450 GB/s</td><td>31 ms</td></tr>
+    <tr><th scope="row">from the main memory, over PCIe 5</th><td>64 GB/s</td><td>219 ms</td></tr>
+    <tr><th scope="row">over a fast network with 400 Gbit/s</th><td>50 GB/s</td><td>280 ms</td></tr>
+  </tbody>
+</table></div>
+<p>The bridge to the main memory is about fifty times slower than the card’s own memory. So what the card needs often has to live there. If a model doesn’t fit, and its weights have to come over the bridge for each word, one can work out the speed in the head: not even five words in a second.</p>
+<p>There’s a second price. Before the first byte moves, somebody has to set everything up, whatever the size of the load.</p>
+<div class="statement">
+  <p><b>Theorem (half of the bridge).</b> If a transfer of $s$ bytes takes $t_0 + s/B$, one gets the bandwidth $B/(1 + s_{1/2}/s)$ with $s_{1/2} = t_0B$. With loads of $s_{1/2}$ bytes, that’s half of $B$.</p>
+</div>
+<p><b>Proof.</b> $s/(t_0 + s/B) = B/(1 + t_0B/s)$.<span class="end"></span></p>
+<figure class="fig" data-figure="bridgeload">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The bridge"><button type="button" data-value="0">PCIe 4</button><button type="button" data-value="1">PCIe 5</button><button type="button" data-value="2">NVLink 4</button></div><label class="slider"><span>Load</span> <input type="range" min="6" max="30" value="16"> <output></output></label><label class="slider"><span>Time to start</span> <input type="range" min="1" max="40" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The bandwidth that one really gets against the size of a transfer. It rises in the shape of an S. A dot marks the size with which half of the bridge is used."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> Small loads don’t use the bridge. How long the start takes depends on your machine, so measure it, and set the slider.</figcaption>
+</figure>
+<p>With 10 microseconds to start and 64 gigabytes per second, half of the bridge is used from 640,000 bytes on. A faster bridge needs even larger loads. So send few large pieces, and not many small ones. Three habits help in PyTorch. Put the batches into <b>pinned memory</b>, which the system promises not to move, so that the card can fetch them by itself: <code>pin_memory=True</code>. Let the transfer happen while something else is being calculated: <code>non_blocking=True</code>. And don’t ask for results all the time. A harmless <code>loss.item()</code> in each step makes the processor wait until the card has finished everything.</p>
+
+<h3 data-covers="Kernel launch overhead and small-workload performance">Is it worth the trip?</h3>
+<p>A program for the card is called a <b>kernel</b>. To start one costs about 1 to 5 microseconds,<a class="cite" href="#ref-19">[19]</a> however small it is. In this time the card could do a few billion operations. So for small tensors, the launch is nearly everything, and a single core of the ordinary processor is faster.</p>
+<figure class="fig" data-figure="worthtrip">
+  <div class="fig-controls"><label class="slider"><span>Numbers</span> <input type="range" min="6" max="26" value="13"> <output></output></label><label class="slider"><span>One launch</span> <input type="range" min="1" max="20" value="5"> <output></output></label><label class="slider"><span>Steps</span> <input type="range" min="1" max="20" value="8"> <output></output></label><button type="button" class="button">Fuse all steps into one kernel</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The time on one core and on a graphics processor against the size of the tensor. Both axes go up by factors. The two lines cross, and a dot marks where."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> A model, and not a measurement: a core needs 0.25 nanoseconds for each number and step, and the card 0.001. From which size on is the card worth it?</figcaption>
+</figure>
+<p>It would be hopeless if the processor waited for each kernel to end. But it doesn’t. It puts the launches into a queue and goes on, while the card works through them. So the price of the launches is hidden, if the kernels are long enough. How long is that?</p>
+<div class="statement">
+  <p><b>Theorem (a queue hides the launches).</b> The processor needs the time $a$ for each launch, and launches $n$ kernels one after the other. Kernel $i$ runs for the time $b_i$, as soon as it’s launched and the one before it has ended. Then all is done at the time</p>
+  <p>$$\max_{1 \le j \le n}\bigl(ja + b_j + b_{j+1} + \dots + b_n\bigr).$$</p>
+  <p>If all $b_i \ge a$, that’s $a + b_1 + \dots + b_n$, so all launches together only cost as much as one.</p>
+</div>
+<p><b>Proof.</b> Let $f_i$ be the time when kernel $i$ ends. It’s launched at $ia$, so $f_i = \max(ia, f_{i-1}) + b_i$ with $f_0 = 0$. For $n = 1$ the formula says $a + b_1$, and that’s right. If it holds for $n - 1$, then $f_{n-1} + b_n$ is the maximum over all $j &lt; n$, and $na + b_n$ is the case $j = n$. Now let all $b_i$ be at least $a$. Going from $j$ to $j + 1$ adds $a$ and takes away $b_j$, so the largest one is $j = 1$.<span class="end"></span></p>
+<p>If the kernels are shorter than the launches, the processor can’t keep up. Then the card stands still most of the time, and the whole program takes about $na$, whatever the card can do. That happens with small batches, small networks, and code with many tiny steps. The cures are the same as everywhere in this chapter. Make the pieces larger, with larger batches. Or join several steps into one kernel, as <code>torch.compile</code> does. If a task has only small pieces that need each other, as with many small networks for games and robots, leave it on the ordinary processor.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="the-memory-hierarchy">
+    <summary>How long does it take to get a number from the first cache, the second one, and the main memory?</summary>
+    <p>About 1, 5 and 100 nanoseconds, or 3, 18 and 340 beats of the clock. While a core waits for the memory, it could do ten thousand calculations.</p>
+  </details>
+  <details data-about="the-memory-hierarchy">
+    <summary>How does one measure the latency of the memory, and why in this odd way?</summary>
+    <p>By walking around a ring in random order, where each line holds the address of the next one. No step can begin before the last one has ended, and the hardware can’t guess the way.</p>
+  </details>
+  <details data-about="the-memory-hierarchy">
+    <summary>What do temporal and spatial locality mean? How does a cache use them?</summary>
+    <p>What was used will soon be used again, so the cache keeps what was used last. And its neighbours will be used soon, so numbers come in whole lines.</p>
+  </details>
+  <details data-about="the-memory-hierarchy">
+    <summary>When does a cache with $C$ places and LRU have a line?</summary>
+    <p>Exactly if fewer than $C$ different other lines were used since the last access to it. So more room never makes more misses. With “first in, first out” it can.</p>
+  </details>
+  <details data-about="the-memory-hierarchy">
+    <summary>A loop goes over $C + 1$ lines again and again, and the cache has $C$ places. What happens with LRU?</summary>
+    <p>Every access misses. The line that’s needed next is always the one that was just thrown out.</p>
+  </details>
+  <details data-about="the-memory-hierarchy">
+    <summary>Why can a table with 1,024 columns be much slower than one with 1,008?</summary>
+    <p>A line may only stand in the few ways of one set. With steps that are a power of two, a column uses only $S/\gcd(s, S)$ of the $S$ sets, and its lines push each other out.</p>
+  </details>
+  <details data-about="the-memory-hierarchy">
+    <summary>What are pages, page tables and the TLB good for?</summary>
+    <p>Every program has addresses of its own, and the processor translates them page by page with a tree of tables. The TLB is a cache for these translations. It covers its number of entries times the size of a page.</p>
+  </details>
+  <details data-about="the-memory-hierarchy">
+    <summary>What does Little’s law say, and what does it mean for the memory?</summary>
+    <p>The number of things under way is the arrivals per second times the time that each one stays. To get 60 GB/s with a latency of 106 ns, 50 lines have to be on their way at every moment.</p>
+  </details>
+  <details data-about="the-memory-hierarchy">
+    <summary>Why is “row times column” a bad way to multiply matrices? What’s better?</summary>
+    <p>It walks down a column of the second matrix, and uses one number of each line. It’s better to swap the inner loops, so that all go along rows. The best is to work in tiles that fit into the cache.</p>
+  </details>
+  <details data-about="the-memory-hierarchy">
+    <summary>What’s special about a product that is cut in halves again and again?</summary>
+    <p>It gets within a constant factor of the fewest possible misses for every cache, without knowing its size. At some point the pieces fit, whatever the cache is.</p>
+  </details>
+  <details data-about="inside-a-core">
+    <summary>What is a pipeline, and what is a hazard?</summary>
+    <p>Each instruction passes several stations, and the next one follows right behind. So one is finished in every beat. A hazard is an instruction that needs a result that isn’t there yet, or a jump whose target isn’t known.</p>
+  </details>
+  <details data-about="inside-a-core">
+    <summary>Why can a loop with an <code>if</code> run ten times as fast on sorted numbers?</summary>
+    <p>The core guesses the way before it knows the answer. On sorted numbers its guesses are right. On mixed ones half of them are wrong, and each wrong guess costs about 18 beats.</p>
+  </details>
+  <details data-about="inside-a-core">
+    <summary>How does a counter from 0 to 3 guess, and how good is it?</summary>
+    <p>It goes up if the branch is taken, and down otherwise. At 2 and 3 it says “taken”. For a branch that’s taken with the chance $p$, it’s wrong with the chance $pq/(1 - 2pq)$, at most 1.21 times as often as the best fixed guess.</p>
+  </details>
+  <details data-about="inside-a-core">
+    <summary>What does out-of-order execution do, and what can’t it do?</summary>
+    <p>It starts each instruction as soon as its inputs are ready, whatever its place in the program. It can’t beat the longest chain, and its window is too small to hide a trip to the memory.</p>
+  </details>
+  <details data-about="inside-a-core">
+    <summary>How many partial sums does one need, and why doesn’t the compiler do it by itself?</summary>
+    <p>Latency times throughput, on the M1 $3 \cdot 4 = 12$. The compiler may not do it for floats, because another order gives another result.</p>
+  </details>
+  <details data-about="inside-a-core">
+    <summary>What stops a loop from using vectors?</summary>
+    <p>Rounds that need each other, numbers that lie scattered in the memory, and branches in the innermost loop. A choice can be made with a mask, if both cases are calculated.</p>
+  </details>
+  <details data-about="inside-a-core">
+    <summary>$w$ lanes run tasks of random length and wait for the longest one. How much of the time are they busy?</summary>
+    <p>For exponential lengths, $1/H_w$ with $H_w = 1 + \frac12 + \dots + \frac1w$. That’s 48% for 4 lanes and 25% for 32. Put tasks of a similar length together.</p>
+  </details>
+  <details data-about="inside-a-core">
+    <summary>What does <span class="nb"><code>fma(a, b, -a*b)</code></span> give?</summary>
+    <p>The error that was made when the product was rounded, and it’s exact. The product in the FMA isn’t rounded, and this error always fits into one number.</p>
+  </details>
+  <details data-about="inside-a-core">
+    <summary>How does one work out the peak of a core?</summary>
+    <p>Units times lanes times 2 (for an FMA) times the clock. For the M1 that’s $4 \cdot 4 \cdot 2 \cdot 3.2 = 102.4$ billion operations per second.</p>
+  </details>
+  <details data-about="many-cores">
+    <summary>What do the letters M, E, S and I mean?</summary>
+    <p>Modified, exclusive, shared, invalid. For each line there’s either one core that may write, and nobody else has it, or any number of cores that only read.</p>
+  </details>
+  <details data-about="many-cores">
+    <summary>What is false sharing, and how do you get rid of it?</summary>
+    <p>Two threads write to different variables in the same line. So the line travels back and forth as if they shared something. Give each thread a line of its own, or count in a local variable.</p>
+  </details>
+  <details data-about="many-cores">
+    <summary>What do Amdahl’s law and Gunther’s law say?</summary>
+    <p>If a share $a$ can’t be divided, no number of cores is more than $1/a$ times as fast. If in addition each pair of cores costs $b$, there’s a best number, $\sqrt{(1 - a)/b}$. With more it gets slower.</p>
+  </details>
+  <details data-about="many-cores">
+    <summary>How does one hide a latency that one can’t shorten?</summary>
+    <p>By having enough independent things under way, latency times throughput. For example, follow 32 chains at once, use many threads, or prepare the next batch while the model is calculating.</p>
+  </details>
+  <details data-about="what-limits-performance">
+    <summary>Why does nobody reach the bandwidth on the data sheet?</summary>
+    <p>The memory has to be refreshed, opening a row takes time, and the wires have to turn around between reading and writing. In a loop one gets 70 to 90%, and in random order 2%.</p>
+  </details>
+  <details data-about="what-limits-performance">
+    <summary>What is write allocate?</summary>
+    <p>To write one number, the cache first fetches its whole line. So a copy can move three bytes for each one that’s copied.</p>
+  </details>
+  <details data-about="what-limits-performance">
+    <summary>What is the arithmetic intensity? Give it for a sum, for a matrix times a vector, and for a product of matrices.</summary>
+    <p>Operations for each byte that moves between memory and cache. For floats it’s $\frac14$, $\frac12$, and up to $\sqrt M/4$ if $M$ floats fit into the cache.</p>
+  </details>
+  <details data-about="what-limits-performance">
+    <summary>State the roofline model, and prove it in one sentence.</summary>
+    <p>The speed is at most $\min(P, I \cdot B)$. To do $W$ operations takes at least $W/P$, to move their bytes at least $W/(IB)$, and the whole takes at least the larger one.</p>
+  </details>
+  <details data-about="what-limits-performance">
+    <summary>Why do servers for language models collect requests into batches?</summary>
+    <p>For one text, each weight is loaded for only two operations, so the chip waits for its memory. On an H100, about 300 texts have to share each load of the weights before the calculation is the limit.</p>
+  </details>
+  <details data-about="talking-to-accelerators">
+    <summary>How much slower is the bridge to a graphics processor than its own memory?</summary>
+    <p>For an H100 with PCIe 5 it’s 64 against 3,350 GB/s, so about fifty times. What’s needed often has to live on the card.</p>
+  </details>
+  <details data-about="talking-to-accelerators">
+    <summary>With which size of a transfer does one get half of the bandwidth?</summary>
+    <p>With $t_0B$ bytes, the time to start times the bandwidth. For 10 microseconds and 64 GB/s that’s 640,000 bytes. So send few large pieces.</p>
+  </details>
+  <details data-about="talking-to-accelerators">
+    <summary>When is a graphics processor slower than an ordinary core?</summary>
+    <p>If the pieces of work are small. Each launch of a kernel costs a few microseconds, and in this time a core has long finished a few thousand numbers.</p>
+  </details>
+  <details data-about="talking-to-accelerators">
+    <summary>Launching a kernel takes time. Why does one often not notice?</summary>
+    <p>Because the launches go into a queue while the card is calculating. If every kernel runs longer than a launch takes, all launches together only cost as much as one.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>For most of these, the back of an envelope is enough. That’s the point. Whoever can predict the time of a program to within a factor of two has understood the machine. Where numbers of a real machine are given, they’re our own measurements on the Apple M1.</p>
+<h3>Easy</h3>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>With twice the cache, a program has half the misses.</li>
+    <li>With LRU, a larger cache never has more misses for the same accesses.</li>
+    <li>A program with very few cache misses is fast.</li>
+    <li>The bandwidth of a memory is the size of a line divided by its latency.</li>
+    <li>Two programs with the same number of operations take about the same time.</li>
+    <li>It can pay to sort numbers only so that a later loop runs faster.</li>
+    <li>Vectors with four lanes make every loop four times as fast.</li>
+    <li>If two threads never touch the same variable, they can’t slow each other down.</li>
+    <li>A program that reaches 3% of the peak is badly written.</li>
+    <li>If a kernel runs for 1 microsecond and a launch takes 5, the card is busy at most 20% of the time.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>False. It depends on the reuse distances. A loop that still doesn’t fit gains nothing, and one that just fits now has none.</li>
+      <li>True. That’s the theorem on reuse distances.</li>
+      <li>False. It may consist of one long chain, or guess wrong all the time.</li>
+      <li>False. That’s only what one gets with one line at a time. Many can be on their way.</li>
+      <li>False. We saw a factor of 250.</li>
+      <li>True, if the loop has a branch and runs many times.</li>
+      <li>False. It helps nothing if the rounds need each other or if the loop waits for the memory.</li>
+      <li>False. The variables may lie in the same line, and then they share it.</li>
+      <li>False. If it only adds up a large array, the roof itself is that low.</li>
+      <li>True. In the long run the time is 5 for each kernel.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. How many words in a second? <span>in practice</span></h4>
+  <p>A language model has 7 billion weights. To write one new word, it has to read each of them once.</p>
+  <ol>
+    <li>On an M1, the weights take 3.9 gigabytes (4.5 bits for each), and the memory gives 60 GB/s. How many words in a second can it write at most, for one text?</li>
+    <li>On an H100 the weights have 2 bytes each, and the memory gives 3,350 GB/s. And here?</li>
+    <li>Reading a question with 1,000 words is much faster than writing 1,000 words. Why?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $60/3.9 = 15$ words. The calculation isn’t the limit, if all four fast cores help. At their peak they need 0.034 seconds for 14 billion operations, and the memory needs 0.065 for the weights.</p>
+    <p><b>b.</b> $3{,}350/14 = 239$ words. That’s for one text. With several texts at once, the weights are only read once for all of them.</p>
+    <p><b>c.</b> All words of the question are known from the beginning. So each weight is read once and used for all 1,000 words. The intensity is a thousand times higher, and the calculation is the limit. When writing, a word is only known when the one before is done. That’s a chain.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Which loop inside? <span>in practice</span></h4>
+  <p>All arrays are stored by rows, and they’re much larger than the caches.</p>
+  <ol>
+    <li>The sum of each column: <code>for j: for i: s[j] += x[i][j]</code>. How do you do it better? How many lines does it fetch before and after?</li>
+    <li>A picture lies in the memory as <code>x[channel][row][column]</code>, with 3 channels. You want the mean of the three channels for each point. Is that a problem?</li>
+    <li>A loop reads <code>x[index[i]]</code> for 10 million random places. What can you try?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Swap the loops: <code>for i: for j: s[j] += x[i][j]</code>. Before, each access was in another line, so there was one line for each number. After that, a line of 128 bytes serves 32 floats. That’s 32 times fewer, if <code>s</code> fits into the cache.</p>
+    <p><b>b.</b> No. The loop goes along three rows at the same time, one in each channel. All three are read in order, and prefetching works for each of them. Each line that comes is used completely.</p>
+    <p><b>c.</b> If the order doesn’t matter, sort the places first. Then neighbours follow each other. If it does matter, look up several places at once, as in Figure 6, so that many lines are on their way together. And ask for huge pages, because such a loop also misses in the TLB.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. Where does it stand?</h4>
+  <p>A first cache has 32 KB, 8 ways, and lines of 64 bytes.</p>
+  <ol>
+    <li>How many sets does it have? In which set is the byte with the address <code>0x12345678</code>, and at which place in its line?</li>
+    <li>Which distance do two addresses have if they always share a set?</li>
+    <li>A cache would like to look for the set while the TLB is still translating the address. For this the number of the set must not depend on the translation. Show that such a cache can’t be larger than the number of ways times the size of a page. What does that have to do with the 128 KB of the M1?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $32{,}768/(8 \cdot 64) = 64$ sets. The last 6 bits are the place in the line, and the 6 bits before them are the set. The last three digits are <code>0x678</code>, or 0110 0111 1000 in bits. So it’s place 56 in set 25.</p>
+    <p><b>b.</b> A multiple of $64 \cdot 64 = 4{,}096$ bytes. That’s the size of one way.</p>
+    <p><b>c.</b> Only the place within the page is the same before and after the translation. So the bits for the line and for the set have to lie in it, and one way can’t be larger than a page. The whole cache has at most ways times page size. With pages of 4 KB and 8 ways, that’s 32 KB, and this was the usual size for many years. Apple uses pages of 16 KB. So with the same 8 ways, the cache can have 128 KB.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. The unlucky size <span>in practice</span></h4>
+  <p>The product of matrices with the loops j, k, i took 5,697 ms for $n = 1{,}024$ and 492 ms for $n = 1{,}008$. It goes down one column of the first matrix again and again, for all $j$. The first cache has 8 ways with 16 KB each.</p>
+  <ol>
+    <li>How far apart are two neighbours in a column, for both sizes? How many lines of a column can stay in the first cache?</li>
+    <li>What would you advise somebody who needs tables with 1,024 columns?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For 1,024 floats it’s 4,096 bytes. In a way of 16 KB there are only 4 such places, so with 8 ways only 32 of the 1,024 lines can stay. For 1,008 floats it’s 4,032 bytes, or 63 half lines. A way has 256 half lines, and 63 and 256 have no common divisor. So any 256 rows in turn go to 256 different places, two in each of the 128 sets. The 1,008 rows fill four such rounds at most, so no set needs more than its 8 ways. The whole column stays.</p>
+    <p><b>b.</b> Give each row a few more places than it has numbers, for example 1,040. Libraries for linear algebra have a parameter for that, the “leading dimension”. Or copy the part that you work on into an array of its own. But first of all, turn the loops around, so that nobody walks down a column.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. The energy of a word</h4>
+  <p>Take the energies from the section on the memory: 1.3 to 2.6 nanojoules to read 8 bytes from the main memory. In the same table, a multiplication and an addition with 16 bits take 1.1 and 0.4 picojoules. (Newer chips need less of both.)</p>
+  <ol>
+    <li>How much energy does it take to read 7 billion weights with 2 bytes each? And to calculate with them once?</li>
+    <li>How many texts would have to share one reading before both are equal?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> There are 14 billion bytes, so $1.75 \cdot 10^9$ pieces of 8 bytes, and 2.3 to 4.6 joules. The calculation takes $7 \cdot 10^9 \cdot 1.5 \cdot 10^{-12} = 0.0105$ joules. Moving the numbers costs hundreds of times more than calculating with them.</p>
+    <p><b>b.</b> 217 to 433 texts. That’s about the same number as in the section on the roofline, where it was about time. Both say the same: use each byte that you’ve fetched as often as you can.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. To branch or not to branch? <span>in practice</span></h4>
+  <p>A loop does something extra for a share $p$ of all numbers, at random. On the M1, a number takes 0.31 ns, and each wrong guess 5.6 ns more. The extra work takes $c$ nanoseconds.</p>
+  <ol>
+    <li>Give the time for each number with a branch, for $p \le \frac12$. And without one, if the extra work is always done and then thrown away when it isn’t needed?</li>
+    <li>What’s better for $c = 0.3$ and $p = \frac12$? And for $c = 20$ and $p = 0.02$?</li>
+    <li>For which $c$ are both equal?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> For random answers the core can’t do better than to guess “no” each time, so it’s wrong with the chance $p$. With a branch it takes about $0.31 + 5.6p + cp$, and without one $0.31 + c$.</p>
+    <p><b>b.</b> In the first case 3.3 against 0.6: no branch. In the second case 0.8 against 20.3: a branch. So cheap things are better calculated always, and expensive ones that are rarely needed behind a branch.</p>
+    <p><b>c.</b> If $5.6p + cp = c$, so $c = 5.6\,p/(1 - p)$. For $p = \frac12$ that’s 5.6 ns, or 18 beats.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. Who is waiting for whom? <span>in practice</span></h4>
+  <p>In a training run, it takes a process 130 ms to prepare a batch, 10 ms to bring it to the card, and the card 100 ms to calculate with it.</p>
+  <ol>
+    <li>How long does a step take if everything happens one after the other? And if the three overlap as well as possible?</li>
+    <li>How many processes should prepare batches?</li>
+    <li>You buy a card that’s twice as fast. How much do you gain with two processes? What do you do?</li>
+    <li>Every 1,000 steps the weights are saved, and everything waits for 30 seconds. What does that cost at 100 ms for a step?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> 240 ms. If they overlap, each step takes as long as the slowest part, 130 ms.</p>
+    <p><b>b.</b> Two. Then a batch is ready every 65 ms, and the card with its 100 ms is the slowest part.</p>
+    <p><b>c.</b> The card needs 50 ms, but a batch comes only every 65. So a step goes from 100 to 65 ms, and not to 50. With a third process a batch comes every 43 ms, and then the card is the limit again.</p>
+    <p><b>d.</b> 1,000 steps take 100 seconds, and 30 come on top. So 23% of the time is lost. Copy the weights quickly to the main memory, which takes less than a second, and let another thread write them to the disk while the training goes on.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+
+<div class="problem">
+  <h4>9. A ring, and not many <span>in practice</span></h4>
+  <p>Somebody wants to measure the latency by pointer chasing. For $n$ lines, a random permutation $\pi$ is made, and line $i$ gets the address of line $\pi(i)$.</p>
+  <ol>
+    <li>Show that the walk that begins at line 0 comes back after $k$ steps with the chance $1/n$ for each $k$ from 1 to $n$. What does that mean for the measurement?</li>
+    <li>Our program shuffles an order $o_0, \dots, o_{n-1}$ of the lines and lets each $o_i$ lead to $o_{i+1}$. Show that all rings through all lines are equally likely.</li>
+    <li>Name three more ways in which such a measurement can go wrong.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The first step leads to any of the $n$ lines, so it comes back at once with the chance $\frac1n$. If it hasn’t come back after $j$ steps, it has visited $j$ other lines, and its next goal is any of the $n - j$ lines that nobody leads to yet. (Line 0 is one of them.) So it comes back in step $k$ with the chance $\frac{n-1}n \cdot \frac{n-2}{n-1} \cdots \frac{n-k+1}{n-k+2} \cdot \frac1{n-k+1} = \frac1n$. So the length of the walk is any number with the same chance. With the chance $\frac1{10}$ it only sees a tenth of the memory or less. If this part fits into the cache, the measured time is far too small.</p>
+    <p><b>b.</b> Each ring comes from exactly $n$ orders, because one can begin to read it at each of its $n$ lines. All $n!$ orders are equally likely, so all $(n-1)!$ rings are as well.</p>
+    <p><b>c.</b> The compiler sees that nobody uses the result, and removes the loop. So use it. The first round fetches everything for the first time, so measure later rounds, and take the best of several. If the order isn’t random, the hardware guesses the next line. And with small pages one also measures the TLB. (Whether you want that is another question.)</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. A loop that’s one line too long</h4>
+  <p>A cache has $C$ places, and a loop goes over $C + 1$ lines, again and again. With LRU every access misses.</p>
+  <ol>
+    <li>Now let the cache throw out a random line of the $C$ that it holds, each time that one has to come in. Show that in the long run a share of $2/(C + 1)$ of all accesses misses.</li>
+    <li>What’s the best that’s possible?</li>
+    <li>What does that tell you about LRU?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> There’s always exactly one line missing. The next miss happens when the loop gets to it. At this moment the line comes in, and one of the $C$ others goes, each with the same chance. On the way around, these others come after $1, 2, \dots, C$ steps. So the time until the next miss is one of these numbers, each with the same chance, and its mean is $(C + 1)/2$. By the law of large numbers, one in $(C + 1)/2$ accesses misses.</p>
+    <p><b>b.</b> Throw out the line that was just used before the present one. It’s needed again only after $C$ steps, and nothing can take longer. So one access in $C$ misses.</p>
+    <p><b>c.</b> It’s a good rule for programs that come back to things soon, and the worst possible one for a long loop. For $C = 1{,}000$, chance has 500 times fewer misses. Real processors mix several rules, and watch which one works better just now.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. The reach of the TLB <span>in practice</span></h4>
+  <p>The table that turns words into vectors has 128,256 rows. Each row has 4,096 numbers with 2 bytes. A program reads rows in random order.</p>
+  <ol>
+    <li>How many pages does the table take with 4 KB, with 16 KB and with 2 MB for each page? How many tables on the lowest level of the tree?</li>
+    <li>A TLB has 2,000 entries. How often does a random row miss in each case?</li>
+    <li>Why does it cost so much in the first case, although the entries themselves are only 8 bytes?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The table has 1.05 gigabytes. That’s 256,512 pages with 4 KB, 64,128 with 16 KB, and 501 with 2 MB. The first case needs 501 tables on the lowest level. (With pages of 2 MB this level isn’t needed at all: one of its tables speaks for exactly 2 MB.)</p>
+    <p><b>b.</b> With 4 KB, only 2,000 of 256,512 pages are covered, so over 99% miss, and each row lies in two pages. With 16 KB it’s 97%. With 2 MB the whole table is covered, and after a while nothing misses any more.</p>
+    <p><b>c.</b> The 501 tables take 2 megabytes, and they compete with the data for the caches. For a random row, the entry often has to come from the memory or from a far cache. So before the trip for the data there’s another one, and the second can’t begin before the first has ended. It’s a chain of two.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Bytes that nobody asked for <span>in practice</span></h4>
+  <p>A machine fetches each line before it’s written, and moves 50 GB/s in all. The arrays have 1 gigabyte each.</p>
+  <ol>
+    <li>How long do these take: to fill an array with zeros, to copy one, to add two into a third one (<span class="nb"><code>c = a + b</code></span>), and to add one to another in place (<span class="nb"><code>a += b</code></span>)?</li>
+    <li>In a training step, a new tensor is made for each result. What does it cost besides the bytes, if the memory is fresh from the system?</li>
+    <li>What can be done?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Zeros: 1 GB is fetched in vain and 1 GB written, so 40 ms. Copy: 3 GB, 60 ms. <span class="nb"><code>c = a + b</code></span>: 4 GB, 80 ms. <span class="nb"><code>a += b</code></span>: a and b are read, and a is written. That’s 3 GB, 60 ms, and nothing is fetched in vain.</p>
+    <p><b>b.</b> A page gets its place in the memory only when it’s touched for the first time. Then the program is interrupted, the system looks for a free page, and fills it with zeros, so that nobody can read what was there before. That’s another trip for all bytes.</p>
+    <p><b>c.</b> Write in place where that’s allowed. Keep the memory and use it again. That’s why PyTorch has a manager of its own that doesn’t give back what it once got. And for long copies there are special instructions that write whole lines without fetching them. The function <code>memcpy</code> uses them by itself.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. The slow counters <span>in practice</span></h4>
+  <p>Eight threads count how often something happens. It’s ten times slower than with a single thread. There’s no data race, and the result is right.</p>
+<pre class="code"><code>std::vector&lt;std::atomic&lt;long&gt;&gt; count(8);
+team(8, [&amp;](int k) {
+    for (std::size_t i = k; i &lt; x.size(); i += 8)
+        if (x[i] &gt; 0) count[k]++;
+});</code></pre>
+  <ol>
+    <li>Find two mistakes that have to do with lines.</li>
+    <li>Repair both.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The eight counters have 64 bytes together, so they share one line, or two at most. Each count takes the line away from the others. That’s false sharing, and it’s the worse mistake. Besides, thread $k$ takes every eighth number. So all eight threads fetch every line of x. Together they move eight times as many bytes into their caches as needed.</p>
+    <p><b>b.</b> Give each thread one piece of the array, and let it count in a variable of its own.</p>
+<pre class="code"><code>std::vector&lt;long&gt; count(8);
+team(8, [&amp;](int k) {
+    std::size_t n = x.size();
+    long own = 0;
+    for (std::size_t i = n * k / 8; i &lt; n * (k + 1) / 8; i++) own += x[i] &gt; 0;
+    count[k] = own;                         // one write for each thread
+});</code></pre>
+    <p>The counters still lie in one line, but now each one is written only once. And because each number is written by a single thread, it needn’t be atomic any more.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. Look-ups in groups <span>in practice</span></h4>
+  <p>On the M1, one core walked through $K$ independent rings in 256 MB at the same time.</p>
+  <div class="table"><table>
+    <thead><tr><th scope="col">$K$</th><th scope="col">1</th><th scope="col">2</th><th scope="col">4</th><th scope="col">8</th><th scope="col">16</th><th scope="col">32</th></tr></thead>
+    <tbody><tr><th scope="row">ns for each step</th><td>106</td><td>75</td><td>55</td><td>16</td><td>10</td><td>7</td></tr></tbody>
+  </table></div>
+  <ol>
+    <li>What would you expect if the walks didn’t disturb each other at all? How many lines were really on their way for $K = 32$?</li>
+    <li>What could be the reasons for the difference?</li>
+    <li>A service for recommendations looks up 500 vectors for each request, and gets 10,000 requests in a second. How many cores are only waiting for the memory, one look-up at a time and in groups of 16?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $106/K$, so 3.3 ns for $K = 32$. By Little’s law, one line every 7 ns with 106 ns for each trip means that 15 were on their way on average.</p>
+    <p><b>b.</b> A cache can only wait for a limited number of lines at once. Two lines in the same part of the memory have to wait for each other. Each trip gets longer if there’s a lot of traffic. And with 256 MB, nearly every step also misses in the TLB, and there are only a few units that walk through the tree of pages.</p>
+    <p><b>c.</b> 5 million look-ups in a second. One at a time that’s $5 \cdot 10^6 \cdot 106 \text{ ns} = 0.53$ seconds of waiting in each second, half a core. In groups of 16 it’s 0.05, a twentieth of a core. A program that looks up for several requests together gets that for free.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. Fewer steps, or a shorter chain?</h4>
+  <p>The polynomial $c_0 + c_1x + \dots + c_7x^7$ can be calculated from the inside, $c_0 + x\,(c_1 + x\,(c_2 + \cdots))$. That’s <b>Horner’s method</b>. Or one pairs neighbours, $(c_0 + c_1x) + x^2(c_2 + c_3x) + x^4\bigl((c_4 + c_5x) + x^2(c_6 + c_7x)\bigr)$. That’s <b>Estrin’s method</b>. A multiplication or an FMA takes 4 beats, and four can start in each beat.</p>
+  <ol>
+    <li>Count the operations of both, and the length of the longest chain.</li>
+    <li>What do you expect if each $x$ depends on the last result? And if there’s a long list of independent $x$?</li>
+    <li>We measured 32 and 18 beats in the first case, and 3.0 and 3.2 in the second. Does it fit?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Horner takes 7 FMA, and they form a single chain with 28 beats. Estrin first does the four pairs and $x^2$, all at the same time. Then come the two halves and $x^4$, and at last one FMA joins both. That’s 7 FMA and 2 multiplications, 9 operations, but the longest chain has only 3 steps, so 12 beats.</p>
+    <p><b>b.</b> In the first case only the chain matters, so Estrin wins by far. In the second case the core works on many $x$ at the same time. Then only the number of operations matters, and Horner wins by a little.</p>
+    <p><b>c.</b> Yes. In the first case, one more operation joins the last result to the new $x$. That makes $28 + 4 = 32$ and $12 + 4 = 16$ beats, against 32 and 18. In the second case the operations alone would take $7/4$ and $9/4$ beats. Loading and storing takes some time as well, but the order is right.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. Batches on the roof <span>in practice</span></h4>
+  <p>The model with 7 billion weights of 2 bytes runs on an H100, with 989 trillion operations per second, 3,350 GB/s, and 80 GB of memory. $b$ texts are written at the same time.</p>
+  <ol>
+    <li>Suppose that only the weights count. How many words in a second does it write in all? From which $b$ on is the calculation the limit?</li>
+    <li>But each text has its own notes, the keys and values of all its words. The model has 32 layers with 4,096 numbers each for keys and for values. How much is that for a text with 2,000 words? How many texts fit into the memory?</li>
+    <li>For each new word, all notes of its text have to be read, too, with about one operation for each byte. Show that the intensity then stays below 15, however large $b$ is. What follows from that?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Each step reads 14 GB and writes $b$ words, so $239\,b$ words in a second, as long as the memory is the limit. At the peak it’s $989 \cdot 10^{12}/(14 \cdot 10^9) = 70{,}600$. Both are equal at $b = 295$.</p>
+    <p><b>b.</b> For each word $2 \cdot 32 \cdot 4{,}096 \cdot 2 = 524{,}288$ bytes. With 2,000 words that’s 1.05 GB. After the weights there are 66 GB left, so 62 texts fit. The 295 texts from the first part can’t even be stored.</p>
+    <p><b>c.</b> A step moves $14 + 1.05\,b$ gigabytes, and does $(14 + 1.05)\,b$ billion operations. So the intensity is $15.05\,b/(14 + 1.05\,b)$. It grows with $b$, but only up to $15.05/1.05 = 14.3$. The corner is at 295. So with long texts, writing never gets out of the shadow of the memory. The weights are shared by all texts, but the notes aren’t. That’s why so much research tries to make the notes smaller: several queries share the same keys, notes are stored with fewer bits, or old ones are left out.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>17. How many machines? <span>in practice</span></h4>
+  <p>A training job runs 6 times as fast on 8 machines as on one, and 12 times as fast on 32. Somebody wants to buy 128.</p>
+  <ol>
+    <li>Find $a$ and $b$ in Gunther’s law from the two measurements.</li>
+    <li>What’s the best number of machines? What do you say about the 128?</li>
+    <li>What would you look at before you buy anything?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $N/S = 1 + a(N - 1) + bN(N - 1)$. For $N = 8$ that’s $\frac43 = 1 + 7a + 56b$, and for $N = 32$ it’s $\frac83 = 1 + 31a + 992b$. From the first one, $a = \frac1{21} - 8b$. Put into the second one: $\frac53 = \frac{31}{21} + 744b$. So $b = 0.000256$ and $a = 0.0456$.</p>
+    <p><b>b.</b> $\sqrt{(1 - a)/b} = 61$ machines, and they’re 13.1 times as fast as one. With 128 it’s only 11.7, less than with 32. More money, and a slower job.</p>
+    <p><b>c.</b> Two measurements fit two numbers perfectly, so they don’t test the law. Measure 16 and 64 as well. Then find out what the $a$ and $b$ are made of: a part that reads the data alone, or an exchange in which each machine waits for each other one. If the exchange is the problem, a better way to add up the gradients, or more work between two exchanges, is worth more than another rack.</p>
+  </details>
+</div>
+
+<h3>Tough</h3>
+
+<div class="problem">
+  <h4>18. The best rule of all</h4>
+  <p>Suppose that somebody knows all future accesses. Belady’s rule says: if a line has to go, take the one that’s needed again last, or never.</p>
+  <ol>
+    <li>Prove that no other method has fewer misses. Hint: take any method, and change it step by step without making it worse.</li>
+    <li>Nobody knows the future. What’s the rule good for all the same?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Let $T$ be any method. It may bring in a line only when it’s needed. (To bring it in earlier never helps. One can wait until it’s needed, and bring it in then.) We show: if $T$ does the same as Belady’s rule for the first $t$ accesses, there’s a method $T'$ that does the same for $t + 1$ accesses, and has at most as many misses as $T$. Repeat this until the end, and you arrive at Belady’s rule without ever having got worse.</p>
+    <p>Up to access $t$, both caches hold the same lines. If the next access hits, or if $T$ throws out the same line as the rule, there’s nothing to do. Otherwise $T$ throws out a line $u$, and the rule throws out $f$, and $u$ is needed again before $f$. Let $T'$ throw out $f$. From now on it copies $T$. The two caches are the same, only that $T'$ has $u$ where $T$ has $f$. This goes on until one of two things happens.</p>
+    <ul>
+      <li>$T$ throws out $f$ to make room for something. Then $T'$ throws out $u$, and both caches are the same again. The number of misses is equal.</li>
+      <li>The line $u$ is needed. $T$ misses, and brings it in for some line $v$. For $T'$ it’s a hit. If $v = f$, the caches are the same now, and $T'$ has one miss less. If not, $T'$ throws out $v$ and brings in $f$. This counts as a miss, so both have the same number, and the caches are the same. (And by the remark at the beginning, $T'$ can also wait with $f$ until it’s needed.)</li>
+    </ul>
+    <p>The line $f$ can’t be needed before, because its next use is later than the one of $u$. So $T'$ never has more misses than $T$.</p>
+    <p><b>b.</b> It’s the yardstick. One can record the accesses of a program, work out the best possible number of misses afterwards, and see how much a real rule leaves on the table. And sometimes the future is known. If the results of the layers don’t fit onto the card during training, some have to go to the main memory for a while. The order in which they’re needed again is known exactly. So send away the one that’s needed last.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. Flip a matrix</h4>
+  <p>An $n \times n$ matrix should be transposed into another one. The plain loop reads one of them along rows, and writes the other one down its columns.</p>
+  <ol>
+    <li>How many misses does that make if a cache has room for $M$ numbers in lines of $B$, and $n$ is larger than $M/B$?</li>
+    <li>Here’s a method that cuts the longer side in half until the piece is small. Let $n \ge B$, and let both be powers of two. Show that for every cache with $M \ge 4B^2$ it has at most $4n^2/B$ misses.</li>
+    <li>For $n = 8{,}000$ the plain loop took 237 ms and this one 44. For $n = 8{,}192$ it was 421 and 230. What’s wrong with the second size?</li>
+  </ol>
+<pre class="code"><code>#include &lt;print&gt;
+#include &lt;vector&gt;
+
+struct Range { int from, to; int size() const { return to - from; } };
+
+void flip(const float* a, float* b, int n, Range i, Range j) {
+    if (i.size() &lt;= 8 &amp;&amp; j.size() &lt;= 8) {            // small enough: just do it
+        for (int p = i.from; p &lt; i.to; p++)
+            for (int q = j.from; q &lt; j.to; q++) b[q * n + p] = a[p * n + q];
+    } else if (i.size() &gt;= j.size()) {
+        int m = (i.from + i.to) / 2;
+        flip(a, b, n, {i.from, m}, j);
+        flip(a, b, n, {m, i.to}, j);
+    } else {
+        int m = (j.from + j.to) / 2;
+        flip(a, b, n, i, {j.from, m});
+        flip(a, b, n, i, {m, j.to});
+    }
+}
+
+int main() {
+    const int n = 1000;
+    std::vector&lt;float&gt; a(n * n), b(n * n);
+    for (int k = 0; k &lt; n * n; k++) a[k] = k;
+    flip(a.data(), b.data(), n, {0, n}, {0, n});
+    int wrong = 0;
+    for (int p = 0; p &lt; n; p++)
+        for (int q = 0; q &lt; n; q++) wrong += b[q * n + p] != a[p * n + q];
+    std::println("{}", wrong);                       // 0
+}</code></pre>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> About $n^2$. A column goes through $n$ different lines, and that’s more than fit. So by the time the next column is written, the lines of the last one are gone, and each write misses. The other matrix adds $n^2/B$.</p>
+    <p><b>b.</b> The sides are always powers of two, and the longer one is cut first. So at some moment all pieces have exactly $B \times B$ numbers. $B$ numbers that stand next to each other lie in at most two lines. So a piece touches at most $2B$ lines in each matrix, $4B$ together, and they have room for $4B^2 \le M$ numbers. They all fit, and each one misses at most once while the piece is being worked on. There are $n^2/B^2$ pieces, and so at most $4n^2/B$ misses. No method can have fewer than $2n^2/B$, because every number has to be touched once. And the method doesn’t know $B$ or $M$.</p>
+    <p><b>c.</b> With 8,192 floats, a row has 32,768 bytes, twice the size of a way in the first cache. All numbers of a column fall into the same set. So even a small piece with more than 8 rows doesn’t fit, although the theorem says it does. The theorem speaks about a cache in which each line may stand anywhere.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Parking by chance</h4>
+  <p>Some caches mix the bits of the address before they choose the set, so that no step is unlucky. Then lines fall into the sets as if by chance. Let $n$ lines fall into $S$ sets with $w$ ways, with a mean of $\lambda = n/S$ for each set.</p>
+  <ol>
+    <li>With one way, how many of the lines find a place on average? What share doesn’t if there are exactly as many lines as places?</li>
+    <li>Give a formula for the mean number of lines in a set that don’t fit, for large $S$. Work it out for 8 ways, for a cache that is half full and for one that is exactly full.</li>
+    <li>So why do real caches have 8 or 16 ways, and not 1 or 1,000?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> In each set that isn’t empty, one line finds its place. A set stays empty with the chance $(1 - 1/S)^n \approx e^{-\lambda}$. So $S(1 - e^{-\lambda})$ lines fit. For $\lambda = 1$ a share of $e^{-1}$, or 37%, doesn’t.</p>
+    <p><b>b.</b> The number of lines in a set is binomial, and for large $S$ nearly Poisson with mean $\lambda$. So the mean number of those that don’t fit is</p>
+    <p>$$\sum_{k &gt; w}(k - w)\,\frac{\lambda^k}{k!}\,e^{-\lambda}.$$</p>
+    <p>Divided by $\lambda$, for $w = 8$, that’s 0.84% if the cache is half full ($\lambda = 4$), and 14% if it’s exactly full ($\lambda = 8$).</p>
+    <p><b>c.</b> With one way, 21% of the lines don’t find a place even if the cache is only half full. With 8 it’s less than 1%, so there’s hardly anything left to gain. But for each access, all ways of the set have to be compared at the same time, and this costs time and energy.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. A difference of two products</h4>
+  <p>One needs $x = ad - bc$ all the time: for determinants, for complex numbers, for the question on which side of a line a point lies. If both products are nearly equal, the usual way loses everything.</p>
+  <ol>
+    <li>Work out $3.17 \cdot 2.46 - 2.60 \cdot 3.00$ with three decimal digits.</li>
+    <li>Kahan’s method does this: $w = bc$, rounded. $e = \text{fma}(-b, c, w)$. $f = \text{fma}(a, d, -w)$. The result is $f + e$. Work out the same example.</li>
+    <li>Let each rounding change a number by at most the share $u$. Show that the error of the result is at most about $2u\,|x| + u^2|bc|$. Compare that with the usual way.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> $3.17 \cdot 2.46 = 7.7982$ is rounded to 7.80, and $2.60 \cdot 3.00 = 7.80$. The result is 0. The true one is −0.0018.</p>
+    <p><b>b.</b> $w = 7.80$, and $e = 7.80 - 7.80 = 0$. Then $f = 7.7982 - 7.80 = -0.0018$, in one step. That has two digits, so nothing is rounded. The result is exact.</p>
+    <p><b>c.</b> $e = w - bc$ is exact, by the theorem on the error of a product. $f = (ad - w)(1 + \delta_1)$, and the result is $r = (f + e)(1 + \delta_2)$ with $|\delta_1|, |\delta_2| \le u$. Now $f + e = ad - bc + \delta_1(ad - w) = x + \delta_1(ad - w)$. So</p>
+    <p>$$r - x = \delta_1(ad - w)(1 + \delta_2) + \delta_2x.$$</p>
+    <p>And $|ad - w| \le |x| + |bc - w| \le |x| + u\,|bc|$. So $|r - x| \le u(1 + u)\bigl(|x| + u\,|bc|\bigr) + u\,|x|$, and up to terms with $u^2|x|$ and $u^3$, that’s $2u\,|x| + u^2|bc|$. In the usual way, both products are rounded, and that alone can make an error of $u\,|ad| + u\,|bc|$. So the dangerous term has got another factor $u$. For floats that’s 17 million times smaller.</p>
+<pre class="code"><code>#include &lt;cmath&gt;
+#include &lt;print&gt;
+
+float usual(float a, float b, float c, float d) {
+    float p = a * d, q = b * c;
+    return p - q;
+}
+float careful(float a, float b, float c, float d) {
+    float w = b * c, e = std::fma(-b, c, w), f = std::fma(a, d, -w);
+    return f + e;
+}
+
+int main() {
+    float a = 1 + 0x1p-13f, d = 1 - 0x1p-13f;           // ad = 1 - 2^-26
+    std::println("{}", careful(a, 1, 1, d));            // -1.4901161e-08
+    std::println("{}", careful(a, 1, 1, d) == -0x1p-26f);   // true
+}</code></pre>
+    <p>The usual way gives 0 here. (It depends on the compiler, though. Some turn <span class="nb"><code>a * d - b * c</code></span> into an FMA by themselves. In <code>usual</code> the products have names, but even that doesn’t stop all of them.)</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Guess or wait?</h4>
+  <p>In a binary search, each step loads a number, compares it, and goes left or right. Each way has the chance $\frac12$. One can write it with a branch, or without: <code>at = a[up] &lt;= x ? up : at</code>. A load takes $L$, and a wrong guess costs $c = 5.6$ ns on top.</p>
+  <ol>
+    <li>Without a branch, the next load has to wait for the last one. With a branch, the core guesses and loads ahead. Show that a step takes $L$ on average without it, and about $(L + c)/2$ with it. When is guessing better?</li>
+    <li>We measured both, in nanoseconds for each step, where each search needs the result of the last one. Does it fit?</li>
+    <li>The last row is for searches that don’t need each other. Why is that so much faster, and why doesn’t it help the version with a branch?</li>
+  </ol>
+  <div class="table"><table>
+    <thead><tr><th scope="col">Size of the array</th><th scope="col">128 KB</th><th scope="col">1 MB</th><th scope="col">8 MB</th><th scope="col">64 MB</th><th scope="col">512 MB</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">with a branch</th><td>4.1</td><td>5.5</td><td>6.5</td><td>18</td><td>31</td></tr>
+      <tr><th scope="row">without, one after the other</th><td>2.2</td><td>4.6</td><td>5.9</td><td>26</td><td>42</td></tr>
+      <tr><th scope="row">without, independent searches</th><td>0.6</td><td>1.4</td><td>2.1</td><td>9.1</td><td>16</td></tr>
+    </tbody>
+  </table></div>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Without a branch, all steps form a chain, and each one takes $L$. With a branch, the core begins the next load at once, at the place where it guesses. If the guess is right, the next step has already begun, and so on, until the first wrong guess. Whether it’s wrong is known when the number has come, after $L$, and then it costs $c$ to begin again. The number of steps that were made until then, with the wrong one, is geometric with the chance $\frac12$, so it’s 2 on average. (The loads of a run overlap, so the run takes about $L + c$.) That makes $(L + c)/2$ for each step. It’s better than $L$ exactly if $L &gt; c$. So guess if the data are far away, and wait if they’re near.</p>
+    <p><b>b.</b> The second row shows $L$, averaged over all steps of a search. For 128 KB the rule says $(2.2 + 5.6)/2 = 3.9$, and we measured 4.1. For 1 MB it says 5.1 against 5.5, for 8 MB 5.8 against 6.5, and for 64 MB 15.8 against 18. Even the place where the two rows cross is right: near 8 MB, where $L$ gets larger than 5.6. For 512 MB it says 24, and we measured 31, because there the loads also have to wait for the TLB.</p>
+    <p><b>c.</b> A whole search without a branch is only about a hundred instructions. The window of the core holds several searches, and all of them go on at the same time. That’s latency hiding once more. With branches this is impossible. After each wrong guess, everything that came later is thrown away, and that includes the next searches. So for many independent look-ups, the version without a branch is the best at every size.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. Attention on a small table <span>in practice</span></h4>
+  <p>For $n$ words with $d$ numbers each, attention calculates $n^2$ scores from queries and keys, turns each row into weights that add up to 1 (the softmax), and with these weights it adds up the values. The caches of a graphics processor have room for $M$ numbers, and $n^2$ is much larger.</p>
+  <ol>
+    <li>The obvious program calculates all scores first and stores them, then does the softmax, then the sums. How many numbers move between the memory and the caches, roughly?</li>
+    <li>Cut the words into groups with $m = M/(4d)$ words. Work on one group of queries and one group of keys and values at a time, and never store a score in the memory. Count the numbers that move.</li>
+    <li>The softmax needs the sum over a whole row. But a row is spread over many pieces. How can one do it all the same?</li>
+    <li>Compare for $d = 64$ and $M = 10$ million.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The scores are written once and read once, and the same for the weights. That’s about $4n^2$ numbers, plus $4nd$ for queries, keys, values and results.</p>
+    <p><b>b.</b> There are $(n/m)^2$ pairs of groups. For each pair one needs the queries, the keys and the values, and the results so far, $4md = M$ numbers, and they fit. (The $m \times m$ scores are made in even smaller pieces and used at once.) So at most about $5md$ numbers move for each pair, with the results going both ways. In all that’s $5n^2d/m = 20\,n^2d^2/M$. The number of moves falls with the size of the cache. This is the idea of FlashAttention.<a class="cite" href="#ref-20">[20]</a></p>
+    <p><b>c.</b> Keep three things for each query: the largest score so far, $\mu$, the sum of all $e^{s - \mu}$, and the sum of all $e^{s - \mu}$ times the values. If a new piece has a larger maximum $\mu'$, multiply both sums by $e^{\mu - \mu'}$, and then add the new piece. In the end, divide the second sum by the first one. The result is the same, and nothing gets too large.</p>
+    <p><b>d.</b> $20\,d^2/M = 0.008$. So $0.008\,n^2$ numbers move in place of $4n^2$, about 500 times fewer. (In truth, the caches are divided among many units, and each has only a part of the 10 million. But the scores never have to go to the memory, and that’s what counts.)</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. Many cores at one door</h4>
+  <p>$N$ cores all want the same lock, each one once. Count the trips of lines, as in Figure 14. A read costs one trip if the core has no copy, and a write costs one if somebody else has the line or a copy of it.</p>
+  <ol>
+    <li>First version: <code>while (lock.exchange(true)) {}</code>. An exchange is always a write. What happens while they wait?</li>
+    <li>Second version: <code>while (lock.load() || lock.exchange(true)) {}</code>. Show that all together make about $\frac32N^2$ trips.</li>
+    <li>Third version: the cores form a queue. Each one waits on a line of its own, and whoever leaves writes only into the line of the next one. Show that a constant number of trips for each core is enough.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Each try is a write, so it takes the line away from everybody else. The line flies around all the time, although nothing gets done. The longer they wait, the more trips there are, without any limit. And the owner needs the same line to open the lock, so it has to queue up for it as well.</p>
+    <p><b>b.</b> Now the waiting cores read their own copies, and this costs nothing. Let $k$ cores be waiting when the lock is opened. The owner writes, and all copies go: 1 trip. All $k$ read again: $k$ trips. They see that it’s open, and all of them try the exchange. Each one is a write, so there are $k$ trips. The first one gets the lock. The others go back to reading, and need up to $k - 1$ more trips. Together that’s about $3k$. The sum over $k = 1, \dots, N - 1$ is $\frac32N(N - 1)$.</p>
+    <p><b>c.</b> To join the queue, a core writes its own number into a common word, “the last one is me”, and gets the number of the one before: 1 trip. It writes its number into the line of that one: 1 trip. Then it waits on its own line, which costs nothing. When the one before leaves, it reads in its own line who comes next (1 trip, because that was changed), and writes “go” into the line of the next one (1 trip). The next one reads its line again (1 trip). That’s 5 trips for each core, however many there are. For 64 cores it’s 320 in place of 6,000. Such queues were found by Mellor-Crummey and Scott,<a class="cite" href="#ref-21">[21]</a> and the spin locks of the Linux kernel work in this way.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<p>The standard book on this subject is by Hennessy, Patterson and Kozyrakis.<a class="cite" href="#ref-22">[22]</a> Drepper’s long article on the memory goes deeper than this chapter, and it’s free.<a class="cite" href="#ref-23">[23]</a> For models that are trained and served on many chips, there’s a free online book by a group at Google that works with rooflines all the time.<a class="cite" href="#ref-24">[24]</a> The times without a source were measured by us, on an Apple M1 with 8 GB of memory and Clang 21.</p>
+<ol class="references">
+  <li id="ref-1">M. Horowitz. Computing’s Energy Problem (and What We Can Do About It). ISSCC 2014.</li>
+  <li id="ref-2">R. L. Mattson, J. Gecsei, D. R. Slutz and I. L. Traiger. Evaluation Techniques for Storage Hierarchies. IBM Systems Journal 9(2), 1970.</li>
+  <li id="ref-3">L. A. Belady, R. A. Nelson and G. S. Shedler. An Anomaly in Space-Time Characteristics of Certain Programs Running in a Paging Machine. Communications of the ACM 12(6), 1969.</li>
+  <li id="ref-4">M. Frigo, C. E. Leiserson, H. Prokop and S. Ramachandran. Cache-Oblivious Algorithms. FOCS 1999.</li>
+  <li id="ref-5">K. Goto and R. A. van de Geijn. Anatomy of High-Performance Matrix Multiplication. ACM Transactions on Mathematical Software 34(3), 2008.</li>
+  <li id="ref-6">J. E. Smith. A Study of Branch Prediction Strategies. ISCA 1981.</li>
+  <li id="ref-7">P. Kocher, J. Horn, A. Fogh, et al. Spectre Attacks: Exploiting Speculative Execution. IEEE Symposium on Security and Privacy 2019. <a href="https://arxiv.org/abs/1801.01203">arXiv:1801.01203</a></li>
+  <li id="ref-8">R. M. Tomasulo. An Efficient Algorithm for Exploiting Multiple Arithmetic Units. IBM Journal of Research and Development 11(1), 1967.</li>
+  <li id="ref-9">D. Johnson. Apple M1: Firestorm Overview. <a href="https://dougallj.github.io/applecpu/firestorm.html">dougallj.github.io</a></li>
+  <li id="ref-10">M. S. Papamarcos and J. H. Patel. A Low-Overhead Coherence Solution for Multiprocessors with Private Cache Memories. ISCA 1984.</li>
+  <li id="ref-11">G. M. Amdahl. Validity of the Single Processor Approach to Achieving Large Scale Computing Capabilities. AFIPS Spring Joint Computer Conference 1967.</li>
+  <li id="ref-12">J. L. Gustafson. Reevaluating Amdahl’s Law. Communications of the ACM 31(5), 1988.</li>
+  <li id="ref-13">N. J. Gunther. A General Theory of Computational Scalability Based on Rational Functions. 2008. <a href="https://arxiv.org/abs/0808.1431">arXiv:0808.1431</a></li>
+  <li id="ref-14">A. Frumusanu. The 2020 Mac Mini Unleashed: Putting Apple Silicon M1 To The Test. AnandTech, 2020. <a href="https://www.anandtech.com/show/16252">anandtech.com</a></li>
+  <li id="ref-15">J. D. McCalpin. Memory Bandwidth and Machine Balance in Current High Performance Computers. IEEE Technical Committee on Computer Architecture Newsletter, 1995.</li>
+  <li id="ref-16">S. Williams, A. Waterman and D. Patterson. Roofline: An Insightful Visual Performance Model for Multicore Architectures. Communications of the ACM 52(4), 2009.</li>
+  <li id="ref-17">NVIDIA. H100 Tensor Core GPU, data sheet of the SXM version. <a href="https://www.nvidia.com/en-us/data-center/h100/">nvidia.com</a></li>
+  <li id="ref-18">A. Gholami, Z. Yao, S. Kim, C. Hooper, M. W. Mahoney and K. Keutzer. AI and Memory Wall. IEEE Micro 44(3), 2024. <a href="https://arxiv.org/abs/2403.14123">arXiv:2403.14123</a></li>
+  <li id="ref-19">NVIDIA. CUDA Graph Best Practice for PyTorch: Quantitative Benefits. <a href="https://docs.nvidia.com/dl-cuda-graph/cuda-graph-basics/quantitative-benefits.html">docs.nvidia.com</a></li>
+  <li id="ref-20">T. Dao, D. Y. Fu, S. Ermon, A. Rudra and C. Ré. FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness. NeurIPS 2022. <a href="https://arxiv.org/abs/2205.14135">arXiv:2205.14135</a></li>
+  <li id="ref-21">J. M. Mellor-Crummey and M. L. Scott. Algorithms for Scalable Synchronization on Shared-Memory Multiprocessors. ACM Transactions on Computer Systems 9(1), 1991.</li>
+  <li id="ref-22">J. L. Hennessy, D. A. Patterson and C. Kozyrakis. <i>Computer Architecture: A Quantitative Approach</i>. Seventh edition, Morgan Kaufmann, 2025.</li>
+  <li id="ref-23">U. Drepper. What Every Programmer Should Know About Memory. 2007. <a href="https://lwn.net/Articles/250967/">lwn.net</a></li>
+  <li id="ref-24">J. Austin, S. Douglas, R. Frostig, et al. How to Scale Your Model. 2025. <a href="https://jax-ml.github.io/scaling-book/">jax-ml.github.io</a></li>
+</ol>
