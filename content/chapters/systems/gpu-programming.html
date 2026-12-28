@@ -1,0 +1,1640 @@
+<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>Thirty-two in step.</b> A CUDA program can have tens of thousands of threads. The card groups them into warps of 32. Each instruction does its work for the active members of the warp. So let them take the same way, let them want neighbours in the memory, and never send all of them through one door. <b>Fetch once, use often.</b> Calculating is cheap, and the memory is far away. So bring a tile into the small memory beside the threads, do as much as you can with it, and never write down what you need again at once.</p>
+<p>We multiplied a matrix by a vector on the graphics processor of a laptop, with two programs that do the same calculations. One took 4.6 milliseconds, and the other one 18.5. The only difference is which thread takes which number. This chapter explains why, and how to write fast programs for sums, for sorting out, for products of matrices, and for attention. They’re written in CUDA, the language for cards of NVIDIA. We don’t have such a card here. So we ran every CUDA program in a small simulator of our own, three times and with other orders of the threads, and checked the results. The times come from the graphics processor of an Apple M1, which also works in groups of 32. Numbers of other machines come from their data sheets. There are 18 figures and 24 problems.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../computer-architecture/">Computer architecture</a>: latency and bandwidth, Little’s law, the roofline, tiles, and the bridge between processor and card.</li>
+      <li>From <a href="../cpp/">C++</a>: pointers, and what happens if two threads write to the same place.</li>
+      <li>For the section on attention: queries, keys and values, from <a href="../../modelling/sequence-models-and-attention/">Sequence models and attention</a>.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="first-kernels">First kernels</h2>
+<p>A program for a graphics processor looks like an ordinary function that somebody calls ten thousand times at once. This section shows how it’s written, how it’s started, and how one hears of its mistakes.</p>
+
+<h3 data-covers="CUDA host and device execution spaces">Two machines in one file</h3>
+<p>A CUDA program runs on two machines. The ordinary processor is the <b>host</b>, and the card is the <b>device</b>. Each has a memory of its own. One file contains the code for both, and a word before each function says where it runs.</p>
+<div class="table words"><table>
+  <thead><tr><th scope="col">Word</th><th scope="col">Runs on</th><th scope="col">Is called from</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>__host__</code>, or nothing</th><td>the host</td><td>the host</td></tr>
+    <tr><th scope="row"><code>__device__</code></th><td>the device</td><td>the device</td></tr>
+    <tr><th scope="row"><code>__global__</code></th><td>the device</td><td>the host, and this is called a <b>launch</b></td></tr>
+    <tr><th scope="row">both <code>__host__</code> and <code>__device__</code></th><td>both, translated twice</td><td>both</td></tr>
+  </tbody>
+</table></div>
+<p>A function with <code>__global__</code> is a <b>kernel</b>. It returns nothing, because nobody waits for it. All its results go into the memory of the device. An address from one machine means nothing on the other one. If a kernel gets the address of an ordinary array, it reads somewhere, or it crashes.</p>
+
+<h3 data-covers="CUDA kernel launches, grids, blocks and threads; Global thread indexing and boundary checks">A grid of blocks of threads</h3>
+<p>Here’s a kernel that adds $a$ times one array to another one.</p>
+<pre class="code"><code>__global__ void saxpy(int n, float a, const float* x, float* y) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i &lt; n) y[i] = a * x[i] + y[i];
+}</code></pre>
+<p>There’s no loop. Every thread runs the whole function, and each one looks after a single number. The threads come in <b>blocks</b> of up to 1,024, and the blocks form a <b>grid</b>. The launch says how many there should be: <code>saxpy&lt;&lt;&lt;blocks, 256&gt;&gt;&gt;(n, 2, x, y)</code>. The threads of a block stay together on one part of the card. They can wait for each other, and they share a small and fast memory. Blocks know nothing of each other, and they run in any order. That’s why the same program runs on a small card and on a large one.</p>
+<div class="statement">
+  <p><b>Theorem (every thread knows its place).</b> There are $\lfloor \frac{n + b - 1}{b} \rfloor$ blocks with $b$ threads each. Let thread $t$ of block $k$ take the number $i = kb + t$. Then each of the numbers from 0 to $n - 1$ is taken exactly once. Fewer than $b$ threads get an $i \ge n$, and have nothing to do.</p>
+</div>
+<p><b>Proof.</b> To divide $i$ by $b$ gives exactly one $k$ and one $t$ with $0 \le t &lt; b$. For $i \le n - 1$ this $k$ is at most $\lfloor \frac{n - 1}{b} \rfloor$, and that’s one less than the number of blocks. Together the blocks have at most $n + b - 1$ threads.<span class="end"></span></p>
+<figure class="fig" data-figure="blockgrid">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Threads in a block"><button type="button" data-value="8">8 threads</button><button type="button" data-value="16">16</button><button type="button" data-value="32">32</button></div><label class="slider"><span>Numbers</span> <input type="range" min="1" max="100" value="77"> <output></output></label><label class="slider"><span>Look at</span> <input type="range" min="0" max="76" value="37"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The numbers of an array in rows, one row for each block. Dashed boxes are threads without a number."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Each row is a block. The dashed boxes are threads that must do nothing.</figcaption>
+</figure>
+<p>Never forget the <code>if</code>. Without it, the last block writes behind the end of the array, and mostly nobody notices at first. For pictures and matrices, grids and blocks can also have two or three directions, such as <code>threadIdx.x</code> and <code>threadIdx.y</code>. The first one, $x$, always counts fastest.</p>
+
+<h3 data-covers="Device allocation and host–device copies in CUDA; CUDA error handling and asynchronous failures">A program from beginning to end</h3>
+<p>The host has to find memory on the card, bring the data there, start the kernel, and fetch the result.</p>
+<pre class="code"><code>#include &lt;cstdio&gt;
+#include &lt;cuda_runtime.h&gt;
+#include &lt;vector&gt;
+
+#define CHECK(call) { cudaError_t e = call; if (e != cudaSuccess) { \
+    std::printf("line %d: %s\n", __LINE__, cudaGetErrorString(e)); return 1; } }
+
+int main() {
+    const int n = 1000;
+    std::vector&lt;float&gt; x(n, 3), y(n, 1);
+    float *dx, *dy;
+    CHECK(cudaMalloc(&amp;dx, n * sizeof(float)));
+    CHECK(cudaMalloc(&amp;dy, n * sizeof(float)));
+    CHECK(cudaMemcpy(dx, x.data(), n * sizeof(float), cudaMemcpyHostToDevice));
+    CHECK(cudaMemcpy(dy, y.data(), n * sizeof(float), cudaMemcpyHostToDevice));
+
+    saxpy&lt;&lt;&lt;(n + 255) / 256, 256&gt;&gt;&gt;(n, 2, dx, dy);
+    CHECK(cudaGetLastError());              // could it be started?
+    CHECK(cudaDeviceSynchronize());         // did it end well?
+
+    CHECK(cudaMemcpy(y.data(), dy, n * sizeof(float), cudaMemcpyDeviceToHost));
+    std::printf("%g %g", y[0], y[n - 1]);   // 7 7
+
+    saxpy&lt;&lt;&lt;1, 2000&gt;&gt;&gt;(n, 2, dx, dy);
+    const char* what = cudaGetErrorString(cudaGetLastError());
+    std::puts(what);                        // invalid configuration argument
+    cudaFree(dx);
+    cudaFree(dy);
+}</code></pre>
+<p>A launch only puts an order into a queue, and the host goes on at once. So there are two kinds of errors. If the order itself is impossible, such as a block with 2,000 threads, <code>cudaGetLastError</code> says so right away. But if a kernel reads outside of an array, that happens later, while the host is somewhere else. Then some later call returns the error, and that call has nothing to do with it. After such an accident, the process can’t use the card any more, and has to be started again.</p>
+<p>So check everything while you write a program, and wait after each launch. Later the waiting has to go, because it makes everything slow. While you search for a mistake, set the variable <code>CUDA_LAUNCH_BLOCKING=1</code>. Then each launch waits for its end, and the error shows up at the right line. This also helps in PyTorch.</p>
+
+<h3 data-covers="Grid-stride loops for arbitrary input sizes">Any number of threads</h3>
+<p>One thread for each number is simple, but not always good. The other way is to take as many threads as the card likes, and to let each of them do several numbers.</p>
+<pre class="code"><code>__global__ void saxpy_any(int n, float a, const float* x, float* y) {
+    int all = gridDim.x * blockDim.x;
+    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i &lt; n; i += all)
+        y[i] = a * x[i] + y[i];
+}
+
+int main() {
+    const int n = 1000;
+    int wrong = 0;
+    float *x, *y;
+    cudaMallocManaged(&amp;x, 4 * n);          // both sides may use this memory
+    cudaMallocManaged(&amp;y, 4 * n);
+    for (int threads : {1, 7, 256}) {
+        for (int i = 0; i &lt; n; i++) { x[i] = i; y[i] = 1; }
+        saxpy_any&lt;&lt;&lt;3, threads&gt;&gt;&gt;(n, 2, x, y);
+        cudaDeviceSynchronize();
+        for (int i = 0; i &lt; n; i++) wrong += y[i] != 2 * i + 1;
+    }
+    std::printf("%d", wrong);               // 0
+}</code></pre>
+<div class="statement">
+  <p><b>Theorem (any number of threads).</b> Let there be $T$ threads in all. If thread $t$ visits $t, t + T, t + 2T, \dots$ as long as that’s below $n$, each number below $n$ is visited exactly once.</p>
+</div>
+<p><b>Proof.</b> Dividing $i$ by $T$ leaves exactly one remainder. So $i$ is visited by thread $i \bmod T$, and by nobody else.<span class="end"></span></p>
+<figure class="fig" data-figure="overstride">
+  <div class="fig-controls"><label class="slider"><span>Threads</span> <input type="range" min="1" max="4" value="2"> <output></output></label><label class="slider"><span>Numbers</span> <input type="range" min="8" max="64" value="45"> <output></output></label><label class="slider"><span>Rounds</span> <input type="range" min="1" max="16" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The numbers of an array as boxes, coloured by the thread that visits them. Pale ones haven’t been visited yet."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> Neighbours belong to neighbouring threads, in every round.</figcaption>
+</figure>
+<p>With such a loop, the launch may choose any grid, and the kernel is right for each of them. It even works with a single thread, and that helps when you look for a mistake. (Memory from <code>cudaMallocManaged</code> can be used by both sides. That keeps our programs short, and the section “One address for both” says what it costs.)</p>
+
+<h2 id="how-the-hardware-runs-them">How the hardware runs them</h2>
+<p>The threads of CUDA are an illusion, like the processes of an operating system. This section shows what’s really there, and what it means for the speed.</p>
+
+<h3 data-covers="Streaming multiprocessors and warp scheduling">Nobody waits</h3>
+<p>An H100 consists of 132 <b>streaming multiprocessors</b>, or SMs. Each has 128 units for calculating with 32 bits, 65,536 registers, and 256 KB of fast memory.<a class="cite" href="#ref-1">[1]</a> A block is given to an SM, and stays there until its end. There it’s cut into groups of 32 threads, called <b>warps</b>. Four schedulers give orders to the warps. A single thread never gets an order of its own.<a class="cite" href="#ref-2">[2]</a></p>
+<p>An ordinary core has large caches and clever guesses, so that its one thread rarely waits. An SM does it differently. It keeps up to 64 warps ready. As soon as one of them waits for the memory, another one goes on in the next beat. That costs nothing, because the registers of all warps stay on the chip.<a class="cite" href="#ref-3">[3]</a></p>
+<div class="statement">
+  <p><b>Theorem (enough warps).</b> A scheduler can start one instruction in each beat. A warp that has started one can start its next one $L$ beats later. With $W$ warps, the scheduler is busy for the share $\min(1, \frac WL)$ of the time.</p>
+</div>
+<p><b>Proof.</b> In $L$ beats, each warp starts at most one instruction. So at most $W$ are started in $L$ beats, and at most one in each beat. If the warps take turns, the smaller one of these limits is reached.<span class="end"></span></p>
+<figure class="fig" data-figure="busywarps">
+  <div class="fig-controls"><label class="slider"><span>Warps</span> <input type="range" min="1" max="16" value="6"> <output></output></label><label class="slider"><span>Waiting</span> <input type="range" min="1" max="30" value="12"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The beats in which each warp starts an instruction, and above them the beats in which the scheduler is busy."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> The strong boxes are instructions, and the pale stretches behind them are waiting. Grey beats in the top row are lost.</figcaption>
+</figure>
+<p>That’s Little’s law once more. After an addition, a warp can go on in a few beats, so a handful of warps are enough. But a trip to the memory takes several hundred beats. A scheduler has 16 warps at most, and they can’t hide that. So each number that’s fetched must be followed by dozens of calculations. If your kernel does less, the memory sets the speed.</p>
+
+<h3 data-covers="SIMT execution and warp divergence">Thirty-two in step</h3>
+<p>A warp instruction can do useful work for up to 32 threads, each with registers of its own. What happens at an <code>if</code>, when some go one way and some the other? The card must issue instructions for both paths if both are taken. On each path only the threads that chose it do the work. This is called <b>divergence</b>.</p>
+<div class="statement">
+  <p><b>Theorem (the price of a branch).</b> Count each occupied path once, ignoring the branch itself, predication and stalls. One way takes $A$ beats and the other $B$. Each thread takes the first one with the chance $p$, independently of the others. Then a warp takes on average</p>
+  <p>$$A\left(1 - (1 - p)^{32}\right) + B\left(1 - p^{32}\right)$$</p>
+  <p>beats.</p>
+</div>
+<p><b>Proof.</b> The warp goes the first way unless none of its threads does. All 32 stay away with the chance $(1 - p)^{32}$. In the same way, it’s spared the second way only if all take the first one, with the chance $p^{32}$.<span class="end"></span></p>
+<p>So rare cases aren’t rare. If one thread in a hundred goes the other way, 27.5% of all warps have to. We gave the M1 a million numbers, with two long calculations of the same length. With 1% it took 1.24 times as long as with none, and with 10% already 1.81 times. After sorting the numbers, all of that was gone.</p>
+<figure class="fig" data-figure="splitpaths">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The order of the numbers"><button type="button" data-value="mixed">Mixed</button><button type="button" data-value="sorted">Sorted</button></div><label class="slider"><span>Go the red way</span> <input type="range" min="1" max="50" value="5"> <output></output></label><button type="button" class="button">Other numbers</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Eight warps with 32 threads each, coloured by the way that each thread takes, and the time of each warp. Below, the time against the share of the threads."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The blue curve is the theorem for two ways of the same length. The amber points were measured on the M1.</figcaption>
+</figure>
+<p>For loops it’s the same. If each thread needs another number of rounds, the warp waits for the longest one. By the theorem “waiting for the slowest” in <a href="../computer-architecture/">Computer architecture</a>, 32 threads with random lengths do something useful for only a quarter of the time. On the M1, such a loop took 2.8 times as long as with sorted lengths. So put tasks of a similar length side by side. Or, if both ways are short, let everybody calculate both and choose: <span class="nb"><code>y = c ? a : b</code></span>.</p>
+<p>From the Volta generation onwards, NVIDIA keeps a separate place in the program for each thread. Groups within a warp can make progress separately. This matters for correctness too. Suppose one lane stores a number in shared memory and another reads it. Being in the same warp does not by itself order these two operations. Put <code>__syncwarp(mask)</code> between the writes and the reads, with every participating lane named in the mask and reaching the barrier with the same mask. For communication across warps of a block, use a block-wide barrier. See Problem 24 and the <a href="https://docs.nvidia.com/cuda/volta-tuning-guide/index.html#independent-thread-scheduling">Volta Tuning Guide</a>.</p>
+
+<h3 data-covers="CUDA global, shared, local and constant memory">Where do the numbers lie?</h3>
+<div class="table words"><table>
+  <thead><tr><th scope="col">Memory</th><th scope="col">Who sees it</th><th scope="col">On an H100</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">registers</th><td>one thread</td><td>at most 255 with 32 bits each, and there at once</td></tr>
+    <tr><th scope="row">shared</th><td>all threads of a block</td><td>at most 227 KB, on the chip</td></tr>
+    <tr><th scope="row">global</th><td>all threads, and the host can copy</td><td>80 GB, far away, 3,350 GB in a second for all together</td></tr>
+    <tr><th scope="row">constant</th><td>all threads, only for reading</td><td>64 KB, with a cache of its own</td></tr>
+    <tr><th scope="row">local</th><td>one thread</td><td>lies in the global memory, and is just as slow</td></tr>
+  </tbody>
+</table></div>
+<p>The name “local” only says who may see it, and not where it is. It’s used for what doesn’t fit into the registers. Shared memory is the one that you manage yourself. There’s nothing like it on an ordinary processor, where a cache decides by itself what it keeps. Nearly all fast kernels follow one pattern. Bring a piece from global to shared memory, work on it there, and write the result back once.</p>
+
+<h3 data-covers="Choosing block dimensions and interpreting occupancy; Register pressure, spilling and occupancy">How many fit?</h3>
+<p>There’s room for 64 warps on an SM. But a block only gets in if all that it needs is free: registers for all its threads, and its shared memory.</p>
+<div class="statement">
+  <p><b>Upper bound (how many blocks fit).</b> A block has $t$ threads, a multiple of 32, with $r$ registers each, and needs $s$ KB of shared memory. Then an SM of an H100 holds at most</p>
+  <p>$$\min\left( \left\lfloor \frac{65{,}536}{t\,r} \right\rfloor,\ \left\lfloor \frac{228}{s + 1} \right\rfloor,\ \left\lfloor \frac{64}{t/32} \right\rfloor,\ 32 \right)$$</p>
+  <p>blocks. (CUDA keeps 1 KB of shared memory for itself in each block.) The share of the 64 places that are taken is called the <b>occupancy</b>.<a class="cite" href="#ref-4">[4]</a></p>
+</div>
+<p>With 128 threads, 40 registers and 16 KB, the registers allow 12 blocks, the shared memory 13, and the places 16. Our bound is 12 blocks. That’s 48 warps, or 75%.</p>
+<figure class="fig" data-figure="roomforwarps">
+  <div class="fig-controls"><label class="slider"><span>Threads in a block</span> <input type="range" min="1" max="32" value="4"> <output></output></label><label class="slider"><span>Registers for each</span> <input type="range" min="8" max="255" value="40"> <output></output></label><label class="slider"><span>Shared memory</span> <input type="range" min="0" max="200" value="16"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Sixty-four places for warps, filled with the blocks that fit, and beside them how many blocks each limit would allow."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> Resource bounds for one SM of an H100. The red bar marks a limiting resource.</figcaption>
+</figure>
+<p>The figure counts whole blocks but treats the registers as one big pile. The hardware allocates them in groups, and the amount of memory set aside for shared use can change. For a compiled kernel check <code>cudaOccupancyMaxActiveBlocksPerMultiprocessor</code> with the actual block size and dynamic shared memory. Then compare that prediction with the occupancy measured while the kernel runs.<a class="cite" href="#ref-5">[5]</a></p>
+<p>The compiler gives out the registers. Each number that has to be remembered for later takes one, and that’s called <b>register pressure</b>. If a thread needs more than it may have, the rest is <b>spilled</b> into the local memory, which means into the slow one. So there are two bad ends. With many registers few warps fit, and with few registers the numbers have to travel. The option <span class="nb"><code>-maxrregcount</code></span> moves the border between them.</p>
+<p>A high occupancy isn’t a goal in itself. It helps if warps wait for the memory. If they calculate all the time, a few of them keep the SM busy. And if the bandwidth of the memory is used up, more warps only make a longer queue. A good start is a block of 128 or 256 threads. Take a multiple of 32, or the last warp marches with empty places. Then try out others, and measure.</p>
+
+<h2 id="memory-and-synchronisation">Memory and synchronisation</h2>
+<p>When thousands of threads work on the same data, they have to know who may touch what, and when. And how they stand decides how fast the memory is.</p>
+
+<h3 data-covers="Block barriers and correct use of __syncthreads(); Static and dynamic shared memory allocation">Wait for all</h3>
+<p>The threads of a block can use shared memory to pass numbers to each other. In this kernel, each thread puts a number on the table, and then takes the one of its neighbour. It comes in two versions, with and without waiting.</p>
+<pre class="code"><code>template &lt;bool wait&gt;
+__global__ void shift(const float* x, float* y) {
+    __shared__ float table[256];            // one array for the whole block
+    int t = threadIdx.x, i = blockIdx.x * blockDim.x + t;
+    table[t] = x[i];
+    if (wait) __syncthreads();              // nobody goes on until all are here
+    y[i] = table[(t + 1) % blockDim.x];
+}
+
+int main() {
+    const int n = 1024;
+    float *x, *y;
+    cudaMallocManaged(&amp;x, 4 * n);
+    cudaMallocManaged(&amp;y, 4 * n);
+    for (int i = 0; i &lt; n; i++) x[i] = i;
+    auto wrong = [&amp;] {
+        cudaDeviceSynchronize();
+        int count = 0;
+        for (int i = 0; i &lt; n; i++)
+            count += y[i] != i / 256 * 256 + (i + 1) % 256;
+        return count;
+    };
+    shift&lt;true&gt;&lt;&lt;&lt;4, 256&gt;&gt;&gt;(x, y);
+    std::printf("%d", wrong());             // 0
+    shift&lt;false&gt;&lt;&lt;&lt;4, 256&gt;&gt;&gt;(x, y);
+    std::puts(wrong() &gt; 100 ? "wrong" : "right");     // wrong
+}</code></pre>
+<p><code>__syncthreads()</code> is a <b>barrier</b>. No thread of the block goes on before all have come. Without it, some take a number that the neighbour hasn’t written yet.</p>
+<div class="statement">
+  <p><b>Theorem (the order doesn’t matter).</b> The barriers cut the work of a block into phases. If within a phase no place is written by one thread and touched by another one, the result is the same for every order in which the threads run.</p>
+</div>
+<p><b>Proof.</b> Look at two neighbouring steps of different threads in the same phase. They touch different places, or both only read. So one can swap them, and nobody reads or leaves behind anything else than before. By such swaps, each order of a phase can be turned into any other one. And no step can get past a barrier.<span class="end"></span></p>
+<figure class="fig" data-figure="raceorder">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="With or without a barrier"><button type="button" data-value="without">Without a barrier</button><button type="button" data-value="with">With a barrier</button></div><button type="button" class="button">Another order</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Eight numbers, what they should become, the order in which the threads run, and what has become of the numbers."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Each thread overwrites its own number with that of its neighbour. Red numbers are wrong.</figcaption>
+</figure>
+<p>If two threads touch the same place in one phase, and one of them writes, that’s a <b>race</b>. Then the result depends on luck, and on the card. Two more rules. All threads of the block have to reach the same barrier, or they wait for ever. (Problem 18.) And it only holds for one block. Blocks can’t wait for each other. If that’s necessary, end the kernel and start another one.</p>
+<p>The array above is <b>static</b>, because its size is known when the program is translated. If it’s only known at the launch, write <code>extern __shared__ float table[];</code> in the kernel, and give the number of bytes as the third number of the launch: <code>shift&lt;&lt;&lt;4, 256, bytes&gt;&gt;&gt;(x, y)</code>. There can only be one such <b>dynamic</b> array. If you need two, take a large one and divide it yourself. Static arrays may have 48 KB at most, all together. For more, one needs a dynamic one, and has to ask for it with an option.<a class="cite" href="#ref-4">[4]</a></p>
+
+<h3 data-covers="Coalesced global memory access in CUDA">Neighbours fetch together</h3>
+<p>The global memory only gives out pieces of 32 bytes. If the threads of a warp want something, their wishes are collected first, and each piece is fetched only once. That’s called <b>coalescing</b>.<a class="cite" href="#ref-5">[5]</a> If they want 32 neighbouring numbers of 4 bytes, four pieces are enough. If each one wants something from another corner, it takes 32 pieces, and seven eighths of what comes are thrown away.</p>
+<div class="statement">
+  <p><b>Theorem (how many pieces).</b> The threads of a warp read numbers of 4 bytes, with the step $s$ from thread to thread, beginning at the start of a piece. For $s \le 8$ they touch $4s$ pieces, and for $s \ge 8$ all 32 of them need a piece of their own.</p>
+</div>
+<p><b>Proof.</b> The places are $0, s, 2s, \dots, 31s$, and place $x$ lies in piece $\lfloor \frac x8 \rfloor$. For $s \ge 8$, each step leads to another piece. For $s \le 8$, no piece is left out on the way, so there are $\lfloor \frac{31s}{8} \rfloor + 1 = \lfloor 4s - \frac s8 \rfloor + 1 = 4s$.<span class="end"></span></p>
+<figure class="fig" data-figure="linesperwarp">
+  <div class="fig-controls"><label class="slider"><span>Step</span> <input type="range" min="1" max="16" value="3"> <output></output></label><label class="slider"><span>Beginning</span> <input type="range" min="0" max="7" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The memory in pieces of 32 bytes. Pieces that are fetched are marked, and in them the numbers that a thread wants. Below, the share of the bytes that is used."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Each small box is a number of 4 bytes. Amber pieces are fetched, and blue numbers are used.</figcaption>
+</figure>
+<p>The M1 has larger pieces, but the effect is the same.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Step from thread to thread</th><th scope="col">1</th><th scope="col">2</th><th scope="col">4</th><th scope="col">8</th><th scope="col">16</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">GB in a second that are used</th><td>28</td><td>19</td><td>11</td><td>6.7</td><td>3.7</td></tr>
+  </tbody>
+</table></div>
+<p>This is also the secret of the two programs from the beginning. In both, each thread multiplies one row of the matrix by the vector. They only differ in how the matrix is stored.</p>
+<pre class="code"><code>template &lt;bool by_rows&gt;
+__global__ void times(int n, const float* a, const float* x, float* y) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;       // one row for me
+    if (i &gt;= n) return;
+    float s = 0;
+    for (int j = 0; j &lt; n; j++)
+        s += a[by_rows ? i * n + j : j * n + i] * x[j];
+    y[i] = s;
+}
+
+int main() {
+    const int n = 300;
+    float *rows, *columns, *x, *y, *z;
+    int differ = 0;
+    cudaMallocManaged(&amp;rows, 4 * n * n);
+    cudaMallocManaged(&amp;columns, 4 * n * n);
+    cudaMallocManaged(&amp;x, 4 * n);
+    cudaMallocManaged(&amp;y, 4 * n);
+    cudaMallocManaged(&amp;z, 4 * n);
+    for (int i = 0; i &lt; n; i++) x[i] = i % 7;
+    for (int i = 0; i &lt; n; i++)
+        for (int j = 0; j &lt; n; j++)
+            rows[i * n + j] = columns[j * n + i] = (i + 2 * j) % 5;
+    times&lt;true&gt;&lt;&lt;&lt;2, 256&gt;&gt;&gt;(n, rows, x, y);                // n = 8,192: 18.5 ms
+    times&lt;false&gt;&lt;&lt;&lt;2, 256&gt;&gt;&gt;(n, columns, x, z);            // n = 8,192: 4.6 ms
+    cudaDeviceSynchronize();
+    for (int i = 0; i &lt; n; i++) differ += y[i] != z[i] || y[i] == 0;
+    std::printf("%d", differ);                           // 0
+}</code></pre>
+<p>In the slow version, each thread walks along its own row, and its neighbour is a whole row away, 8,192 numbers in our measurement. In the fast one the 32 threads stand side by side, and walk through the matrix in step. On an ordinary processor, one thread should walk along neighbouring numbers. On a graphics processor, neighbouring threads should.</p>
+
+<h3 data-covers="Shared memory bank conflicts and padding">Thirty-two doors</h3>
+<p>The shared memory has no pieces, but it has 32 doors, called <b>banks</b>. Place $x$, counted in numbers of 4 bytes, lies behind door $x \bmod 32$. Through each door comes one number in a beat.<a class="cite" href="#ref-6">[6]</a> If all threads want different doors, everybody is served at once. If two want different places behind the same door, one of them has to wait.</p>
+<div class="statement">
+  <p><b>Theorem (doors).</b> The threads of a warp read down a column of a table with $w$ columns. That takes $\gcd(w, 32)$ beats.</p>
+</div>
+<p><b>Proof.</b> The places have the step $w$. By the theorem “steps and sets” in <a href="../computer-architecture/">Computer architecture</a>, they only use $32 / \gcd(w, 32)$ of the 32 doors, one after the other, and then begin again with the same ones. So $\gcd(w, 32)$ threads stand before each of them.<span class="end"></span></p>
+<figure class="fig" data-figure="bankrows">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="What is read"><button type="button" data-value="row">A row</button><button type="button" data-value="column">A column</button></div><label class="slider"><span>Columns of the table</span> <input type="range" min="16" max="40" value="32"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The 32 doors of the shared memory, and under each of them the threads that want to go through."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> The green threads are served in the first beat. The red ones have to wait.</figcaption>
+</figure>
+<p>So a tile with 32 columns is the worst of all. The cure looks like a mistake: <code>__shared__ float tile[32][33];</code>. The last column is never used. But now neighbours in a column are 33 places apart, and 33 and 32 have no common divisor.</p>
+
+<h3 data-covers="CUDA atomics, contention and race conditions">All at the same place</h3>
+<p>If many threads write <code>count[b]++</code>, counts get lost, as in <a href="../cpp/">C++</a>. <code>atomicAdd(&amp;count[b], 1)</code> does all of it in one step, so nothing gets lost. But threads that want the same place have to go one after the other. A warp needs as many rounds as there are threads in its fullest bin. With a single bin that’s 32.</p>
+<figure class="fig" data-figure="crowdedbin">
+  <div class="fig-controls"><label class="slider"><span>Bins</span> <input type="range" min="0" max="8" value="2"> <output></output></label><button type="button" class="button">Other numbers</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The threads of a warp stacked in the bins that they want to raise. Below, the measured time against the number of bins, for shared bins and for own bins."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> The green threads are served in the first round. Below, the time to count 16.8 million numbers.</figcaption>
+</figure>
+<p>On the M1, to count 16.8 million numbers in a single bin took 27 milliseconds, and in 256 bins it took 2. The section “Count at home first” shows how it can be 1.3 in both cases. There’s one more trap. With floating-point numbers, <code>atomicAdd</code> adds in the order in which the threads happen to come. So the last digits are different in every run.</p>
+
+<h2 id="testing-and-profiling">Testing and profiling</h2>
+<p>A kernel can be wrong without anybody noticing, and slow without anybody knowing why. For both there are tools.</p>
+
+<h3 data-covers="Compute Sanitizer for memory and synchronisation errors; Numerical tolerances and reference checks for GPU kernels">Is it right?</h3>
+<p><code>compute-sanitizer ./program</code> runs your program slowly, and watches every step. It has four tools.<a class="cite" href="#ref-7">[7]</a></p>
+<div class="table words"><table>
+  <thead><tr><th scope="col">Tool</th><th scope="col">Finds</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>memcheck</code>, if you say nothing</th><td>access outside of an array, and with an option also memory that was never given back</td></tr>
+    <tr><th scope="row"><code>racecheck</code></th><td>two threads at the same place of the shared memory, without a barrier in between</td></tr>
+    <tr><th scope="row"><code>initcheck</code></th><td>reading global memory that nobody has written</td></tr>
+    <tr><th scope="row"><code>synccheck</code></th><td>barriers that not all threads reach</td></tr>
+  </tbody>
+</table></div>
+<p>Races in global memory aren’t found by <code>racecheck</code>. For these there’s a simple trick. Run the kernel with blocks of different sizes, and see whether anything changes.</p>
+<p>To know whether the numbers are right, write a slow and simple version for the ordinary processor, and compare. But don’t compare bit by bit. A sum in another order has other last digits, and both are fine. How far apart may they be? Let $u$ be the rounding error of a single step, $6 \cdot 10^{-8}$ for FP32 and $5 \cdot 10^{-4}$ for FP16. For $n$ positive numbers, the relative error is at most about $nu$ if they’re added one after the other, and $u \log_2 n$ in a tree (<a href="../../foundations/numerical-methods/">Numerical methods</a>). So allow a small multiple of that, relative to the result, and a tiny fixed amount for results near 0. A fixed limit such as 0.001 alone is too strict for large numbers, and too loose for small ones.</p>
+
+<h3 data-covers="CUDA events for timing and inter-stream dependencies; Benchmarking with warmup, synchronisation and repeated trials">How long did it take?</h3>
+<p>We multiplied the same two matrices sixty times on the M1, and asked the clock. There are four ways to do that, and three of them are wrong.</p>
+<figure class="fig" data-figure="timerfool">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The way of measuring"><button type="button" data-value="order">Without waiting</button><button type="button" data-value="first">The first run</button><button type="button" data-value="mean">The mean of five</button><button type="button" data-value="good">Warm up, then the median</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="The times of sixty runs as points, and further below the times until only the order was given. A dashed line shows the answer of the chosen way."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> A product of two matrices with 1,024 × 1,024 numbers, on the graphics processor of the M1.</figcaption>
+</figure>
+<p>So wait for the end before you start the clock and before you stop it. In PyTorch that’s <code>torch.cuda.synchronize()</code>. Throw away the first runs. Repeat it many times, take the median, and also say how far the times are apart. And use the sizes that you’ll really need.</p>
+<p>The card can also measure by itself, with <b>events</b>. An event is a mark in the queue. When the card gets there, it notes the time.</p>
+<pre class="code"><code>int main() {
+    const int n = 1 &lt;&lt; 16;
+    float *x, *y, ms;
+    cudaMallocManaged(&amp;x, 4 * n);
+    cudaMallocManaged(&amp;y, 4 * n);
+    for (int i = 0; i &lt; n; i++) x[i] = y[i] = 1;
+    cudaEvent_t start, stop;
+    cudaEventCreate(&amp;start);
+    cudaEventCreate(&amp;stop);
+    for (int run = 0; run &lt; 5; run++)       // warm up
+        saxpy&lt;&lt;&lt;n / 256, 256&gt;&gt;&gt;(n, 2, x, y);
+    cudaEventRecord(start);
+    saxpy&lt;&lt;&lt;n / 256, 256&gt;&gt;&gt;(n, 2, x, y);
+    cudaEventRecord(stop);
+    cudaEventSynchronize(stop);             // wait until the card was there
+    cudaEventElapsedTime(&amp;ms, start, stop);
+    std::printf("%d %g", ms &gt; 0, y[n - 1]);  // 1 13
+}</code></pre>
+<p>Events have a second use. <code>cudaStreamWaitEvent(stream, event)</code> makes one queue wait for a mark in another one. The host doesn’t have to do anything for it.</p>
+
+<h3 data-covers="Profiling CPU–GPU timelines with Nsight Systems; Profiling CUDA kernels with Nsight Compute">Where does the time go?</h3>
+<p>There are two tools for two questions. <b>Nsight Systems</b> shows a timeline of the whole program: what the host and the card do at each moment. You start it with <code>nsys profile python train.py</code>. Look at the row of the card first, and search for gaps. <b>Nsight Compute</b> looks into a single kernel. You start it with <span class="nb"><code>ncu ./program</code></span>. It runs the kernel several times, and counts how many warps were there, how often they waited and for what, and how near the kernel is to the roof.<a class="cite" href="#ref-2">[2]</a></p>
+<div class="table words"><table>
+  <thead><tr><th scope="col">What you see</th><th scope="col">What it means</th><th scope="col">What helps</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">gaps in the row of the card</th><td>the host is too slow, or waits for a result</td><td>more workers for the data, no <code>loss.item()</code> in each step</td></tr>
+    <tr><th scope="row">very many tiny kernels</th><td>the launches cost more than the work</td><td>larger batches, <code>torch.compile</code></td></tr>
+    <tr><th scope="row">the memory is at its limit</th><td>too few calculations for each byte</td><td>tiles, one kernel in place of several, smaller numbers</td></tr>
+    <tr><th scope="row">warps wait for the memory, and it isn’t at its limit</th><td>the latency shows</td><td>more warps, neighbours side by side</td></tr>
+    <tr><th scope="row">few threads of a warp are active</th><td>they go different ways</td><td>sort, or calculate both and choose</td></tr>
+    <tr><th scope="row">the calculation is at its limit</th><td>the kernel is good</td><td>another algorithm</td></tr>
+  </tbody>
+</table></div>
+<p>Always begin with the timeline. If a kernel takes 2% of the time, even a miracle can’t save more than 2%.</p>
+
+<h2 id="parallel-patterns">Parallel patterns</h2>
+<p>Some tasks look as if they could only be done one after the other: a sum, a running total, a count. For each of them there’s a pattern with which thousands of threads can help.</p>
+
+<h3 data-covers="Parallel sum reduction and tree reduction">Adding up like a tournament</h3>
+<p>An ordinary loop adds one number after the other. That’s a chain, and nobody can help. But additions can also be arranged like the games of a tournament. First all pairs play, then the winners, and so on.</p>
+<div class="statement">
+  <p><b>Theorem (tournament).</b> $n$ numbers can be added in $\lceil \log_2 n \rceil$ rounds, with $n - 1$ additions. If each addition takes two numbers, no method needs fewer rounds.</p>
+</div>
+<p><b>Proof.</b> In each round, put the numbers into pairs. From $k$ numbers, $\lceil \frac k2 \rceil$ are left. So after $\lceil \log_2 n \rceil$ rounds only one is left. Each addition makes one number less, so there are $n - 1$. Now for the other direction. After $r$ rounds, no result can contain more than $2^r$ of the numbers, because each addition joins two results. The sum contains all $n$ of them, so $2^r \ge n$.<span class="end"></span></p>
+<p>On a card, the tournament has three floors. In a warp, the threads can hand numbers to each other directly, with a <b>shuffle</b>. In a block, they use the shared memory. And between the blocks, a single atomic addition for each block is enough.</p>
+<pre class="code"><code>__global__ void sum(int n, const float* x, float* result) {
+    __shared__ float part[32];              // one number for each warp
+    int t = threadIdx.x, all = gridDim.x * blockDim.x;
+    float s = 0;
+    for (int i = blockIdx.x * blockDim.x + t; i &lt; n; i += all) s += x[i];
+    for (int d = 16; d &gt; 0; d /= 2)         // 32 numbers become one in 5 rounds
+        s += __shfl_down_sync(0xffffffff, s, d);
+    if (t % 32 == 0) part[t / 32] = s;
+    __syncthreads();
+    if (t == 0) {
+        float mine = 0;
+        for (unsigned w = 0; w &lt; blockDim.x / 32; w++) mine += part[w];
+        atomicAdd(result, mine);
+    }
+}
+
+int main() {
+    const int n = 100000;
+    float *x, *result;
+    cudaMallocManaged(&amp;x, 4 * n);
+    cudaMallocManaged(&amp;result, 4);
+    for (int i = 0; i &lt; n; i++) x[i] = i % 10;
+    *result = 0;
+    sum&lt;&lt;&lt;16, 256&gt;&gt;&gt;(n, x, result);
+    cudaDeviceSynchronize();
+    std::printf("%g", *result);             // 450000
+}</code></pre>
+<p><code>__shfl_down_sync(mask, s, d)</code> gives each thread the <code>s</code> of the thread that stands $d$ places further on. After the first round, the lower 16 threads have the sums of pairs, then the lower 8, and in the end thread 0 has all of them. The tree has a second advantage. The rounding errors only pile up over $\log_2 n$ steps, and not over $n$. And how fast is it? On the M1, 16.8 million numbers took 1.3 milliseconds. The memory alone needs 1.1 for them.</p>
+
+<h3 data-covers="Parallel prefix sums and exclusive scans">Where do I write?</h3>
+<p>Each thread has found some results, and all of them should go into one array without gaps. Where may thread $i$ begin? Behind everything that the threads before it have. So everybody needs the sum of all numbers before their own. That’s an <b>exclusive scan</b>, or a prefix sum. It looks like a chain once more. But a tree can do it, too, if one goes up and then down again.</p>
+<div class="statement">
+  <p><b>Theorem (up and down).</b> The $n = 2^k$ numbers are the leaves of a tree. On the way up, each knot gets the sum of the two below it. Then the root gets 0. On the way down, each knot gives its number to the left, and its number plus the sum of the left part to the right. In the end, each leaf has the sum of all leaves to its left. That takes $2\log_2 n$ rounds and $2(n - 1)$ additions.<a class="cite" href="#ref-8">[8]</a></p>
+</div>
+<p><b>Proof.</b> We claim that on the way down, each knot gets the sum of all leaves to the left of its whole part of the tree. For the root that’s 0. Now let it be true for some knot. To the left of its left child lie the same leaves, so the left child gets the same number. To the left of its right child, the leaves of the left child come in addition, and their sum is known from the way up. So it’s true for all knots, and in the end for the leaves. Each way needs one addition for each of the $n - 1$ inner knots.<span class="end"></span></p>
+<figure class="fig" data-figure="updownsum">
+  <div class="fig-controls"><label class="slider"><span>Go to</span> <input type="range" min="0" max="7" value="3"> <output></output></label><button type="button" class="button">Other numbers</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Eight numbers and what becomes of them in three rounds up and three rounds down. Lines show which numbers are added."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> Each row is the array after one more round. Coloured boxes have just changed.</figcaption>
+</figure>
+<p>With a scan, one can throw out everything that isn’t needed. Each thread writes 1 if its number survives, and 0 otherwise. After the scan, everybody knows their place.</p>
+<pre class="code"><code>__device__ int scan(int* a) {               // 256 threads, one number each
+    int t = threadIdx.x;
+    for (int s = 1; s &lt; 256; s *= 2) {      // up
+        if ((t + 1) % (2 * s) == 0) a[t] += a[t - s];
+        __syncthreads();
+    }
+    int total = a[255];
+    __syncthreads();
+    if (t == 255) a[t] = 0;
+    __syncthreads();
+    for (int s = 128; s &gt; 0; s /= 2) {      // down
+        if ((t + 1) % (2 * s) == 0) {
+            int left = a[t - s];
+            a[t - s] = a[t];
+            a[t] += left;
+        }
+        __syncthreads();
+    }
+    return total;
+}
+
+__global__ void pack(const int* x, int* out, int* count) {     // 256 numbers
+    __shared__ int at[256];
+    int t = threadIdx.x, keep = x[t] &gt; 0;   // only positive numbers survive
+    at[t] = keep;
+    __syncthreads();
+    int total = scan(at);
+    if (t == 0) *count = total;
+    if (keep) out[at[t]] = x[t];
+}
+
+int main() {
+    int *x, *out, *count;
+    cudaMallocManaged(&amp;x, 4 * 256);
+    cudaMallocManaged(&amp;out, 4 * 256);
+    cudaMallocManaged(&amp;count, 4);
+    for (int i = 0; i &lt; 256; i++) x[i] = i % 5 == 0 ? i : -i;
+    pack&lt;&lt;&lt;1, 256&gt;&gt;&gt;(x, out, count);
+    cudaDeviceSynchronize();
+    std::printf("%d", *count);              // 51
+    std::printf("%d %d %d", out[0], out[1], out[50]);     // 5 10 255
+}</code></pre>
+<p>Of the numbers from 1 to 255, 51 are divisible by 5, and they stand side by side in their old order. In the same way one can split numbers by a binary digit, zeros to the front and ones to the back. Whoever does that for all digits, beginning with the last one, has sorted the numbers. This is <b>radix sort</b>, and very fast sorting programs for cards work like that.<a class="cite" href="#ref-9">[9]</a></p>
+
+<h3 data-covers="Parallel histograms with privatisation">Count at home first</h3>
+<p>If all threads raise the same bins, they stand in each other’s way. So let each block first count in bins of its own, in the shared memory. In the end it adds them to the common ones. That’s called <b>privatisation</b>.</p>
+<pre class="code"><code>__global__ void histogram(int n, const unsigned char* x, int* bins) {
+    __shared__ int own[256];                // blocks of 256 threads
+    int t = threadIdx.x;
+    own[t] = 0;
+    __syncthreads();
+    for (int i = blockIdx.x * 256 + t; i &lt; n; i += gridDim.x * 256)
+        atomicAdd(&amp;own[x[i]], 1);
+    __syncthreads();
+    atomicAdd(&amp;bins[t], own[t]);
+}
+
+int main() {
+    const int n = 50000;
+    unsigned char* x;
+    int *bins, wrong = 0;
+    std::vector&lt;int&gt; want(256);
+    cudaMallocManaged(&amp;x, n);
+    cudaMallocManaged(&amp;bins, 4 * 256);
+    for (int i = 0; i &lt; 256; i++) bins[i] = 0;
+    for (int i = 0; i &lt; n; i++) want[x[i] = i * i % 251]++;
+    histogram&lt;&lt;&lt;8, 256&gt;&gt;&gt;(n, x, bins);
+    cudaDeviceSynchronize();
+    for (int i = 0; i &lt; 256; i++) wrong += bins[i] != want[i];
+    std::printf("%d", wrong);               // 0
+}</code></pre>
+<div class="statement">
+  <p><b>Rule (is it worth it?).</b> $n$ numbers, $B$ bins and $G$ blocks need $n$ atomic additions in the global memory without own bins, and $GB$ with them. So each block should count many more numbers than there are bins.</p>
+</div>
+<p>On the M1 it’s 20 times as fast for a single bin, 1.3 milliseconds in place of 27. Even for 256 bins it’s 1.3 in place of 2.0. The same idea helps wherever many write to a few places: do it at home first, and only bring the result.</p>
+
+<h2 id="matrix-multiplication">Matrix multiplication</h2>
+<p>Neural networks consist of products of matrices. This is the section in which everything comes together: neighbours, tiles, and a special unit that does nothing else.</p>
+
+<h3 data-covers="Matrix–vector multiplication and bandwidth limits">A matrix and a vector</h3>
+<div class="statement">
+  <p><b>Rule (two operations for each number).</b> In $y = Ax$, each number of $A$ is used once, for one multiplication and one addition. If the memory brings $B$ bytes in a second, and a number takes $c$ bytes, then no machine does more than $\frac{2B}{c}$ operations in a second.</p>
+</div>
+<p>For an H100 with 32 bits, that’s $2 \cdot 3{,}350 / 4 = 1{,}675$ billion. It could do 67,000 billion, so it’s busy for 2.5% of the time. On the M1 our better program reached 29 billion, with 58 GB in a second. The same chip does 1,640 billion in a product of matrices. No kernel can change that. Only smaller numbers help, because then the memory brings more of them. A language model that writes one word after the other mostly multiplies matrices by vectors. That’s why it’s stored with 8 or even 4 bits for each weight.</p>
+
+<h3 data-covers="Shared memory tiling for matrix transpose">Turning tiles</h3>
+<p>To flip a matrix, one reads along rows, and writes down columns. Then 32 neighbouring threads write into 32 different rows. So the reading is fine, and the writing is as bad as it can be. The cure is to turn a small tile in the shared memory, where columns cost nothing.</p>
+<pre class="code"><code>__global__ void flip(int n, const float* a, float* b) {
+    __shared__ float tile[32][33];          // one column more, for the doors
+    int r = threadIdx.y, c = threadIdx.x;   // blocks of 32 x 32 threads
+    int row = blockIdx.y * 32, column = blockIdx.x * 32;
+    tile[r][c] = a[(row + r) * n + column + c];       // along a row of a
+    __syncthreads();
+    b[(column + r) * n + row + c] = tile[c][r];       // along a row of b
+}
+
+int main() {
+    const int n = 128;
+    float *a, *b;
+    int wrong = 0;
+    cudaMallocManaged(&amp;a, 4 * n * n);
+    cudaMallocManaged(&amp;b, 4 * n * n);
+    for (int i = 0; i &lt; n * n; i++) a[i] = i;
+    flip&lt;&lt;&lt;dim3(n / 32, n / 32), dim3(32, 32)&gt;&gt;&gt;(n, a, b);
+    cudaDeviceSynchronize();
+    for (int i = 0; i &lt; n; i++)
+        for (int j = 0; j &lt; n; j++) wrong += b[j * n + i] != a[i * n + j];
+    std::printf("%d", wrong);               // 0
+}</code></pre>
+<div class="statement">
+  <p><b>Theorem (tiles for flipping).</b> A matrix has $n \times n$ numbers of 4 bytes, and $n$ is a multiple of 32. To flip it directly takes $\frac{n^2}{8} + n^2$ pieces of 32 bytes. With tiles of 8, 16 or 32 numbers on each side, it takes $\frac{2n^2}{8}$, and no method needs fewer.</p>
+</div>
+<p><b>Proof.</b> Directly, a warp reads 32 neighbours in 4 pieces, and writes them into 32 rows, so into 32 pieces. With tiles of side $T$, it reads $\frac{32}{T}$ rows of the tile with $\frac T8$ pieces each, and that’s 4. After the turning, it writes along rows as well, and needs 4 again. And both matrices consist of $\frac{n^2}{8}$ pieces, each of which has to be touched at least once.<span class="end"></span></p>
+<figure class="fig" data-figure="tilewalk">
+  <div class="fig-controls"><label class="slider"><span>Tiles</span> <input type="range" min="0" max="4" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two matrices with 32 times 32 numbers. In the first one, the numbers that one warp reads are marked, and in the second one those that it writes, with the pieces of 32 bytes around them."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> The blue numbers belong to one warp. The amber pieces have to be moved for it.</figcaption>
+</figure>
+<p>That’s 4.5 times fewer. And in practice? On the M1, both ways took the same 2.5 milliseconds for 4,096 × 4,096 numbers, exactly as long as a simple copy. Its large cache collects the scattered writes, and sends whole pieces to the memory. So a theorem tells you what to try, and only a measurement tells you whether it helps on your machine.</p>
+
+<h3 data-covers="Naive versus tiled CUDA matrix multiplication; Batched matrix multiplication and strided batches">Tiles again</h3>
+<p>The simplest kernel for $C = AB$ has one thread for each number of $C$. It fetches a whole row of $A$ and a whole column of $B$, so $2n$ numbers, and all threads together fetch $2n^3$. Every number comes $n$ times. It’s better if a block looks after a whole tile of $C$.</p>
+<pre class="code"><code>__global__ void multiply(int n, const float* a, const float* b, float* c) {
+    const int T = 16;                       // blocks of 16 x 16 threads
+    __shared__ float A[T][T], B[T][T];
+    int r = threadIdx.y, q = threadIdx.x;
+    int row = blockIdx.y * T + r, column = blockIdx.x * T + q;
+    float s = 0;
+    for (int k = 0; k &lt; n; k += T) {
+        A[r][q] = a[row * n + k + q];
+        B[r][q] = b[(k + r) * n + column];
+        __syncthreads();                    // now both tiles are complete
+        for (int m = 0; m &lt; T; m++) s += A[r][m] * B[m][q];
+        __syncthreads();                    // now nobody needs them any more
+    }
+    c[row * n + column] = s;
+}
+
+int main() {
+    const int n = 64;
+    float *a, *b, *c;
+    int wrong = 0;
+    cudaMallocManaged(&amp;a, 4 * n * n);
+    cudaMallocManaged(&amp;b, 4 * n * n);
+    cudaMallocManaged(&amp;c, 4 * n * n);
+    for (int i = 0; i &lt; n * n; i++) { a[i] = i % 7; b[i] = i % 5 - 2; }
+    multiply&lt;&lt;&lt;dim3(n / 16, n / 16), dim3(16, 16)&gt;&gt;&gt;(n, a, b, c);
+    cudaDeviceSynchronize();
+    for (int i = 0; i &lt; n; i++)
+        for (int j = 0; j &lt; n; j++) {
+            float s = 0;
+            for (int k = 0; k &lt; n; k++) s += a[i * n + k] * b[k * n + j];
+            wrong += c[i * n + j] != s;
+        }
+    std::printf("%d", wrong);               // 0
+}</code></pre>
+<div class="statement">
+  <p><b>Theorem (tiles for multiplying).</b> With tiles of $T \times T$ numbers, $\frac{2n^3}{T}$ numbers come from the global memory. That’s $\frac T4$ operations for each byte, if a number takes 4 bytes.</p>
+</div>
+<p><b>Proof.</b> There are $(\frac nT)^2$ blocks. Each makes $\frac nT$ steps, and fetches two tiles with $T^2$ numbers in each of them. The product is $\frac{2n^3}{T}$. These are $\frac{8n^3}{T}$ bytes for $2n^3$ operations.<span class="end"></span></p>
+<figure class="fig" data-figure="tilemul">
+  <div class="fig-controls"><label class="slider"><span>Tiles</span> <input type="range" min="0" max="6" value="4"> <output></output></label><label class="slider"><span>Step</span> <input type="range" min="0" max="7" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The matrices A, B and C in tiles. The two tiles in the shared memory and the tile that’s being calculated are marked. Below, the speed that the memory allows for tiles of different sizes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> One block looks after one tile of C. The strong tiles are in its shared memory in this step.</figcaption>
+</figure>
+<p>On the M1, for $n = 1{,}024$, the simple kernel took 12.3 milliseconds, the one with tiles of 32 took 8.5, and the library 1.3. So for ordinary products always use the library. It knows more tricks than anybody wants to write down. Your own kernels are for what no library has.</p>
+<p>And what if there are ten thousand small matrices? A launch for each of them would cost more than the work. So they’re stored one behind the other in a single array, always with the same distance, the <b>stride</b>. Then one kernel does them all, with a block for each. That’s a <b>batched</b> product. In PyTorch it’s <code>torch.bmm</code>.</p>
+
+<h3 data-covers="Tensor Cores and warp-level matrix multiply–accumulate; Mixed-precision accumulation in matrix multiplication">A machine for small matrices</h3>
+<p>Since 2017, the cards have units that can do only one thing. They multiply two small matrices and add the result to a third one, $C \leftarrow C + AB$, all in one go. They’re called <b>Tensor Cores</b>. An H100 has 528 of them, four in each SM. A whole warp gives the order together, and each thread holds a part of the tiles in its registers. With numbers of 16 bits they reach 989 trillion operations in a second. The ordinary units reach 67 trillion, with 32 bits.<a class="cite" href="#ref-1">[1]</a></p>
+<p>These units take small numbers, but they add up with 32 bits. Why is that so important?</p>
+<div class="statement">
+  <p><b>Theorem (exact products, stuck sums).</b> The product of two FP16 numbers fits into FP32 without any rounding. But if a running sum is kept with $p$ binary digits, and all numbers that are added lie between 0 and $m$, it stops growing at the latest when it reaches $2^{p+1}m$.</p>
+</div>
+<p><b>Proof.</b> FP16 has 11 binary digits, so a product has at most 22, and FP32 has 24. Now to the sum. Let $S \ge 2^{p+1}m$, and let $2^e \le S &lt; 2^{e+1}$. The next number above $S$ is $2^{e-p+1}$ away, and that’s more than $2^{-p}S \ge 2m$. So $S + x$ with $x \le m$ lies less than half of this distance above $S$, and is rounded back to $S$.<span class="end"></span></p>
+<figure class="fig" data-figure="stucksum">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Which numbers"><button type="button" data-value="ones">All of them 1</button><button type="button" data-value="random">Random, from 0 to 1</button></div><label class="slider"><span>Add up</span> <input type="range" min="0" max="16" value="12"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The running sum against how many numbers were added, kept with 24, 11 and 8 binary digits. The last two become flat."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Both axes go up by factors. FP32 follows the true sum, and the two others get stuck.</figcaption>
+</figure>
+<p>If one adds ones with FP16, the sum stops at 2,048. With BF16, which has only 8 digits, it stops at 256. So a row of 4,096 numbers can’t be added up like that. With 32 bits for the sum, all products are exact, and only the additions are rounded a little. The result is rounded back to 16 bits once, at the very end.</p>
+
+<h2 id="moving-data">Moving data</h2>
+<p>The fastest kernel is useless if the card has to wait for its data. This section is about how to hide the bridge.</p>
+
+<h3 data-covers="CUDA streams and overlapping transfers with computation; Pinned host memory and asynchronous transfers">Three things at once</h3>
+<p>A card has separate parts for copying in, for copying out, and for calculating. They can work at the same time, if their orders stand in different queues. Such a queue is called a <b>stream</b>. The orders in one stream are done one after the other, and those in different streams may overlap.</p>
+<div class="statement">
+  <p><b>Theorem (three things at once).</b> $n$ batches each need the time $a$ to be copied in, $b$ to be calculated, and $c$ to be copied out. One after the other, that takes $n(a + b + c)$. Overlapped, it takes</p>
+  <p>$$a + b + c + (n - 1)\max(a, b, c),$$</p>
+  <p>and nothing can be faster.</p>
+</div>
+<p><b>Proof.</b> Look at the slowest part, with the time $m = \max(a, b, c)$. It’s busy for $nm$. Before, the first batch has to pass the parts in front of it, and afterwards, the last batch has to pass the parts behind it. Together that’s $nm + (a + b + c - m)$, so it can’t be faster. To get there, let each batch begin $m$ later than the one before. Then in each part there’s the time $m$ between two batches, and that’s enough for all of them.<span class="end"></span></p>
+<figure class="fig" data-figure="streamlanes">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The order of the work"><button type="button" data-value="row">One after the other</button><button type="button" data-value="overlap">Overlapped</button></div><label class="slider"><span>Copy in</span> <input type="range" min="1" max="9" value="3"> <output></output></label><label class="slider"><span>Calculate</span> <input type="range" min="1" max="9" value="5"> <output></output></label><label class="slider"><span>Copy out</span> <input type="range" min="0" max="9" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three rows for copying in, calculating and copying out, with numbered bars for six batches on a common time axis."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> Six batches. The numbers in the bars say which batch it is.</figcaption>
+</figure>
+<p>Two things are needed for it. There must be several sets of buffers, so that nobody overwrites a batch that’s still in use. And the memory of the host must be <b>pinned</b>. The system may move ordinary memory to another place at any time (<a href="../operating-systems-networks-and-databases/">Operating systems</a>), and the card can’t know that. So ordinary data first have to be copied into a pinned buffer, and only then to the card. Two copies with $B_1$ and $B_2$ gigabytes in a second together only reach $1 / (\frac{1}{B_1} + \frac{1}{B_2})$. With 20 and 64, that’s 15. Memory from <code>cudaMallocHost</code> is pinned from the beginning.</p>
+<pre class="code"><code>int main() {
+    const int n = 1 &lt;&lt; 14, batches = 6;
+    float *host[2], *card[2], total = 0;
+    cudaStream_t stream[2];
+    for (int k = 0; k &lt; 2; k++) {
+        cudaMallocHost(&amp;host[k], 4 * n);    // pinned
+        cudaMalloc(&amp;card[k], 4 * n);
+        cudaStreamCreate(&amp;stream[k]);
+    }
+    for (int b = 0; b &lt; batches + 2; b++) {
+        int k = b % 2;
+        cudaStreamSynchronize(stream[k]);   // is this pair of buffers free?
+        if (b &gt;= 2) total += host[k][n - 1];         // the result of b - 2
+        if (b &gt;= batches) continue;
+        for (int i = 0; i &lt; n; i++) host[k][i] = b;  // the next batch
+        cudaMemcpyAsync(card[k], host[k], 4 * n,
+                        cudaMemcpyHostToDevice, stream[k]);
+        saxpy&lt;&lt;&lt;n / 256, 256, 0, stream[k]&gt;&gt;&gt;(n, 1, card[k], card[k]);
+        cudaMemcpyAsync(host[k], card[k], 4 * n,
+                        cudaMemcpyDeviceToHost, stream[k]);
+    }
+    std::printf("%g", total);               // 30
+}</code></pre>
+<p>Each batch is doubled on the card, and $2 \cdot (0 + 1 + \dots + 5) = 30$. In PyTorch one gets the same with <code>pin_memory=True</code> in the data loader and <code>x.to("cuda", non_blocking=True)</code>. But don’t pin everything. What’s pinned is missing for the rest of the system.</p>
+
+<h3 data-covers="Unified memory, page migration and prefetching">One address for both</h3>
+<p>Memory from <code>cudaMallocManaged</code> has the same address on both sides. If somebody touches a page that lies on the other side, the system brings it over.<a class="cite" href="#ref-10">[10]</a> That’s comfortable, because no copies have to be written. An array can even be larger than the memory of the card. But each time, the warps that need the page have to stop until it has come. And if both sides take turns, the page goes back and forth.</p>
+<div class="statement">
+  <p><b>Rule (all of it beforehand?).</b> To carry a page takes the time $t$, and each stop costs $s$ on top. A kernel touches the share $u$ of all pages. As soon as $u &gt; \frac{t}{t + s}$, it’s faster to bring all of them beforehand.</p>
+</div>
+<p><b>Proof.</b> For $N$ pages, one by one takes $uN(t + s)$, and all beforehand takes $Nt$.<span class="end"></span></p>
+<figure class="fig" data-figure="pagehop">
+  <div class="fig-controls"><label class="slider"><span>Pages touched</span> <input type="range" min="1" max="100" value="30"> <output></output></label><label class="slider"><span>Cost of a stop</span> <input type="range" min="1" max="50" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The time against the share of the pages that a kernel touches, once if they come one by one, and once if all are brought beforehand."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> A model with 1 GB in pages of 64 KB, over a bridge with 64 GB in a second. What a stop costs depends on the machine.</figcaption>
+</figure>
+<p>A page of 64 KB takes one microsecond over PCIe 5. If a stop costs ten, the border is at 9%. So mostly it’s better to say beforehand what will be needed, with <code>cudaMemPrefetchAsync</code>. If processor and card share one memory, as in the M1, no page has to move at all.</p>
+
+<h2 id="attention-on-a-gpu">Attention on a GPU</h2>
+<p>Attention is at the heart of every large language model. For years it was written as a row of simple steps. Then somebody counted the bytes.</p>
+
+<h3 data-covers="Fused softmax and normalisation kernels; Online softmax with running maxima and normalisers">One kernel in place of four</h3>
+<p>The softmax of a row takes four steps. Find the largest number, so that no power gets too large. Calculate the powers. Add them up. Divide. If each step is a kernel, the whole table is read four times, and written twice. There’s hardly any calculation, so the memory sets the speed. We tried it on the M1, with 4,096 rows of 4,096 numbers.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Program</th><th scope="col">Time</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">four kernels</th><td>6.9 ms</td></tr>
+    <tr><th scope="row">one kernel</th><td>2.6 ms</td></tr>
+    <tr><th scope="row">PyTorch</th><td>3.0 ms</td></tr>
+    <tr><th scope="row">only copying the table</th><td>2.5 ms</td></tr>
+  </tbody>
+</table></div>
+<p>The single kernel is hardly slower than a copy. Each block looks after one row, and the largest number and the sum never leave the block.</p>
+<pre class="code"><code>template &lt;class Op&gt;
+__device__ float all_of(float v, float* part, Op op) {   // the tournament
+    int t = threadIdx.x;
+    for (int d = 16; d &gt; 0; d /= 2) v = op(v, __shfl_down_sync(~0u, v, d));
+    if (t % 32 == 0) part[t / 32] = v;
+    __syncthreads();
+    float r = part[0];
+    for (unsigned w = 1; w &lt; blockDim.x / 32; w++) r = op(r, part[w]);
+    __syncthreads();
+    return r;
+}
+
+__global__ void softmax(int n, const float* x, float* y) {
+    __shared__ float part[32];
+    int first = blockIdx.x * n + threadIdx.x, end = (blockIdx.x + 1) * n;
+    int step = blockDim.x;
+    float m = -INFINITY, s = 0;
+    for (int i = first; i &lt; end; i += step) m = fmaxf(m, x[i]);
+    m = all_of(m, part, [](float a, float b) { return fmaxf(a, b); });
+    for (int i = first; i &lt; end; i += step) s += expf(x[i] - m);
+    s = all_of(s, part, [](float a, float b) { return a + b; });
+    for (int i = first; i &lt; end; i += step) y[i] = expf(x[i] - m) / s;
+}
+
+int main() {
+    const int rows = 5, n = 300;
+    float *x, *y, worst = 0;
+    cudaMallocManaged(&amp;x, 4 * rows * n);
+    cudaMallocManaged(&amp;y, 4 * rows * n);
+    for (int i = 0; i &lt; rows * n; i++) x[i] = i * 37 % 101 + 900;
+    softmax&lt;&lt;&lt;rows, 128&gt;&gt;&gt;(n, x, y);
+    cudaDeviceSynchronize();
+    for (int r = 0; r &lt; rows; r++) {
+        float s = 0;
+        for (int i = 0; i &lt; n; i++) s += y[r * n + i];
+        worst = std::max(worst, std::fabs(s - 1));       // each row gives 1
+    }
+    std::puts(worst &lt; 1e-5 ? "right" : "wrong");          // right
+}</code></pre>
+<p>Layer normalisation has the same form, with a mean and a variance in place of a maximum and a sum. (Problem 16.) But the kernel still goes over the row three times. Can one do it while the row is only just being calculated, without ever having all of it?</p>
+<div class="statement">
+  <p><b>Theorem (a running softmax).</b> For a piece of a row, let $m$ be its largest number, let $s = \sum e^{x_i - m}$, and let $v = \sum e^{x_i - m}\,v_i$ for the values $v_i$ that belong to it. If two pieces are put together, then</p>
+  <p>$$m = \max(m_1, m_2), \qquad s = e^{m_1 - m}s_1 + e^{m_2 - m}s_2, \qquad v = e^{m_1 - m}v_1 + e^{m_2 - m}v_2.$$</p>
+  <p>At the end of the row, $\frac vs$ is the mean of all values, weighted with the softmax. No exponent is ever positive.<a class="cite" href="#ref-11">[11]</a></p>
+</div>
+<p><b>Proof.</b> For the first piece, $\sum e^{x_i - m} = e^{m_1 - m}\sum e^{x_i - m_1} = e^{m_1 - m}s_1$, and it’s the same with values, and for the second piece. In the end, $\frac{v}{s} = \frac{\sum e^{x_i - m}v_i}{\sum e^{x_i - m}}$, and the factor $e^{-m}$ drops out. And all of $x_i - m$, $m_1 - m$ and $m_2 - m$ are at most 0.<span class="end"></span></p>
+<figure class="fig" data-figure="runningmax">
+  <div class="fig-controls"><label class="slider"><span>Numbers seen</span> <input type="range" min="0" max="12" value="5"> <output></output></label><button type="button" class="button">Another row</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A row of numbers as bars, of which only a part has come, and below them the largest number so far and the sum of the powers."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> Pale numbers haven’t come yet. The red bar is the largest one so far.</figcaption>
+</figure>
+<p>The last sentence of the theorem matters. With FP16, $e^x$ is already infinite from $x = 11.1$ on.</p>
+
+<h3 data-covers="FlashAttention, IO complexity and tiled attention">Never write the table</h3>
+<p>For $N$ words, attention has a table with $N^2$ scores. The obvious program writes it down, reads it again for the softmax, writes down the weights, and reads those again. That’s $4N^2$ numbers. But nobody ever wants to see this table. All that’s needed in the end is one mean of the values for each word.</p>
+<p><b>FlashAttention</b> takes a group of queries and a group of keys at a time. It calculates their piece of the table on the chip, joins it to a running softmax, and forgets it.<a class="cite" href="#ref-12">[12]</a></p>
+<div class="statement">
+  <p><b>Theorem (never write the table).</b> Queries, keys and values have $d$ numbers for each of the $N$ words, and there’s room for $M$ numbers on the chip. In groups of $\frac{M}{4d}$ words, only $\frac{20N^2d^2}{M}$ numbers move between the memory and the chip. And no method is better by more than a constant factor for all $M$.</p>
+</div>
+<p><b>Proof.</b> Let $g = \frac{M}{4d}$. There are $(\frac Ng)^2$ pairs of groups. For each pair the chip needs the queries, the keys, the values, and the results so far, and that’s $4gd = M$ numbers. (The scores can be calculated in even smaller pieces.) Then the results go back. So $5gd$ numbers move for each pair, and all in all $\frac{5N^2d}{g} = \frac{20N^2d^2}{M}$.</p>
+<p>Now suppose that a method needed far fewer for all $M$. For $M = Nd$ this would mean far fewer than $\frac{N^2d^2}{Nd} = Nd$. But the queries, keys and values are $3Nd$ numbers, and all of them have to come to the chip at least once.<span class="end"></span></p>
+<figure class="fig" data-figure="flashtiles">
+  <div class="fig-controls"><label class="slider"><span>Words</span> <input type="range" min="10" max="17" value="12"> <output></output></label><label class="slider"><span>Room on the chip</span> <input type="range" min="16" max="24" value="18"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The table of attention in tiles, with the present tile marked. Beside it, how many numbers move for texts of different lengths, with and without tiles."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> Queries, keys and values have 64 numbers for each word. The room on the chip is counted in numbers.</figcaption>
+</figure>
+<p>So it’s $\frac{M}{5d^2}$ times fewer. For $d = 64$ and room for 8 million numbers, that’s 410 times. The result is exactly the same, and the memory only grows with $N$, no longer with $N^2$. In PyTorch it’s behind <code>scaled_dot_product_attention</code>. This is the best example for the second idea of the chapter. The calculation has even become a little larger. Still, the authors saw it run two to four times as fast as before, on an A100. (Problem 22 shows a method with even fewer trips, and that nobody can do better.)</p>
+
+<h2 id="pytorch-and-triton">PyTorch and Triton</h2>
+<p>You’ve written a kernel, and now it should become part of a network.</p>
+
+<h3 data-covers="Calling a custom CUDA operator from PyTorch; Triton program IDs, tiles and masked memory operations">Your kernel in PyTorch</h3>
+<p>One way is a small function in C++ that takes tensors, starts the kernel, and tells PyTorch its name.</p>
+<pre class="code"><code>#include &lt;torch/extension.h&gt;
+
+void launch_softmax(int rows, int n, const float* x, float* y);   // starts it
+
+torch::Tensor softmax_rows(const torch::Tensor&amp; input) {
+    TORCH_CHECK(input.is_cuda() &amp;&amp; input.dim() == 2, "a matrix on the card");
+    auto x = input.to(torch::kFloat).contiguous();     // rows without gaps
+    auto y = torch::empty_like(x);
+    launch_softmax(x.size(0), x.size(1), x.data_ptr&lt;float&gt;(),
+                   y.data_ptr&lt;float&gt;());
+    return y;
+}
+
+TORCH_LIBRARY(my_kernels, m) {
+    m.def("softmax_rows", softmax_rows);
+}</code></pre>
+<p>After loading the library, <code>torch.ops.my_kernels.softmax_rows(x)</code> calls it.<a class="cite" href="#ref-13">[13]</a> Watch out for three things. A tensor may not be stored in one piece, because it’s a view of another one. If the kernel is put into another stream than all other operations, it may start before its input is ready. (Ask for the present one with <code>at::cuda::getCurrentCUDAStream()</code>.) And there’s no derivative. For training, you have to write one yourself, and compare it with differences.</p>
+<p>The other way is much shorter. <b>Triton</b> is a language inside Python.<a class="cite" href="#ref-14">[14]</a> You don’t write what one thread does, but what a whole block does, with whole tiles. The compiler decides which thread does what, when they wait, and what lies in the shared memory.</p>
+<pre class="code"><code>import torch
+import triton
+import triton.language as tl
+
+@triton.jit
+def multiply(a, b, c, n, T: tl.constexpr):
+    row = tl.program_id(0) * T + tl.arange(0, T)         # my rows
+    column = tl.program_id(1) * T + tl.arange(0, T)      # my columns
+    total = tl.zeros((T, T), dtype=tl.float32)
+    for start in range(0, n, T):
+        k = start + tl.arange(0, T)
+        A = tl.load(a + row[:, None] * n + k[None, :],
+                    mask=(row[:, None] &lt; n) &amp; (k[None, :] &lt; n), other=0.0)
+        B = tl.load(b + k[:, None] * n + column[None, :],
+                    mask=(k[:, None] &lt; n) &amp; (column[None, :] &lt; n), other=0.0)
+        total += tl.dot(A, B, input_precision="ieee")
+    tl.store(c + row[:, None] * n + column[None, :], total,
+             mask=(row[:, None] &lt; n) &amp; (column[None, :] &lt; n))
+
+n, T = 100, 32
+a = torch.randn(n, n, device="cuda")
+b = torch.randn(n, n, device="cuda")
+c = torch.zeros(n, n, device="cuda")
+tiles = triton.cdiv(n, T)                                # rounded up
+multiply[(tiles, tiles)](a, b, c, n, T)
+torch.allclose(c, a @ b, atol=1e-3)                      # True</code></pre>
+<p><code>program_id</code> is the number of the block. The <code>mask</code> does the work of <span class="nb"><code>if (i &lt; n)</code></span>. What lies outside is read as 0, and never written. That’s why 100 doesn’t have to be a multiple of 32. And <code>tl.dot</code> uses the Tensor Cores by itself. For numbers with 32 bits, it would first round them to 11 binary digits. If you don’t want that, ask for <code>"ieee"</code>.</p>
+<p>And here’s the attention of a language model without a table, the whole idea of FlashAttention in one kernel. A block looks after $T$ queries. The keys and values up to them pass by in tiles.</p>
+<pre class="code"><code>@triton.jit
+def attention(q, k, v, out, n, scale, d: tl.constexpr, T: tl.constexpr):
+    i = tl.program_id(0) * T + tl.arange(0, T)           # my queries
+    c = tl.arange(0, d)[None, :]
+    Q = tl.load(q + i[:, None] * d + c, mask=i[:, None] &lt; n, other=0.0)
+    most = tl.full((T,), -1e30, dtype=tl.float32)        # the running softmax
+    total = tl.zeros((T,), dtype=tl.float32)
+    mean = tl.zeros((T, d), dtype=tl.float32)
+    for start in range(0, (tl.program_id(0) + 1) * T, T):
+        j = start + tl.arange(0, T)                      # the next keys
+        K = tl.load(k + j[:, None] * d + c, mask=j[:, None] &lt; n, other=0.0)
+        V = tl.load(v + j[:, None] * d + c, mask=j[:, None] &lt; n, other=0.0)
+        score = tl.dot(Q, tl.trans(K), input_precision="ieee") * scale
+        score = tl.where(j[None, :] &lt;= i[:, None], score, -1e30)
+        new = tl.maximum(most, tl.max(score, axis=1))
+        old = tl.exp(most - new)
+        weight = tl.exp(score - new[:, None])
+        total = old * total + tl.sum(weight, axis=1)
+        mean = old[:, None] * mean + tl.dot(weight, V, input_precision="ieee")
+        most = new
+    tl.store(out + i[:, None] * d + c, mean / total[:, None],
+             mask=i[:, None] &lt; n)
+
+n, d, T = 100, 64, 32
+q, k, v = torch.randn(3, n, d, device="cuda")
+out = torch.zeros(n, d, device="cuda")
+attention[(triton.cdiv(n, T),)](q, k, v, out, n, d ** -0.5, d, T)
+right = torch.nn.functional.scaled_dot_product_attention(
+    q, k, v, is_causal=True)
+torch.allclose(out, right, atol=1e-5)                    # True</code></pre>
+<p>Only the six lines from <code>new</code> to <code>most</code> are special. They’re the theorem of the running softmax. The line with <code>tl.where</code> takes care that no word sees what comes after it. (We ran both Triton programs in a small simulator. The C++ above was only translated.)</p>
+<p>Which way should one take? Mostly neither. <code>torch.compile</code> joins neighbouring operations into one kernel by itself, and it writes Triton to do so.<a class="cite" href="#ref-15">[15]</a> If that isn’t enough, write Triton. And take CUDA only if you want to have a say about every single thread.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="first-kernels">
+    <summary>What’s a kernel, and who starts it?</summary>
+    <p>A function with <code>__global__</code>. The host launches it, and every thread on the card runs all of it. It returns nothing. Its results go into the memory of the card.</p>
+  </details>
+  <details data-about="first-kernels">
+    <summary>Which number does thread $t$ of block $k$ take, with $b$ threads in a block? And how many blocks do $n$ numbers need?</summary>
+    <p>Number $kb + t$, if it’s below $n$. There are $\lfloor \frac{n + b - 1}{b} \rfloor$ blocks.</p>
+  </details>
+  <details data-about="first-kernels">
+    <summary>What does a grid-stride loop look like, and what is it good for?</summary>
+    <p>Thread $t$ of $T$ begins at $t$, and goes on in steps of $T$. So the kernel is right for each number of threads, even for a single one.</p>
+  </details>
+  <details data-about="first-kernels">
+    <summary>A kernel reads outside of an array. When does one hear of it?</summary>
+    <p>Later, from some other call, because a launch doesn’t wait. With <code>CUDA_LAUNCH_BLOCKING=1</code> it shows up at the right line.</p>
+  </details>
+  <details data-about="how-the-hardware-runs-them">
+    <summary>What’s a warp?</summary>
+    <p>32 threads of a block that do the same instruction at the same time, each with registers of its own.</p>
+  </details>
+  <details data-about="how-the-hardware-runs-them">
+    <summary>How does a multiprocessor hide that the memory is slow?</summary>
+    <p>It keeps up to 64 warps ready, and changes between them for free. If each instruction makes a warp wait for $L$ beats, $W$ warps keep a scheduler busy for $\min(1, \frac WL)$ of the time.</p>
+  </details>
+  <details data-about="how-the-hardware-runs-them">
+    <summary>One thread in a hundred goes another way. How many warps have to go both ways?</summary>
+    <p>$1 - 0.99^{32} = 27.5\%$ of them.</p>
+  </details>
+  <details data-about="how-the-hardware-runs-them">
+    <summary>Which kinds of memory are there, and where does “local” memory lie?</summary>
+    <p>Registers for a thread, shared memory for a block, global memory for all, and constant memory that nobody changes. Local memory belongs to one thread, but it lies in the global memory, so it’s slow.</p>
+  </details>
+  <details data-about="how-the-hardware-runs-them">
+    <summary>What limits how many blocks fit on a multiprocessor? Is more always better?</summary>
+    <p>The registers of all their threads, the shared memory, and 64 places for warps. More of them only help if the warps wait for the memory, and the bandwidth isn’t used up.</p>
+  </details>
+  <details data-about="memory-and-synchronisation">
+    <summary>When does the order of the threads not matter?</summary>
+    <p>If between two barriers nobody touches a place that another thread writes.</p>
+  </details>
+  <details data-about="memory-and-synchronisation">
+    <summary>Who has to reach a barrier? Can blocks wait for each other?</summary>
+    <p>All threads of the block, and always the same barrier. Different blocks can’t wait for each other with it. For that, one ends the kernel and starts a new one.</p>
+  </details>
+  <details data-about="memory-and-synchronisation">
+    <summary>How should the threads stand when they read a matrix?</summary>
+    <p>Neighbouring threads should want neighbouring numbers. Then one warp needs 4 pieces of 32 bytes in place of 32.</p>
+  </details>
+  <details data-about="memory-and-synchronisation">
+    <summary>Why does one write <code>float tile[32][33]</code>?</summary>
+    <p>The shared memory has 32 doors. With 32 columns, a whole column lies behind the same door, and takes 32 beats. With 33 columns it takes one.</p>
+  </details>
+  <details data-about="memory-and-synchronisation">
+    <summary>How long does a warp need for its atomic additions?</summary>
+    <p>As many rounds as there are threads in its fullest bin.</p>
+  </details>
+  <details data-about="testing-and-profiling">
+    <summary>How does one test a kernel?</summary>
+    <p>Compare with a slow and simple version, with a tolerance relative to the result. Try strange sizes and other blocks. And let <span class="nb"><code>compute-sanitizer</code></span> look for bad addresses, races and barriers.</p>
+  </details>
+  <details data-about="testing-and-profiling">
+    <summary>How does one measure the time of a kernel?</summary>
+    <p>Run it a few times to warm up. Wait for the card before the clock starts, and before it stops. Repeat, and take the median.</p>
+  </details>
+  <details data-about="testing-and-profiling">
+    <summary>A training is slow. What do you look at first?</summary>
+    <p>At the timeline of the whole program, with <code>nsys</code>. If the row of the card has gaps, the host is too slow, or it waits for something. Only then look into the largest kernel, with <code>ncu</code>.</p>
+  </details>
+  <details data-about="parallel-patterns">
+    <summary>How many rounds does a sum of $n$ numbers need, and how large does its error get?</summary>
+    <p>$\lceil \log_2 n \rceil$ rounds with $n - 1$ additions. For positive numbers, the relative error is at most about $u \log_2 n$, and not $un$.</p>
+  </details>
+  <details data-about="parallel-patterns">
+    <summary>What’s an exclusive scan, and what is it good for?</summary>
+    <p>Each place gets the sum of all numbers before it. So everybody knows where to write. One needs it to pack survivors, and to sort.</p>
+  </details>
+  <details data-about="parallel-patterns">
+    <summary>How does one count quickly if all numbers fall into the same bin?</summary>
+    <p>Each block counts in bins of its own, in the shared memory, and adds them to the common ones in the end.</p>
+  </details>
+  <details data-about="matrix-multiplication">
+    <summary>Why is a matrix times a vector so slow on every machine?</summary>
+    <p>Each number of the matrix is used for only two operations. So the memory sets the speed. An H100 is busy for 2.5% of the time.</p>
+  </details>
+  <details data-about="matrix-multiplication">
+    <summary>What do tiles bring for a product of matrices?</summary>
+    <p>Only $\frac{2n^3}{T}$ numbers come from the memory, in place of $2n^3$. Each number that’s fetched is used $T$ times.</p>
+  </details>
+  <details data-about="matrix-multiplication">
+    <summary>Why do Tensor Cores add up with 32 bits, although they multiply numbers with 16?</summary>
+    <p>The products are then exact. And with 11 binary digits, a sum of ones would stop at 2,048.</p>
+  </details>
+  <details data-about="moving-data">
+    <summary>How long do $n$ batches take if copying in, calculating and copying out overlap?</summary>
+    <p>$a + b + c + (n - 1)\max(a, b, c)$. It needs several streams, several sets of buffers, and pinned memory.</p>
+  </details>
+  <details data-about="moving-data">
+    <summary>Why should memory for transfers be pinned?</summary>
+    <p>The system could move ordinary memory at any time. So it’s first copied into a pinned buffer, and that costs a second copy. And only with pinned memory can the host go on meanwhile.</p>
+  </details>
+  <details data-about="attention-on-a-gpu">
+    <summary>Why is one kernel for the softmax faster than four?</summary>
+    <p>There’s hardly any calculation, so what counts is how often the table goes to the memory and back. One kernel only reads it and writes it once.</p>
+  </details>
+  <details data-about="attention-on-a-gpu">
+    <summary>Two pieces of a row have the largest numbers $m_1$, $m_2$ and the sums $s_1$, $s_2$ of $e^{x - m}$. What do they give together?</summary>
+    <p>$m = \max(m_1, m_2)$ and $s = e^{m_1 - m}s_1 + e^{m_2 - m}s_2$.</p>
+  </details>
+  <details data-about="attention-on-a-gpu">
+    <summary>What’s the idea of FlashAttention? Is it an approximation?</summary>
+    <p>No, the result is exact. The table of scores is made in tiles on the chip, joined to a running softmax, and never written down. About $\frac{N^2d^2}{M}$ numbers move, in place of $N^2$.</p>
+  </details>
+  <details data-about="pytorch-and-triton">
+    <summary>What does one write in Triton, and what does its compiler decide?</summary>
+    <p>One writes what a whole block does with whole tiles. The compiler decides which thread does what, when they wait, and what lies in the shared memory.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Most of these come from the daily work with kernels: something is wrong, or something is slow. If you have a card at hand, try the programs out. If not, think like a warp.</p>
+<h3>Easy</h3>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>As soon as the launch of a kernel returns, its results are there.</li>
+    <li>With <code>__syncthreads()</code>, a thread can wait for a thread of another block.</li>
+    <li>If a single thread of a warp goes into an <code>if</code>, the 31 others wait until it’s back.</li>
+    <li>Local memory is fast, because it’s close to its thread.</li>
+    <li>The higher the occupancy, the faster the kernel.</li>
+    <li>Each thread should walk along neighbouring numbers in the global memory.</li>
+    <li>If one adds up floating-point numbers with <code>atomicAdd</code>, two runs can give different results.</li>
+    <li>With enough tricks, a matrix times a vector comes near the peak of the card.</li>
+    <li>The product of two FP16 numbers fits into FP32 without any rounding.</li>
+    <li>FlashAttention gives nearly the same result as ordinary attention, but not quite.</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <ol>
+      <li>False. The launch only puts an order into a queue.</li>
+      <li>False. The barrier only holds for the threads of one block.</li>
+      <li>True. The warp goes both ways, one after the other.</li>
+      <li>False. It lies in the global memory. Only its name is local.</li>
+      <li>False. More warps only help while they hide waiting, and while there’s bandwidth left.</li>
+      <li>False. Neighbouring threads should want neighbouring numbers. Then the warp walks through the memory in step.</li>
+      <li>True. The order is different each time, and so are the last digits.</li>
+      <li>False. The memory can’t bring the matrix any faster, and each number is only used once.</li>
+      <li>True. It has at most 22 binary digits, and FP32 has 24.</li>
+      <li>False. It calculates exactly the same. Only the rounding can differ, because the order does.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. Who does what?</h4>
+  <p>A kernel works on 1,000,000 numbers, in blocks of 256 threads. Each thread takes one number.</p>
+  <ol>
+    <li>How many blocks are needed, and how many threads have nothing to do?</li>
+    <li>Which number does thread 100 of block 2,000 take? And who takes number 777,777?</li>
+    <li>Somebody launches <span class="nb"><code>n / 256</code></span> blocks. What happens?</li>
+    <li>A picture has 1,920 columns and 1,080 rows, and it’s stored by rows. The blocks have 32 × 8 threads, with 32 of them along $x$. How many blocks are needed in each direction? And where in the array is the point of thread $(5, 3)$ in block $(10, 20)$?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> $\lfloor 1{,}000{,}255 / 256 \rfloor = 3{,}907$ blocks. They have 1,000,192 threads, so 192 of them do nothing.</p>
+    <p><b>b.</b> $2{,}000 \cdot 256 + 100 = 512{,}100$. And $777{,}777 = 3{,}038 \cdot 256 + 49$, so it’s thread 49 of block 3,038.</p>
+    <p><b>c.</b> Whole numbers are rounded down, so there are only 3,906 blocks. The last 64 numbers stay as they were, and there’s no error. This mistake is easy to miss, because it doesn’t show if somebody only tests with 1,024 numbers.</p>
+    <p><b>d.</b> $60 \times 135$ blocks. The point is in column $10 \cdot 32 + 5 = 325$ and row $20 \cdot 8 + 3 = 163$. Its place is $163 \cdot 1{,}920 + 325 = 313{,}285$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Where do I put it? <span>in practice</span></h4>
+  <p>Which memory do you take, and why? There are 256 threads in a block.</p>
+  <ol>
+    <li>The running sum of a single thread.</li>
+    <li>The 7 billion weights of a model.</li>
+    <li>A piece of a matrix that all threads of a block use many times.</li>
+    <li>A table with 256 numbers that all blocks read, and nobody changes.</li>
+    <li>How many numbers were found in all, for the host.</li>
+    <li>100 numbers that each thread needs for itself, and walks through again and again.</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> A register. An ordinary variable in the kernel becomes one by itself.</p>
+    <p><b>b.</b> The global memory. Nothing else is large enough.</p>
+    <p><b>c.</b> The shared memory. It’s fetched once from the global one, and then used often.</p>
+    <p><b>d.</b> The constant memory. It has a cache of its own, and it’s especially quick if all threads of a warp read the same place.</p>
+    <p><b>e.</b> A place in the global memory. The blocks write there with <code>atomicAdd</code>, each of them only once, and then the host copies it.</p>
+    <p><b>f.</b> That’s a trap. Registers can’t be chosen with a running index. So an ordinary array in the kernel ends up in local memory, and that’s slow. In the shared memory it would be $256 \cdot 400$ bytes, 100 KB for each block. So only two blocks fit. It’s better to look for another algorithm, in which the threads of a block work on one common array.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. How many blocks fit? <span>in practice</span></h4>
+  <p>Three kernels run on an H100.</p>
+  <div class="table"><table>
+    <thead><tr><th scope="col">Kernel</th><th scope="col">Threads in a block</th><th scope="col">Registers for each</th><th scope="col">Shared memory</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">A</th><td>256</td><td>32</td><td>none</td></tr>
+      <tr><th scope="row">B</th><td>256</td><td>100</td><td>8 KB</td></tr>
+      <tr><th scope="row">C</th><td>64</td><td>20</td><td>48 KB</td></tr>
+    </tbody>
+  </table></div>
+  <ol>
+    <li>How many blocks fit on one multiprocessor, and what’s the occupancy?</li>
+    <li>How many registers may a thread of B have, so that four blocks fit?</li>
+    <li>What could one change in C?</li>
+    <li>The profiler says that B keeps the units for calculation busy 95% of the time. Should one save registers?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> For A, the registers allow $\lfloor 65{,}536 / 8{,}192 \rfloor = 8$ blocks, and the places for warps as well. That’s 100%. For B they only allow $\lfloor 65{,}536 / 25{,}600 \rfloor = 2$, with 16 warps, so 25%. For C they’d allow 51, but the shared memory only $\lfloor 228 / 49 \rfloor = 4$. That’s 8 warps, or 12.5%.</p>
+    <p><b>b.</b> $65{,}536 / (4 \cdot 256) = 64$.</p>
+    <p><b>c.</b> Let more threads share the 48 KB. With blocks of 256 threads, four of them still fit, and that’s 50%.</p>
+    <p><b>d.</b> No. The warps hardly wait, so there’s nothing to hide. With fewer registers, some numbers would have to go to the memory and back.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. A list of particles <span>in practice</span></h4>
+  <p>A particle has a place, a speed, a mass and a number: $x, y, z, u, v, w, m, k$, with 4 bytes each. They’re stored one particle after the other. Each thread looks after one particle.</p>
+  <ol>
+    <li>A kernel only needs $x$. How many pieces of 32 bytes does a warp fetch, and how much of it is used?</li>
+    <li>How many are they if there’s one array for all $x$, one for all $y$, and so on?</li>
+    <li>And if a kernel needs all eight numbers?</li>
+    <li>On an ordinary processor, one loop goes through all particles and needs all of their numbers. Which way is good for both machines?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> The step is 8 numbers. So 32 pieces, of which one eighth is used. On the M1, such steps reached 6.7 GB in a second in place of 28.</p>
+    <p><b>b.</b> 4 pieces, and all of it is used. This is called a structure of arrays, in place of an array of structures.</p>
+    <p><b>c.</b> 32 pieces in both cases, $8 \cdot 4$ or $32 \cdot 1$. Then it makes no difference how it’s stored.</p>
+    <p><b>d.</b> Groups of eight particles: first their eight $x$, then their eight $y$, and so on. A warp that only needs $x$ still fetches 4 pieces. And all numbers of a particle lie within 256 bytes, so an ordinary processor needs only a few lines of its cache.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Smooth it <span>in practice</span></h4>
+  <p>Each number should become the mean of itself and its two neighbours. The length <code>n</code> is a multiple of 256, and there are 256 threads in a block. At the ends, the last number counts twice.</p>
+<pre class="code"><code>__global__ void smooth(int n, const float* x, float* y) {
+    __shared__ float s[258];
+    int t = threadIdx.x, i = blockIdx.x * 256 + t;
+    s[t + 1] = x[i];
+    if (t == 0) s[0] = x[i &gt; 0 ? i - 1 : i];
+    if (t == 255) s[257] = x[i &lt; n - 1 ? i + 1 : i];
+    y[i] = (s[t] + s[t + 1] + s[t + 2]) / 3;
+}</code></pre>
+  <ol>
+    <li>One line is missing. Which one, and where?</li>
+    <li>The first test was an array full of ones. It passed again and again. Why doesn’t that say anything?</li>
+    <li>On a card, most results will be right all the same, whatever the numbers are. If one is wrong, it will mostly be number $32k$ or $32k + 31$. Why?</li>
+    <li>Now it should be done ten times in a row. Why isn’t a loop with barriers enough? What helps?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> <code>__syncthreads();</code> before the last line. Otherwise a thread may read before its neighbours have written.</p>
+    <p><b>b.</b> Nobody clears the shared memory. So a block often finds the numbers of the block that was there before, and those were ones as well. Always test with numbers that are all different.</p>
+    <p><b>c.</b> The threads of a warp mostly march in step. So they all write first, and then they all read. Only the first and the last thread need a number from another warp. But nobody promises this. Never rely on it.</p>
+    <p><b>d.</b> After the first round, the first and the last thread need new numbers from neighbouring blocks, and blocks can’t wait for each other. So end the kernel after each round. Or let each block fetch ten more numbers on both sides, and do all ten rounds at once. In each round, one number on each side gets out of date, and after ten rounds the 256 in the middle are still right.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. Seven times as fast as possible <span>in practice</span></h4>
+  <p>Somebody measures how fast an H100 multiplies matrices.</p>
+<pre class="code"><code>import time
+import torch
+
+x = torch.randn(4096, 4096, device="cuda")
+start = time.time()
+y = x @ x
+seconds = time.time() - start</code></pre>
+  <p>The result is 0.0003 seconds.</p>
+  <ol>
+    <li>How many operations in a second would that be? Can it be true?</li>
+    <li>Find four mistakes.</li>
+    <li>Write it better.</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> $2 \cdot 4{,}096^3 / 0.0003 = 458$ trillion. With 32 bits, the card does at most 67 trillion. So it can’t take less than 2 milliseconds. Such a small calculation finds most mistakes of this kind.</p>
+    <p><b>b.</b> It doesn’t wait for the end, so it only measures the launch. It also doesn’t wait for <code>randn</code>, which may still be running when the clock starts. It takes the very first run, in which memory has to be found and programs are loaded. And one run is no measurement. (There’s a fifth one: <code>time.time</code> can jump if the system sets its clock.)</p>
+    <p><b>c.</b> For example like this.</p>
+<pre class="code"><code>import statistics
+
+def measure(work, warmup=5, runs=20):
+    times = []
+    for i in range(warmup + runs):
+        torch.cuda.synchronize()                  # nothing else is running
+        start = time.perf_counter()
+        work()
+        torch.cuda.synchronize()                  # now it's really done
+        if i &gt;= warmup:
+            times.append(time.perf_counter() - start)
+    return statistics.median(times)
+
+measure(lambda: x @ x) &gt; 0                        # True</code></pre>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. How fast can it be? <span>in practice</span></h4>
+  <p>An H100 brings 3,350 GB from its memory in a second, and does 67 trillion operations with 32 bits. How long does each of these take at least? What’s the limit?</p>
+  <ol>
+    <li>Add two arrays with a billion numbers into a third one.</li>
+    <li>Add up a billion numbers.</li>
+    <li>Multiply a matrix with 10,000 × 10,000 numbers by a vector.</li>
+    <li>Multiply two such matrices.</li>
+    <li>Bring the billion numbers from the host to the card, with 64 GB in a second.</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p>Calculate both times, for the memory and for the operations. The larger one counts.</p>
+    <p><b>a.</b> 12 GB have to move, and that takes 3.6 milliseconds. The additions take 0.015. The memory is the limit.</p>
+    <p><b>b.</b> 4 GB, so 1.2 milliseconds. It’s the memory again.</p>
+    <p><b>c.</b> 0.4 GB, so 0.12 milliseconds. The memory.</p>
+    <p><b>d.</b> $2 \cdot 10^{12}$ operations take 30 milliseconds. To read two matrices and write one takes 0.36, if tiles are used well. Here the calculation is the limit.</p>
+    <p><b>e.</b> 63 milliseconds. So to bring the numbers takes 52 times as long as to add them up. Whoever only wants a sum should leave them where they are.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+
+<div class="problem">
+  <h4>9. The rare expensive case <span>in practice</span></h4>
+  <p>Most numbers need nothing. But a share $p$ of them, spread at random, need a long calculation.</p>
+  <ol>
+    <li>Compare the time with that for sorted numbers, in which all expensive ones stand together. Show that the mixed order takes about $\frac{1 - (1 - p)^{32}}{p}$ times as long. For which $p$ is it worst?</li>
+    <li>We measured it on the M1, with 4 million numbers. Does it fit? With only 1 million numbers and $p = 1\%$, the mixed order took just 16 times as long. What could be the reason?</li>
+    <li>To sort is expensive, too. What’s cheaper?</li>
+  </ol>
+  <div class="table"><table>
+    <thead><tr><th scope="col">Share of expensive numbers</th><th scope="col">1%</th><th scope="col">5%</th><th scope="col">20%</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">mixed, in ms</th><td>141</td><td>384</td><td>469</td></tr>
+      <tr><th scope="row">sorted, in ms</th><td>5.5</td><td>22.8</td><td>92.6</td></tr>
+      <tr><th scope="row">times as long</th><td>25.6</td><td>16.8</td><td>5.1</td></tr>
+      <tr><th scope="row">formula</th><td>27.5</td><td>16.1</td><td>5.0</td></tr>
+    </tbody>
+  </table></div>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> A warp of mixed numbers has to do the long calculation unless all 32 are spared, so with the chance $1 - (1 - p)^{32}$. If the numbers are sorted, only the share $p$ of all warps has to, and at most one more. With $q = 1 - p$, the ratio is the geometric sum</p>
+    <p>$$\frac{1 - q^{32}}{1 - q} = 1 + q + q^2 + \dots + q^{31}.$$</p>
+    <p>It gets larger with $q$. So the rarer the case, the worse the loss, up to a factor of 32. One thread works, and 31 wait for it.</p>
+    <p><b>b.</b> It fits within a few percent. With 1 million numbers, the sorted array has only 330 expensive warps. That’s too few to keep the whole processor busy until the end. So the sorted program took 2.2 milliseconds, and not 1.4, a quarter of 5.5. The formula only counts the work. It doesn’t know how well the work is spread.</p>
+    <p><b>c.</b> Two kernels. The first one does all cheap numbers, and writes down the places of the expensive ones, one after the other, with a scan. The second one only goes through this list. Then every warp is full. This is worth it as soon as the list costs less than the lost time, and for a long calculation it nearly always does.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. Texts of different lengths <span>in practice</span></h4>
+  <p>For the training, 32 texts at a time are put into one table. The shorter ones are filled up to the length of the longest. Let the lengths be random, and spread evenly between 0 and 1,000.</p>
+  <ol>
+    <li>Which share of the table is useful?</li>
+    <li>Now take 1,024 texts, sort them by length, and cut them into 32 tables. Which share is useful now?</li>
+    <li>The work of attention grows with the square of the length. How large are the shares then?</li>
+    <li>What could go wrong if the tables always contain texts of the same length? And what does all this have to do with warps?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> The mean length is 500. The longest of 32 has the mean $1{,}000 \cdot \frac{32}{33} = 970$. So 52% are useful.</p>
+    <p><b>b.</b> Of $N$ random numbers between 0 and 1, number $i$ in order has the mean $\frac{i}{N + 1}$. So the longest text in table $k$ has $1{,}000 \cdot \frac{32k}{1{,}025}$ words on average. For all tables together, that’s $32 \cdot 1{,}000 \cdot \frac{32}{1{,}025}(1 + \dots + 32) = 527{,}000$ places, and the texts have $512{,}000$ words. So 97% are useful.</p>
+    <p><b>c.</b> The square of a length has the mean $\frac13$, if we count in thousands. The largest of $n$ has the density $nx^{n-1}$, so its square has the mean $\frac{n}{n + 2} = \frac{32}{34}$. That gives 35%. For the sorted tables, number $i$ in order has the mean square $\frac{i(i+1)}{(N+1)(N+2)}$. If one adds that up in the same way, the result is 96%.</p>
+    <p><b>d.</b> Short texts are often of another kind than long ones. So shuffle the order of the tables, and only sort within large groups that were drawn at random. Tables with short texts also have fewer words, so many people fix the number of words in a table, and not that of the texts. And it’s the same thing as with warps. The table is as long as its longest row, and a warp is as slow as its slowest thread. What helps is the same, too: put equals side by side.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. Rows, columns, diagonals</h4>
+  <p>A tile with 32 × 32 numbers lies in the shared memory, which has 32 doors.</p>
+  <ol>
+    <li>A table has $w$ columns, and it’s stored by rows. For which $w$ can a warp read each row and each column in one beat? And what about the diagonals, on which row and column both grow by 1?</li>
+    <li>Somebody doesn’t want to waste a column. So number $(r, c)$ goes to place $32r + ((r + c) \bmod 32)$. Show that rows and columns are read in one beat.</li>
+    <li>Diagonal $k$ consists of the numbers $(r, (r + k) \bmod 32)$. Show that there’s no way at all to spread a tile over 32 doors so that all rows, all columns and all diagonals can be read in one beat. (Look at the 32 numbers behind a single door, and add up the numbers of their diagonals.)</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> A row has the step 1, so it always works. A column has the step $w$, and takes $\gcd(w, 32)$ beats, so $w$ has to be odd. A diagonal has the step $w + 1$, and for that $w$ would have to be even. So one can’t have both.</p>
+    <p><b>b.</b> The door is $(r + c) \bmod 32$. For a fixed $r$ and all $c$, that’s each door once, and the same holds for a fixed $c$ and all $r$.</p>
+    <p><b>c.</b> Suppose that there’s such a way. Each door then has exactly one number in each row, one in each column, and one on each diagonal. Let the numbers behind one door be $(r, c_r)$. They lie on the diagonals $k_r \equiv c_r - r$. Add this up over all $r$. The $c_r$ are all numbers from 0 to 31, and so are the $r$. So the right side is 0. The $k_r$ are also all numbers from 0 to 31, and their sum is $496 = 15 \cdot 32 + 16$. That leaves the remainder 16, and not 0.<span class="end"></span></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. One bin gets half <span>in practice</span></h4>
+  <p>We counted 16.8 million numbers in 256 bins on the M1. If the numbers are spread evenly, that takes 2.0 milliseconds with shared bins. If one bin gets half of all numbers, it takes 14.1, and if it gets all of them, 26.6. If each group of threads first counts 4,096 numbers in bins of its own, it always takes between 1.3 and 1.5.</p>
+  <ol>
+    <li>Explain the first three times.</li>
+    <li>How many atomic additions does the global memory see in the last case, compared with before?</li>
+    <li>Here’s another trick. The threads of a warp that want the same bin first add up their ones, and then only one of them goes. How many are still going, on average, if one bin gets half and the 255 others share the rest?</li>
+    <li>Now there are 10 million bins, one for each word of a language. They don’t fit into the shared memory. What do you do?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> What counts is the fullest bin of a warp. If all want the same one, that’s 32. If half of them do, it’s about 16, and the time is half as long. If they’re spread evenly over 256 bins, it’s 1.9 on average (Figure 9).</p>
+    <p><b>b.</b> Before, there was one for each number. Now there are 256 for each 4,096 numbers, so 16 times fewer. And neighbouring threads want different bins.</p>
+    <p><b>c.</b> A bin is needed if at least one of the 32 wants it. For the large one that’s nearly certain. For each other one the chance is $1 - (1 - \frac{1}{510})^{32} = 6.1\%$. Together that’s $1 + 255 \cdot 0.061 = 16.5$. That’s only half as many, but they all want different bins, so nobody in the warp has to wait.</p>
+    <p><b>d.</b> A few words are very frequent, and nearly all others are rare. The frequent ones are found with a small sample. For some hundred of them, count at home first, and send all others directly to the global memory. These rarely meet. Or sort all numbers. Then equal ones stand side by side, and one only has to find the borders.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Pack a long array <span>in practice</span></h4>
+  <p>The kernel <code>pack</code> from the text can only do 256 numbers. Now there are a million.</p>
+  <ol>
+    <li>Somebody writes one line: <code>if (x[i] &gt; 0) out[atomicAdd(count, 1)] = x[i];</code>. Is that right? What’s bad about it?</li>
+    <li>Write a kernel that needs only one atomic addition for each block. The numbers of a block should stay together, and in their old order.</li>
+    <li>Now all numbers have to stay in order. What’s needed?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> Each survivor gets a place of its own, so nothing gets lost, and there are no gaps. But the order is random, and different in every run. And all threads go through one single door.</p>
+    <p><b>b.</b> The block packs at home first, with the scan from the text. Then it only has to ask once where it may begin.</p>
+<pre class="code"><code>__global__ void pack_long(int n, const int* x, int* out, int* count) {
+    __shared__ int at[256], start;
+    int t = threadIdx.x, i = blockIdx.x * 256 + t;
+    int keep = i &lt; n &amp;&amp; x[i] &gt; 0;
+    at[t] = keep;
+    __syncthreads();
+    int total = scan(at);
+    if (t == 0) start = atomicAdd(count, total);    // gives the old number
+    __syncthreads();
+    if (keep) out[start + at[t]] = x[i];
+}
+
+int main() {
+    const int n = 100000;
+    int *x, *out, *count, broken = 0, lost = 0;
+    cudaMallocManaged(&amp;x, 4 * n);
+    cudaMallocManaged(&amp;out, 4 * n);
+    cudaMallocManaged(&amp;count, 4);
+    for (int i = 0; i &lt; n; i++) x[i] = i % 3 ? -i : i;
+    *count = 0;
+    pack_long&lt;&lt;&lt;(n + 255) / 256, 256&gt;&gt;&gt;(n, x, out, count);
+    cudaDeviceSynchronize();
+    // the order may only break where two of the 391 blocks meet
+    for (int k = 1; k &lt; *count; k++) broken += out[k] != out[k - 1] + 3;
+    std::printf("%d %d", *count, broken &lt;= 390);    // 33333 1
+    std::sort(out, out + *count);
+    for (int k = 0; k &lt; *count; k++) lost += out[k] != 3 * (k + 1);
+    std::printf("%d", lost);                        // 0
+}</code></pre>
+    <p><b>c.</b> The start of a block depends on all blocks before it. So take three kernels. The first one only counts the survivors of each block. The second one does a scan over these 3,907 numbers. The third one packs, and each block looks up its start. One can also do it in a single kernel, if each block waits until the one before it has written down its sum. That’s how fast libraries do it.<a class="cite" href="#ref-9">[9]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. How many buffers? <span>in practice</span></h4>
+  <p>For each batch of a training, the host loads pictures for 8 milliseconds. Then they’re copied for 3, and the card calculates for 10. Each batch needs one set of buffers from the beginning to the end.</p>
+  <ol>
+    <li>How long does a batch take if everything happens one after the other? And at best, if it overlaps?</li>
+    <li>There are $k$ sets of buffers. Let $S = a + b + c$ be the time that a batch is on its way, and $m = \max(a, b, c)$. Show that the time from batch to batch is at least $\max(m, \frac Sk)$, and that this can be reached. How many sets are needed here?</li>
+    <li>Somebody takes 20 sets, to be safe. Does it help?</li>
+    <li>A new card calculates three times as fast. What’s the bottleneck now? How many processes should load, and how many sets of buffers are needed?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> 21 milliseconds, and at best 10.</p>
+    <p><b>b.</b> The slowest part is busy for $m$ with each batch. And each set of buffers is occupied for $S$, so $k$ sets can’t do more than $k$ batches in the time $S$. This is Little’s law. Now let a new batch begin every $P = \max(m, \frac Sk)$. Then each part has enough time between two batches, because $P \ge m$. And when batch $j + k$ begins, $kP \ge S$ has passed since batch $j$ began, so its buffers are free again. Here $\frac{21}{10} = 2.1$, so three sets are needed. With two of them, a batch takes 10.5.</p>
+    <p><b>c.</b> Not if all times are always the same. But the time for loading varies, and then a few full buffers help to get over a slow one. 20 sets mostly cost memory, and pinned memory is missing elsewhere.</p>
+    <p><b>d.</b> The calculation takes 3.3 milliseconds, and the loading 8. So now the loading is the bottleneck. With three processes, a batch is loaded every 2.7 milliseconds, and the card is the slowest part once more. But each batch is still on its way for $8 + 3 + 3.3 = 14.3$ milliseconds. So $\frac{14.3}{3.3} = 4.3$, and one needs five sets.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. A mean with 16 bits <span>in practice</span></h4>
+  <p>What’s the mean of many random numbers between 0 and 1? The sum is kept with FP16.</p>
+<pre class="code"><code>import numpy as np
+
+x = np.random.default_rng(0).random(100_000).astype(np.float16)
+total = np.float16(0)
+for v in x:
+    total += v
+float(total), float(total) / len(x)               # (2048.0, 0.02048)</code></pre>
+  <ol>
+    <li>Why does the sum stop just there? The theorem in the text only says that it stops at 4,096 at the latest.</li>
+    <li>Now ten million numbers are added like a tournament, also with FP16. What happens?</li>
+    <li>Find a tournament for the mean that works with FP16 all the same. How large is its error at most?</li>
+    <li>What would you really do?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> Between 2,048 and 4,096, only even numbers can be stored. If one adds less than 1 to 2,048, the result is nearer to 2,048 than to 2,050. So it stays there. Below 2,048 all whole numbers can be stored. There, about half of the numbers count as 0 and the others as 1, and on average that’s right.</p>
+    <p><b>b.</b> After 17 rounds, each partial sum contains 131,072 numbers and is about 65,536. The largest FP16 number is 65,504. So the result is infinite.</p>
+    <p><b>c.</b> In each game, take the mean of the two in place of their sum: $\frac{a + b}{2}$. Then nothing gets larger than 1. Each game rounds once, by at most the share $u = 2^{-11}$, and halving is exact. With 24 rounds, the relative error is at most about $24u = 1.2\%$. (If the number of players isn’t a power of two, some need a bye, and the weights have to be carried along.)</p>
+    <p><b>d.</b> Read FP16, but add up with FP32, in a tournament. Then the error is at most about $24 \cdot 6 \cdot 10^{-8}$, plus that of the numbers themselves.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. Mean and variance in one go <span>in practice</span></h4>
+  <p>Layer normalisation takes a row of numbers, subtracts their mean, and divides by the root of their variance. A piece of a row is described by three numbers: how many they are, $n$, their mean $\mu$, and $M = \sum (x_i - \mu)^2$.</p>
+  <ol>
+    <li>Show that two pieces together have $n = n_1 + n_2$, and with $\delta = \mu_2 - \mu_1$ $$\mu = \mu_1 + \frac{n_2}{n}\,\delta, \qquad M = M_1 + M_2 + \frac{n_1n_2}{n}\,\delta^2.$$</li>
+    <li>Why not simply take the mean of the squares minus the square of the mean? Try the numbers 10,000, 10,001 and 10,002, with FP32.</li>
+    <li>Write one kernel that normalises each row.</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> The sum of all numbers is $n_1\mu_1 + n_2\mu_2 = n\mu_1 + n_2\delta$. Divide by $n$. For $M$, one needs that $\sum (x_i - \mu)^2 = M_1 + n_1(\mu_1 - \mu)^2$ over the first piece, because the mixed terms add up to 0. The same holds for the second one. Now $\mu - \mu_1 = \frac{n_2}{n}\delta$ and $\mu_2 - \mu = \frac{n_1}{n}\delta$. So what comes in addition is $\frac{n_1n_2^2 + n_2n_1^2}{n^2}\delta^2 = \frac{n_1n_2}{n}\delta^2$.<span class="end"></span></p>
+    <p><b>b.</b> The squares are about $10^8$. There, neighbouring FP32 numbers are 8 apart. But the variance is $\frac23$. So what’s left after the subtraction is only rounding error, and it can even be negative. With the formula above, only small differences are ever squared.<a class="cite" href="#ref-16">[16]</a></p>
+    <p><b>c.</b> Each thread joins its own numbers, one by one. Then the threads of a warp hold their tournament, and then the warps.</p>
+<pre class="code"><code>struct Part { float n, mean, m2; };
+
+__device__ Part join(Part a, Part b) {
+    float n = a.n + b.n, d = b.mean - a.mean;
+    if (n == 0) return a;
+    return {n, a.mean + d * b.n / n, a.m2 + b.m2 + d * d * a.n * b.n / n};
+}
+
+__global__ void normalise(int n, const float* x, float* y) {
+    __shared__ Part part[32];
+    int t = threadIdx.x, end = (blockIdx.x + 1) * n;
+    int first = blockIdx.x * n + t, step = blockDim.x;
+    Part p = {0, 0, 0};
+    for (int i = first; i &lt; end; i += step) p = join(p, {1, x[i], 0});
+    for (int d = 16; d &gt; 0; d /= 2)
+        p = join(p, {__shfl_down_sync(~0u, p.n, d),
+                     __shfl_down_sync(~0u, p.mean, d),
+                     __shfl_down_sync(~0u, p.m2, d)});
+    if (t % 32 == 0) part[t / 32] = p;
+    __syncthreads();
+    p = part[0];
+    for (int w = 1; w &lt; step / 32; w++) p = join(p, part[w]);
+    float scale = 1 / sqrtf(p.m2 / p.n + 1e-5f);
+    for (int i = first; i &lt; end; i += step) y[i] = (x[i] - p.mean) * scale;
+}
+
+int main() {
+    const int rows = 4, n = 300;
+    float *x, *y, worst = 0;
+    cudaMallocManaged(&amp;x, 4 * rows * n);
+    cudaMallocManaged(&amp;y, 4 * rows * n);
+    for (int i = 0; i &lt; rows * n; i++) x[i] = 10000 + i * 37 % 101 / 10.0f;
+    normalise&lt;&lt;&lt;rows, 128&gt;&gt;&gt;(n, x, y);
+    cudaDeviceSynchronize();
+    for (int r = 0; r &lt; rows; r++) {                      // mean 0, variance 1
+        double s = 0, q = 0;
+        for (int i = 0; i &lt; n; i++) {
+            s += y[r * n + i] / n;
+            q += y[r * n + i] * y[r * n + i] / n;
+        }
+        worst = std::max({worst, float(std::fabs(s)), float(std::fabs(q - 1))});
+    }
+    std::puts(worst &lt; 1e-3 ? "right" : "wrong");          // right
+}</code></pre>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>17. Is it worth the trip? <span>in practice</span></h4>
+  <p>The data lie on the host. The bridge brings 64 GB in a second, and to start the kernel and wait for it takes 20 microseconds on top. The host does $10^{12}$ operations in a second, and the card $5 \cdot 10^{13}$.</p>
+  <ol>
+    <li>A task needs $q$ operations for each byte that has to cross the bridge. From which $q$ on is the card faster, for large tasks?</li>
+    <li>What does that mean for a sum? And for a product of two $n \times n$ matrices with 32 bits, if the result has to come back?</li>
+    <li>What changes if the data stay on the card for a hundred steps?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> For each byte, the bridge takes $\frac{1}{64}$ nanoseconds, or 15.6 picoseconds. For each operation, the card saves $1 - 0.02 = 0.98$ picoseconds. So $q$ has to be larger than $15.6 / 0.98 = 16$.</p>
+    <p><b>b.</b> A sum has one operation for four bytes, so $q = \frac14$. It’s never worth it, however long the array is. For the matrices, $2n^3$ operations and $12n^2$ bytes give $q = \frac n6$. So $n$ has to be larger than 96. But then the 20 microseconds aren’t paid yet. The card is faster if</p>
+    <p>$$\frac{12n^2}{64 \cdot 10^9} + 20 \cdot 10^{-6} &lt; 2n^3 \cdot 0.98 \cdot 10^{-12}.$$</p>
+    <p>That’s true from about $n = 254$ on.</p>
+    <p><b>c.</b> The trip is only paid once, so $q$ only has to be 0.16 for each step. That’s why one brings the data once, and then does everything there. The worst thing is a single step in the middle of a program that only the host can do.</p>
+  </details>
+</div>
+
+<h3>Tough</h3>
+
+<div class="problem">
+  <h4>18. A barrier in a loop <span>in practice</span></h4>
+  <p>Each of the 64 threads of a block holds a number. In every round, it takes the smallest one among its own and those of its two neighbours. The block is done when nothing changes any more. Here’s one round for one thread, and two attempts at the loop.</p>
+<pre class="code"><code>__device__ bool changed(int s[2][64], int r) {      // round r
+    int t = threadIdx.x, *old = s[r % 2], *now = s[(r + 1) % 2];
+    now[t] = min(old[t], min(old[max(t - 1, 0)], old[min(t + 1, 63)]));
+    return now[t] != old[t];
+}
+
+__global__ void first(int* x) {
+    __shared__ int s[2][64];
+    int t = threadIdx.x, r = 0;
+    s[0][t] = x[t];
+    __syncthreads();
+    while (changed(s, r++)) __syncthreads();
+    x[t] = s[r % 2][t];
+}
+
+__global__ void second(int* x) {
+    __shared__ int s[2][64];
+    __shared__ bool more;
+    int t = threadIdx.x, r = 0;
+    s[0][t] = x[t];
+    while (true) {
+        if (t == 0) more = false;
+        __syncthreads();
+        if (changed(s, r++)) more = true;
+        __syncthreads();
+        if (!more) break;
+    }
+    x[t] = s[r % 2][t];
+}</code></pre>
+  <ol>
+    <li>What’s wrong with the first one?</li>
+    <li>The second one may go well a thousand times, and then it hangs. When does that happen?</li>
+    <li>Repair it with one more barrier.</li>
+    <li>Now manage with a single barrier in each round. (Take three flags.)</li>
+    <li>Is there a way with a single barrier and only one place for all rounds?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> Each thread decides for itself. As soon as its own number doesn’t change, it leaves, although a smaller one may still be on its way. The others then wait at a barrier that not everybody reaches.</p>
+    <p><b>b.</b> After the second barrier, all threads look at <code>more</code>. Suppose that thread 0 is quick. It sees that there’s more to do, begins the next round, and sets <code>more</code> to false. If another thread only looks now, it sees false and leaves, and the rest wait for ever. Within this phase, one thread writes a place that others read. That’s a race, and the theorem “the order doesn’t matter” promises nothing.</p>
+    <p><b>c.</b> Look first, then wait, then decide: <code>bool go = more; __syncthreads(); if (!go) break;</code>. Now nobody can clear the flag before everybody has seen it.</p>
+    <p><b>d.</b> In each phase, three things happen to flags. The one from the last round is read, the one of this round is set, and the one for the next round is cleared. If these are three different places, there’s no race. (Several threads may set the same flag, but all of them write the same.) The kernel <code>third</code> does this.</p>
+    <p><b>e.</b> Yes, if one writes down a number in place of yes or no: the last round in which something has changed. That’s <code>fourth</code>. A quick thread may already write the number of the next round while a slow one is still looking. But the slow one only asks whether the number is at least that of its last round, and the answer is the same. And if nothing has changed, nobody goes on, so nobody writes.</p>
+<pre class="code"><code>__global__ void third(int* x) {
+    __shared__ int s[2][64];
+    __shared__ bool more[3];
+    int t = threadIdx.x, r = 0;
+    s[0][t] = x[t];
+    if (t == 0) more[0] = false;
+    __syncthreads();
+    while (r == 0 || more[(r - 1) % 3]) {           // the last round
+        if (t == 0) more[(r + 1) % 3] = false;      // the next one
+        if (changed(s, r)) more[r % 3] = true;      // this one
+        r++;
+        __syncthreads();
+    }
+    x[t] = s[r % 2][t];
+}
+
+__global__ void fourth(int* x) {
+    __shared__ int s[2][64], last;
+    int t = threadIdx.x, r = 0;                     // r rounds are done
+    s[0][t] = x[t];
+    if (t == 0) last = 0;
+    __syncthreads();
+    while (last &gt;= r) {
+        if (changed(s, r)) atomicMax(&amp;last, r + 1);
+        r++;
+        __syncthreads();
+    }
+    x[t] = s[r % 2][t];
+}
+
+int main() {
+    int *x, *y, wrong = 0;
+    cudaMallocManaged(&amp;x, 4 * 64);
+    cudaMallocManaged(&amp;y, 4 * 64);
+    for (int i = 0; i &lt; 64; i++) x[i] = y[i] = 5 + i * 37 % 64;
+    third&lt;&lt;&lt;1, 64&gt;&gt;&gt;(x);
+    fourth&lt;&lt;&lt;1, 64&gt;&gt;&gt;(y);
+    cudaDeviceSynchronize();
+    for (int i = 0; i &lt; 64; i++) wrong += x[i] != 5 || y[i] != 5;
+    std::printf("%d", wrong);                       // 0
+}</code></pre>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. A scan with half the rounds</h4>
+  <p>Each of $n = 2^L$ threads holds a number $a_i$. In round $k = 0, 1, \dots, L - 1$, all of them do at the same time: if $i \ge 2^k$, replace $a_i$ by $a_{i - 2^k} + a_i$, with the old values on the right side.</p>
+  <ol>
+    <li>Show that in the end, each $a_i$ is the sum of all numbers up to its own.</li>
+    <li>How many additions is that? Compare it with the scan from the text, for $n = 32$ and for $n = 2^{20}$.</li>
+    <li>Which one would you take inside of a warp, and which one for a long array in the global memory?</li>
+    <li>Take any method that gives all $n$ sums in $d$ rounds, with $s$ additions in all. It only uses additions, no subtraction. Show that $s + d \ge 2n - 2$. (Look at the tree of all additions that go into the last sum.)<a class="cite" href="#ref-17">[17]</a></li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> After $k$ rounds, $a_i$ is the sum of the last $2^k$ numbers up to place $i$, or of all of them if there are fewer. For $k = 0$ that’s true. In the next round, the sum of the $2^k$ numbers before these is added, and that makes $2^{k+1}$. After $L$ rounds that’s everything, because there are only $2^L$ numbers.<a class="cite" href="#ref-18">[18]</a></p>
+    <p><b>b.</b> In round $k$, $n - 2^k$ threads add. Together that’s $nL - (n - 1)$. The scan from the text takes $2(n - 1)$ additions, but $2L$ rounds. For $n = 32$: 129 additions in 5 rounds, against 62 in 10. For $n = 2^{20}$: 19.9 million in 20 rounds, against 2.1 million in 40.</p>
+    <p><b>c.</b> In a warp, all 32 threads march along anyway, whether they add or not. So only the rounds count, and the new method is twice as fast. For a long array, there are far more numbers than threads, and each addition is a trip to the memory. So there the additions count, and one takes the other method.</p>
+    <p><b>d.</b> The last sum contains each number exactly once. So the additions that lead to it form a tree with $n$ leaves, and that has $n - 1$ additions. Which of the $n - 1$ sums from two numbers on are calculated in this tree? All of them contain the first number. So they lie on the way from the root to the first leaf. After $d$ rounds everything is done, and each addition on this way needs a later round than the one below it, so there are at most $d$ of them. All other sums, at least $n - 1 - d$, need an addition of their own outside of the tree. So $s \ge (n - 1) + (n - 1 - d)$.<span class="end"></span></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. How full is the fullest bin?</h4>
+  <p>Each of the 32 threads of a warp wants to raise one of $B$ bins. All bins are equally likely, and the threads don’t know of each other. The warp needs as many rounds as there are threads in its fullest bin.</p>
+  <ol>
+    <li>How likely is it that a single round is enough, for $B = 256$? How many bins does it take so that this happens in half of all cases?</li>
+    <li>Show that some bin gets $k$ or more threads with a chance of at most $\binom{32}{k} / B^{k-1}$. What does this say for $B = 256$ and four rounds?</li>
+    <li>Now $n$ threads choose among $n$ bins. Show that the chance of $k$ or more in one bin is at most $n/k!$. How many rounds are enough in 99% of all cases, for $n = 32$ and for a million?</li>
+    <li>If all want the same bin, none of this helps. So each bin gets $c$ copies, and thread $t$ takes copy $t \bmod c$. What’s gained, and what does it cost?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> That’s the puzzle of the birthdays. All 32 are different with the chance $\prod_{i=0}^{31}(1 - \frac{i}{256}) = 13\%$. For one half, 727 bins are needed.</p>
+    <p><b>b.</b> Take $k$ of the threads. They all choose the same bin with the chance $B \cdot B^{-k}$. If some bin gets $k$ or more, this happens for at least one of the $\binom{32}{k}$ groups. The chance that at least one of several things happens is at most the sum of their chances. For $k = 4$, that’s $35{,}960 / 256^3 = 0.2\%$. So three rounds are nearly always enough.</p>
+    <p><b>c.</b> As before, the chance is at most $\binom nk n^{-(k-1)}$. And $\binom nk \le \frac{n^k}{k!}$, so what’s left is $\frac{n}{k!}$. For $n = 32$ and $k = 7$, that’s $\frac{32}{5{,}040} = 0.6\%$. So six rounds are enough in more than 99% of all cases. For a million and $k = 12$ it’s 0.2%, so eleven rounds are enough. The number of rounds grows even more slowly than the logarithm of $n$, because $k!$ grows faster than every power.</p>
+    <p><b>d.</b> Only $32/c$ rounds are left, but it takes $c$ times as much memory, and in the end the copies have to be added up. With $c = 32$, everybody has bins of their own. The way from the text, own bins for each block, lies in between.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Any tree will do</h4>
+  <p>In the running softmax, a piece of a row becomes three numbers $(m, s, v)$, and two pieces are joined with a rule. Write $\circ$ for this rule.</p>
+  <ol>
+    <li>Show that $(x \circ y) \circ z = x \circ (y \circ z)$ and $x \circ y = y \circ x$. Which piece changes nothing if it’s joined to another one?</li>
+    <li>What does this allow on a card?</li>
+    <li>A long text contains many brackets. Are they balanced, so that each opening one has its closing one further on? Find a summary for a piece of the text, and a rule that joins two of them. Is $x \circ y = y \circ x$ here, too?</li>
+    <li>And the median of a row? Show that there’s no summary of a fixed size for it. (Suppose that two different sets with $h$ numbers have the same summary. Join both of them to the same other piece, with $h + 1$ numbers.)</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> Let $S = se^m$ and $V = ve^m$. These are the sums of $e^{x_i}$ and of $e^{x_i}v_i$ without any trick. The rule says $m = \max(m_1, m_2)$, $S = S_1 + S_2$ and $V = V_1 + V_2$. For the maximum and for sums, neither brackets nor the order matter. And from $m$, $S$ and $V$ one gets $s$ and $v$ back. The empty piece is $(-\infty, 0, 0)$.</p>
+    <p><b>b.</b> The pieces may have any size, and one may join them in any order, with a tournament of any shape. So 32 threads of a warp can do it, then the warps of a block, and whole cards in the end. (With floating-point numbers, the last digits still depend on the order.)</p>
+    <p><b>c.</b> In a piece, cross out each opening bracket with the closing one that belongs to it. What’s left are first $a$ closing ones, and then $b$ opening ones. If one puts $(a_1, b_1)$ before $(a_2, b_2)$, then $\min(b_1, a_2)$ pairs find each other. So</p>
+    <p>$$(a_1, b_1) \circ (a_2, b_2) = \bigl(a_1 + a_2 - \min(b_1, a_2),\ b_1 + b_2 - \min(b_1, a_2)\bigr).$$</p>
+    <p>The text is balanced if $(0, 0)$ is left in the end. Brackets in the calculation don’t matter, because both sides describe the same text. But the order does: “)(” isn’t balanced, and “()” is. So a tournament works, as long as only neighbours play against each other.</p>
+    <p><b>d.</b> Let the two sets in order be $a_1 &lt; \dots &lt; a_h$ and $a'_1 &lt; \dots &lt; a'_h$, and let them differ at place $k$. The other piece has $h + 1 - k$ numbers that are smaller than all of these, and $k$ that are larger. Together that’s $2h + 1$ numbers, and the median is number $h + 1$. That’s $a_k$ for the first set, and $a'_k$ for the second one. But if both have the same summary, the results must be equal. So all sets need different summaries. The number of sets grows with $h$ without any limit, so no fixed size is enough. That’s why an exact median needs several passes, or a lot of memory.<a class="cite" href="#ref-19">[19]</a><span class="end"></span></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Nobody can do better</h4>
+  <p>Attention with $N$ words has to do every pair of a query $i$ and a key $j$. For a pair, the query, the key, its value, and the result of query $i$ so far have to be on the chip, each with $d$ numbers. There’s room for $M$ numbers. Each number that’s brought in or written back is a trip. At first everything lies in the memory, and so do the results, which are 0.</p>
+  <ol>
+    <li>Show that no order of the pairs needs fewer than $\frac{4N^2d^2}{M} - M$ trips. (Cut the run into phases with $M$ trips each.)</li>
+    <li>The method from the text needs $\frac{20N^2d^2}{M}$. Find one that comes near to the limit.</li>
+    <li>Compare them for $N = 16{,}384$, $d = 64$ and $M = 262{,}144$.</li>
+    <li>In your method, only one key is on the chip at a time. Why does one take 64 of them all the same? What does that cost?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> In one phase, at most $2M$ numbers can be used: $M$ that were there at its beginning, and $M$ that come in. If $a$ queries and $b$ keys take part in it, then $2d(a + b) \le 2M$, because each query has a result, and each key has a value. So $a + b \le \frac Md$, and there are at most $ab \le \left(\frac{M}{2d}\right)^2$ pairs. For all $N^2$ pairs, one needs at least $\frac{4N^2d^2}{M^2}$ phases. All of them but the last one have $M$ trips.<span class="end"></span></p>
+    <p><b>b.</b> Fill nearly the whole chip with queries and their results, and let the keys and values pass by one at a time. Each query also needs its running maximum and sum. So with $g$ queries, $g(2d + 2) + 2d \le M$, and $g$ is about $\frac{M}{2d}$. For each group, one brings queries and results, writes the results back, and reads all keys and values once. In all, that’s $3Nd + \frac Ng \cdot 2Nd$, or about $\frac{4N^2d^2}{M} + 3Nd$.</p>
+    <p><b>c.</b> Here $g = 2{,}015$, so nine groups are needed. That’s $9 \cdot 2Nd + 3Nd = 22$ million trips, and nobody can do it with fewer than 16.5 million. The method from the text needs 84 million, and to write the table twice and read it twice takes 1,074 million.</p>
+    <p><b>d.</b> With a single key, the scores are a matrix times a vector. With 64 keys they’re a product of two matrices, and that’s what Tensor Cores are made for. The 64 keys and values take up $2 \cdot 64 \cdot 64 = 8{,}192$ places, only 3% of the room. So one loses only a few queries in each group.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. How large must the tile be? <span>in practice</span></h4>
+  <p>A card does $P$ operations in a second, and its memory brings $B$ bytes. Two large matrices are multiplied with tiles of $T \times T$ numbers, and each number has $c$ bytes.</p>
+  <ol>
+    <li>From which $T$ on is the memory no longer the limit? Calculate it for an H100 with 32 bits ($P = 67 \cdot 10^{12}$), and with 16 bits on its Tensor Cores ($P = 989 \cdot 10^{12}$).</li>
+    <li>In a block, there are 227 KB of shared memory. Two tiles have 16 bits, and the tile of the result is kept with 32. How large can $T$ be? Which share of the peak can be reached like that?</li>
+    <li>From the chapter Algorithms, we know a better way. Only the tile of the result stays, and the two others come in thin slices. How far does this get?</li>
+    <li>What else can one do? The H100 has an L2 cache with 50 MB.</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> $\frac{2n^3}{T}$ numbers with $c$ bytes take the time $\frac{2n^3c}{TB}$, and the operations take $\frac{2n^3}{P}$. So $T \ge \frac{cP}{B}$. With 32 bits that’s $4 \cdot 67 / 3.35 = 80$. With 16 bits it’s $2 \cdot 989 / 3.35 = 590$. The faster the units, the larger the tiles have to be.</p>
+    <p><b>b.</b> $(2 + 2 + 4)T^2 \le 227 \cdot 1{,}024$, so $T \le 170$. That’s enough for 32 bits. But with 16 bits, only $170 / 590 = 29\%$ of the peak is possible, however well the kernel is written.</p>
+    <p><b>c.</b> $4T^2 \le 227 \cdot 1{,}024$ gives $T \le 241$, if one neglects the slices. That’s 41%. And the theorem “multiplying takes trips” says that with this room, no other order is much better.</p>
+    <p><b>d.</b> Cut into tiles twice. All multiprocessors work together on a large tile that lies in the L2 cache, and each of them on a small tile of it in its shared memory. For the large ones, $8T^2 \le 50$ MB allows $T = 2{,}500$, and 590 are enough. So the memory isn’t the limit any more. But now the same question comes for the next step. With small tiles of 170, the L2 cache has to bring $\frac{cP}{T} = 11.6$ TB in a second, 3.5 times as much as the memory. Good libraries are built like this, with one size of tile for each step.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. A lock on a card <span>in practice</span></h4>
+  <p>Many threads want to do some work that only one may do at a time. The simplest lock is a number that’s 1 while somebody is inside. <code>atomicCAS(&amp;lock, 0, 1)</code> writes 1 if there was 0, and always gives back the old number.</p>
+<pre class="code"><code>while (atomicCAS(&amp;lock, 0, 1) != 0) { }     // wait until it’s free
+work();
+atomicExch(&amp;lock, 0);                       // give it back</code></pre>
+  <ol>
+    <li>In the old cards, before 2017, a warp had one single place in the program for all of its threads. If a loop ends for some of them, the warp repeats it for the others, and all go on together. Show that the program hangs if two threads of the same warp want the lock.</li>
+    <li>In the new ones, each thread has a place of its own, and the scheduler lets everybody go on from time to time.<a class="cite" href="#ref-3">[3]</a> Now the program ends. Why is it still no good idea?</li>
+    <li>Write it so that it also ends on the old cards.</li>
+    <li>Each of 1,000 threads wants to add its share to a mean and a variance, as in Problem 16. That’s three numbers that have to fit together. How does one do that with as little waiting as possible?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> One of the two gets the lock, and its loop ends. The other one stays in the loop. So the warp repeats the loop, and the first one waits behind it. It would have to give the lock back, but it can’t go on until the second one comes out. And that one can’t come out until the lock is free. This is a deadlock, with a single thread waiting for its own neighbour.</p>
+    <p><b>b.</b> The threads still go through one door, one after the other. 32 threads take 32 times as long as one. Meanwhile the others knock again and again, and each knock is an atomic operation that takes bandwidth. And whoever holds the lock may calculate alone in its warp, with 31 empty places.</p>
+    <p><b>c.</b> The work and the giving back have to be inside of the loop, in the same branch.</p>
+<pre class="code"><code>bool done = false;
+while (!done)
+    if (atomicCAS(&amp;lock, 0, 1) == 0) {      // only one of the warp gets in
+        work();
+        atomicExch(&amp;lock, 0);               // before the others go on
+        done = true;
+    }</code></pre>
+    <p>Whoever gets the lock gives it back in the same round, before the warp comes together again. So in each round at least one thread of the warp gets done, if the lock isn’t held by another warp. And that one goes on by itself.</p>
+    <p><b>d.</b> By Problem 16, two shares can be joined to one. So let each warp hold a tournament, and then each block. Only one thread of each block needs the lock, and 1,000 threads become four. This is the second idea of the chapter once more: do everything at home that can be done there.</p>
+  </details>
+</div>
+
+
+<h2 id="references">References</h2>
+<p>The programs follow the guides of NVIDIA, which explain every order in detail.<a class="cite" href="#ref-3">[3]</a> The book by Hwu, Kirk and El Hajj goes through many more patterns, step by step.<a class="cite" href="#ref-20">[20]</a> All CUDA programs were run in a simulator of our own, in which the threads of a block run in random order between two barriers. The times without a source were measured by us on the graphics processor of an Apple M1, with Metal and PyTorch 2.8.</p>
+<ol class="references">
+  <li id="ref-1">NVIDIA. NVIDIA H100 Tensor Core GPU Architecture. 2022. And the data sheet of the SXM version: <a href="https://www.nvidia.com/en-us/data-center/h100/">nvidia.com</a></li>
+  <li id="ref-2">NVIDIA. Nsight Compute: Profiling Guide. <a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html">docs.nvidia.com</a></li>
+  <li id="ref-3">NVIDIA. CUDA Programming Guide: Advanced Kernel Programming. <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/03-advanced/advanced-kernel-programming.html">docs.nvidia.com</a></li>
+  <li id="ref-4">NVIDIA. Hopper Tuning Guide. <a href="https://docs.nvidia.com/cuda/archive/13.4.3/pdf/Hopper_Tuning_Guide.pdf">docs.nvidia.com</a></li>
+  <li id="ref-5">NVIDIA. CUDA C++ Best Practices Guide. <a href="https://docs.nvidia.com/cuda/pdf/CUDA_C_Best_Practices_Guide.pdf">docs.nvidia.com</a></li>
+  <li id="ref-6">NVIDIA. CUDA Programming Guide: Writing SIMT Kernels. <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html">docs.nvidia.com</a></li>
+  <li id="ref-7">NVIDIA. Compute Sanitizer. <a href="https://docs.nvidia.com/compute-sanitizer/ComputeSanitizer/index.html">docs.nvidia.com</a></li>
+  <li id="ref-8">G. E. Blelloch. Prefix Sums and Their Applications. Carnegie Mellon University, CMU-CS-90-190, 1990. <a href="https://www.cs.cmu.edu/~scandal/papers/CMU-CS-90-190.html">cs.cmu.edu</a></li>
+  <li id="ref-9">A. Adinets and D. Merrill. Onesweep: A Faster Least Significant Digit Radix Sort for GPUs. 2022. <a href="https://arxiv.org/abs/2206.01784">arXiv:2206.01784</a></li>
+  <li id="ref-10">NVIDIA. CUDA Programming Guide: Unified Memory. <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/unified-memory.html">docs.nvidia.com</a></li>
+  <li id="ref-11">M. Milakov and N. Gimelshein. Online Normalizer Calculation for Softmax. 2018. <a href="https://arxiv.org/abs/1805.02867">arXiv:1805.02867</a></li>
+  <li id="ref-12">T. Dao, D. Y. Fu, S. Ermon, A. Rudra and C. Ré. FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness. NeurIPS 2022. <a href="https://arxiv.org/abs/2205.14135">arXiv:2205.14135</a></li>
+  <li id="ref-13">PyTorch. Custom C++ and CUDA Operators. <a href="https://docs.pytorch.org/tutorials/advanced/cpp_custom_ops.html">docs.pytorch.org</a></li>
+  <li id="ref-14">P. Tillet, H. T. Kung and D. Cox. Triton: An Intermediate Language and Compiler for Tiled Neural Network Computations. MAPL 2019. The present language: <a href="https://triton-lang.org/main/python-api/triton.language.html">triton-lang.org</a></li>
+  <li id="ref-15">J. Ansel, E. Yang, H. He, et al. PyTorch 2: Faster Machine Learning Through Dynamic Python Bytecode Transformation and Graph Compilation. ASPLOS 2024.</li>
+  <li id="ref-16">T. F. Chan, G. H. Golub and R. J. LeVeque. Algorithms for Computing the Sample Variance: Analysis and Recommendations. The American Statistician 37(3), 1983.</li>
+  <li id="ref-17">M. Snir. Depth-Size Trade-Offs for Parallel Prefix Computation. Journal of Algorithms 7(2), 1986.</li>
+  <li id="ref-18">W. D. Hillis and G. L. Steele. Data Parallel Algorithms. Communications of the ACM 29(12), 1986.</li>
+  <li id="ref-19">J. I. Munro and M. S. Paterson. Selection and Sorting with Limited Storage. Theoretical Computer Science 12(3), 1980.</li>
+  <li id="ref-20">W. W. Hwu, D. B. Kirk and I. El Hajj. <i>Programming Massively Parallel Processors: A Hands-on Approach</i>. Fourth edition, Morgan Kaufmann, 2022.</li>
+</ol>
