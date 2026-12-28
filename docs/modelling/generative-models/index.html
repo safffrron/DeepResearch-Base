@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Generative models, DeepResearch Base</title>
-<meta name="description" content="VAEs, flows and GANs, and how to judge what they make. Coming to DeepResearch Base.">
+<meta name="description" content="VAEs, flows and GANs, and how to judge what they make.">
 <meta name="author" content="Kislay Aditya Oj">
 <link rel="canonical" href="https://safffrron.github.io/DeepResearch-Base/modelling/generative-models/">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Generative models, DeepResearch Base">
-<meta property="og:description" content="VAEs, flows and GANs, and how to judge what they make. Coming to DeepResearch Base.">
+<meta property="og:description" content="VAEs, flows and GANs, and how to judge what they make.">
 <meta property="og:url" content="https://safffrron.github.io/DeepResearch-Base/modelling/generative-models/">
 <meta property="og:image" content="https://safffrron.github.io/DeepResearch-Base/assets/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -27,6 +27,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@400..600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="../../assets/css/site.css">
 <script type="module" src="../../assets/js/site.js"></script>
 </head>
@@ -43,14 +45,938 @@
     <p class="subtitle">VAEs, flows and GANs, and how to judge what they make.</p>
     <p class="needs">Builds on: <a href="../../modelling/representation-learning/" data-needs="modelling/representation-learning">Representation learning</a>, <a href="../../uncertainty/bayesian-inference/" data-needs="uncertainty/bayesian-inference">Bayesian inference</a></p>
   </header>
+<p class="lede"><strong>In short</strong> <b>What should the printer do?</b> You ask for a road sign. It may point left or right. The best answer to give under squared error has two faint arrowheads. You would send it back. <b>Where does the choice get made?</b> We can toss a coin for each stroke, choose a plate before printing, bend a cloud of random points or pay an inspector to find mistakes. We’ll build a shop small enough to work out exactly when each of these will fool us.</p>
+<p>At the end we’ll have a printer that gets <i>every single sign wrong</i>. An inspector given any two of the three details of a sign has no chance of catching it. A widely used calculation with means and covariances gives it a perfect score. What would you measure instead?</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../representation-learning/">Representation learning</a>, the difference between an input, its code and a reconstruction. The four arrows are back, with one extra detail.</li>
+      <li>From <a href="../../uncertainty/bayesian-inference/">Bayesian inference</a>, a prior, a conditional law and Bayes’ rule. We’ll do the sum over an unobserved variable by hand before trying to avoid it.</li>
+      <li>From <a href="../../uncertainty/information-theory/">Information theory</a>, entropy, mutual information and relative entropy. Use base two for bits and natural logarithms for nats. Every term in a sum of costs uses the same base.</li>
+      <li>For flows and the last proof, the determinant as volume, the chain rule and the <a href="../../foundations/eigenvalues-and-svd/">singular value decomposition</a>.</li>
+    </ul>
+  </details>
+</div>
+
+<nav class="contents" aria-label="Contents"><ol>
+  <li><a href="#likelihood">Likelihood</a><ol><li><a href="#likelihood-three-fair-coins-two-bits">Three fair coins, two bits</a></li><li><a href="#likelihood-a-coin-at-each-fork">A coin at each fork</a></li><li><a href="#likelihood-who-pays-for-the-wrong-border">Who pays for the wrong border?</a></li></ol></li>
+  <li><a href="#variational-autoencoders">Variational autoencoders</a><ol><li><a href="#variational-autoencoders-the-plate-you-did-not-see">The plate you did not see</a></li><li><a href="#variational-autoencoders-how-a-gradient-gets-through-a-draw">How a gradient gets through a draw</a></li><li><a href="#variational-autoencoders-what-did-we-get-for-the-rate">What did we get for the rate?</a></li><li><a href="#variational-autoencoders-a-shop-where-we-can-prove-the-best-price">A shop where we can prove the best price</a></li><li><a href="#variational-autoencoders-which-entry-in-the-drawer">Which entry in the drawer?</a></li></ol></li>
+  <li><a href="#normalising-flows">Normalising flows</a><ol><li><a href="#normalising-flows-follow-a-little-interval">Follow a little interval</a></li><li><a href="#normalising-flows-how-to-invert-a-network-you-cannot-invert">How to invert a network you cannot invert</a></li><li><a href="#normalising-flows-the-scanner-only-stores-integers">The scanner only stores integers</a></li></ol></li>
+  <li><a href="#adversarial-networks">Adversarial networks</a><ol><li><a href="#adversarial-networks-pay-an-inspector">Pay an inspector</a></li><li><a href="#adversarial-networks-which-way-should-the-press-move">Which way should the press move?</a></li><li><a href="#adversarial-networks-a-game-with-exactly-one-resting-point">A game with exactly one resting point</a></li><li><a href="#adversarial-networks-how-far-is-a-mistake">How far is a mistake?</a></li><li><a href="#adversarial-networks-a-price-list-that-proves-you-cannot-do-better">A price list that proves you cannot do better</a></li></ol></li>
+  <li><a href="#judging-samples">Judging samples</a><ol><li><a href="#judging-samples-a-perfect-mark-for-a-useless-press">A perfect mark for a useless press</a></li><li><a href="#judging-samples-compare-the-shop-with-itself">Compare the shop with itself</a></li><li><a href="#judging-samples-the-design-that-turns-up-once-a-year">The design that turns up once a year</a></li></ol></li>
+  <li><a href="#by-heart">By heart</a></li>
+  <li><a href="#problems">Problems</a><ol><li><a href="#problems-easy">Easy</a></li><li><a href="#problems-medium">Medium</a></li><li><a href="#problems-tough">Tough</a></li></ol></li>
+  <li><a href="#references">References</a></li>
+</ol></nav>
+<h2 id="likelihood">Likelihood</h2>
+<h3 id="likelihood-three-fair-coins-two-bits">Three fair coins, two bits</h3>
+<p>A little shop prints road signs. A fair coin chooses the direction <span class="nb"><span class="m">D</span>,</span> right <span class="m">(+1)</span> or left <span class="nb"><span class="m">(-1)</span>.</span> Another, independently, chooses the colour <span class="nb"><span class="m">C</span>,</span> blue <span class="m">(+1)</span> or amber <span class="nb"><span class="m">(-1)</span>.</span> The border <span class="m">S</span> is solid <span class="m">(+1)</span> on a blue right arrow or an amber left arrow. Otherwise it is broken <span class="nb"><span class="m">(-1)</span>.</span> So</p>
+<div class="eq">S=DC,\qquad DCS=1.</div>
+<p>There are four designs, each sold a quarter of the time. You hire someone to make more. They count the directions, the colours and the borders. Each is a fair coin. They fit three fair coins to the press. How many signs will you have to throw away?</p>
+
+<figure class="fig" data-figure="signpress">
+  <div class="fig-controls"><label class="slider"><span>Wrong border</span> <input type="range" min="0" max="100" step="1" value="50"> <output></output></label><button type="button" class="button">New sheet</button><button type="button" class="button">Mark or hide errors</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A sheet of 24 arrows. Solid borders belong to blue right and amber left arrows. The button marks all exceptions."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Print from three fair coins by setting the error to 50%. Set it to zero to see the real shop. The same random numbers are used as you move the slider. At 100% even a perfect count of colours and directions will miss the fault.</figcaption>
+</figure>
+
+<p>Half. Try showing the printer more data. After a million examples the three fitted coins will be even closer to fair. You can check any <i>pair</i> of attributes too. Fixing two determines the third and each pair of values occurs with probability <span class="nb"><span class="m">1/4</span>.</span> Every check still passes.</p>
+<p>Call the real law <span class="m">P</span> and the printer’s <span class="nb"><span class="m">Q_e</span>.</span> To draw from <span class="nb"><span class="m">Q_e</span>,</span> first choose <span class="m">D,C</span> as in the shop. Print <span class="m">DC</span> with probability <span class="m">1-e</span> and its opposite with probability <span class="nb"><span class="m">e</span>,</span> using a fresh coin. For <span class="nb"><span class="m">x=(d,c,s)</span>,</span></p>
+<div class="eq">Q_e(x)=\frac{1+(1-2e)dcs}{8}=\begin{cases}(1-e)/4 &amp; dcs=1,\\ e/4 &amp; dcs=-1.\end{cases}</div>
+<p>Every pair stays fair for <i>every</i> <span class="nb"><span class="m">e</span>.</span> The shop has <span class="nb"><span class="m">P=Q_0</span>.</span> Three independent coins give <span class="nb"><span class="m">Q_{1/2}</span>.</span> At <span class="m">e=1</span> the two sets of designs are disjoint. All the evidence is in the third moment <span class="nb"><span class="m">\E[DCS]=1-2e</span>.</span></p>
+<p>A <b>generative model</b> gives a probability law for a whole observation, perhaps conditional on a request. A model of <span class="m">p(s\mid d,c)</span> alone will finish a sign for you. To make fresh signs it also needs a supplier of <span class="nb"><span class="m">(d,c)</span>.</span> A function <span class="m">G_\theta</span> of a random seed <span class="m">Z</span> defines a law too, by <span class="nb"><span class="m">Q_\theta(A)=\Pr\{G_\theta(Z)\in A\}</span>.</span> It might be easy to run the press and terribly hard to work backwards from a design to its probability.</p>
+
+<h3 id="likelihood-a-coin-at-each-fork">A coin at each fork</h3>
+<p>The chain rule lets us build a law using a succession of small choices, each made after seeing the earlier ones.</p>
+<div class="eq">p_\theta(x_1,\ldots,x_T)=\prod_{t=1}^T p_\theta(x_t\mid x_{&lt;t}).</div>
+<p>For any fixed length this is normalised if every local choice is. Sum first over <span class="nb"><span class="m">x_T</span>.</span> The last factor vanishes into a one. Repeat to the root. The same argument on the remaining suffix shows that the mass under a prefix equals the product of the factors along its path.</p>
+
+<figure class="fig" data-figure="probabilitytree">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Last coin"><button type="button" data-value="rule">Use the rule</button><button type="button" data-value="free">Independent</button></div><label class="slider"><span>Rule error</span> <input type="range" min="0" max="100" step="1" value="10"> <output></output></label><button type="button" class="button">Draw again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A three-level probability tree. A heavy path selects a direction, then an ink, then a border. Each leaf gives its probability in per cent."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> The first child of each ink gets the correct border. Follow the heavy path. With an independent last coin the error slider has no effect. Which branches can disappear under the rule?</figcaption>
+</figure>
+
+<p>To draw, sample the first variable, feed that value back in, sample the second and so on. This is <b>ancestral sampling</b>. By induction the chance of reaching each leaf is exactly its assigned mass. A variable-length model needs one more check. The chance of continuing for ever must be zero. A fixed positive lower bound on the probability of stopping at each step suffices, since the chance of surviving <span class="m">n</span> steps is then at most <span class="nb"><span class="m">(1-\epsilon)^n</span>.</span></p>
+<p>Training takes a different route. For a measured sign the direction and ink are known. Ask for the probability of its actual border under that prefix. This is <b>teacher forcing</b>. A causally masked Transformer can score every position in a training sequence in one pass. At generation time the prefixes have yet to be drawn. For an image one may visit pixels in rows and condition on earlier pixels, as in PixelRNN and PixelCNN.<a class="cite" href="#ref-1">[1]</a> A convolution that can peek at the pixel being predicted will give a splendid training score for copying.</p>
+<p>Why worry about prefixes encountered only at generation time? The chain rule for relative entropy gives a precise answer for finite alphabets with adequate support.</p>
+<div class="eq">D_{\rm KL}(P\|Q)=\sum_t\E_{x_{&lt;t}\sim P}D_{\rm KL}\big(P_t(\cdot\mid x_{&lt;t})\|Q_t(\cdot\mid x_{&lt;t})\big).</div>
+<p>Take the logarithm of the ratio of the two chain products. Then average each term over the next symbol given its past. The weight on a prefix is its <i>data</i> probability. A prefix absent from the data has no direct training term. The model still pays for allocating it mass, through the earlier choice that led out of the data. A small error per step can be expensive over a long sequence. If a unique valid continuation has probability 0.99 at each of 500 steps, only <span class="m">0.99^{500}\approx0.0066</span> of draws survive.</p>
+<p>Here is a different trap. Let a root branch have probability 0.6 and split into two equally likely leaves. The remaining 0.4 branch goes to a single leaf. The greedy path lands on a leaf of mass 0.3. The most likely leaf has mass 0.4. An honest sampler should visit all three. Temperature, beam search and sampling answer different requests.</p>
+
+<h3 id="likelihood-who-pays-for-the-wrong-border">Who pays for the wrong border?</h3>
+<p>Take independent observations <span class="nb"><span class="m">x^{(1)},\ldots,x^{(n)}</span>.</span> For fixed observations the product of their masses is a function of the parameters, the <b>likelihood</b>. Maximising it is equivalent to minimising</p>
+<div class="eq">\widehat L(\theta)=-\frac1n\sum_i\log_2 p_\theta(x^{(i)}).</div>
+<p>On fresh data we pay the cross-entropy. Insert and remove the real log probability inside the expectation to find</p>
+<div class="eq">\E_P[-\log_2 p_\theta(X)]=\term{entropy}{H(P)}+\term{miss}{D_{\rm KL}(P\|p_\theta)}.</div>
+<p>The <span class="term" data-term="entropy">first price</span> is unavoidable even with the true law. The <span class="term" data-term="miss">second</span> is the average extra code length for using this model. A genuine outcome given probability zero costs infinitely much. A spurious outcome is penalised indirectly because the probabilities must add to one. These statements use population probabilities. A finite training set can leave an important outcome unseen.</p>
+<p>On our shop the expected price for <span class="m">Q_e</span> is <span class="m">2-\log_2(1-e)</span> bits. The third independent coin costs an extra bit. In a less tidy shop, suppose <span class="m">k</span> of <span class="m">n</span> borders are wrong. Write <span class="nb"><span class="m">r=k/n</span>.</span> The price per example becomes</p>
+<div class="eq">\widehat L(e)=2-r\log_2 e-(1-r)\log_2(1-e).</div>
+<p>Its derivative in the interior is <span class="nb"><span class="m">(e-r)/[e(1-e)\ln2]</span>.</span> Fit <span class="nb"><span class="m">e=r</span>,</span> including the appropriate endpoint for an all-good or all-bad sheet. This model spends two fixed bits on direction and ink. It can only learn the fault rate.</p>
+
+<figure class="fig" data-figure="priceofluck">
+  <div class="fig-controls"><label class="slider"><span>Faults seen</span> <input type="range" min="0" max="20" step="1" value="2"> <output></output></label><label class="slider"><span>Fitted error</span> <input type="range" min="1" max="99" step="1" value="35"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Average cost per sign for different settings of the error coin. The broken line is the least possible cost."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Fit the press to twenty examples. The blue curve gives the cost in bits. Try a sheet without a single fault. The slider stops a little short of the dangerous answer, zero.</figcaption>
+</figure>
+
+<p>With zero faults in twenty, maximum likelihood sets <span class="nb"><span class="m">e=0</span>.</span> If a fault is possible, a uniform prior on the unknown rate gives posterior <span class="m">\operatorname{Beta}(1,21)</span> and predictive chance <span class="nb"><span class="m">1/22</span>.</span> A useful answer to “what could arrive tomorrow?” can differ from the best fit to yesterday’s sheet.</p>
+<div class="statement">
+  <p><b>Try this before going on.</b> Give the last coin both earlier bits. Let it use logistic regression <span class="nb"><span class="m">\Pr(S=1\mid d,c)=\sigma(b+ud+vc)</span>.</span> Can this model learn the error-free shop?</p>
+  <details><summary>What the missing bit of algebra costs</summary>
+    <p>No. The two solid examples need <span class="m">b+u+v</span> and <span class="m">b-u-v</span> positive. The two broken examples need <span class="m">b+u-v</span> and <span class="m">b-u+v</span> negative. Adding each pair requires both signs for <span class="nb"><span class="m">2b</span>.</span> In fact the best log loss is exactly one bit on the border. The gradient at the origin vanishes because <span class="m">S</span> is centred and uncorrelated with <span class="nb"><span class="m">D,C</span>.</span> Logistic loss is convex in these weights, so that point is optimal. Add the single feature <span class="m">dc</span> and a large positive coefficient makes the loss arbitrarily small. No finite coefficient gives literal probability one.</p>
+  </details>
+</div>
+<p>For continuous measurements use a density relative to a specified unit. A value of density can exceed one. Changing metres to centimetres adds <span class="m">\ln100</span> to the negative log density of a length. The probability of the corresponding interval is unchanged. If you centre a separate Gaussian on each distinct training point and shrink every variance, the training density can grow without bound. Keep a measurement model and a held-out set in the argument.</p>
+<p>Likelihood is a demanding test of mass allocation. It can spend a great deal of effort on details nobody can see. Conversely a gallery of ten handsome samples might have come from a machine that only knows those ten. We’ll keep asking both what a model charges for real observations and what happens when we let it run.<a class="cite" href="#ref-2">[2]</a></p>
+
+<h2 id="variational-autoencoders">Variational autoencoders</h2>
+<h3 id="variational-autoencoders-the-plate-you-did-not-see">The plate you did not see</h3>
+<p>The printer keeps a rack of metal plates. First pick <span class="m">Z</span> from a prior <span class="nb"><span class="m">p(z)</span>.</span> Then draw a sign according to the decoder <span class="nb"><span class="m">p_\theta(x\mid z)</span>.</span> Different plates can produce the same result. You see the sign. Which plate did the printer use?</p>
+<div class="eq">p_\theta(x)=\sum_z p(z)p_\theta(x\mid z),\qquad p_\theta(z\mid x)=\frac{p(z)p_\theta(x\mid z)}{p_\theta(x)}.</div>
+<p>Sampling asks for one plate. Scoring a sign asks about <i>all</i> the plates. With a continuous code replace the sum by an integral. Even a simple prior can give a difficult integral after a neural decoder. Differentiating under that integral, when permitted, gives a clue.</p>
+<div class="eq">\begin{aligned}
+\nabla_\theta\ln p_\theta(x)
+&amp;=\frac{\int\nabla_\theta p_\theta(x,z)\,dz}{p_\theta(x)}\\
+&amp;=\int p_\theta(z\mid x)\nabla_\theta\ln p_\theta(x,z)\,dz.
+\end{aligned}</div>
+<p>The complete-data gradients are easy if you know <span class="nb"><span class="m">z</span>.</span> Their correct weights are precisely the posterior we were trying to find.</p>
+<p>Let a second network, the <b>encoder</b>, look at <span class="m">x</span> and propose a distribution <span class="nb"><span class="m">q_\phi(z\mid x)</span>.</span> Consider one observation with positive marginal probability or density. Write <span class="m">q</span> for its proposed distribution. Assume <span class="m">q</span> puts mass only where the posterior permits it and the following terms are finite.</p>
+<div class="statement">
+  <p><b>Theorem (the missing likelihood).</b> The evidence lower bound, or ELBO, satisfies</p>
+  <div class="eq">\mathcal L(x)=\E_q\ln p_\theta(x\mid Z)-D_{\rm KL}(q\|p(z)),</div>
+  <div class="eq">\ln p_\theta(x)=\mathcal L(x)+\term{gap}{D_{\rm KL}(q\|p_\theta(z\mid x))}.</div>
+  <details><summary>Proof by changing one denominator</summary>
+    <p>Expand the <span class="term" data-term="gap">gap</span> and apply Bayes’ rule.</p>
+    <div class="eq">\begin{aligned}
+    \E_q\ln\frac{q(Z)}{p_\theta(Z\mid x)}
+    &amp;=\E_q\ln\frac{q(Z)p_\theta(x)}{p(Z)p_\theta(x\mid Z)}\\
+    &amp;=\ln p_\theta(x)-\mathcal L(x).
+    \end{aligned}</div>
+    <p>Relative entropy is non-negative and vanishes exactly at equality of the two laws. The lower bound touches the log likelihood at the true posterior.<span class="end"></span></p>
+  </details>
+</div>
+<p>There are <i>two</i> relative entropies. In training we can often calculate the one to the <b>prior</b>. The gap is to the <b>posterior</b>. A perfect encoder has zero gap even if the sign tells us a great deal about the plate.<a class="cite" href="#ref-3">[3]</a></p>
+<p>Check with a single bit. Give the two plates equal priors. A sign copies its plate with probability <span class="nb"><span class="m">a</span>,</span> otherwise it flips. We see a plus. It costs exactly one bit whatever <span class="m">a</span> is. The posterior puts probability <span class="m">a</span> on the plus plate. If the encoder puts probability <span class="m">q</span> there, the reconstruction price is <span class="m">-q\log_2 a-(1-q)\log_2(1-a)</span> and the prior price is <span class="nb"><span class="m">1-h_2(q)</span>,</span> with <span class="m">h_2</span> the binary entropy.</p>
+
+<figure class="fig" data-figure="wiregap">
+  <div class="fig-controls"><label class="slider"><span>Copy chance</span> <input type="range" min="2" max="98" step="1" value="90"> <output></output></label><label class="slider"><span>Encoder q</span> <input type="range" min="0" max="100" step="1" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Cost in bits for a latent fair bit that a noisy channel copies. The chosen encoder can sit anywhere on the curve."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> Amber gives reconstruction cost, green the price of the code and blue their sum. The point above the dashed line is the exact posterior. Can you touch it with the blue dot? Now change the decoder without changing how frequent the observation is.</figcaption>
+</figure>
+
+<p>At <span class="m">a=0.9</span> the right code uses about 0.531 bits to save exactly 0.531 bits on reconstruction compared with guessing a fair sign. Setting <span class="m">q=1</span> instead gives a better reconstruction price but pays a whole bit to the prior. It throws away one perfectly possible explanation.</p>
+<p>Suppose you can fit the parameters of a diagonal Gaussian separately for every image. Denote the best one for <span class="m">x</span> by <span class="nb"><span class="m">q_x^*</span>.</span> A shared network saves the cost of this optimisation at test time. The computation is <b>amortised</b> over the training set. The convenience has a measurable price. Hold the decoder fixed and write <span class="m">\mathcal L_x(q)</span> for its bound.<a class="cite" href="#ref-4">[4]</a></p>
+<div class="eq">\ln p_\theta(x)-\mathcal L_x(q_\phi)=\underbrace{\ln p_\theta(x)-\mathcal L_x(q_x^*)}_{\text{approximation}}+\underbrace{\mathcal L_x(q_x^*)-\mathcal L_x(q_\phi)}_{\text{amortisation}}.</div>
+<p>A diagonal Gaussian may be unable to follow a tilted ridge, even with unlimited fitting time. That contributes to the first term. Failure of the network to find the best available member contributes to the second. In an experiment, start from the encoder’s output, hold the decoder still and improve just those local parameters. A verified improvement lower-bounds the amortisation gap. A stalled optimiser cannot certify that there is none.</p>
+<div class="statement">
+  <details><summary>Can several guesses help?</summary>
+    <p>Take <span class="m">K</span> independent draws from <span class="nb"><span class="m">q</span>,</span> now requiring <span class="m">q</span> to cover the joint density for this <span class="nb"><span class="m">x</span>.</span> Let <span class="nb"><span class="m">w_i=p_\theta(x,z_i)/q(z_i\mid x)</span>.</span> The average weight estimates <span class="m">p_\theta(x)</span> without bias. Jensen gives</p>
+    <div class="eq">\mathcal L_K=\E\ln\left(\frac1K\sum_i w_i\right)\le\ln p_\theta(x).</div>
+    <p>At <span class="m">K=1</span> this is the ELBO. From <span class="m">K+1</span> weights omit a uniformly chosen one. Conditional on the full list, the expected average of the rest equals the full average. Take the log before that conditional average and Jensen can only reduce it. Now average over lists. This proves <span class="m">\mathcal L_K\le\mathcal L_{K+1}</span> when the expectations exist.<a class="cite" href="#ref-5">[5]</a></p>
+    <p>The bound holds in expectation. One lucky estimate can lie above the truth. Compute <code>logsumexp(log_weights) - log(K)</code>. Averaging the logarithms gives the old bound again. A proposal that misses important regions on almost every draw may need a very large <span class="nb"><span class="m">K</span>.</span></p>
+  </details>
+</div>
+
+<h3 id="variational-autoencoders-how-a-gradient-gets-through-a-draw">How a gradient gets through a draw</h3>
+<p>In a common <b>variational autoencoder</b> the prior is <span class="nb"><span class="m">\mathcal N(0,I)</span>.</span> The encoder returns a mean vector <span class="m">\mu</span> and log variances <span class="nb"><span class="m">\ell</span>.</span> Draw <span class="m">\epsilon\sim\mathcal N(0,I)</span> independently of the parameters and set</p>
+<div class="eq">Z=\mu+\exp(\ell/2)\odot\epsilon.</div>
+<p>This has the requested diagonal Gaussian law. For a fixed draw of the noise it is an ordinary differentiable computation. A derivative through coordinate <span class="m">j</span> reaches <span class="m">\mu_j</span> with multiplier one and <span class="m">\ell_j</span> with multiplier <span class="nb"><span class="m">\tfrac12\exp(\ell_j/2)\epsilon_j</span>.</span> Averaging path derivatives gives the derivative of the expectation under the conditions for interchanging differentiation and integration. This is <b>reparameterisation</b>.<a class="cite" href="#ref-3">[3]</a></p>
+<p>The price to the prior is analytic. Under <span class="nb"><span class="m">q</span>,</span> <span class="m">\E[(Z_j-\mu_j)^2/\exp\ell_j]=1</span> and <span class="nb"><span class="m">\E Z_j^2=\mu_j^2+\exp\ell_j</span>.</span> Substitute in the log ratio of the Gaussian densities.</p>
+<div class="eq">D_{\rm KL}(q\|p)=\tfrac12\sum_j(\mu_j^2+\exp\ell_j-1-\ell_j).</div>
+<p>For a binary image flattened into a row, let the decoder give one logit per pixel. Here is the loss in nats. The last line averages <i>examples</i>. Both sums above it charge for a whole example.</p>
+<pre class="code"><code>import torch
+from torch.nn import functional as F
+
+def loss(x, encode, decode, beta=1.0):
+    mu, logvar = encode(x)               # each [batch, latent]
+    eps = torch.randn_like(mu)
+    z = mu + (0.5 * logvar).exp() * eps
+    logits = decode(z)                   # [batch, pixels]
+    pixel = F.binary_cross_entropy_with_logits(
+        logits, x, reduction="none")
+    d = pixel.sum(dim=1)
+    r = 0.5 * (mu.square() + logvar.exp() - 1 - logvar).sum(dim=1)
+    return (d + beta * r).mean(), d.detach().mean(), r.detach().mean()</code></pre>
+<p>What if a library averages reconstruction over all 784 pixels but sums over latent coordinates? Multiplying the objective by 784 reveals an effective rate weight of <span class="nb"><span class="m">784\beta</span>.</span> The optimiser has been asked to discard information. Check the reductions before diagnosing collapse.</p>
+<p>For real measurements a spherical Gaussian decoder of variance <span class="m">\tau^2</span> gives a different cost in <span class="m">m</span> dimensions,</p>
+<div class="eq">-\ln p_\theta(x\mid z)=\frac{\norm{x-g_\theta(z)}^2}{2\tau^2}+\frac m2\ln(2\pi\tau^2).</div>
+<p>Changing the observation variance changes the relative price of reconstruction. If it is learnt, dropping the last term lets the model reduce its bill by inflating the variance. If a plot shows <span class="nb"><span class="m">g_\theta(z)</span>,</span> you are seeing the conditional <i>mean</i>. A sample needs fresh observation noise too. For opposite arrowheads left ambiguous by <span class="nb"><span class="m">z</span>,</span> a single Gaussian can put most of its mass in the wrong places. A choice of observation law is a choice about what uncertainty looks like.</p>
+
+<h3 id="variational-autoencoders-what-did-we-get-for-the-rate">What did we get for the rate?</h3>
+<p>Form a joint law by taking a real observation <span class="m">X\sim P</span> and a code <span class="nb"><span class="m">Z\sim q_\phi(\cdot\mid X)</span>.</span> Its marginal <span class="m">q(z)=\E_P q_\phi(z\mid X)</span> is called the <b>aggregate posterior</b>. Write <span class="m">\mathcal D</span> for the average reconstruction cost and <span class="m">R</span> for the average price to the prior.</p>
+<div class="eq">\mathcal D=\E_{Pq}[-\ln p_\theta(X\mid Z)],\qquad R=\E_P D_{\rm KL}(q_\phi(z\mid X)\|p(z)).</div>
+<p>Split the logarithm of <span class="m">q_\phi(z\mid x)/p(z)</span> at <span class="nb"><span class="m">q(z)</span>.</span> The two parts of the rate buy different things.<a class="cite" href="#ref-6">[6]</a></p>
+<div class="eq">R=I_q(X;Z)+D_{\rm KL}(q(z)\|p(z)).</div>
+<p>A rate of zero forces the code to tell us nothing about the input. A large rate can be wasted. An encoder that always emits <span class="m">\mathcal N(10,1)</span> against a standard normal prior pays 50 nats and carries no information. Conversely the aggregate can match the prior perfectly even if individual codes tell the four signs apart.</p>
+<p>With a decoder able to realise the true conditional under this joint, <span class="m">\mathcal D=H_q(X\mid Z)</span> for discrete <span class="nb"><span class="m">X</span>.</span> With a matching aggregate prior, <span class="m">\mathcal D+R=H(X)</span> regardless of how much the code says. A decoder that draws real signs all by itself can be optimal while ignoring its input. In <b>posterior collapse</b> the inferred distributions approach the prior for many or all latent dimensions. A powerful autoregressive decoder can rely on earlier pixels or words instead. It may also learn faster than an initially unhelpful encoder.<a class="cite" href="#ref-7">[7]</a><a class="cite" href="#ref-8">[8]</a> Even linear models can show collapse for reasons tied to the likelihood surface and noise level.<a class="cite" href="#ref-9">[9]</a></p>
+<p>Look at the rate by coordinate, the variation of posterior means across inputs, and what happens to held-out log loss if codes are shuffled across the batch. Shuffling preserves the collection of codes while breaking their pairing with observations. A decoder insensitive to that intervention has little use for this information on these examples. An unchanged average alone can hide gains and losses on different groups.</p>
+<p>One can start with a small multiplier <span class="m">\beta</span> in <span class="nb"><span class="m">\mathcal D+\beta R</span>,</span> train the encoder more often, or let each group of coordinates spend a small rate before it is charged additional cost. Each intervention changes either the optimisation or the objective. At <span class="m">\beta=1</span> the negative cost is the usual ELBO. At <span class="m">\beta&lt;1</span> it need no longer be a lower bound on log likelihood. At <span class="m">\beta&gt;1</span> it is a looser one. A better representation and a better density need separate tests.</p>
+
+<h3 id="variational-autoencoders-a-shop-where-we-can-prove-the-best-price">A shop where we can prove the best price</h3>
+<p>Let’s find out whether a collapsed solution is a training accident or the best deal available. Return to the four legal signs. Take a uniform prior over four plates. The encoder can use any table of four probabilities per input. On each plate the decoder must print the three attributes <b>independently</b>, using three coins whose biases it can learn. We’ll work in bits.</p>
+<p>One solution uses the same fair coins on every plate. Set the encoder equal to the prior. Then <span class="nb"><span class="m">(\mathcal D,R)=(3,0)</span>,</span> and half the prints fail inspection. Another assigns each design its own plate, with deterministic coins. Then <span class="m">(\mathcal D,R)=(0,2)</span> and every print is right. At a weight of <span class="m">3/2</span> the bills are identical. Could some mixture beat both?</p>
+<div class="statement">
+  <p><b>Theorem (four plates).</b> For this shop and any <span class="nb"><span class="m">\beta\ge0</span>,</span></p>
+  <div class="eq">\min_{q,\,\text{coins}}(\mathcal D+\beta R)=\min(3,2\beta).</div>
+  <details><summary>Proof by counting pairs</summary>
+    <p>Write <span class="m">X_1,X_2,X_3</span> for direction, ink and border. Put <span class="m">J=I_q(X;Z)</span> and <span class="nb"><span class="m">J_i=I_q(X_i;Z)</span>.</span> The decoder pays at least the conditional entropy on each of its three separate predictions. Thus</p>
+    <div class="eq">\mathcal D\ge\sum_i H(X_i\mid Z)=3-\sum_i J_i.</div>
+    <p>Two attributes determine the sign, and before seeing <span class="m">Z</span> the two are independent. For every pair <span class="nb"><span class="m">i\ne j</span>,</span></p>
+    <div class="eq">\begin{aligned}
+    J_i+J_j
+    &amp;=2-H(X_i\mid Z)-H(X_j\mid Z)\\
+    &amp;\le 2-H(X_i,X_j\mid Z)=J.
+    \end{aligned}</div>
+    <p>Adding the three inequalities counts each <span class="m">J_i</span> twice. So <span class="nb"><span class="m">\mathcal D\ge 3-\tfrac32 J</span>.</span> The rate is at least <span class="nb"><span class="m">J</span>,</span> and <span class="nb"><span class="m">0\le J\le H(X)=2</span>.</span> Therefore</p>
+    <div class="eq">\mathcal D+\beta R\ge 3+(\beta-\tfrac32)J.</div>
+    <p>The minimum of the line on this interval is at one of its ends. The two solutions above attain those ends.<span class="end"></span></p>
+  </details>
+</div>
+<p>That coefficient <span class="m">3/2</span> came from counting pairs. Let the border coin see the other two actual draws and the argument breaks at the first inequality. Now a collapsed decoder can spend just two bits by printing the border deterministically. The threshold belongs to the shop <i>and its decoder family</i>.</p>
+<p>To watch training, give plate <span class="m">j</span> the legal prototype <span class="nb"><span class="m">v_j\in\{-1,1\}^3</span>.</span> Start its coins with signed means <span class="nb"><span class="m">a v_j</span>,</span> where <span class="nb"><span class="m">0\le a\le1</span>.</span> With probability <span class="m">(1+a)/2</span> a given coin agrees with its prototype. We’ll call <span class="m">a</span> the strength. An encoder matching this symmetry gives the right plate probability <span class="m">(1+3a)/4</span> and each other plate <span class="nb"><span class="m">(1-a)/4</span>.</span> This choice describes the states after a decoder refit. The posterior for the resulting coins can differ from the assignments used to fit them.</p>
+
+<figure class="fig" data-figure="fourplates">
+  <div class="fig-controls"><label class="slider"><span>Strength</span> <input type="range" min="0" max="100" step="1" value="65"> <output></output></label><label class="slider"><span>Rate weight</span> <input type="range" min="50" max="200" step="5" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four possible plates given a blue left arrow with a broken border, then eight probabilities for a new sign printed from the prior."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> The top row reads a sign. The bottom row makes a new one. At zero strength the four plates print alike. At full strength each prints its own sign without error. The rate weight changes the bill for this model, without retraining it.</figcaption>
+</figure>
+
+<p>Why does strength appear cubed in the error? Given a plate the three coin draws are independent and the prototype has product one. Their expected product is <span class="nb"><span class="m">a^3</span>.</span> The product is <span class="m">+1</span> on a good sign and <span class="m">-1</span> on a bad one, so the chance of a wrong border is <span class="nb"><span class="m">(1-a^3)/2</span>.</span> At strength 0.8 each detail copies its prototype 90% of the time, yet 24.4% of prints are bad.</p>
+<div class="statement">
+  <details><summary>Derive one complete training update</summary>
+    <p>Hold the coins fixed. For each <span class="nb"><span class="m">x</span>,</span> minimise <span class="m">\sum_j q_j[-\ln p_\theta(x\mid j)+\beta\ln(q_j/p_j)]</span> subject to <span class="nb"><span class="m">\sum_j q_j=1</span>.</span> With <span class="nb"><span class="m">\beta&gt;0</span>,</span> differentiation with a multiplier, or completing the KL to a new law, gives</p>
+    <div class="eq">q_j\ \propto\ p_j\,p_\theta(x\mid j)^{1/\beta}.</div>
+    <p>At unit weight this is Bayes’ rule. The right prototype agrees in three places. Any other agrees in one and disagrees in two. With equal priors the weight of each wrong plate relative to the right one is</p>
+    <div class="eq">u=\left(\frac{1-a}{1+a}\right)^{2/\beta}.</div>
+    <p>So <span class="m">m=1/(1+3u)</span> goes to the right plate and <span class="m">r=u/(1+3u)</span> to each other. Hold these assignments fixed. A Bernoulli maximum likelihood fit sets each signed mean to the weighted average of that attribute among signs sent to the plate. For each coordinate one of the three other designs agrees and two disagree. The new strength is</p>
+    <div class="eq">a'=m+r-2r=\frac{1-u}{1+3u}.</div>
+    <p>The assignments have precisely the form used in the preceding figure, with <span class="m">a'</span> in place of <span class="nb"><span class="m">a</span>.</span> Each half-step minimises the objective with the other half held still. Neither promises to find the global minimum. At a perfectly flat start <span class="m">a=0</span> there is no asymmetry to amplify.</p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="pressruns">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Vertical axis"><button type="button" data-value="a">Strength</button><button type="button" data-value="error">Error fraction</button></div><label class="slider"><span>Rate weight</span> <input type="range" min="50" max="200" step="1" value="125"> <output></output></label><label class="slider"><span>Start</span> <input type="range" min="1" max="99" step="1" value="25"> <output></output></label><label class="slider"><span>Updates</span> <input type="range" min="0" max="80" step="1" value="12"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Training paths from different initial decoder strengths on exactly the same four signs. An amber dot selects an update."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Each update refits the encoder, then the decoder. Blue starts where you choose. Grey starts at 0.1, 0.5 and 0.9. Set the weight to 1.25. Compare starts of 0.31 and 0.32 at update 80. Then put the weight at 1.6 and try 0.9.</figcaption>
+</figure>
+
+<p>Here is a check independent of that one-number update. We fitted all sixteen entries of the encoder table and all twelve decoder means. Each update used all four inputs and summed over all four plates. We then scored each of the eight possible outputs from the prior. No held-out sign or random batch is needed because this is the entire specified population.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Weight</th><th scope="col">Start</th><th scope="col">Cost after 80</th><th scope="col">Minimum</th><th scope="col">Wrong borders</th><th scope="col">Bits per real sign</th></tr></thead>
+  <tbody>
+    <tr><td>1.25</td><td>0.1</td><td>3.00</td><td>2.50</td><td>50%</td><td>3.00</td></tr>
+    <tr><td>1.25</td><td>0.5</td><td>2.50</td><td>2.50</td><td>0%</td><td>2.00</td></tr>
+    <tr><td>1.50</td><td>0.5</td><td>3.00</td><td>3.00</td><td>50%</td><td>3.00</td></tr>
+    <tr><td>1.50</td><td>0.9</td><td>3.00</td><td>3.00</td><td>0%</td><td>2.00</td></tr>
+    <tr><td>1.60</td><td>0.5</td><td>3.00</td><td>3.00</td><td>50%</td><td>3.00</td></tr>
+    <tr><td>1.60</td><td>0.9</td><td>3.20</td><td>3.00</td><td>0%</td><td>2.00</td></tr>
+  </tbody>
+</table></div>
+<p>Values are rounded. The third column includes the rate multiplier. The last uses the actual marginal likelihood, summing over the four plates. For the first row the optimiser got stuck. In the fifth it found a global answer that happened to be a poor printer. In the sixth the worse objective bought better samples. A verdict of “collapse” alone would not tell you what to fix.</p>
+<p>Could the table be an artefact of perfect symmetry? For each of the six rows we also perturbed the twelve initial signed means independently by uniform draws in <span class="nb"><span class="m">[-0.05,0.05]</span>,</span> seeds 0 through 19. All twenty runs in each row stayed in its error group after 80 updates, below 1% or above 49% wrong. These are nearby starts in a four-point problem. They give no frequencies for large neural networks.</p>
+<div class="statement">
+  <details><summary>Reproduce the experiment</summary>
+    <p>The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/generative/plates.py">complete experiment</a> uses only the Python standard library. Run <code>python3 tools/generative/plates.py</code>. It checks the probability totals, the bound and the non-increase of the weighted cost. It keeps the absolute value of a fitted coin mean at most <span class="m">1-10^{-15}</span> to avoid rounding a tiny probability to zero. The figure uses the ideal recurrence.</p>
+    <p>To see how capacity matters, give the fit just two plates by passing the first two rows of an initial table to <code>train</code>. The earlier lower bound still applies. Can the zero-distortion end be attained? Each product distribution supported on legal signs must fix all three bits, since allowing a single bit to flip admits an illegal sign. Two such plates can print at most two legal designs.</p>
+  </details>
+</div>
+
+<h3 id="variational-autoencoders-which-entry-in-the-drawer">Which entry in the drawer?</h3>
+<p>The previous encoder could give several answers with probabilities. A <b>vector-quantised VAE</b> uses a hard decision. For an encoder output <span class="m">u\in\R^m</span> and a learnt dictionary of vectors <span class="nb"><span class="m">e_1,\ldots,e_K</span>,</span> send the index</p>
+<div class="eq">k=\arg\min_j\norm{u-e_j}^2,\qquad z_q=e_k.</div>
+<p>For a picture there can be a grid of such indices. Each cell says which vector to put at that location in the decoder’s input. Adjacent indices can carry strong dependencies. For new images one can train an autoregressive prior on the grids, sample a grid from it and decode. Sampling all entries independently and uniformly can give a collection of familiar pieces in a configuration the decoder never saw.<a class="cite" href="#ref-10">[10]</a></p>
+
+<figure class="fig" data-figure="waxcodes">
+  <div class="fig-controls"><label class="slider"><span>Code 4</span> <input type="range" min="-100" max="100" step="1" value="72"> <output></output></label><button type="button" class="button">Refit 1 to 3</button><button type="button" class="button">Reset 1 to 3</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Twelve encoder outputs join their closest entries in a four-word dictionary. Bars count uses of each code."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Slide the fourth entry onto another. Ties go to the smaller index. The refit button moves the first three occupied entries to the means of their assigned points, leaving any empty entry alone. Can you get good use of all four?</figcaption>
+</figure>
+
+<p>A difficulty is that inside a nearest-neighbour cell the selected vector does not move with <span class="nb"><span class="m">u</span>.</span> The true derivative with respect to <span class="m">u</span> is zero there and a boundary can be discontinuous. Let <span class="m">\operatorname{sg}(v)</span> return <span class="m">v</span> with derivative zero. Pass the following value to the decoder,</p>
+<div class="eq">z_{\rm st}=u+\operatorname{sg}(e_k-u).</div>
+<p>Forward it is exactly <span class="nb"><span class="m">e_k</span>.</span> Backward its derivative to <span class="m">u</span> is the identity. This <b>straight-through estimator</b> deliberately substitutes a derivative. The resulting gradient can be biased. In one common version the loss is</p>
+<div class="eq">\begin{aligned}
+-\ln p_\theta(x\mid z_{\rm st})&amp;+\norm{\operatorname{sg}(u)-e_k}^2\\
+&amp;+\gamma\norm{u-\operatorname{sg}(e_k)}^2.
+\end{aligned}</div>
+<p>Route the derivatives by hand. The decoder learns from the first term. The encoder gets the copied derivative from that term and the <b>commitment</b> pull towards the chosen entry from the last. The middle moves only the selected dictionary entry towards the encoder. Some implementations maintain entry counts and sums by exponential moving averages instead of using this middle gradient. Very rare entries need care when dividing a sum by a count.</p>
+<p>How many bits went through? A fixed-length index needs <span class="m">\lceil\log_2 K\rceil</span> bits. With a deterministic assignment and uniform prior, the KL for an index is <span class="nb"><span class="m">\log_2 K</span>,</span> a constant. If the observed usage proportions are <span class="nb"><span class="m">\pi_j</span>,</span> their perplexity is <span class="m">2^{H_2(\pi)}</span> and a good entropy code for a long stream can exploit that uneven use. A learnt conditional prior can exploit the neighbours too. A grid of 256 identical copies of one fair index into 1024 entries has perfect marginal perplexity 1024 and just ten bits of joint entropy.</p>
+<p>An entry that never wins receives no assigned points to pull it back. Plot the counts over a long enough window, inspect nearest examples, and compare reconstruction and prior samples before and after reviving idle entries. A perfectly balanced drawer that discards the arrowhead would still fail the driver.</p>
+
+<h2 id="normalising-flows">Normalising flows</h2>
+<h3 id="normalising-flows-follow-a-little-interval">Follow a little interval</h3>
+<p>For a continuous observation there is another bargain. Give the random seed exactly as many coordinates as the observation. Insist that each observation points back to one seed. The sum over hidden explanations disappears. In exchange we must keep track of how much space each seed occupies after the transformation.</p>
+<p>Imagine measuring where the tip of an arrow lands on a line. A printer draws <span class="m">Z\sim\mathcal N(0,1)</span> and places the tip at <span class="nb"><span class="m">X=g(Z)</span>.</span> Suppose <span class="m">g</span> is smooth and increasing with <span class="nb"><span class="m">g'&gt;0</span>.</span> The chance of <span class="m">Z</span> landing in a very short interval equals the chance of <span class="m">X</span> landing in its image.</p>
+<div class="eq">p_Z(z)\,dz\approx p_X(g(z))\,g'(z)\,dz.</div>
+<p>Divide and let the interval shrink. The density goes down where distances increase. A decreasing map uses the absolute value of the derivative. Try <span class="m">g(z)=z+a\tanh(2z)</span> for <span class="nb"><span class="m">a\ge0</span>.</span> Its derivative is <span class="nb"><span class="m">1+2a(1-\tanh^2(2z))</span>.</span> It spreads out the middle of the Gaussian much more than the ends.</p>
+
+<figure class="fig" data-figure="stretchbell">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Density"><button type="button" data-value="right">Divide by stretch</button><button type="button" data-value="wrong">Keep height</button></div><label class="slider"><span>Stretch</span> <input type="range" min="0" max="200" step="5" value="105"> <output></output></label><label class="slider"><span>Point</span> <input type="range" min="-280" max="280" step="5" value="30"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A standard normal density above its transformed density. Short lines join the old and new positions of equally spaced marks."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> Look at the teeth of the comb. At the centre the same mass must fill a wider interval. The two graphs use the same axes. The outer tails continue beyond the part drawn.</figcaption>
+</figure>
+
+<p>One hump can become two even though no seed has two images. To locate the transition, study <span class="m">\ln p_X(g(z))</span> near zero. Since <span class="nb"><span class="m">\tanh(2z)=2z+O(z^3)</span>,</span> the coefficient of <span class="m">z^2</span> is <span class="nb"><span class="m">-\tfrac12+8a/(1+2a)</span>.</span> It is positive for <span class="nb"><span class="m">a&gt;1/14</span>.</span> The centre is then a local minimum and the density tends to zero at both ends. There must be a peak on either side.</p>
+<p>A zero-density gap is different. Every open interval has a nonempty open preimage under this bijection of the line. The Gaussian gives it positive mass. In higher dimensions, a continuous map of a connected support cannot split that support into two separated islands. A flow with an everywhere positive base and a smooth global inverse can make a very thin bridge. It cannot cut it completely. A distribution exactly confined to a lower-dimensional surface also needs a different observation model.</p>
+<div class="statement">
+  <p><b>Change of variables.</b> Let <span class="m">g:\R^m\to\R^m</span> be a continuously differentiable bijection with a continuously differentiable inverse <span class="nb"><span class="m">f</span>.</span> With <span class="nb"><span class="m">z=f(x)</span>,</span></p>
+  <div class="eq">\ln p_X(x)=\ln p_Z(z)-\ln|\det J_g(z)|</div>
+  <div class="eq">=\ln p_Z(f(x))+\ln|\det J_f(x)|.</div>
+  <details><summary>Why a determinant, and which sign?</summary>
+    <p>At <span class="m">z</span> the first-order map sends a tiny box to a parallelepiped whose edges are the columns of <span class="m">J_g(z)</span> scaled by the edge length. The leading volume ratio is <span class="nb"><span class="m">|\det J_g(z)|</span>,</span> the product of its singular values. Equality of the two probability masses gives the first formula at points of continuity, or almost everywhere for densities by the change of variables theorem. Differentiate <span class="m">f(g(z))=z</span> to see <span class="nb"><span class="m">J_f(g(z))J_g(z)=I</span>.</span> Taking absolute determinants and logs gives the other sign.<span class="end"></span></p>
+  </details>
+</div>
+<p>Check a change of units. If <span class="m">x=3z</span> in two dimensions, the same mass spreads over nine times the area. The log density must fall by <span class="nb"><span class="m">2\ln3</span>.</span> Check a reflection too. A negative determinant reverses orientation and leaves volume positive. For a many-to-one map like <span class="nb"><span class="m">x=z^2</span>,</span> both square roots contribute for <span class="nb"><span class="m">x&gt;0</span>.</span> You would have to add their densities divided by <span class="nb"><span class="m">2\sqrt x</span>.</span> An inverse that picks the positive root loses half the mass of a symmetric base.</p>
+<p>A <b>normalising flow</b> composes maps that are easy to invert and easy to account for. If <span class="m">z_0</span> is the seed and <span class="m">z_i=g_i(z_{i-1})</span> then</p>
+<div class="eq">\ln p_X(z_L)=\ln p_0(z_0)-\sum_{i=1}^L\ln|\det J_{g_i}(z_{i-1})|.</div>
+<p>The chain rule produces a product of matrices. The determinant turns it into a product of scalars. The log turns that into a sum. Evaluate every factor at its own input. Training on a data point runs the inverse chain to find these inputs. Sampling runs the forward chain.</p>
+
+<h3 id="normalising-flows-how-to-invert-a-network-you-cannot-invert">How to invert a network you cannot invert</h3>
+<p>Split a vector into two blocks <span class="nb"><span class="m">u,v</span>.</span> Send one through unchanged. Use it to tell us how to move the other block.<a class="cite" href="#ref-11">[11]</a></p>
+<div class="eq">x=u,\qquad y=v\odot\exp s(u)+t(u).</div>
+<p>On the way back we already know <span class="nb"><span class="m">u=x</span>.</span> Run the same two networks to get <span class="m">s(x),t(x)</span> and compute <span class="nb"><span class="m">v=(y-t(x))\odot\exp(-s(x))</span>.</span> The networks themselves can throw away information. We only have to invert their <i>effect on the other block</i>.</p>
+<div class="eq">J=\begin{pmatrix}I&amp;0\\ *&amp;\diag(\exp s(u))\end{pmatrix},\qquad \ln|\det J|=\sum_j s_j(u).</div>
+<p>All the difficult derivatives of <span class="m">s,t</span> sit in the star. A block triangular determinant ignores that block. The derivatives still matter for training, for sensitivity to noise and for numerical conditioning.</p>
+
+<figure class="fig" data-figure="sheargrid">
+  <div class="fig-controls"><label class="slider"><span>Log scale</span> <input type="range" min="-80" max="80" step="5" value="60"> <output></output></label><label class="slider"><span>Bend</span> <input type="range" min="-70" max="70" step="5" value="40"> <output></output></label><label class="slider"><span>Slice</span> <input type="range" min="-100" max="100" step="5" value="55"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A square grid before and after an affine coupling layer. A coloured column tracks the change of area."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Both drawings use the same scale, compressed vertically. Set the log scale coefficient to zero. The grid bends, yet its area is unchanged. Now stretch it. Which side has the higher density for a uniform input?</figcaption>
+</figure>
+
+<p>Here <span class="m">s(u)=au</span> and <span class="nb"><span class="m">t(u)=bu^2</span>.</span> A pure shear has determinant one. That does not mean it preserves angles, lengths or numerical precision. A shear <span class="m">(u,v)\mapsto(u,v+10^6u)</span> turns an error of one millionth in <span class="m">u</span> into a unit error in the recovered <span class="m">v</span> if <span class="m">y</span> is held fixed. Bounding scale outputs can prevent exponential overflow. A round-trip test over the data range is still useful.</p>
+<pre class="code"><code>import torch
+
+def couple(x, inverse=False):
+    u, v = x.chunk(2, dim=-1)
+    s = 0.6 * u.tanh()
+    t = 0.4 * u.square()
+    if inverse:
+        w, ld = (v - t) * (-s).exp(), -s.sum(-1)
+    else:
+        w, ld = v * s.exp() + t, s.sum(-1)
+    return torch.cat([u, w], -1), ld
+
+x = torch.tensor([[0.3, -0.7, 0.1, 1.2]], dtype=torch.float64)
+y, ld = couple(x)
+back, rev = couple(y, inverse=True)
+torch.testing.assert_close(back, x)
+torch.testing.assert_close(ld + rev, torch.zeros_like(ld))
+J = torch.autograd.functional.jacobian(lambda v: couple(v)[0], x[0])
+torch.testing.assert_close(torch.linalg.slogdet(J).logabsdet, ld[0])</code></pre>
+<p>Why three tests? The first catches a faulty inverse. The second catches inconsistent signs. Both can pass with a log determinant of zero in both directions. The third compares with the full derivative in a size where we can afford it. A dense determinant of an <span class="m">m</span> by <span class="m">m</span> matrix takes order <span class="m">m^3</span> arithmetic by ordinary elimination. The coupling sum takes order <span class="m">m</span> beyond the network evaluation.</p>
+<p>Leave the same half untouched through the entire flow and its law never changes. Exchange halves, alternate masks, or mix channels between layers. Glow uses a learnt invertible <span class="m">1\times1</span> convolution.<a class="cite" href="#ref-12">[12]</a> If each of <span class="m">H W</span> positions sees the same channel matrix <span class="nb"><span class="m">A</span>,</span> the full Jacobian, ordered by position, has <span class="m">HW</span> copies on the diagonal. The log determinant is <span class="nb"><span class="m">HW\ln|\det A|</span>.</span> Forgetting the spatial factor is an easy way to train the wrong density.</p>
+
+<h3 id="normalising-flows-the-scanner-only-stores-integers">The scanner only stores integers</h3>
+<p>The shop scans the position of a tip and stores <span class="m">k</span> whenever it lands in <span class="nb"><span class="m">[k,k+1)</span>.</span> These integers are masses, while the flow gives a density <span class="nb"><span class="m">p</span>.</span> The probability the model assigns the stored value is</p>
+<div class="eq">P(k)=\int_0^1 p(k+u)\,du.</div>
+<p>What goes wrong if we simply maximise <span class="nb"><span class="m">p(k)</span>?</span> On <span class="m">[0,3)</span> take <span class="m">p(x)=(1+a\cos(2\pi x))/3</span> with <span class="nb"><span class="m">0\le a&lt;1</span>.</span> Every integer value of the density increases with <span class="nb"><span class="m">a</span>.</span> Every bin probability remains <span class="nb"><span class="m">1/3</span>.</span></p>
+
+<figure class="fig" data-figure="unitbins">
+  <div class="fig-controls"><label class="slider"><span>Ripple</span> <input type="range" min="0" max="99" step="1" value="80"> <output></output></label><label class="slider"><span>Offset</span> <input type="range" min="0" max="100" step="1" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A wavy density over three bins and a sample from the same position inside each bin. The integrals stay fixed."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Read a pixel at the left edge of its bin, then at the centre. The density varies. The chance of the stored pixel does not. The broken line gives uniform density.</figcaption>
+</figure>
+
+<p>Draw <span class="m">U</span> uniformly in the unit bin and train on <span class="nb"><span class="m">k+U</span>.</span> This <b>dequantisation</b> gives a lower bound by Jensen’s inequality. For a learnt offset distribution with positive density <span class="m">r(u\mid k)</span> on the bin we have more generally<a class="cite" href="#ref-13">[13]</a></p>
+<div class="eq">\ln P(k)\ge \E_r[\ln p(k+U)-\ln r(U\mid k)].</div>
+<p>Divide the density in the bin by its mass to get the true conditional offset density <span class="nb"><span class="m">p(u\mid k)</span>.</span> The gap is <span class="nb"><span class="m">D_{\rm KL}(r(\cdot\mid k)\|p(\cdot\mid k))</span>.</span> We have met exactly this gap before. The unobserved variable is now the part of a measurement thrown away by the scanner.</p>
+<div class="statement">
+  <details><summary>Averaging the ripple</summary>
+    <p>Factor <span class="m">1+a\cos t=A|1+r e^{it}|^2</span> with <span class="m">A=(1+\sqrt{1-a^2})/2</span> and <span class="nb"><span class="m">r=a/(2A)</span>.</span> The average of <span class="m">\ln|1+r e^{it}|</span> over a period is zero for <span class="nb"><span class="m">r&lt;1</span>.</span> Expand the complex logarithm in powers of <span class="m">r e^{it}</span> and every non-constant term integrates to zero. The mean log density is therefore <span class="nb"><span class="m">\ln(A/3)</span>.</span> Even though the mass never changes, more ripple lowers this bound.</p>
+  </details>
+</div>
+<p>For <span class="m">m</span> eight-bit values fed to the network as <span class="nb"><span class="m">y=(k+u)/256</span>,</span> the little bin in network coordinates has volume <span class="nb"><span class="m">256^{-m}</span>.</span> The uniform lower bound on discrete log probability is <span class="nb"><span class="m">\E\ln p_Y(y)-m\ln256</span>.</span> Convert its negative to bits per dimension by dividing by <span class="nb"><span class="m">m\ln2</span>.</span> Forgetting the change of units moves the result by eight whole bits per dimension. The likelihood of a continuous flow can be exact while this reported discrete number is still a bound.</p>
+
+<h2 id="adversarial-networks">Adversarial networks</h2>
+<h3 id="adversarial-networks-pay-an-inspector">Pay an inspector</h3>
+<p>Take a sealed machine that returns <span class="m">G_\theta(z)</span> for a random input <span class="nb"><span class="m">z</span>.</span> There is no way to look up the probability of a particular sign. There is still a way to learn something quantitative from samples. Shuffle equal numbers of real and generated signs and ask a classifier to predict which is which.</p>
+<p>Call the classifier <span class="nb"><span class="m">D(x)\in[0,1]</span>,</span> the probability it assigns to “real”. When it takes a sign as its argument, <span class="m">D(x)</span> denotes the inspector’s output. We keep <span class="m">D</span> for the direction bit inside a sign. Call the two laws <span class="m">P,Q</span> with densities <span class="m">p,q</span> relative to a common measure. One may always take that measure to be <span class="nb"><span class="m">P+Q</span>,</span> even for distributions on surfaces. In the original <b>generative adversarial network</b> game the inspector maximises a log score and the generator tries to minimise it.<a class="cite" href="#ref-14">[14]</a></p>
+<div class="eq">\min_G\max_D V(D,G),\qquad V=\E_{P}\ln D(X)+\E_{Q}\ln(1-D(X)).</div>
+<p>Allow the inspector every possible rule for the moment. At each <span class="m">x</span> maximise <span class="nb"><span class="m">p\ln d+q\ln(1-d)</span>.</span> The derivative <span class="m">p/d-q/(1-d)</span> vanishes at</p>
+<div class="eq">D^*(x)=\frac{p(x)}{p(x)+q(x)}.</div>
+<p>The second derivative is negative in the interior when <span class="nb"><span class="m">p+q&gt;0</span>.</span> At a real-only point choose one and at a generated-only point zero. No value matters where both vanish. This is Bayes’ rule for the source label. Its odds <span class="m">D^*/(1-D^*)</span> recover a density ratio where both densities are positive. With unequal class proportions we would also have to divide out the prior odds.</p>
+
+<figure class="fig" data-figure="bestjudge">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Judge sees"><button type="button" data-value="one">Any fixed pair</button><button type="button" data-value="all">All three</button></div><label class="slider"><span>Wrong border</span> <input type="range" min="0" max="100" step="1" value="70"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Probabilities of being real for signs with good and bad borders, and achievable classification accuracy."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> The shop and the generator deliver equal numbers to the judge. Change the information the judge may use. A judge restricted to two attributes must guess even when every generated border is wrong.</figcaption>
+</figure>
+
+<p>For our printer, a legal sign has masses <span class="m">1/4</span> and <span class="nb"><span class="m">(1-e)/4</span>.</span> Its chance of being real is <span class="nb"><span class="m">1/(2-e)</span>.</span> A wrong sign can only be generated. The best accuracy is <span class="nb"><span class="m">(1+e)/2</span>.</span> An inspector seeing a fixed pair of attributes gets exactly 50%. Giving that inspector a longer shift cannot help.</p>
+<div class="statement">
+  <p><b>Theorem (the ideal game).</b> With <span class="m">M=(P+Q)/2</span> and natural logarithms,</p>
+  <div class="eq">\max_D V(D,G)=-\ln4+2\,{\rm JS}(P,Q),</div>
+  <div class="eq">{\rm JS}(P,Q)=\tfrac12 D_{\rm KL}(P\|M)+\tfrac12 D_{\rm KL}(Q\|M).</div>
+  <details><summary>Proof for an ideal inspector</summary>
+    <p>Write <span class="m">D^*=p/(2m)</span> and <span class="nb"><span class="m">1-D^*=q/(2m)</span>.</span> Substitute. Each log contributes <span class="m">-\ln2</span> plus one log ratio to the mixture. Integration gives the result. Both divergences vanish exactly when <span class="nb"><span class="m">P=Q</span>.</span> If the generator can realise <span class="nb"><span class="m">P</span>,</span> the game therefore reaches its least possible optimised value at equality.<span class="end"></span></p>
+    <p>The inspector was reoptimised over every measurable rule for <i>each</i> generator. A value near <span class="m">-\ln4</span> for a particular neural inspector can mean it is undertrained, sees the wrong features or is facing genuinely good samples. The sign example gives all the evidence needed to doubt an inference from its score alone.</p>
+  </details>
+</div>
+<p>The JS divergence is also the mutual information between the fair source label and the observation. Given the source, you draw from one of the two laws. Without the source, you draw from their mixture. If the supports are disjoint a single observation reveals one bit, even when the two supports are a hair apart.</p>
+
+<h3 id="adversarial-networks-which-way-should-the-press-move">Which way should the press move?</h3>
+<p>Suppose the inspector outputs <span class="nb"><span class="m">D(x)=\sigma(l(x))</span>.</span> For a fake example take the derivative of the minimax generator term with respect to its logit, holding the inspector’s weights fixed.</p>
+<div class="eq">\frac{d}{dl}\ln(1-\sigma(l))=-\sigma(l).</div>
+<p>When the inspector confidently rejects a sample, the multiplier is close to zero. A widely used <b>non-saturating</b> generator loss is <span class="nb"><span class="m">-\ln D(G_\theta(z))</span>.</span> Its derivative with respect to the same logit is <span class="nb"><span class="m">D-1</span>,</span> close to <span class="m">-1</span> in that case. It still rewards increasing the chance of acceptance. Away from equilibrium it gives a different training rule.<a class="cite" href="#ref-14">[14]</a></p>
+<p>Trace the rest of the chain. The logit derivative multiplies <span class="m">\nabla_x l</span> and the generator Jacobian. If the inspector is flat around the sample, fixing the scalar multiplier will not tell the printer which way to move. For discrete signs a hard sampled bit has no ordinary path derivative in its bias. The countable games above are exact comparisons of laws. Standard backpropagation through a GAN assumes a differentiable path, for example through continuous pixels.<a class="cite" href="#ref-15">[15]</a></p>
+<p>Consider <b>mode collapse</b>. For a fixed inspector, suppose just one design <span class="m">x_*</span> gets the highest score. A generator that may choose any distribution can minimise its expected non-saturating loss by printing <span class="m">x_*</span> every time. There is no reward for variety in this best reply. A freshly trained inspector will learn the trick. A sequence of such replies can chase the latest weakness. The global solution of the fully optimised game and the best reply to one inspector are quite different.</p>
+<p>With four equally frequent real signs, a generator producing just one of them has no illegal prints. It covers one design in four. The best inspector calls that one generated and the other three real, giving accuracy <span class="nb"><span class="m">7/8</span>.</span> Save a fixed panel of latent seeds, but also count the frequencies of distinct designs in fresh draws. Sharpness and coverage can move in opposite directions.</p>
+
+<h3 id="adversarial-networks-a-game-with-exactly-one-resting-point">A game with exactly one resting point</h3>
+<p>Even perfect gradients can cause trouble. Take <span class="nb"><span class="m">\min_x\max_y xy</span>.</span> With a common step size <span class="nb"><span class="m">\eta</span>,</span> simultaneous descent and ascent give</p>
+<div class="eq">\begin{pmatrix}x'\\y'\end{pmatrix}=\begin{pmatrix}1&amp;-\eta\\\eta&amp;1\end{pmatrix}\begin{pmatrix}x\\y\end{pmatrix}.</div>
+<p>Square and add. The cross terms cancel. The squared distance to the unique saddle is multiplied by <span class="m">1+\eta^2</span> at every step. No fixed positive learning rate converges from a nonzero start.</p>
+
+<figure class="fig" data-figure="ganspin">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Update rule"><button type="button" data-value="both">Together</button><button type="button" data-value="alternate">In turn</button><button type="button" data-value="extra">Look ahead</button></div><label class="slider"><span>Step size</span> <input type="range" min="5" max="65" step="5" value="25"> <output></output></label><label class="slider"><span>Steps</span> <input type="range" min="1" max="60" step="1" value="40"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The two players’ parameters trace a path around the equilibrium. Simultaneous, alternating and extragradient steps give different paths."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> The generator moves horizontally and the judge vertically. Both start in the same place on every run. Watch the radius as well as the drawing. Taking shorter steps can make a spiral look like a circle.</figcaption>
+</figure>
+
+<p>Update <span class="m">x</span> first and use the new <span class="m">x'</span> to update <span class="nb"><span class="m">y</span>.</span> The matrix now has bottom row <span class="nb"><span class="m">(\eta,1-\eta^2)</span>,</span> determinant one and trace <span class="nb"><span class="m">2-\eta^2</span>.</span> For <span class="m">0&lt;\eta&lt;2</span> the eigenvalues are distinct conjugates of modulus one. In general the iterates circle without settling.</p>
+<p>A different move is to take a trial simultaneous step to <span class="nb"><span class="m">(\tilde x,\tilde y)</span>,</span> evaluate the gradients there, then take the actual step <i>from the original point</i>. This is extragradient. Now <span class="m">x'=(1-\eta^2)x-\eta y</span> and <span class="nb"><span class="m">y'=\eta x+(1-\eta^2)y</span>.</span> The squared radius factor is <span class="nb"><span class="m">1-\eta^2+\eta^4</span>,</span> less than one for <span class="nb"><span class="m">0&lt;\eta&lt;1</span>.</span> The extra evaluation has bought damping in this game. A neural game has its own local geometry and may have many stationary points. A guarantee for this two-dimensional calculation cannot simply be carried over.<a class="cite" href="#ref-16">[16]</a></p>
+<div class="statement">
+  <details><summary>Which tensor to detach?</summary>
+    <p>On the discriminator step a generated image is a fixed negative example. Detach it from the generator computation. On the generator step recompute the discriminator output with its updated parameters. Its parameters may be frozen, but its derivative <i>with respect to its input</i> is essential. Wrapping that whole forward pass in a no-gradient context destroys the path the generator needs. Normalisation layers with running statistics can still change state when parameters are frozen. Choose their training mode explicitly.</p>
+    <p>For raw discriminator logits use stable softplus expressions. Minimise <span class="m">\E_P\operatorname{softplus}(-l)+\E_Q\operatorname{softplus}(l)</span> for the discriminator and <span class="m">\E_Q\operatorname{softplus}(-l)</span> for the non-saturating generator. Taking logarithms of rounded sigmoid probabilities can produce infinities.</p>
+  </details>
+</div>
+
+<h3 id="adversarial-networks-how-far-is-a-mistake">How far is a mistake?</h3>
+<p>Put the entire real distribution at 0 and the generated one at <span class="nb"><span class="m">t</span>.</span> For every <span class="m">t\ne0</span> the ideal inspector can tell them apart perfectly. The JS divergence is <span class="m">\ln2</span> nats, independent of how near the generator is to the answer. To measure the useful progress from ten metres away to one centimetre away, give the space a distance.<a class="cite" href="#ref-18">[18]</a></p>
+<p>Suppose a bakery has piles of bread at several addresses and orders at several others. A shipping plan <span class="m">\pi_{ij}</span> says how much goes from bakery <span class="m">i</span> to customer <span class="nb"><span class="m">j</span>.</span> Row sums must be available supplies, column sums the orders. A <b>coupling</b> of two probability laws is just such a joint law with those two marginals. It specifies a pairing without changing either collection.</p>
+<div class="eq">W_p(P,Q)=\left(\inf_{\pi\in\Pi(P,Q)}\E_\pi[d(X,Y)^p]\right)^{1/p},\qquad p\ge1.</div>
+<p>For laws with finite <span class="m">p</span>th moments on Euclidean space this defines a distance. <span class="m">W_1</span> is the least average travel distance. <span class="m">W_2</span> is the least root mean squared travel distance. Squaring before averaging makes long journeys expensive. Taking the root afterwards restores the units. For point masses both give <span class="nb"><span class="m">|t|</span>.</span> Drawing <span class="m">X,Y</span> independently is one feasible plan and can be wasteful even if <span class="nb"><span class="m">P=Q</span>.</span><a class="cite" href="#ref-17">[17]</a></p>
+
+<figure class="fig" data-figure="shipline">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Pairing"><button type="button" data-value="reverse">Reverse</button><button type="button" data-value="sort">Sorted</button></div><label class="slider"><span>Middle house</span> <input type="range" min="3" max="5" step="1" value="4"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Five loaves travel to five houses. Below them a critic changes by at most one per street. Its difference of means equals the cheapest transport cost."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> One loaf per house. Exchange crossed routes. Each grid space costs one. The blue line below gives an independent lower bound. You have a certificate of optimality when the two answers meet.</figcaption>
+</figure>
+
+<div class="statement">
+  <p><b>Theorem (transport on the line).</b> With finite first moments and cumulative distribution functions <span class="nb"><span class="m">F,G</span>,</span></p>
+  <div class="eq">W_1(P,Q)=\int_{\R}|F(t)-G(t)|\,dt=\int_0^1|F^{-1}(u)-G^{-1}(u)|\,du.</div>
+  <details><summary>Proof by counting crossings</summary>
+    <p>Place a gate at <span class="nb"><span class="m">t</span>.</span> The net mass that must cross from left to right is <span class="nb"><span class="m">F(t)-G(t)</span>.</span> Traffic in both directions can only add to its absolute value. A journey from <span class="m">x</span> to <span class="m">y</span> crosses a set of gates of length <span class="nb"><span class="m">|x-y|</span>.</span> Integrating total traffic over gates gives the cost, so the first integral lower-bounds every plan.</p>
+    <p>Draw one <span class="m">U</span> uniformly on <span class="nb"><span class="m">(0,1)</span>.</span> Use <span class="m">X=F^{-1}(U)</span> and <span class="m">Y=G^{-1}(U)</span> with the generalised inverse <span class="nb"><span class="m">\inf\{x:F(x)\ge u\}</span>.</span> These have the right marginals. At each gate the events <span class="m">X\le t</span> and <span class="m">Y\le t</span> are initial intervals of lengths <span class="m">F(t),G(t)</span> in the same unit interval. One contains the other. No gate has two-way traffic, so this plan attains the lower bound. Its expected cost is the second integral.<span class="end"></span></p>
+  </details>
+</div>
+<p>For equal numbers of equally weighted points, sorting and pairing in order implements exactly that shared uniform draw. With unequal weights one may have to split a pile. In a plane sorting each coordinate separately can invent points. Pairing the two diagonals of a square illustrates the danger. Their coordinate histograms agree and none of the original points do.</p>
+
+<h3 id="adversarial-networks-a-price-list-that-proves-you-cannot-do-better">A price list that proves you cannot do better</h3>
+<p>Put a price <span class="m">f(x)</span> at each address with <span class="nb"><span class="m">|f(x)-f(y)|\le d(x,y)</span>.</span> This is a <b>1-Lipschitz</b> function. If prices could differ by more than the travel cost, buying at the cheaper end and shipping would beat the price list. For every feasible plan,</p>
+<div class="eq">\E_P f-\E_Q f=\E_\pi[f(X)-f(Y)]\le\E_\pi d(X,Y).</div>
+<p>Any such price difference gives a lower bound. The striking part of <b>Kantorovich–Rubinstein duality</b> is that on Euclidean space with finite first moments the best lower bound equals the least cost.<a class="cite" href="#ref-17">[17]</a></p>
+<div class="eq">W_1(P,Q)=\sup_{\operatorname{Lip}(f)\le1}\{\E_P f-\E_Q f\}.</div>
+<p>We can finish the proof on the line. Take <span class="m">f(0)=0</span> with slope <span class="m">-\operatorname{sign}(F-G)</span> almost everywhere. Integration by parts, or counting the price change at each crossed gate, gives <span class="nb"><span class="m">-\int f'(t)(F(t)-G(t))\,dt=\int|F-G|</span>.</span> The lower bound meets the sorted plan. For general spaces the equality is a transport duality theorem. The easy inequality alone would not prove it.</p>
+<p>Try the signs with Hamming distance, the number of attributes changed. A coupling flips the border of a legal sign with probability <span class="nb"><span class="m">e</span>,</span> so <span class="nb"><span class="m">W_1(P,Q_e)\le e</span>.</span> The price <span class="m">f(d,c,s)=dcs/2</span> changes by at most one when one bit is flipped. Its difference of means is <span class="nb"><span class="m">e</span>.</span> Thus the cost is <i>exactly</i> <span class="nb"><span class="m">e</span>.</span> If ink is expensive to replace and borders cheap, the distance should reflect that. The metric is part of the task.</p>
+<p>A <b>Wasserstein GAN</b> trains a real-valued critic to increase this difference and trains the generator to increase the critic’s value on its outputs.<a class="cite" href="#ref-18">[18]</a> There is no sigmoid. Adding a constant to all prices changes neither the difference nor the generator gradient. A feasible but imperfect critic gives a lower bound for the distributions used in its expectation. A minibatch estimate has sampling error. A critic violating the constraint can even overshoot.</p>
+
+<figure class="fig" data-figure="rulerloss">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Compare by"><button type="button" data-value="js">JS</button><button type="button" data-value="w">Transport</button><button type="button" data-value="penalty">Penalty</button></div><label class="slider"><span>Position</span> <input type="range" min="-200" max="200" step="5" value="55"> <output></output></label><label class="slider"><span>Penalty</span> <input type="range" min="50" max="500" step="25" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two point masses at zero and a movable position. Jensen–Shannon divergence jumps, Wasserstein distance is continuous and the penalised score overshoots it."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Move the two points together. In the last view use a straight critic and a two-sided gradient penalty. Only this view uses the penalty slider. JS is in bits, the other values use the units of the line.</figcaption>
+</figure>
+
+<p>How do we keep the critic honest? Clipping every weight to a small interval puts a crude architecture-dependent bound on slopes. It can severely limit the functions available. In WGAN-GP a common critic loss to <i>minimise</i> is<a class="cite" href="#ref-19">[19]</a></p>
+<div class="eq">\E_Q f-\E_P f+\lambda\E_{\hat X}\left(\norm{\nabla_{\hat X} f(\hat X)}_2-1\right)^2,</div>
+<p>where <span class="m">\hat X=U X+(1-U)Y</span> with <span class="m">U</span> uniform, a real <span class="m">X</span> and a generated <span class="nb"><span class="m">Y</span>.</span> The gradient is with respect to the interpolated input. Training the critic requires differentiating that gradient penalty with respect to its parameters. Use a graph that retains this dependence. An interpolation between an arbitrary real and fake pair need not follow an optimal shipping route.</p>
+<p>Two distinctions matter. A 1-Lipschitz differentiable function needs gradient norm <i>at most</i> one. The displayed penalty prefers equality. It is also checked along sampled lines. There is no global certificate. Even on the line take <span class="m">P=\delta_0,Q=\delta_t</span> with <span class="m">t&gt;0</span> and <span class="m">f(x)=-a x</span> for <span class="nb"><span class="m">a\ge0</span>.</span> The penalised maximum of <span class="m">at-\lambda(a-1)^2</span> occurs at <span class="nb"><span class="m">a=1+t/(2\lambda)</span>.</span> Its value <span class="m">t+t^2/(4\lambda)</span> exceeds the true distance.</p>
+<p>Another approach, <b>spectral normalisation</b>, divides a weight matrix by an estimate of its largest singular value.<a class="cite" href="#ref-20">[20]</a> With exact operator norms and 1-Lipschitz activations a plain composition of such linear layers has Lipschitz constant at most one. A residual sum <span class="m">x+g(x)</span> has the simple bound <span class="nb"><span class="m">1+\operatorname{Lip}(g)</span>.</span> A flattened convolution kernel need not have the norm of the full image operator. Ask which operator was measured before calling a critic constrained.</p>
+
+<h2 id="judging-samples">Judging samples</h2>
+<h3 id="judging-samples-a-perfect-mark-for-a-useless-press">A perfect mark for a useless press</h3>
+<p>By now the shop can ask a model to finish a sign, draw a fresh one or put a price on a specified one. Those jobs need different tests. Let’s look closely at a popular test that can be applied to a folder of generated pictures with no access to their probabilities.</p>
+<p>The <b>Fréchet Inception Distance</b>, FID, takes features from a fixed Inception network for real and generated images. A common choice is the 2048 numbers after the last global average pooling operation. Estimate their means <span class="m">m,n</span> and covariance matrices <span class="nb"><span class="m">A,B</span>.</span> Replace each feature distribution by a Gaussian with those moments. Report the <i>squared</i> <span class="m">W_2</span> distance between these Gaussians.<a class="cite" href="#ref-21">[21]</a></p>
+<div class="eq">\begin{aligned}
+\operatorname{FID}
+&amp;=\norm{m-n}^2+\tr A+\tr B\\
+&amp;\quad-2\tr\!\left[(A^{1/2}BA^{1/2})^{1/2}\right].
+\end{aligned}</div>
+<p>In one dimension, pair <span class="m">m+\sigma Z</span> with <span class="m">n+\tau Z</span> for the same standard normal <span class="nb"><span class="m">Z</span>.</span> The answer is <span class="nb"><span class="m">(m-n)^2+(\sigma-\tau)^2</span>.</span> No other pairing can give a larger centred cross moment than <span class="m">\sigma\tau</span> by Cauchy–Schwarz. Matching the two variances by subtraction before taking the square root would give the wrong units.</p>
+<div class="statement">
+  <details><summary>Why a matrix square root?</summary>
+    <p>Start with positive definite <span class="m">A,B</span> and centre both vectors. Whiten them, writing <span class="m">X=A^{1/2}U</span> and <span class="nb"><span class="m">Y=B^{1/2}V</span>,</span> where each of <span class="m">U,V</span> has identity covariance. Expanding the squared travel cost leaves just one quantity to maximise, <span class="nb"><span class="m">\E[X\T Y]</span>.</span> Let <span class="nb"><span class="m">K=\E[UV\T]</span>.</span> For any unit vectors <span class="nb"><span class="m">a,b</span>,</span></p>
+    <div class="eq">|a\T Kb|\le\sqrt{\E(a\T U)^2\E(b\T V)^2}=1.</div>
+    <p>So <span class="m">K</span> is a contraction. Write <span class="m">B^{1/2}A^{1/2}=L\Sigma R\T</span> by SVD. Cyclically permuting the trace gives</p>
+    <div class="eq">\E[X\T Y]=\tr(B^{1/2}A^{1/2}K)=\tr(\Sigma R\T K L)\le\sum_i\sigma_i.</div>
+    <p>Every diagonal entry of the contraction in the middle is at most one. Choose <span class="nb"><span class="m">K=RL\T</span>,</span> attainable by drawing <span class="m">U</span> standard Gaussian and setting <span class="nb"><span class="m">V=K\T U</span>.</span> Orthogonal rotation keeps its marginal standard Gaussian. This attains the bound. The singular values are the square roots of the eigenvalues of <span class="nb"><span class="m">A^{1/2}BA^{1/2}</span>.</span> Restore the means and the two marginal second moments to obtain the formula.<a class="cite" href="#ref-22">[22]</a></p>
+    <p>For singular covariances apply the result after adding independent Gaussian noise of covariance <span class="m">\epsilon I</span> to each law and let <span class="m">\epsilon</span> decrease to zero. Coupling a vector to its noisy version costs at most <span class="m">\sqrt{m_{\rm dim}\epsilon}</span> in <span class="nb"><span class="m">W_2</span>,</span> where <span class="m">m_{\rm dim}</span> counts coordinates. This justifies the limit by the triangle inequality. The matrix square root is continuous on positive semidefinite matrices.<span class="end"></span></p>
+  </details>
+</div>
+<p>The calculation was exact for the Gaussians. Two decisions came before it. Which features should we measure? How much of their law should we keep? For the road signs take features <span class="m">(D,C,S)</span> themselves. They identify every design uniquely. Every <span class="m">Q_e</span> has mean zero and covariance <span class="nb"><span class="m">I_3</span>.</span> The two fitted Gaussians coincide even for <span class="nb"><span class="m">e=1</span>.</span></p>
+
+<figure class="fig" data-figure="mirrorcheck">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Features"><button type="button" data-value="plain">Three bits</button><button type="button" data-value="full">Add product</button></div><label class="slider"><span>Wrong border</span> <input type="range" min="0" max="100" step="1" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Eight probability bars and a squared Gaussian distance. The first three features fail to distinguish two disjoint distributions."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> A small analogue of FID. Blue bars in the histogram belong to the real distribution, amber bars to the forbidden designs. No Inception network is used here. Add a fourth feature and try again.</figcaption>
+</figure>
+
+<p>Nothing was lost in taking these three features. The loss came entirely from keeping just two moments. Add <span class="m">T=DCS</span> as a fourth feature. It is uncorrelated with all three individual attributes, since for example <span class="nb"><span class="m">\E[DT]=\E[CS]=0</span>.</span> In the real shop it is always one. The generator gives it mean <span class="m">1-2e</span> and variance <span class="nb"><span class="m">4e(1-e)</span>.</span> The squared distance now reads</p>
+<div class="eq">(2e)^2+\big(0-\sqrt{4e(1-e)}\big)^2=4e.</div>
+<p>This is a population calculation for stated features. It makes no claim about the actual Inception features of a photograph. It tells you something more general. A test can miss a relation even when every variable in the relation is visible to it.</p>
+<p>Here is a calculation for arbitrary feature matrices, with rows as examples. It uses the singular values of the product of two covariance factors. This avoids asking a symmetric eigensolver to diagonalise <span class="nb"><span class="m">AB</span>,</span> which need not be symmetric. Serious negative eigenvalues or a large negative answer should lead to an investigation.</p>
+<pre class="code"><code>import numpy as np
+
+def gaussian_score(x, y):
+    x, y = (np.asarray(a, dtype=np.float64) for a in (x, y))
+    if x.ndim != 2 or y.ndim != 2 or x.shape[1] != y.shape[1]:
+        raise ValueError("two matrices with the same feature count")
+    if min(len(x), len(y)) &lt; 2:
+        raise ValueError("need at least two observations per set")
+
+    def moments(v):
+        m = v.mean(axis=0)
+        t = v - m
+        a = t.T @ t / (len(v) - 1)
+        d, u = np.linalg.eigh((a + a.T) / 2)
+        if d.min() &lt; -1e-10 * max(1., d.max()):
+            raise ValueError("check covariance")
+        return m, u * np.sqrt(np.maximum(d, 0)), np.trace(a)
+
+    m, f, a = moments(x)
+    n, g, b = moments(y)
+    cross = np.linalg.svd(f.T @ g, compute_uv=False).sum()
+    score = (m - n) @ (m - n) + a + b - 2 * cross
+    if score &lt; -1e-9 * max(1., a + b):
+        raise ArithmeticError("check precision")
+    return max(0., score)</code></pre>
+<p>Here <span class="m">FF\T=A</span> and <span class="nb"><span class="m">GG\T=B</span>.</span> The singular values of <span class="m">F\T G</span> are unchanged by the orthogonal choices of factors. This code uses sample covariances with divisor <span class="nb"><span class="m">n-1</span>.</span> For an exact finite population, take the probability-weighted moments instead. The code begins <i>after</i> feature extraction. The choice of network weights, layer, image range, resizing filter and file encoding belongs in the evaluation protocol.<a class="cite" href="#ref-24">[24]</a></p>
+
+<h3 id="judging-samples-compare-the-shop-with-itself">Compare the shop with itself</h3>
+<p>Even an exact generator generally gets a positive empirical score. Suppose two independent feature sets of sizes <span class="m">n,m</span> come from the same law with covariance <span class="nb"><span class="m">A</span>.</span> Their sample means are unbiased. Their difference has covariance <span class="nb"><span class="m">A/n+A/m</span>.</span> Already the mean part alone contributes</p>
+<div class="eq">\E\norm{\bar X-\bar Y}^2=\left(\frac1n+\frac1m\right)\tr A.</div>
+<p>For 2048 independent unit-variance features and 10,000 examples on each side that is 0.4096 before the covariance term. Using the unbiased sample covariance does not make a nonlinear function of it unbiased. In general the finite-sample bias can depend on the generator.<a class="cite" href="#ref-23">[23]</a> Matching sample counts makes a comparison easier to interpret. It does not cancel every bias.</p>
+<p>Run a real-versus-real comparison on disjoint sets. It gives a sense of sampling variation for the chosen pipeline. Subtracting it from every score is no general correction. With 512 examples in 2048 dimensions the sample covariance has rank at most 511. Adding a large diagonal jitter changes the quantity being estimated. State how the computation handles this case.</p>
+
+<h3 id="judging-samples-the-design-that-turns-up-once-a-year">The design that turns up once a year</h3>
+<p>If a generated design has probability <span class="nb"><span class="m">p</span>,</span> an independent batch of <span class="m">n</span> misses it with probability <span class="nb"><span class="m">(1-p)^n</span>.</span> When <span class="m">p=0.001</span> a thousand samples miss it about 36.8% of the time. An empty cell in a small gallery is weak evidence of collapse.</p>
+
+<figure class="fig" data-figure="missingstamps">
+  <div class="fig-controls"><label class="slider"><span>Frequency</span> <input type="range" min="1" max="100" step="1" value="10"> <output></output></label><label class="slider"><span>Samples</span> <input type="range" min="0" max="10000" step="10" value="1000"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Chance of overlooking a rare design versus the number of independent samples. Green locates a 95 per cent chance of seeing one."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> The amber point is your sample size. The frequency is the generator’s true chance of making the rare design. First think about a design seen once in a thousand, then once in ten thousand.</figcaption>
+</figure>
+
+<p>Invert the calculation. With no sightings, a one-sided exact 95% binomial upper confidence limit is <span class="nb"><span class="m">1-0.05^{1/n}</span>,</span> about <span class="m">3/n</span> for large <span class="nb"><span class="m">n</span>.</span> This relies on an event chosen in advance and independent draws from a fixed model. Inspecting thousands of candidate subgroups and reporting only the emptiest one changes the question. Slight variants from the same seed need not be independent trials.</p>
+<p>For our shop we can check everything exactly. Here is the report for three presses. “Covered” counts legal designs with positive probability. The Gaussian column uses only the first three features. The transport column charges one for each attribute changed.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Press</th><th scope="col">Valid</th><th scope="col">Covered</th><th scope="col">Bits per real sign</th><th scope="col"><span class="m">W_1</span></th><th scope="col">Gaussian</th></tr></thead>
+  <tbody>
+    <tr><td>Correct</td><td>100%</td><td>4/4</td><td>2</td><td>0</td><td>0</td></tr>
+    <tr><td>Independent</td><td>50%</td><td>4/4</td><td>3</td><td>0.5</td><td>0</td></tr>
+    <tr><td>Border reversed</td><td>0%</td><td>0/4</td><td><span class="m">\infty</span></td><td>1</td><td>0</td></tr>
+  </tbody>
+</table></div>
+<p>With photographs we rarely know the support. One approach places local balls around real feature vectors, using a neighbour distance to choose each radius. <b>Precision</b> counts generated points inside that estimated real region. Exchange the sets to estimate <b>recall</b>, the fraction of real examples covered by the generated region.<a class="cite" href="#ref-25">[25]</a> The answer depends on the representation, the number of neighbours and sample counts. A kernel comparison can use more than the first two moments. It still depends on the kernel and the features supplied to it.<a class="cite" href="#ref-26">[26]</a></p>
+<p>What would go in a report for a conditional image generator? Fix a held-out prompt list and a sampling budget before looking at the outputs. Record the guidance, resolution, number of steps, seeds, preprocessing and failures. Compare methods on the same prompts. Report a distributional score, coverage by group and a test of the requested relation. For “a blue arrow to the left of an amber one”, swap the colours in the request. A model may draw both colours beautifully and ignore their order. A score on the pooled images cannot detect a permutation of the prompts.</p>
+<p>Show unselected sheets. Look for near copies of training images as well as repeated outputs. Include a real-versus-real reference and uncertainty over fresh prompts or independent training runs according to what is being claimed. A thousand new seeds from one checkpoint tell you about that checkpoint. They do not tell you how variable the training procedure is.</p>
+<div class="statement">
+  <p><b>Back at the counter.</b> If the shop needs a probability for every sign, an autoregressive model multiplies conditional probabilities. If a plate should explain a whole sign, a latent model asks what the plate buys and how to infer it. If the measurements are continuous and a reversible change of coordinates is affordable, a flow pays for volume. If an inspector is the useful source of gradients, a generator can learn from comparisons. Each still has to pass the border test.</p>
+</div>
+<p>There is one more route. Take a real image, add a little noise, then a little more, until it looks like the random seed we know how to draw. Can we learn to go back one small step at a time? The <a href="../energy-and-diffusion/">next chapter</a> begins with what a local slope of a log density can tell us when the density itself is hard to normalise.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>Draw one legal sign from memory. Keep it beside you as you answer. These questions come back on the <a href="../../progress/">progress page</a>.</p>
+<div class="recall">
+  <details data-about="likelihood">
+    <summary>What do two of the sign attributes tell us about the third?</summary>
+    <p>In the real shop they determine it. Yet each pair by itself looks like two independent coins. Any two marginals, and even all three pair laws, fail to identify the triple.</p>
+  </details>
+  <details data-about="likelihood">
+    <summary>When does a product of next-token probabilities define a distribution on finite strings?</summary>
+    <p>The conditionals must be normalised and the model must eventually stop with probability one. An end token in the vocabulary alone gives no guarantee.</p>
+  </details>
+  <details data-about="likelihood">
+    <summary>Why does teacher forcing give the likelihood of an entire observed sequence?</summary>
+    <p>The observed prefix belongs in each factor of its chain product. Taking logs makes the factors add. During a fresh draw we have to create each prefix ourselves.</p>
+  </details>
+  <details data-about="likelihood">
+    <summary>Which direction of relative entropy does maximum likelihood minimise in the population?</summary>
+    <p>From the data law to the model. Subtract the fixed entropy of the data from the expected negative log probability to get <span class="nb"><span class="m">D_{\rm KL}(P\|Q)</span>.</span></p>
+  </details>
+  <details data-about="variational-autoencoders">
+    <summary>What distribution makes the ELBO tight for a fixed observation?</summary>
+    <p>The exact model posterior. The gap is the relative entropy from the proposal to that posterior. The KL in the training objective compares the proposal with the prior.</p>
+  </details>
+  <details data-about="variational-autoencoders">
+    <summary>How could you detect a cost of amortisation without knowing the likelihood?</summary>
+    <p>Freeze the model, optimise the variational parameters for a single example starting from the encoder and compare the bounds accurately. Any improvement is a lower bound on the gap due to sharing that encoder.</p>
+  </details>
+  <details data-about="variational-autoencoders">
+    <summary>How does a Gaussian draw pass a derivative to its variance parameter?</summary>
+    <p>Write <span class="m">z=\mu+\exp(\ell/2)\epsilon</span> for fixed standard noise. Then <span class="nb"><span class="m">\partial z/\partial\ell=\tfrac12\exp(\ell/2)\epsilon</span>.</span> Average over the noise.</p>
+  </details>
+  <details data-about="variational-autoencoders">
+    <summary>What becomes of the rate when the aggregate posterior equals the prior?</summary>
+    <p>It equals the mutual information between input and code. That can be large even with a perfect aggregate match.</p>
+  </details>
+  <details data-about="variational-autoencoders">
+    <summary>When can ignoring the code be a best solution?</summary>
+    <p>A decoder that can generate the full data law unaided can do so while the encoder always returns the prior. In the restricted four-plate shop the collapsed solution is optimal at rate weights of at least <span class="nb"><span class="m">3/2</span>.</span></p>
+  </details>
+  <details data-about="variational-autoencoders">
+    <summary>How do the two ends of the four-plate experiment manage to tie?</summary>
+    <p>One spends three bits guessing details. The other spends two bits identifying a plate and nothing on reconstruction. Charging <span class="m">3/2</span> per rate bit equalises the bills.</p>
+  </details>
+  <details data-about="variational-autoencoders">
+    <summary>What passes forwards and what passes backwards through a straight-through quantiser?</summary>
+    <p>The forward value is a dictionary vector. Gradients to the encoder act as though its output had passed unchanged. The ordinary nearest-entry derivative would vanish inside each cell.</p>
+  </details>
+  <details data-about="normalising-flows">
+    <summary>A map doubles every length in three dimensions. What happens to density?</summary>
+    <p>Local volume rises eightfold and density falls by eight at corresponding points. The log density changes by <span class="nb"><span class="m">-3\ln2</span>.</span></p>
+  </details>
+  <details data-about="normalising-flows">
+    <summary>Why need neither network inside affine coupling be invertible?</summary>
+    <p>We recover the unchanged half directly, recompute scale and shift from it and undo the remaining affine transformation. The scale must be nonzero.</p>
+  </details>
+  <details data-about="normalising-flows">
+    <summary>How could round-trip checks miss a wrong likelihood?</summary>
+    <p>A map can invert correctly while both routines report zero log determinant. Test against an independent Jacobian or an analytic map with known non-unit determinant.</p>
+  </details>
+  <details data-about="normalising-flows">
+    <summary>How is dequantisation a variational inference problem?</summary>
+    <p>The unobserved offset within the recorded bin has a posterior. The log mass minus the offset bound is the KL from the proposed offset law to that posterior.</p>
+  </details>
+  <details data-about="adversarial-networks">
+    <summary>What does an optimal discriminator estimate with equal source probabilities?</summary>
+    <p>The chance of the real source given the example. Where both densities are positive the odds are <span class="nb"><span class="m">p/q</span>.</span></p>
+  </details>
+  <details data-about="adversarial-networks">
+    <summary>Why can a generator chasing a fixed discriminator lose diversity?</summary>
+    <p>Its expected loss is an average of per-example penalties. Putting all mass on one point with the lowest penalty is a best reply if allowed.</p>
+  </details>
+  <details data-about="adversarial-networks">
+    <summary>Which factor of the gradient changes under the non-saturating loss?</summary>
+    <p>The multiplier on the logit derivative goes from <span class="m">-D</span> to <span class="nb"><span class="m">D-1</span>.</span> A flat logit as a function of the image can still give no direction.</p>
+  </details>
+  <details data-about="adversarial-networks">
+    <summary>Why does simultaneous descent and ascent spiral out on the product game?</summary>
+    <p>Its update matrix multiplies the squared radius by <span class="nb"><span class="m">1+\eta^2</span>.</span> Each player took a step against the old value of the other.</p>
+  </details>
+  <details data-about="adversarial-networks">
+    <summary>How can two numbers certify an optimal transport plan?</summary>
+    <p>Exhibit a feasible shipping cost and a difference of expectations under a 1-Lipschitz critic. Every such difference is a lower bound. Equality proves the plan optimal.</p>
+  </details>
+  <details data-about="adversarial-networks">
+    <summary>Why can the gradient penalty fail to enforce the Wasserstein constraint?</summary>
+    <p>A finite penalty can be worth paying. It encourages norm one on sampled interpolations, while the constraint is an upper bound everywhere.</p>
+  </details>
+  <details data-about="judging-samples">
+    <summary>What two reductions come before the Gaussian distance in FID?</summary>
+    <p>Select network features, then keep just their means and covariances. Either step can lose evidence of a fault.</p>
+  </details>
+  <details data-about="judging-samples">
+    <summary>Why does comparing two independent real batches usually give a positive score?</summary>
+    <p>The estimated means and covariances fluctuate. Even the expected squared difference of the means is positive for any nonzero covariance.</p>
+  </details>
+  <details data-about="judging-samples">
+    <summary>What does a pile of good samples tell you about missing designs?</summary>
+    <p>Little without counts, a sampling protocol and a reference distribution. Fidelity among observed samples and coverage of real modes answer different questions.</p>
+  </details>
+  <details data-about="judging-samples">
+    <summary>How do you test whether a generator reads a condition?</summary>
+    <p>Hold the rest of a request fixed and reverse a relation. Check both answers. Permuting the requests leaves the pooled images and their unconditional FID unchanged.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>In each answer say which law you are averaging over. The shop uses fair independent coins for direction and ink and the border is their product, unless a problem says otherwise. The questions marked “in practice” ask you to diagnose or design an experiment.</p>
+
+<h3 id="problems-easy">Easy</h3>
+<p>Try the first eight without running a model.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+  <p>  <li>Knowing every two-coordinate marginal of a triple determines its law.</li></p>
+  <p>  <li>A continuous density may take the value 20.</li></p>
+  <p>  <li>A perfect encoder for a VAE always pays zero KL to the prior.</li></p>
+  <p>  <li>Two identical distributions can give a positive distance between independent samples drawn from them.</li></p>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+    <p>  <li>False. The legal signs and the reversed-border signs have disjoint supports and identical pair distributions.</li></p>
+    <p>  <li>True. A uniform law on an interval of width 0.05 has density 20 inside it.</li></p>
+    <p>  <li>False. If the plate is exactly determined and four plates are equally likely, the exact posterior pays two bits to the prior.</li></p>
+    <p>  <li>True. Sample moments fluctuate. Two different draws from the same fair coin can even disagree completely.</li></p>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. The extra receipt <span>in practice</span></h4>
+  <p>A test set has 600 signs, all legal. Model A gives them their shop probabilities. Model B prints independent attributes. What is the difference in total code length using ideal log lengths? How many times as likely is the set under A?</p>
+  <details><summary>Solution</summary>
+    <p>A uses <span class="m">600\times2=1200</span> bits. B uses 1800. The difference is 600 bits and the ratio is <span class="m">2^{600}</span> under independent draws. Subtract log likelihoods before exponentiating. Both ordinary likelihoods would underflow in standard double precision.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. A fork in the road</h4>
+  <p>The first coin sends 70% of traffic to the left. Of left arrows, 60% are blue. Of right arrows, 90% are blue. What fraction of all arrows are blue? Given blue, what chance is there of a right arrow? Give a way to sample the pair in the opposite order.</p>
+  <details><summary>Solution</summary>
+    <p>Blue has mass <span class="nb"><span class="m">0.7(0.6)+0.3(0.9)=0.69</span>.</span> Of this, 0.27 is right, so <span class="nb"><span class="m">\Pr(R\mid B)=27/69=9/23</span>.</span> First draw blue with probability 0.69. If blue, draw right with probability <span class="nb"><span class="m">9/23</span>.</span> If amber, draw right with probability <span class="nb"><span class="m">0.03/0.31=3/31</span>.</span> Both orders give the same four masses.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. Reading a plate</h4>
+  <p>A rare plate occurs once in ten prints. It prints a star with probability 0.8. The common plate does so with probability 0.2. After seeing a star, what is the posterior chance of the rare plate? What is the variational gap in bits if the encoder always chooses the rare one?</p>
+  <details><summary>Solution</summary>
+    <p>A star has probability <span class="nb"><span class="m">0.08+0.18=0.26</span>.</span> Bayes gives <span class="nb"><span class="m">0.08/0.26=4/13</span>.</span> The KL of a point mass on that plate to the posterior is <span class="m">-\log_2(4/13)\approx1.70</span> bits. The better of the two conditional star probabilities did not settle which plate was used.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. A small sign in a large image <span>in practice</span></h4>
+  <p>A VAE pays 0.12 nats per pixel on a binary image of size <span class="m">32\times32</span> and 8 nats of KL per example. At unit rate weight give the total negative ELBO per example. A second implementation adds average pixel cost to total KL. What weight has it effectively used?</p>
+  <details><summary>Solution</summary>
+    <p>The first total is <span class="m">1024(0.12)+8=130.88</span> nats. The other returns <span class="nb"><span class="m">0.12+8</span>.</span> Multiplying it by 1024 to put reconstruction back on the original scale gives a KL multiplier of 1024. This changes the relative gradients even before considering the overall scale.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. The wrong side of a determinant <span>in practice</span></h4>
+  <p>An inverse routine maps data to a seed by <span class="nb"><span class="m">z_1=(x_1-7)/5</span>,</span> <span class="nb"><span class="m">z_2=-2x_2</span>.</span> The seed density at that point is 0.3. Give the data density. A colleague used 0.75. What happened?</p>
+  <details><summary>Solution</summary>
+    <p>The inverse determinant is <span class="nb"><span class="m">-2/5</span>.</span> Multiply the seed density by its absolute value to get 0.12. Dividing by the inverse determinant’s magnitude gives 0.75. Division would be right for the absolute determinant of the forward map.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. A confident rejection <span>in practice</span></h4>
+  <p>The fake logit is such that <span class="nb"><span class="m">D=0.002</span>.</span> Compute the two generator loss derivatives with respect to the logit. If the slope of the logit with respect to the generated pixel is zero, how much bigger is the pixel gradient under the second loss?</p>
+  <details><summary>Solution</summary>
+    <p>The multipliers are <span class="m">-0.002</span> and <span class="nb"><span class="m">-0.998</span>.</span> The latter has 499 times the magnitude. Both pixel derivatives are zero. Their ratio at the pixel is undefined. Inspecting only the probabilities at the end of the classifier misses this failure.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. A village a mile away</h4>
+  <p>Half the loaves start at 0 and half at 4. Every delivery is at 1. Find <span class="nb"><span class="m">W_1</span>,</span> <span class="m">W_2</span> and a 1-Lipschitz price list attaining the first answer.</p>
+  <details><summary>Solution</summary>
+    <p>All plans must move half the mass one unit and half three units. Thus <span class="nb"><span class="m">W_1=2</span>,</span> <span class="nb"><span class="m">W_2=\sqrt5</span>.</span> The function <span class="m">f(x)=|x-1|</span> is 1-Lipschitz and the difference of expectations is two. Here the destination law forces the coupling.</p>
+  </details>
+</div>
+
+<h3 id="problems-medium">Medium</h3>
+<p>Give the units of your answer and a case where you can check it by hand.</p>
+
+<div class="problem">
+  <h4>9. One more word <span>in practice</span></h4>
+  <p>A language model always emits a single ordinary token until it stops. At step <span class="m">t=1,2,\ldots</span> conditional on surviving that far, the stop probability is <span class="nb"><span class="m">1/(t+1)</span>.</span> Does it terminate almost surely? Is the expected number of ordinary tokens finite? Repeat the first question for <span class="nb"><span class="m">1/(t+1)^2</span>.</span></p>
+  <details><summary>Solution</summary>
+    <p>Write <span class="m">N</span> for the number of ordinary tokens. The first rule gives <span class="nb"><span class="m">\Pr(N\ge n)=\prod_{t=1}^n t/(t+1)=1/(n+1)</span>.</span> The tail tends to zero so termination is almost sure. Summing that tail for <span class="m">n\ge1</span> gives infinite mean. A finite expected running time is a stronger demand.</p>
+    <p>For the second rule use <span class="nb"><span class="m">1-1/(t+1)^2=t(t+2)/(t+1)^2</span>.</span> The product is <span class="nb"><span class="m">(n+2)/(2(n+1))</span>,</span> tending to <span class="nb"><span class="m">1/2</span>.</span> The model puts half its mass on an infinite output. A hard length cap changes the law.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. The shared answer <span>in practice</span></h4>
+  <p>Two equally likely inputs have true posteriors <span class="m">\operatorname{Bernoulli}(0.9)</span> and <span class="nb"><span class="m">\operatorname{Bernoulli}(0.1)</span>.</span> A faulty amortised encoder must use the same Bernoulli parameter for both. Minimise its mean variational gap. How much could independent local fitting save?</p>
+  <details><summary>Solution</summary>
+    <p>The average KL as a function of <span class="m">q</span> in bits is</p>
+    <div class="eq">-h_2(q)-\tfrac12\log_2(0.9\cdot0.1).</div>
+    <p>The cross term is constant because the target log odds cancel. Take <span class="nb"><span class="m">q=1/2</span>.</span> The price is <span class="nb"><span class="m">-1-\log_2(0.3)=\log_2(5/3)</span>,</span> about 0.737 bits. Separate Bernoulli parameters exactly fit both targets. All this cost is amortisation. For unequal targets in general it is the <i>log odds</i> that average in this direction of KL.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. The prior that never visited <span>in practice</span></h4>
+  <p>A deterministic encoder uses only two of four equally probable prior entries. It chooses the two active entries equally often. Work out <span class="nb"><span class="m">R</span>,</span> <span class="m">I(X;Z)</span> and the aggregate mismatch. Suppose training reconstructions are perfect. How much prior mass is sent to a decoder input whose behaviour is undetermined by reconstruction?</p>
+  <details><summary>Solution</summary>
+    <p>Each selected index costs two bits under the prior, so <span class="nb"><span class="m">R=2</span>.</span> The code is deterministic and has entropy one, hence <span class="nb"><span class="m">I=1</span>.</span> The mismatch is one bit, also obtained by evaluating the KL of <span class="m">(1/2,1/2,0,0)</span> to the uniform distribution. Half the prior draws reach untrained entries. They may yield good results by coincidence or parameter sharing. The reconstruction loss alone cannot say.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Will the dead entry wake up? <span>in practice</span></h4>
+  <p>The dictionary is <span class="m">(0,2,9)</span> and scalar encoder outputs are <span class="nb"><span class="m">0,1,2,3</span>.</span> Choose the first entry in a tie. Find assignments, empirical perplexity and one centroid update leaving unused entries alone. For <span class="m">u=3</span> take the straight-through reconstruction derivative at the decoder input to be <span class="m">-4</span> and <span class="nb"><span class="m">\gamma=1/4</span>.</span> Give the total derivative to <span class="m">u</span> and the dictionary derivative for that example before the update.</p>
+  <details><summary>Solution</summary>
+    <p>Assignments are <span class="nb"><span class="m">(1,1,2,2)</span>.</span> The distribution is <span class="m">(1/2,1/2,0)</span> and perplexity two. The centroids become <span class="nb"><span class="m">(0.5,2.5,9)</span>.</span> Nothing wakes the idle entry in this update. For <span class="m">u=3</span> the chosen entry was 2. The encoder gets <span class="nb"><span class="m">-4+2(1/4)(3-2)=-3.5</span>.</span> The dictionary entry gets <span class="m">2(2-3)=-2</span> from its own term. The copied gradient bypasses the dictionary.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. A bill for invisible area <span>in practice</span></h4>
+  <p>A flow sends <span class="m">(u,v)</span> to <span class="nb"><span class="m">(x,y)=(u,v e^{2u}+u^2)</span>,</span> swaps the coordinates, then sends <span class="m">(y,x)</span> to <span class="nb"><span class="m">(y,w)=(y,x e^{-y}+3)</span>.</span> From <span class="m">(u,v)=(0,1)</span> find the output and total log absolute determinant. Invert the result and give the log density change in nats.</p>
+  <details><summary>Solution</summary>
+    <p>The first output is <span class="nb"><span class="m">(0,1)</span>.</span> The swap gives <span class="m">(1,0)</span> and the last map gives <span class="nb"><span class="m">(1,3)</span>.</span> The log absolute determinant is <span class="nb"><span class="m">2u+0-y=-1</span>.</span> The swap reverses orientation and preserves volume. Inverting gives <span class="nb"><span class="m">x=(w-3)e^y=0</span>,</span> then <span class="m">u=x=0</span> and <span class="nb"><span class="m">v=(y-u^2)e^{-u}=1</span>.</span> The log density rises by one nat. Using <span class="m">v</span> in place of <span class="m">y</span> in the determinant would accidentally work for this input. Try <span class="m">(1,0)</span> as well.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. A classifier trained on the wrong mix <span>in practice</span></h4>
+  <p>A perfect probabilistic source classifier trained on batches with one real example to three generated gives probability 0.4 of real at <span class="nb"><span class="m">x</span>.</span> Recover <span class="nb"><span class="m">p(x)/q(x)</span>.</span> Would your answer be valid after selecting only the most attractive generated images for these batches?</p>
+  <details><summary>Solution</summary>
+    <p>Posterior odds are <span class="nb"><span class="m">2/3</span>.</span> Divide by the source prior odds <span class="m">1/3</span> to obtain 2. After selection this ratio has the selected distribution in its denominator. Unless the selection mechanism and its normalisation are known, it need not determine the original generator density. A change in sampling policy changes the quantity being learnt.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. The critic as a ruler</h4>
+  <p>For <span class="nb"><span class="m">P=\delta_0</span>,</span> <span class="m">Q=\delta_3</span> and a linear critic <span class="m">f(x)=-ax</span> with <span class="nb"><span class="m">a\ge0</span>,</span> maximise the gradient-penalised objective at <span class="nb"><span class="m">\lambda=10</span>.</span> Give the raw difference, penalty and penalised value. Which of them is the Wasserstein distance?</p>
+  <details><summary>Solution</summary>
+    <p>Optimise <span class="nb"><span class="m">3a-10(a-1)^2</span>.</span> The derivative vanishes at <span class="nb"><span class="m">a=1.15</span>.</span> The difference is 3.45, the penalty is 0.225 and the value is 3.225. The exact distance is 3, so neither displayed score equals it. The fitted critic is infeasible for the constrained dual. Dividing this particular linear critic by its known slope restores an optimal witness.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. Nobody ordered that arrow <span>in practice</span></h4>
+  <p>Two prompts occur equally often, “left” and “right”. The generator draws flawless arrows in the correct proportions but reverses every request. Give the unconditional population FID against a reference with the same pictures. Design a paired test and give its expected pass rate for this model, a prompt-blind fair generator using independent coins, and a perfect model.</p>
+  <details><summary>Solution</summary>
+    <p>Swapping labels leaves every pooled image in place, hence FID is zero. Pair each left request with its right counterpart, hold everything else constant and require both directions to be correct. The reversal passes zero pairs, independent fair draws pass a quarter in expectation and a perfect generator passes all. A prompt-blind deterministic generator given the same seed in each pair would instead produce identical answers and never pass. State how randomness is shared.</p>
+  </details>
+</div>
+
+<h3 id="problems-tough">Tough</h3>
+<p>Keep track of the assumptions. A good solution here should tell you which change to the problem would break it.</p>
+
+<div class="problem">
+  <h4>17. A press with many more switches</h4>
+  <p>Choose <span class="m">m-1</span> independent fair signs and set the last so the product of all <span class="m">m\ge3</span> signs is one. The latent variable has <span class="m">2^{m-1}</span> equally likely prior values and the decoder predicts the <span class="m">m</span> coordinates independently given that value. Find the exact minimum of <span class="m">\mathcal D+\beta R</span> in bits for all <span class="nb"><span class="m">\beta\ge0</span>.</span> How many product components are necessary to generate the data law exactly?</p>
+  <details><summary>Solution</summary>
+    <p>Any <span class="m">m-1</span> coordinates are independent fair bits and identify the whole input. Use <span class="m">J=I(X;Z)</span> and <span class="nb"><span class="m">J_i=I(X_i;Z)</span>.</span> For every omitted coordinate <span class="nb"><span class="m">j</span>,</span> conditional subadditivity gives</p>
+    <div class="eq">\sum_{i\ne j}J_i=(m-1)-\sum_{i\ne j}H(X_i\mid Z)\le J.</div>
+    <p>Sum over <span class="nb"><span class="m">j</span>.</span> Each <span class="m">J_i</span> occurs <span class="m">m-1</span> times, so <span class="nb"><span class="m">\sum_i J_i\le mJ/(m-1)</span>.</span> Separate predictions cost at least <span class="nb"><span class="m">m-\sum_i J_i</span>.</span> With <span class="m">R\ge J</span> this gives</p>
+    <div class="eq">\mathcal D+\beta R\ge m+\left(\beta-\frac{m}{m-1}\right)J.</div>
+    <p>Since <span class="nb"><span class="m">0\le J\le m-1</span>,</span> the lower bound is <span class="nb"><span class="m">\min\{m,\beta(m-1)\}</span>.</span> The fair independent decoder and a separate deterministic plate for each design attain the two ends.</p>
+    <p>Each occupied product component must put zero mass on every forbidden outcome, since positive probabilities in a mixture cannot cancel. If one coordinate has both choices available, holding the other coordinates fixed at possible values gives a pair of opposite parities with positive probability. Thus each component is a point mass and all <span class="m">2^{m-1}</span> components are needed. An autoregressive decoder with access to earlier bits avoids this exponential requirement for the number of plates.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. When exact inference collapses <span>in practice</span></h4>
+  <p>Let the real scalar <span class="m">X</span> have mean zero and variance <span class="nb"><span class="m">s^2&gt;0</span>.</span> The model draws <span class="m">Z\sim\mathcal N(0,1)</span> and <span class="m">X\mid Z=z\sim\mathcal N(wz,\tau^2)</span> for fixed <span class="nb"><span class="m">\tau&gt;0</span>.</span> Assume an encoder capable of the exact posterior. Optimise the expected ELBO over <span class="nb"><span class="m">w</span>.</span> When is the latent variable ignored? Does the data law have to be Gaussian?</p>
+  <details><summary>Solution</summary>
+    <p>The optimal encoder closes the gap for every <span class="nb"><span class="m">x</span>.</span> The model marginal is Gaussian with variance <span class="nb"><span class="m">v=w^2+\tau^2</span>.</span> Apart from a constant, the negative expected log likelihood is <span class="nb"><span class="m">\tfrac12(\ln v+s^2/v)</span>.</span> Its derivative is <span class="m">(v-s^2)/(2v^2)</span> and <span class="nb"><span class="m">v\ge\tau^2</span>.</span> Hence</p>
+    <div class="eq">w^2=\max(0,s^2-\tau^2).</div>
+    <p>Complete the square in the joint density to obtain</p>
+    <div class="eq">p(z\mid x)=\mathcal N\left(\frac{wx}{w^2+\tau^2},\frac{\tau^2}{w^2+\tau^2}\right).</div>
+    <p>For <span class="m">s^2\le\tau^2</span> the best loading is zero and the posterior equals the prior. Exact inference has collapsed because a nonzero loading could only increase an already sufficient marginal variance. For larger <span class="m">s^2</span> both signs of <span class="m">w</span> fit equally well. The data need only have the given moments for this optimisation. If the variance is learnt freely too, there are many decompositions of <span class="m">s^2</span> and a collapsed one may tie with an informative one.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. A very convincing bad bound <span>in practice</span></h4>
+  <p>A latent model has two routes to an observation <span class="m">x</span> with joint masses <span class="nb"><span class="m">p(x,0)=p(x,1)=1/4</span>.</span> A proposal visits route 1 with probability <span class="nb"><span class="m">\epsilon=10^{-5}</span>.</span> With <span class="m">K=1000</span> independent importance samples, compute the chance of missing route 1, the resulting estimate of <span class="m">p(x)</span> and its true expectation. Find the relative variance of the sample average. Why can a repeatable log estimate be worrying?</p>
+  <details><summary>Solution</summary>
+    <p>The chance of missing it is <span class="nb"><span class="m">(1-\epsilon)^{1000}\approx0.99005</span>.</span> In that event every weight equals <span class="nb"><span class="m">1/[4(1-\epsilon)]\approx0.250003</span>.</span> The truth and the expected average are both <span class="nb"><span class="m">1/2</span>.</span> A visit to route 1 brings weight <span class="nb"><span class="m">1/(4\epsilon)=25\,000</span>.</span></p>
+    <p>The one-draw second moment is <span class="nb"><span class="m">[1/(1-\epsilon)+1/\epsilon]/16</span>.</span> Subtract <span class="nb"><span class="m">(1/2)^2</span>,</span> divide by <span class="m">K</span> and then by the squared mean. The relative variance is</p>
+    <div class="eq">\frac1K\left(\frac{1}{4\epsilon(1-\epsilon)}-1\right)\approx25.</div>
+    <p>Typical runs agree on a value close to half the target. On those runs even the observed weight variance is zero. Taking logs before averaging across repetitions adds Jensen bias. Improve the proposal and check sensitivity to <span class="nb"><span class="m">K</span>.</span> At <span class="m">\epsilon=0</span> support fails and even the original unbiasedness argument no longer holds.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Can a flow cut a bridge?</h4>
+  <p>A one-dimensional increasing flow <span class="m">g</span> sends a standard normal to a target with median zero. Suppose <span class="m">g</span> is <span class="m">L</span>-Lipschitz and <span class="nb"><span class="m">L&gt;0</span>.</span> Show that the mass in <span class="m">[-a,a]</span> is at least <span class="m">2\Phi(a/L)-1</span> for <span class="nb"><span class="m">a&gt;0</span>.</span> How large must <span class="m">L</span> be to put at most 1% of the mass between <span class="m">-1</span> and 1? Does a bound on the absolute determinant alone give the same control over every direction in two dimensions?</p>
+  <details><summary>Solution</summary>
+    <p>Strict increase and the median imply <span class="nb"><span class="m">g(0)=0</span>.</span> The Lipschitz bound gives <span class="nb"><span class="m">|g(z)|\le L|z|</span>,</span> so every seed with <span class="m">|z|\le a/L</span> reaches the interval. Its Gaussian mass is the stated bound, attained by <span class="nb"><span class="m">g(z)=Lz</span>.</span> For 1% we need <span class="nb"><span class="m">\Phi(1/L)\le0.505</span>,</span> hence <span class="nb"><span class="m">L\ge1/\Phi^{-1}(0.505)\approx79.8</span>.</span></p>
+    <p>In two dimensions the map <span class="m">(u,v)\mapsto(Mu,v/M)</span> has determinant one for every <span class="nb"><span class="m">M&gt;0</span>.</span> It can spread one coordinate arbitrarily far. A determinant controls the product of singular values. A directional bound needs control of their maximum.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. A sum of bins with a hidden mistake <span>in practice</span></h4>
+  <p>A continuous density <span class="m">p</span> on the whole real line is used for an eight-bit pixel. Its bin probabilities are declared to be <span class="m">P(k)=\int_k^{k+1}p(x)\,dx</span> for <span class="nb"><span class="m">k=0,\ldots,255</span>.</span> A student says the model of stored values is automatically normalised and trains by uniform dequantisation. Check the claim. Give two different repairs, including the correct likelihood of a zero under each. Which repair keeps the original interior-bin masses?</p>
+  <details><summary>Solution</summary>
+    <p>The sum is <span class="nb"><span class="m">\Pr(0\le X&lt;256)</span>,</span> say <span class="nb"><span class="m">c</span>.</span> The claim fails if there are tails. Conditioning on the allowed range gives <span class="m">P(0)=\int_0^1p(x)\,dx/c</span> where <span class="nb"><span class="m">c&gt;0</span>.</span> Every interior mass is rescaled. A training likelihood for this conditional model includes <span class="nb"><span class="m">-\ln c</span>,</span> which can depend on the parameters.</p>
+    <p>Alternatively take the floor and clip it to the allowed integer range. Then <span class="nb"><span class="m">P(0)=\int_{-\infty}^1p(x)\,dx</span>,</span> <span class="m">P(255)=\int_{255}^{\infty}p(x)\,dx</span> and the interior is unchanged. The old unit-bin Jensen calculation still lower-bounds the clipped endpoint log mass but it ignores the additional tail. A claimed exact discrete likelihood must specify what the measuring device does at saturation. A third design would give the continuous law bounded support in the first place.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. A separate clock for each direction</h4>
+  <p>Consider <span class="m">\min_x\max_y x\T A y</span> with a nonzero rectangular matrix <span class="nb"><span class="m">A</span>.</span> Use its SVD to determine the condition on a constant positive extragradient step size for all nonzero singular directions to decay. What happens to null directions? How would you choose the step for a rank-one matrix if you wanted the fastest contraction of its active pair?</p>
+  <details><summary>Solution</summary>
+    <p>Write <span class="m">A=U\Sigma V\T</span> and rotate to coordinates <span class="nb"><span class="m">U\T x,V\T y</span>.</span> The orthogonal changes preserve Euclidean distances. Each positive singular value <span class="m">\sigma</span> gives a copy of the scalar game with effective step <span class="nb"><span class="m">h=\eta\sigma</span>.</span> The squared radius factor is</p>
+    <div class="eq">r(h)=(1-h^2)^2+h^2=1-h^2+h^4.</div>
+    <p>It is below one exactly for <span class="nb"><span class="m">0&lt;h&lt;1</span>.</span> Hence <span class="m">0&lt;\eta&lt;1/\sigma_{\max}</span> is necessary and sufficient for decay in every active pair, uniformly over starting points. At equality a largest direction has constant radius. Null directions receive zero update, so the limit can be a nonzero saddle.</p>
+    <p>For one active pair differentiate with respect to <span class="nb"><span class="m">h^2</span>.</span> The minimum is at <span class="nb"><span class="m">h^2=1/2</span>,</span> giving step <span class="m">1/(\sqrt2\,\sigma)</span> and squared factor <span class="nb"><span class="m">3/4</span>.</span> A very small singular value in a larger problem can still decay extremely slowly under the step needed to protect the largest one.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. The missing part of Gaussian distance</h4>
+  <p>Let <span class="m">P</span> be uniform on the four legal sign vectors and <span class="m">Q</span> uniform on the four forbidden vectors. Use Euclidean distance in <span class="nb"><span class="m">\R^3</span>.</span> Compute the true <span class="nb"><span class="m">W_2^2</span>,</span> the squared Gaussian distance on the raw coordinates and the squared Gaussian distance after adjoining <span class="m">\lambda DCS</span> as a fourth feature. Prove more generally that matching only means and covariances gives a lower bound on <span class="m">W_2^2</span> in the original feature space for any laws with finite second moments.</p>
+  <details><summary>Solution</summary>
+    <p>Every legal-to-forbidden trip changes at least one coordinate by two, so the squared cost is at least four. Flipping just the border supplies a coupling attaining four. Raw means and covariances coincide, hence their Gaussian distance is zero. The new coordinate is constant <span class="m">\lambda</span> or <span class="m">-\lambda</span> and has no covariance with anything else. Its squared mean difference gives <span class="nb"><span class="m">4\lambda^2</span>.</span> Varying <span class="m">\lambda</span> varies the metric itself.</p>
+    <p>For general positive definite covariances, centre and whiten any proposed coupling. Its cross moment is a contraction by Cauchy–Schwarz. The trace argument in the chapter therefore puts the same upper bound on the cross term without assuming Gaussianity. Subtraction gives the Gaussian expression as a lower bound on every quadratic cost. Gaussians attain it by rotation. Arbitrary whitened laws need not admit that pairing. For singular covariances add vanishing Gaussian noise and use continuity in <span class="nb"><span class="m">W_2</span>.</span> The lower bound applies in the feature space chosen for that calculation.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. One bad batch or a bad machine? <span>in practice</span></h4>
+  <p>A team prints 10,000 signs in 100 batches of 100. It sees no defects and quotes a 95% upper limit of roughly <span class="nb"><span class="m">3/10\,000</span>.</span> A colleague suspects one calibration per batch determines whether every border in it is reversed. Compute the upper limit under that model, assuming independent calibrations. Now design a check for a generator with a separate failure rate for each of 20 equally important prompt families. Require at least 95% probability of catching every family whose true defect rate is at least 1%. Give a sufficient number of independent draws per family.</p>
+  <details><summary>Solution</summary>
+    <p>If the outcomes within each batch are identical, there are only 100 independent trials. The upper limit is <span class="nb"><span class="m">1-0.05^{1/100}\approx0.0295</span>,</span> about 2.95%. It is a limit on the bad-batch probability and, for these equal sizes, the marginal probability a randomly chosen sign is bad. Neither the original count nor a correction for perfect clustering is justified for arbitrary partial dependence without further assumptions.</p>
+    <p>For a particular bad family the chance of missing its defect is at most <span class="nb"><span class="m">0.99^n</span>.</span> A union bound makes the chance of missing at least one such family at most <span class="nb"><span class="m">20(0.99)^n</span>.</span> Choose</p>
+    <div class="eq">n=\left\lceil\frac{\ln(0.05/20)}{\ln0.99}\right\rceil=597.</div>
+    <p>This needs independent trials within each family and a fixed check that recognises a defect. It needs no independence between families. Draw fresh calibrations or seeds, keep the family definitions fixed and record all attempts. The guarantee is about seeing at least one defect in each affected family. It is much weaker than estimating each rate precisely.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<ol class="references">
+  <li id="ref-1">A. van den Oord, N. Kalchbrenner and K. Kavukcuoglu. <a href="https://arxiv.org/abs/1601.06759">Pixel Recurrent Neural Networks</a>. 2016.</li>
+  <li id="ref-2">L. Theis, A. van den Oord and M. Bethge. <a href="https://arxiv.org/abs/1511.01844">A Note on the Evaluation of Generative Models</a>. 2016.</li>
+  <li id="ref-3">D. P. Kingma and M. Welling. <a href="https://arxiv.org/abs/1312.6114">Auto-Encoding Variational Bayes</a>. 2014.</li>
+  <li id="ref-4">C. Cremer, X. Li and D. Duvenaud. <a href="https://arxiv.org/abs/1801.03558">Inference Suboptimality in Variational Autoencoders</a>. 2018.</li>
+  <li id="ref-5">Y. Burda, R. Grosse and R. Salakhutdinov. <a href="https://arxiv.org/abs/1509.00519">Importance Weighted Autoencoders</a>. 2016.</li>
+  <li id="ref-6">A. Alemi and others. <a href="https://arxiv.org/abs/1711.00464">Fixing a Broken ELBO</a>. 2018.</li>
+  <li id="ref-7">S. R. Bowman and others. <a href="https://arxiv.org/abs/1511.06349">Generating Sentences from a Continuous Space</a>. 2016.</li>
+  <li id="ref-8">J. He and others. <a href="https://arxiv.org/abs/1901.05534">Lagging Inference Networks and Posterior Collapse in Variational Autoencoders</a>. 2019.</li>
+  <li id="ref-9">J. Lucas and others. <a href="https://arxiv.org/abs/1911.02469">Don’t Blame the ELBO! A Linear VAE Perspective on Posterior Collapse</a>. 2019.</li>
+  <li id="ref-10">A. van den Oord, O. Vinyals and K. Kavukcuoglu. <a href="https://arxiv.org/abs/1711.00937">Neural Discrete Representation Learning</a>. 2017.</li>
+  <li id="ref-11">L. Dinh, J. Sohl-Dickstein and S. Bengio. <a href="https://arxiv.org/abs/1605.08803">Density Estimation Using Real NVP</a>. 2017.</li>
+  <li id="ref-12">D. P. Kingma and P. Dhariwal. <a href="https://arxiv.org/abs/1807.03039">Glow: Generative Flow with Invertible 1×1 Convolutions</a>. 2018.</li>
+  <li id="ref-13">J. Ho and others. <a href="https://arxiv.org/abs/1902.00275">Flow++: Improving Flow-Based Generative Models with Variational Dequantization and Architecture Design</a>. 2019.</li>
+  <li id="ref-14">I. Goodfellow and others. <a href="https://arxiv.org/abs/1406.2661">Generative Adversarial Nets</a>. 2014.</li>
+  <li id="ref-15">M. Arjovsky and L. Bottou. <a href="https://arxiv.org/abs/1701.04862">Towards Principled Methods for Training Generative Adversarial Networks</a>. 2017.</li>
+  <li id="ref-16">L. Mescheder, A. Geiger and S. Nowozin. <a href="https://arxiv.org/abs/1801.04406">Which Training Methods for GANs Do Actually Converge?</a> 2018.</li>
+  <li id="ref-17">G. Peyré and M. Cuturi. <a href="https://arxiv.org/abs/1803.00567">Computational Optimal Transport</a>. 2019.</li>
+  <li id="ref-18">M. Arjovsky, S. Chintala and L. Bottou. <a href="https://arxiv.org/abs/1701.07875">Wasserstein GAN</a>. 2017.</li>
+  <li id="ref-19">I. Gulrajani and others. <a href="https://arxiv.org/abs/1704.00028">Improved Training of Wasserstein GANs</a>. 2017.</li>
+  <li id="ref-20">T. Miyato and others. <a href="https://arxiv.org/abs/1802.05957">Spectral Normalization for Generative Adversarial Networks</a>. 2018.</li>
+  <li id="ref-21">M. Heusel and others. <a href="https://arxiv.org/abs/1706.08500">GANs Trained by a Two Time-Scale Update Rule Converge to a Local Nash Equilibrium</a>. 2017.</li>
+  <li id="ref-22">R. Bhatia, T. Jain and Y. Lim. <a href="https://arxiv.org/abs/1712.01504">On the Bures-Wasserstein Distance Between Positive Definite Matrices</a>. 2019.</li>
+  <li id="ref-23">M. J. Chong and D. Forsyth. <a href="https://arxiv.org/abs/1911.07023">Effectively Unbiased FID and Inception Score and Where to Find Them</a>. 2020.</li>
+  <li id="ref-24">G. Parmar, R. Zhang and J.-Y. Zhu. <a href="https://arxiv.org/abs/2104.11222">On Aliased Resizing and Surprising Subtleties in GAN Evaluation</a>. 2022.</li>
+  <li id="ref-25">T. Kynkäänniemi and others. <a href="https://arxiv.org/abs/1904.06991">Improved Precision and Recall Metric for Assessing Generative Models</a>. 2019.</li>
+  <li id="ref-26">S. Jayasumana and others. <a href="https://arxiv.org/abs/2401.09603">Rethinking FID: Towards a Better Evaluation Metric for Image Generation</a>. 2024.</li>
+</ol>
 <section class="known" data-chapter="modelling/generative-models">
-<p class="unwritten">This chapter isn’t written yet. It will cover the sections below. Tick the ones you already know by heart.</p>
+<h2>What do you know by heart?</h2>
 <ul class="outline">
-  <li id="likelihood"><input type="checkbox" class="tick" id="known-1" data-part="modelling/generative-models/likelihood"><div><label for="known-1">Likelihood.</label> Maximum likelihood training of generative models; Ancestral sampling in autoregressive models</div></li>
-  <li id="variational-autoencoders"><input type="checkbox" class="tick" id="known-2" data-part="modelling/generative-models/variational-autoencoders"><div><label for="known-2">Variational autoencoders.</label> Amortised inference and the variational gap; Variational autoencoders and the reconstruction–KL trade-off; Posterior collapse in latent variable models; Vector quantisation and codebooks in VQ-VAEs</div></li>
-  <li id="normalising-flows"><input type="checkbox" class="tick" id="known-3" data-part="modelling/generative-models/normalising-flows"><div><label for="known-3">Normalising flows.</label> Normalising flows and the log-Jacobian determinant; Affine coupling layers and invertible transformations</div></li>
-  <li id="adversarial-networks"><input type="checkbox" class="tick" id="known-4" data-part="modelling/generative-models/adversarial-networks"><div><label for="known-4">Adversarial networks.</label> Generative adversarial networks and the minimax objective; GAN mode collapse and training instability; Optimal transport and the Wasserstein distance; Wasserstein GANs and Lipschitz constraints</div></li>
-  <li id="judging-samples"><input type="checkbox" class="tick" id="known-5" data-part="modelling/generative-models/judging-samples"><div><label for="known-5">Judging samples.</label> Fréchet Inception Distance and its limitations</div></li>
+  <li><input type="checkbox" class="tick" id="known-1" data-part="modelling/generative-models/likelihood"><div><label for="known-1">Likelihood.</label> Maximum likelihood training of generative models; Ancestral sampling in autoregressive models</div></li>
+  <li><input type="checkbox" class="tick" id="known-2" data-part="modelling/generative-models/variational-autoencoders"><div><label for="known-2">Variational autoencoders.</label> Amortised inference and the variational gap; Variational autoencoders and the reconstruction–KL trade-off; Posterior collapse in latent variable models; Vector quantisation and codebooks in VQ-VAEs</div></li>
+  <li><input type="checkbox" class="tick" id="known-3" data-part="modelling/generative-models/normalising-flows"><div><label for="known-3">Normalising flows.</label> Normalising flows and the log-Jacobian determinant; Affine coupling layers and invertible transformations</div></li>
+  <li><input type="checkbox" class="tick" id="known-4" data-part="modelling/generative-models/adversarial-networks"><div><label for="known-4">Adversarial networks.</label> Generative adversarial networks and the minimax objective; GAN mode collapse and training instability; Optimal transport and the Wasserstein distance; Wasserstein GANs and Lipschitz constraints</div></li>
+  <li><input type="checkbox" class="tick" id="known-5" data-part="modelling/generative-models/judging-samples"><div><label for="known-5">Judging samples.</label> Fréchet Inception Distance and its limitations</div></li>
 </ul>
 <p class="tally" aria-live="polite"></p>
 </section>
@@ -81,7 +1007,7 @@
       <li><a href="https://scholar.google.com/citations?hl=en&user=58uDMx8AAAAJ">Google Scholar</a></li>
       <li><a href="https://x.com/blindlamp">X</a></li>
     </ul>
-    <p class="foot-state"><span>36 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
+    <p class="foot-state"><span>37 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
   </div>
 </footer>
 </body>
