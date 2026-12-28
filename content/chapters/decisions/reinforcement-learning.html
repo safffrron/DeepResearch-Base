@@ -1,0 +1,985 @@
+<p class="lede"><strong>In short</strong> <b>The press has earned four units. Was running it a mistake?</b> It’s worn now. Tomorrow may be expensive. If yesterday we thought the machine was worth ten units and today we think it is worth five, then at a discount of 0.9 the news is worth $4+0.9(5)-10=-1.5$. We made money and got bad news.</p>
+<p>Last time the clerk knew what each action paid and how the press would change. Take away the transition table. Give the clerk a log of real mornings. We’ll build estimates from that log, see why one perfectly sensible update can make every estimate worse, and do a controlled experiment in which we can check the learnt decisions against the exact answer.</p>
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../bandits-and-mdps/">Bandits and Markov decision processes</a>, $V^\pi$, $Q^\pi$, advantage, discounted visits, and the Bellman equations. We’ll reuse the Ready and Worn machine.</li>
+      <li>From <a href="../../learning/neural-networks/">Neural networks</a>, a gradient and what it means to hold part of a computation fixed. From <a href="../../uncertainty/expectation-and-limits/">Expectation and limits</a>, conditioning and a variance.</li>
+      <li>Throughout, observe $S_t$, take action $A_t$, then receive $R_{t+1}$ and see $S_{t+1}$. The first reward carries weight one. We’ll say whenever an episode truly ends.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="learning-values">Learning values</h2>
+<h3 data-covers="First-visit and every-visit Monte Carlo evaluation">Wait for the bill</h3>
+<p><b>Reinforcement learning</b> uses experience to improve predictions or decisions about cumulative reward. Begin with a smaller problem. A policy $\pi$ is already in operation. Predict what will happen if we keep it. In <b>policy evaluation</b> we do not change the rule under study. In <b>control</b> we will use what we learn to change the actions that generate the next observations. <a class="cite" href="#ref-1">[1]</a></p>
+<p>For the first log, each job has a chance of being the last one, independently of the clerk’s choice. After a true end there is no scrap value. During a job the clerk observes whether the press is Ready or Worn. It always runs in Ready. In Worn it sometimes runs and sometimes services. Here is one completed episode at $\gamma=0.9$.</p>
+<div class="table"><table>
+  <thead><tr><th>Time</th><th>State</th><th>Action</th><th>Reward</th><th>Next</th><th>Return</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">0</th><td>Ready</td><td>Run</td><td>4</td><td>Ready</td><td>9.5521</td></tr>
+    <tr><th scope="row">1</th><td>Ready</td><td>Run</td><td>4</td><td>Worn</td><td>6.169</td></tr>
+    <tr><th scope="row">2</th><td>Worn</td><td>Service</td><td>−2</td><td>Ready</td><td>2.410</td></tr>
+    <tr><th scope="row">3</th><td>Ready</td><td>Run</td><td>4</td><td>Worn</td><td>4.900</td></tr>
+    <tr><th scope="row">4</th><td>Worn</td><td>Run</td><td>1</td><td>End</td><td>1.000</td></tr>
+  </tbody>
+</table></div>
+<p>Read upwards. Write zero after the final transition and calculate $G_t=R_{t+1}+\gamma G_{t+1}$. The return starting in Worn at time two is $-2+0.9(4.9)=2.41$. The value $V^\pi(W)$ is the expectation over all such futures. <b>Monte Carlo</b> evaluation uses complete observed returns as sample targets. There is no estimated future number in a completed return.</p>
+
+<figure class="fig" data-figure="firstledger">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="State"><button type="button" data-value="0">Ready</button><button type="button" data-value="1">Worn</button></div><div class="seg" role="radiogroup" aria-label="Visits"><button type="button" data-value="first">First</button><button type="button" data-value="all">Every</button></div><label class="slider"><span>Discount</span> <input type="range" min="0" max="100" step="1" value="90"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A single episode with five visits, immediate rewards and discounted returns. The chosen visits are highlighted."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Read left to right for the visits and right to left to calculate the bottom row. The mean shown uses just this episode. In a dataset, every-visit estimation pools all visits across episodes.</figcaption>
+</figure>
+
+<p>For <b>first visit</b>, use the first return following a visit to each state in each episode that reaches it. Ready gets one observation, 9.5521. For <b>every visit</b>, pool the three Ready observations, giving $(9.5521+6.169+4.9)/3\simeq6.8737$ in this log. Across episodes, pool all selected returns and divide by the number selected. Averaging per-episode means would weight a long episode differently.</p>
+<div class="statement">
+  <details>
+    <summary>Are the visits independent?</summary>
+    <p>Start independent episodes under a fixed stationary policy. At the first hitting time of $s$, the law of the future given the reached state is the same as for a fresh start at $s$. The event of reaching it was decided by the past. This is why first-hit returns from independent episodes that reach $s$ give a natural sample for $V^\pi(s)$.</p>
+    <p>In a single episode the return at time three reappears inside the returns at times one and zero. Counting visits as independent would be misleading. Nevertheless let $N$ be the number of visits to $s$ in one episode and $Y$ the sum of returns at those visits. Under integrability,</p>
+    $$\mathbb E Y=\sum_t\mathbb E[\mathbf1\{S_t=s,\ t&lt;T\}G_t]=V^\pi(s)\,\mathbb E N.$$
+    <p>The indicator is known before the future rewards. With independent episodes, finite expectations and $0&lt;\mathbb E N&lt;\infty$, the ratio of the pooled sums converges to $V^\pi(s)$. An expectation of a finite-sample ratio need not equal the ratio of expectations. Resample whole independent episodes for uncertainty. <span class="end"></span></p>
+  </details>
+</div>
+<p>Keep a running mean by replacing $v$ with $v+(G-v)/n$ on the $n$th selected visit. A constant step size $\alpha$ instead gives the observation $k$ visits back weight $\alpha(1-\alpha)^k$. This can track change and also keeps injecting noise. Waiting for the end can be expensive in a long episode and impossible in a continuing shop.</p>
+
+<h3 data-covers="Temporal-difference errors and TD(0)">Get news one morning at a time</h3>
+<p>Write your best current guess $v(s)$ in pencil. After the next transition, replace the unobserved tail in $G_t$ with your guess for the next state. The difference between the resulting target and the old prediction is the <b>temporal-difference error</b>. <a class="cite" href="#ref-2">[2]</a></p>
+$$\delta_t=\term{pay}{R_{t+1}}+\term{tail}{\gamma v(S_{t+1})}-\term{old}{v(S_t)},\qquad
+v(S_t)\leftarrow v(S_t)+\alpha\delta_t.$$
+<p>The <span class="term" data-term="pay">payment</span> was observed. The <span class="term" data-term="tail">tail</span> was estimated. The <span class="term" data-term="old">old number</span> is what the pair was expected to be worth. Using an estimate as part of the target is called <b>bootstrapping</b>. The update above is TD(0). Set the continuation to zero at a true terminal event.</p>
+
+<figure class="fig" data-figure="onebootstrap">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="What ended?"><button type="button" data-value="end">Task ended</button><button type="button" data-value="cut">Log stopped</button></div><label class="slider"><span>Next estimate</span> <input type="range" min="0" max="20" step="1" value="5"> <output></output></label><label class="slider"><span>Step size</span> <input type="range" min="0" max="100" step="1" value="25"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The new estimate as a function of the next-state estimate for a terminal transition or a recording cutoff."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> The old number for the current state is 5 and the observed payment is one. The discount is 0.9. Move the next estimate before and after changing the reason the row ended.</figcaption>
+</figure>
+
+<p>Take the last line of the log. With $v(W)=5$ and $\alpha=1/4$ a genuine last payment of one gives $5+(1-5)/4=4$. Suppose the log instead stopped because the recording device ran out of space with the press still Worn. The target is $1+0.9(5)=5.5$. The estimate rises to 5.125. Treating a cutoff as termination reversed the sign of learning. In either case start a new stored trajectory cleanly. Never use a new episode’s reset state as the missing next state.</p>
+<div class="statement">
+  <p><b>A sampled Bellman correction.</b> With $v$ frozen, under the same policy that generated the transition,</p>
+  $$\mathbb E[\delta_t\mid S_t=s]=(T_\pi v)(s)-v(s),\qquad
+  \mathbb E[\delta_t\mid S_t=s,A_t=a]=A^\pi(s,a)\quad\text{if }v=V^\pi.$$
+  <details>
+    <summary>Why both can be true</summary>
+    <p>In the first equation average over both the policy and the environment. In the second equation the chosen action is fixed. With the true continuation the first two terms then average to $Q^\pi(s,a)$. The last term is $V^\pi(s)$. Averaging this advantage over the policy’s first action gives zero. At the correct value, individual transitions can still deliver large surprises.</p>
+    <p>For an approximate $v=V^\pi+e$, the second conditional mean becomes $A^\pi(s,a)+\gamma\mathbb E[e(S_{t+1})\mid s,a]-e(s)$. We’ll need the difference between those last two errors when training a policy. <span class="end"></span></p>
+  </details>
+</div>
+<p>The fixed-point argument in the previous chapter concerned an exact sweep over every state. TD updates only the visited state with a noisy target. For finite, suitably recurrent on-policy tabular prediction with bounded rewards and $\gamma&lt;1$, the usual convergence conditions include infinitely many visits to the states being estimated and, on each such state’s own clock, $\sum_n\alpha_n=\infty$ and $\sum_n\alpha_n^2&lt;\infty$. The first preserves the ability to correct a mistake. The second limits accumulated noise. A constant step size used to adapt online does not meet the second condition.</p>
+
+<h3 data-covers="n-step returns and TD(lambda) eligibility traces">How long should we wait?</h3>
+<p>Wait $n$ rewards before bootstrapping. If the episode ends first, cut the sum there and drop the continuation. With $n$ steps available the target is</p>
+$$G_{t:t+n}=\sum_{j=0}^{n-1}\gamma^jR_{t+j+1}+\gamma^n v(S_{t+n}).$$
+<p>Use the log and hold $v(R)=10$, $v(W)=5$ and $v(\text{End})=0$ fixed. At the first visit the one-step target is 13. The two-step target is $4+0.9(4)+0.9^2(5)=11.65$. The five-step target is 9.5521. None of these numbers is the reward earned on the first job.</p>
+<p>We can average across waiting times. Continue to the next step with probability $\lambda$ and otherwise stop at the current target. With $m$ steps remaining, the last target receives every path that made it that far. This gives the forward <b>lambda return</b></p>
+$$G_t^\lambda=(1-\lambda)\sum_{n=1}^{m-1}\lambda^{n-1}G_{t:t+n}+\lambda^{m-1}G_{t:t+m}.$$
+
+<figure class="fig" data-figure="decaytrace">
+  <div class="fig-controls"><label class="slider"><span>Lambda</span> <input type="range" min="0" max="100" step="1" value="80"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Weights of the five possible return targets at the start of the example episode."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Blue targets end at an estimate. Amber reaches the actual end. The last weight contains all the remaining probability. Compare the weighted answer with the sum of discounted temporal differences later in the chapter.</figcaption>
+</figure>
+
+<div class="statement">
+  <p><b>The backward view.</b> With a frozen value function,</p>
+  $$G_t^\lambda-v(S_t)=\sum_{j=0}^{m-1}(\gamma\lambda)^j\delta_{t+j}.$$
+  <details>
+    <summary>Two cancellations</summary>
+    <p>First expand the discounted sum of TD errors up to $n$. The positive next-state estimate in each error cancels the negative current-state estimate in the next. We are left with $G_{t:t+n}-v(S_t)$.</p>
+    <p>Now average that identity over the chosen waiting times. Error number $j$ enters precisely if we wait at least $j+1$ steps. The total weight on those waiting times is $\lambda^j$. Its original discount was $\gamma^j$. Multiply them to obtain the stated sum. <span class="end"></span></p>
+  </details>
+</div>
+<p>One new error can now correct many earlier predictions. For tabular accumulating <b>eligibility traces</b> start with all zeros. On visiting $S_t$, decay the previous traces, add one to the current entry, then apply the new error through the trace.</p>
+$$e_t(s)=\gamma\lambda e_{t-1}(s)+\mathbf1\{S_t=s\},\qquad
+v(s)\leftarrow v(s)+\alpha\delta_t e_t(s).$$
+<p>At $\lambda=0$ only the current state gets credit. At one the frozen forward target for a completed episode is Monte Carlo. To see where the update comes from, sum the forward corrections over all visits and swap the order of visits and future errors. The coefficient on the error at $t$ for state $s$ is exactly the sum of decayed earlier indicators above. Repeated visits can push a trace above one.</p>
+<p>That exact equality used the same frozen predictions throughout the episode. Conventional online TD($\lambda$) changes values between transitions. It need not produce the same result at a finite step size. True online TD uses modified traces and a correction term to reproduce a particular online forward view. Reset traces at episode boundaries. A transition from another trajectory has no claim on an old trace. <a class="cite" href="#ref-3">[3]</a></p>
+
+<h3 data-covers="On-policy SARSA and off-policy Q-learning">Which clerk takes the next turn?</h3>
+<p>For control we need to compare actions. Keep a table of action values. In each row below the chosen entry moves a fraction $\alpha$ towards a target. The difference is whose future behaviour the target assumes. Let $s,a,r,s'$ denote the transition. A <b>behaviour policy</b> supplies the observations. A <b>target policy</b> is the rule whose consequences we are evaluating.</p>
+<div class="table"><table>
+<thead><tr><th>Method</th><th>Target before termination</th><th>Next choice</th></tr></thead>
+<tbody>
+<tr><td>SARSA</td><td>$r+\gamma Q(s',a')$</td><td>Use the action actually chosen next</td></tr>
+<tr><td>Expected SARSA</td><td>$r+\gamma\sum_b\pi(b\mid s')Q(s',b)$</td><td>Average under the target rule</td></tr>
+<tr><td>Q-learning</td><td>$r+\gamma\max_b Q(s',b)$</td><td>Use a greedy continuation</td></tr>
+</tbody>
+</table></div>
+<p>SARSA takes its name from state, action, reward, state, action. In the usual on-policy version, draw $a'$ from the current behaviour and actually use it on the next step. Redrawing after the update can change which transition follows. Expected SARSA can use the same exploratory policy in expectation. Its next-action variance disappears conditional on the observed transition and a fixed table. Randomness in the environment remains.</p>
+
+<figure class="fig" data-figure="newaction">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Sampled next"><button type="button" data-value="best">Greedy</button><button type="button" data-value="other">Other</button></div><label class="slider"><span>Exploration</span> <input type="range" min="0" max="100" step="1" value="20"> <output></output></label><label class="slider"><span>Other value</span> <input type="range" min="0" max="10" step="1" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two possible next actions and their probabilities, and the three resulting learning targets."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> Reward one, discount 0.9, greedy next estimate 10. Exploration is uniform over two actions. Change the next sampled action without changing its distribution. Only one of the three targets moves.</figcaption>
+</figure>
+
+<p>For Q-learning, tomorrow’s exploratory action can differ from the maximiser used in today’s target. This is <b>off-policy</b> learning. Given the chosen state and action in a fully observed stationary MDP, the distribution of reward and next state is still the right one for that pair. In the tabular one-step update we can therefore estimate a greedy continuation from exploratory data without reweighting a future sampled action. For a multi-step return, intervening choices were made by the behaviour. The same argument no longer covers the whole sampled path.</p>
+<p>In a finite discounted MDP, tabular Q-learning has a convergence theorem under bounded reward, sufficient visits to every state and action and suitable diminishing step sizes. A policy that explores forever can supply data for a greedy target without itself becoming greedy. Ordinary on-policy SARSA with fixed exploration evaluates the consequences of still exploring. To aim at optimal control via on-policy improvement one studies additional conditions such as greedy behaviour in the limit with infinite exploration (GLIE). None of these theorems automatically covers a neural network trained from a changing replay buffer. <a class="cite" href="#ref-4">[4]</a> <a class="cite" href="#ref-1">[1]</a></p>
+
+<h3 data-covers="Maximisation bias and Double Q-learning">Who estimated the winner?</h3>
+<p>Even if every action estimate is unbiased,</p>
+$$\mathbb E\max_a\widehat Q(a)\ \ge\ \max_a\mathbb E\widehat Q(a).$$
+<p>For any fixed action the maximum is at least its estimate. Take expectations and then maximise the right side. The inequality can be strict. With $m$ equally good actions of true value zero, each estimate independently takes $+u$ or $-u$ with equal chances. The largest is negative only if all signs are negative. Its expectation is $u(1-2^{1-m})$.</p>
+
+<figure class="fig" data-figure="maxnoise">
+  <div class="fig-controls"><label class="slider"><span>Actions</span> <input type="range" min="1" max="16" step="1" value="4"> <output></output></label><label class="slider"><span>Error size</span> <input type="range" min="1" max="8" step="1" value="2"> <output></output></label><label class="slider"><span>Shared</span> <input type="range" min="0" max="100" step="1" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Expected selected value for one noisy table compared with separate selection and evaluation."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> Every action has true value zero. Estimates independently differ by plus or minus the indicated amount. The second table either copies the first table completely with the chosen probability, or draws fresh independent errors.</figcaption>
+</figure>
+
+<p>Use one set of estimates to choose the action and another to price it. If the evaluator’s errors are conditionally mean zero given the selection, the excess from reusing favourable noise disappears. If the selector sometimes chooses an inferior action, the result can instead underestimate the true maximum. Real tables trained from related experience need not have independent errors.</p>
+<p><b>Double Q-learning</b> keeps two tables $Q^A,Q^B$. On a random half of updates select $b_*=\arg\max_b Q^A(s',b)$ and move $Q^A(s,a)$ towards $r+\gamma Q^B(s',b_*)$. On the other updates exchange A and B. A behaviour policy can consult their average. At a true terminal step the target for any of these rules is just $r$. The split changes both noise dependence and how often each table is trained. We’ll measure those methods on the same number of transitions rather than assuming that the second table always helps. <a class="cite" href="#ref-5">[5]</a></p>
+
+<h2 id="function-approximation">Function approximation</h2>
+<h3 data-covers="Linear value function approximation and semi-gradients">A single number used twice</h3>
+<p>There were only two machine states. Now suppose we observe temperature, vibration, paper thickness and a photograph of the last print. Two observations might never repeat exactly. Represent a state by features $\phi(s)\in\mathbb R^d$ and predict $v_w(s)=\phi(s)^\top w$. Updating $w$ changes predictions elsewhere too. This is how we can learn about a press we have never seen. It also takes away the independence of the old table entries.</p>
+<p>With a complete return $G$ supplied as a label, gradient descent on $\tfrac12(G-v_w(s))^2$ adds $\alpha(G-v_w(s))\phi(s)$ to $w$. A TD <b>semi-gradient</b> rule makes the same move with a target built from the current parameters.</p>
+$$y=r+\gamma\phi(s')^\top w,\qquad
+w\leftarrow w+\alpha(y-\phi(s)^\top w)\phi(s).$$
+<p>The update holds $y$ fixed while differentiating. If instead we differentiate both occurrences of $w$ in the squared sample error, the step is $\alpha\delta(\phi(s)-\gamma\phi(s'))$. Even its sign can differ.</p>
+
+<figure class="fig" data-figure="featurestep">
+  <div class="fig-controls"><label class="slider"><span>Weight</span> <input type="range" min="-200" max="200" step="5" value="100"> <output></output></label><label class="slider"><span>Step size</span> <input type="range" min="0" max="100" step="1" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two updates of a shared scalar weight for a deterministic transition from feature one to feature two."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Reward zero, discount 0.9. Hold the bootstrap target fixed for one gradient, then let the other gradient pass through it. The two rules can move in opposite directions from exactly the same transition.</figcaption>
+</figure>
+
+<p>In the figure, predictions before and after the transition are $w$ and $2w$. The target is $1.8w$. At a positive weight the semi-gradient raises today’s prediction towards the larger target. Unfortunately this raises the next prediction twice as fast. The full derivative of the half squared sample error $0.32w^2$ is $0.64w$, pointing back to zero under descent. This is one deterministic transition. A stochastic next state introduces another distinction.</p>
+
+<div class="statement">
+  <details>
+    <summary>Why two samples can matter</summary>
+    <p>At a given current state let the random target be $Y_w=R+\gamma v_w(S')$. Expand the mean square by adding and subtracting its conditional mean.</p>
+    $$\mathbb E[(Y_w-v_w(s))^2\mid s]=
+    (\mathbb E[Y_w\mid s]-v_w(s))^2+\operatorname{Var}(Y_w\mid s).$$
+    <p>The first term is the squared expected Bellman discrepancy at this state. The second term can depend on $w$. Taking the full derivative of a single squared sample includes that dependence. It can reward flattening predictions at successor states just to reduce target variance.</p>
+    <p>The derivative of half the first term contains a product of two expectations, $\mathbb E[\delta\mid s]\mathbb E[\nabla_w\delta\mid s]$. Multiplying an error and its gradient from the same random transition adds a covariance. With two independent successors drawn under the same conditional law, one can supply the error and the other the derivative. An online trajectory rarely offers an independent second future from exactly the same state. This is the double-sampling problem.</p>
+  </details>
+</div>
+
+<h3>What is the fixed point of linear TD?</h3>
+<p>For an on-policy stationary stream let $D$ be diagonal with entries equal to the state frequencies. Put feature vectors in the rows of $\Phi$. Holding $w$ fixed while taking the mean update gives</p>
+$$\frac{\mathbb E[\Delta w]}{\alpha}=\Phi^\top D(r_\pi+\gamma P_\pi\Phi w-\Phi w)=b-Aw,$$
+$$A=\Phi^\top D(I-\gamma P_\pi)\Phi,\qquad b=\Phi^\top D r_\pi.$$
+<p>At a zero of this update the Bellman error is orthogonal to every feature in the $D$-weighted inner product. With full column rank on the supported states the prediction obeys $\Phi w=\Pi_D T_\pi(\Phi w)$, where $\Pi_D$ is least-squares projection onto the feature span. Compare this with projecting the exact value $\Pi_D V^\pi$. Projection and repeated transition averaging need not commute. Monte Carlo regression and linear TD can therefore converge to different answers even with unlimited data.</p>
+<div class="statement">
+  <details>
+    <summary>Where stationarity helps</summary>
+    <p>For the stationary distribution $d^\top P_\pi=d^\top$, Jensen’s inequality gives</p>
+    $$\|P_\pi u\|_D^2=\sum_s d_s\left(\sum_jP_\pi(s,j)u_j\right)^2
+    \le\sum_{s,j}d_sP_\pi(s,j)u_j^2=\|u\|_D^2.$$
+    <p>Here $\|u\|_D^2=u^\top D u$. Orthogonal projection in this same norm cannot increase a difference. Thus $\Pi_D T_\pi$ contracts on the supported feature space at discount below one. Equivalently, with $u=\Phi w$, $w^\top A w\ge(1-\gamma)\|u\|_D^2$ by Cauchy–Schwarz. This need not make $A$ symmetric. It gives a useful sign for the mean dynamics. Sampling and step sizes still matter in an actual convergence proof.</p>
+  </details>
+</div>
+
+<h3 data-covers="The deadly triad of off-policy learning, bootstrapping and approximation">A prediction that grows in an empty world</h3>
+<p>Set every reward to zero. Take two states with features $\phi(1)=1,\phi(2)=2$. Either state offers two actions. One goes straight to state one. The other goes straight to state two. The target policy always goes to two. Its true value is identically zero, represented exactly by $w=0$. The behaviour goes to one with probability $p$ and to two with probability $1-p$, independently of its starting state.</p>
+<p>To make the mean calculation exact at every update, sample independent transitions from the stationary behaviour distribution. For an off-policy value update use the action ratio $\rho=\pi(a\mid s)/\mu(a\mid s)$. Trips to one get weight zero. Trips to two get weight $1/(1-p)$ for $p&lt;1$. Conditional on a given state the ratio therefore recovers the target action in expectation. The current states are still sampled with probabilities $p,1-p$.</p>
+<p>With $\gamma=0.9$, the expected semi-gradient change divided by the step size at state one is $(1.8w-w)1=0.8w$. At state two it is $(1.8w-2w)2=-0.4w$. Together,</p>
+$$\mathbb E[w_{\rm next}\mid w]=[1+\alpha(1.2p-0.4)]w.$$
+<p>At $p=0.9$ and $\alpha=0.1$ the multiplier is 1.068. The expected weight grows exponentially from a positive initialisation. Decreasing a fixed positive step size slows this mean divergence. It cannot fix its sign.</p>
+
+<figure class="fig" data-figure="unstableline">
+  <div class="fig-controls"><label class="slider"><span>First state</span> <input type="range" min="0" max="95" step="1" value="90"> <output></output></label><label class="slider"><span>Step size</span> <input type="range" min="1" max="20" step="1" value="10"> <output></output></label><label class="slider"><span>Updates</span> <input type="range" min="0" max="100" step="1" value="80"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Base-ten logarithm of the mean weight over successive independent off-policy updates."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> The first slider changes the chance of sampling state one. The target policy always goes to state two. The behaviour chooses the second action with the complement of the slider probability. At what proportion does the mean start to grow?</figcaption>
+</figure>
+
+<p>This is the <b>deadly triad</b> in a form small enough to compute. Approximation ties two predictions together. Bootstrapping lets the prediction at two supply the target at one. Off-policy sampling puts most of the updates at one while the target would stay at two. Correcting just the action probabilities did nothing to restore the stationary weighting in the preceding inequality. The combination permits instability. Many algorithms using these ingredients still learn useful predictions. The calculation concerns a mean under independent replay. It makes no claim that each individual noisy trajectory equals that mean. <a class="cite" href="#ref-6">[6]</a></p>
+
+<h3 data-covers="Deep Q-networks, experience replay and target networks">Train a predictor on stored transitions</h3>
+<p>A <b>deep Q-network</b> (DQN) replaces the table with a neural network $Q_\theta(s,a)$, often one output per discrete action. A replay buffer stores transitions. Draw a minibatch, gather the prediction for each actual action, and compare it with a target computed using a second network with parameters $\bar\theta$. <a class="cite" href="#ref-7">[7]</a> <a class="cite" href="#ref-8">[8]</a></p>
+$$y_i=r_i+\gamma(1-d_i)\max_b Q_{\bar\theta}(s_i',b),\qquad
+L(\theta)=\frac1B\sum_{i=1}^B\ell(Q_\theta(s_i,a_i)-y_i).$$
+<p>Here $d_i=1$ means true termination. A Huber loss is quadratic for small discrepancies and linear in magnitude for large ones. Hold $y_i$ fixed in the update. Copy the online weights to the target at intervals or use gradual averaging in a variant. Shuffling transitions reduces local correlations and reuses rare events. The buffer can also retain experience from a policy far from the present one.</p>
+
+<figure class="fig" data-figure="replayage">
+  <div class="fig-controls"><label class="slider"><span>Updates</span> <input type="range" min="1" max="48" step="1" value="31"> <output></output></label><label class="slider"><span>Capacity</span> <input type="range" min="1" max="48" step="1" value="20"> <output></output></label><label class="slider"><span>Copy every</span> <input type="range" min="1" max="24" step="1" value="8"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A circular replay buffer unrolled in time with copies of the target network marked below."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> One transition and one optimisation step arrive at each tick. Grey has been evicted. Blue can be sampled uniformly. Amber marks completed copies after the indicated update. The target is also initialised at step zero.</figcaption>
+</figure>
+
+<p>In <b>Double DQN</b> the online network selects the continuation and the delayed network evaluates it. The two networks share ancestry. The selection and evaluation errors may remain correlated. Here is the target in PyTorch for two transitions. The first is a true end and the second is a time cutoff with a valid final observation. <a class="cite" href="#ref-9">[9]</a></p>
+<pre class="code"><code>import torch
+
+def targets(reward, terminated, online_next, slow_next, gamma):
+    with torch.no_grad():
+        action = online_next.argmax(dim=1, keepdim=True)
+        tail = slow_next.gather(1, action).squeeze(1)
+        return reward + gamma * torch.where(
+            terminated, torch.zeros_like(tail), tail)
+
+r = torch.tensor([1., 1.])
+end = torch.tensor([True, False])
+online = torch.tensor([[8., 1.], [3., 7.]])
+slow = torch.tensor([[5., 4.], [9., 2.]])
+y = targets(r, end, online, slow, .9)
+assert torch.allclose(y, torch.tensor([1., 2.8]))
+assert not y.requires_grad</code></pre>
+<p>On row two the online network picks the second action. The delayed network assigns it two, although that same network would have chosen the first action at nine. Ordinary delayed-target maximisation would give 9.1 here. The two targets disagree because their selection steps differ. Matching tensor shapes alone cannot catch this bug.</p>
+<p>For a training run, monitor absolute Q values against a plausible discounted scale, held-out returns under a specified policy, sample ages, terminal fractions and how far the online and delayed networks disagree. More updates per observation increase reuse and also change how old the data are in optimiser steps. Replay and target networks are useful stabilisers. The contraction proof for an exact tabular sweep does not apply to this fitted nonlinear update.</p>
+
+<h2 id="policy-gradients">Policy gradients</h2>
+<h3 data-covers="The policy gradient theorem">Change the clerk’s rule directly</h3>
+<p>From this point return to the continuing shop without random closing. Start Ready. Running there earns four and leads to Worn with probability a quarter. Running in Worn earns one and keeps it worn. Service costs two and restores Ready. We can calculate a policy’s value from the known model to test a learning rule, while withholding that model from the learner.</p>
+<p>Let the actor always run in Ready. In Worn it services with probability $p=\sigma(z)$ and runs otherwise. If we turn $z$ up a little, service becomes more likely. The machine will spend less time worn. Both the immediate reward and the distribution of the states we will encounter change. How do we differentiate a return that depends on our own future data?</p>
+
+<div class="statement">
+  <p><b>Policy gradient theorem.</b> Let a differentiable stochastic policy $\pi_\theta$ control a finite discounted MDP with parameter-independent rewards, transition law and start distribution $\mu$. Write $J(\theta)=\mu^\top V^\pi$ and let $d^\pi$ be the normalised discounted distribution of visits from $\mu$. With positive action probabilities on the fixed support, <a class="cite" href="#ref-10">[10]</a> <a class="cite" href="#ref-11">[11]</a></p>
+  $$\nabla_\theta J=\frac1{1-\gamma}\mathbb E_{\substack{s\sim d^\pi\\a\sim\pi(\cdot\mid s)}}\left[Q^\pi(s,a)\nabla_\theta\log\pi_\theta(a\mid s)\right].$$
+  <details>
+    <summary>Differentiate the fixed point</summary>
+    <p>Take one parameter derivative, written $\partial$. Differentiate $V^\pi(s)=\sum_a\pi_\theta(a\mid s)Q^\pi(s,a)$. In the derivative of $Q^\pi$ only the next value depends on the policy. Put all direct changes of action probability in $b$.</p>
+    $$b(s)=\sum_a(\partial\pi_\theta(a\mid s))Q^\pi(s,a),\qquad
+    \partial V^\pi=b+\gamma P_\pi\partial V^\pi.$$
+    <p>Solving gives $\partial J=\mu^\top(I-\gamma P_\pi)^{-1}b$. From <a href="../bandits-and-mdps/#bellman-equations">the previous chapter</a> the row in front of $b$ is $d^{\pi\top}/(1-\gamma)$. Use $\partial\pi=\pi\,\partial\log\pi$ on the policy’s support and repeat for every parameter. Future changes of occupancy have already entered through the inverse matrix. <span class="end"></span></p>
+    <p>Equivalently $d^\pi(s)=(1-\gamma)\sum_{t\ge0}\gamma^tP_\pi(S_t=s)$. If we optimise the normalised objective $(1-\gamma)J$, the leading factor disappears. Uniform time sampling from an arbitrary finite log need not reproduce this weighting.</p>
+  </details>
+</div>
+
+<p>At Ready the rule has no parameter to change. At Worn, $\partial_z\log p=1-p$ for service and $\partial_z\log(1-p)=-p$ for Run. Average the two contributions.</p>
+$$\frac{dJ}{dz}=\frac{\term{visit}{d^\pi(W)}}{1-\gamma}\,
+\term{slope}{p(1-p)}\,\term{gain}{[Q^\pi(W,\text{Service})-Q^\pi(W,\text{Run})]}.$$
+<p>The actor needs an <span class="term" data-term="visit">opportunity to act</span>, a <span class="term" data-term="slope">probability it can change</span> and a <span class="term" data-term="gain">difference worth choosing</span>. A small gradient can arise from any one of these factors. At $z=0$ the service chance is one half. The Worn occupancy is $9/31$. The two action values differ by about 2.2258. The slope is about 1.6155.</p>
+
+<figure class="fig" data-figure="policyslope">
+  <div class="fig-controls"><label class="slider"><span>Logit</span> <input type="range" min="-500" max="500" step="5" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Return from Ready under an actor whose service probability in Worn is a sigmoid."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> The press always runs in Ready. In Worn it services with the probability set by the logit. Every point on the curve comes from an exact two-state solve. The displayed slope comes from the policy gradient theorem.</figcaption>
+</figure>
+
+<p>We can check this derivative without a single sampled reward. Solve the two-state linear system at $z+h$ and $z-h$ and divide the difference in Ready values by $2h$. With a small $h$ the result agrees. Such a finite difference check is valuable before we start arguing about noisy training curves.</p>
+
+<h3 data-covers="REINFORCE and action-independent baselines">One trajectory as a gradient estimate</h3>
+<p>Now suppose we have only experience. For a complete trajectory $\tau$ the probability factors into a start probability, action probabilities and environmental transition probabilities. When only the actor has parameters, the trajectory log derivative is the sum of the action log derivatives. Differentiating the expected return using this identity is the basis of <b>REINFORCE</b>. <a class="cite" href="#ref-12">[12]</a></p>
+<p>For a true finite episode, define $G_t=\sum_{j=t}^{T-1}\gamma^{j-t}R_{j+1}$. One estimate of the gradient of the start-state discounted objective is</p>
+$$\widehat g=\sum_{t=0}^{T-1}\gamma^t\nabla_\theta\log\pi_\theta(A_t\mid S_t)\,[G_t-b(S_t)].$$
+<p>There are two clocks. $G_t$ discounts from step $t$. The outer $\gamma^t$ discounts that step from the start of the episode. Derive this by multiplying every action score by the full discounted return. All rewards before the action can be dropped in expectation. They were already known when the action was sampled.</p>
+<div class="statement">
+  <details>
+    <summary>What may a baseline see?</summary>
+    <p>Conditional on the information just before drawing the action, the score $Z_t=\nabla_\theta\log\pi_\theta(A_t\mid S_t)$ satisfies</p>
+    $$\mathbb E[Z_t\mid H_t]=\sum_a\nabla_\theta\pi_\theta(a\mid S_t)=0.$$
+    <p>Multiply by any baseline known at that time. Its expected contribution is still zero. Past rewards are one such quantity. A fitted state value evaluated with parameters fixed before the current sample is another. If a baseline is fitted using the very action and reward whose score it multiplies, merely giving its network a state input need not ensure the required independence. Use a separate fit, a previous snapshot or a suitable leave-one-out construction when this matters.</p>
+    <p>In the actor loss, hold the estimated advantage fixed during differentiation. If a baseline shares parameters with the actor, allowing the derivative through the baseline adds a different term. A critic loss can still train that baseline separately.</p>
+  </details>
+</div>
+
+<p>What constant baseline at a state would minimise the sum of coordinate variances for one score term? Its mean is fixed. Minimise $\mathbb E[\|Z\|^2(G-b)^2\mid s]$ by differentiating with respect to $b$. For a nonzero denominator,</p>
+$$b_*(s)=\frac{\mathbb E[G\|Z\|^2\mid s]}{\mathbb E[\|Z\|^2\mid s]}.$$
+<p>The familiar $V^\pi(s)$ is an unweighted conditional mean. These two agree in some cases. A rare action can carry a large score, which changes the weighting. This local calculation also leaves out covariances across steps in the full gradient.</p>
+
+<figure class="fig" data-figure="basecut">
+  <div class="fig-controls"><label class="slider"><span>P of A</span> <input type="range" min="1" max="99" step="1" value="20"> <output></output></label><label class="slider"><span>Baseline</span> <input type="range" min="0" max="600" step="5" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Variance of a one-step logit gradient estimate as a constant baseline changes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Action A earns five and B earns one. Green is the state value. Blue marks minimum variance and amber your baseline. Move the amber dot to reveal any hidden green dot. At which probability does the state value minimise variance?</figcaption>
+</figure>
+
+<p>At probability 0.2, rewards 5 and 1 give state value 1.8. The variance-minimising baseline is $0.8(5)+0.2(1)=4.2$. The two possible estimates are $0.8(5-4.2)=0.64$ and $-0.2(1-4.2)=0.64$. All the variance vanishes because the rewards in this tiny example are deterministic and the gradient has one coordinate. We normally have neither luxury.</p>
+
+<h3 data-covers="Bias and variance in bootstrapped value targets">Is a longer return a better label?</h3>
+<p>For a fixed prediction $v$ with error $e=v-V^\pi$, the conditional mean error of the $n$-step on-policy target from a state $s$ is</p>
+$$\mathbb E[G_{t:t+n}\mid S_t=s]-V^\pi(s)=\gamma^n\mathbb E[e(S_{t+n})\mid S_t=s].$$
+<p>Use a true zero continuation after termination. All observed reward terms cancel in expectation against the same terms in the correct return. Thus the absolute bias is bounded by $\gamma^n\|e\|_\infty$. This argument assumes the same policy supplies the intervening actions. A change of behaviour introduces an additional difference.</p>
+<p>Take a one-state example where immediate rewards are independent with variance $\sigma^2$. The continuation error is a constant $e$. The target’s mean squared error as an estimator of the true value is</p>
+$$\gamma^{2n}e^2+\sigma^2\frac{1-\gamma^{2n}}{1-\gamma^2}.$$
+
+<figure class="fig" data-figure="horizoncost">
+  <div class="fig-controls"><label class="slider"><span>Rewards</span> <input type="range" min="1" max="30" step="1" value="5"> <output></output></label><label class="slider"><span>Value error</span> <input type="range" min="0" max="400" step="5" value="300"> <output></output></label><label class="slider"><span>Reward SD</span> <input type="range" min="0" max="200" step="5" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Squared bias, variance and mean squared error of a bootstrapped target as more independent rewards are included."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> One state repeats at discount 0.9. The error in the continuation estimate is fixed. The reward noise is independent from step to step. Amber is squared bias, blue variance and green their sum. Try a very good continuation estimate and a very poor one.</figcaption>
+</figure>
+
+<p>Here the best $n$ among a finite set is at one end unless $e^2=\sigma^2/(1-\gamma^2)$, in which case the expression is constant. A neat interior optimum needs more structure. Real targets have random continuation states, correlated rewards, learned predictions with estimation variance and a covariance between the observed part and the tail. Waiting longer can even reduce variance when a later payment cancels an earlier one.</p>
+
+<h3 data-covers="Actor–critic learning and advantage estimates">Two predictions on different clocks</h3>
+<p>An <b>actor</b> specifies the distribution of actions. A <b>critic</b> estimates the consequences of the current policy. In one simple on-policy scheme observe a transition, compute</p>
+$$\delta_t=R_{t+1}+\gamma V_w(S_{t+1})-V_w(S_t),$$
+<p>use $\delta_t\nabla_w V_w(S_t)$ as a semi-gradient direction for the critic and $\delta_t\nabla_\theta\log\pi_\theta(A_t\mid S_t)$ as the actor direction with the appropriate sampling or time weights. Use the predictions from before either update to construct the shared signal. With a perfect critic, the conditional mean of $\delta_t$ given the state and action is the advantage, just as we proved above.</p>
+<p>With error $e$, the extra term $-e(S_t)$ is an action-independent baseline. It drops out of the expected actor update. The other term $\gamma\mathbb E[e(S_{t+1})\mid s,a]$ can depend on the action. A critic that systematically overvalues the state reached by Service can teach the actor to service too frequently. A small mean squared error under another state distribution gives little protection at this particular choice.</p>
+<p>It helps to ask whether the critic can keep up with the changing policy. A critic fitted on many old trajectories may describe yesterday’s clerk. A fast actor can visit states for which that critic has seen little evidence. This feedback is one reason to monitor prediction quality, policy change and the states covered by training together.</p>
+
+<h3 data-covers="Generalised advantage estimation (GAE)">How far should a surprise travel?</h3>
+<p><b>Generalised advantage estimation</b> (GAE) reuses the lambda identity. Take the discounted sum of future TD errors for the current trajectory and subtract no additional baseline. The current prediction has already been subtracted once inside the identity. <a class="cite" href="#ref-13">[13]</a></p>
+$$\widehat A_t^{\gamma,\lambda}=\sum_{j=0}^{m-1}(\gamma\lambda)^j\delta_{t+j}
+=G_t^\lambda-V_w(S_t).$$
+<p>Return to the five-step log. The errors with frozen values 10 and 5 are $(3,-1.5,2,-1.5,-4)$. With $\lambda=0$ the first advantage estimate is 3. With $\lambda=1$ it is $9.5521-10=-0.4479$. At $\lambda=0.8$ it is about 1.322. All three use exactly the same evidence. Their disagreement tells us how much the estimated tail matters.</p>
+
+<figure class="fig" data-figure="gaerail">
+  <div class="fig-controls"><label class="slider"><span>Lambda</span> <input type="range" min="0" max="100" step="1" value="80"> <output></output></label><label class="slider"><span>Last value</span> <input type="range" min="0" max="8" step="1" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The five signed temporal differences, weighted by powers of discount times lambda, contributing to a single advantage estimate."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> Set the last value to zero for the episode in the chapter. To model a logging cutoff instead, supply a continuation value. Blue adds to the estimate. Amber subtracts. Compare the total with Figure 3 minus ten.</figcaption>
+</figure>
+
+<p>Compute all the advantages by a single backward pass. Two separate flags prevent a common mistake. One asks whether to use a next-state prediction. The other asks whether the next stored row is part of this same trajectory.</p>
+<pre class="code"><code>def gae(reward, current, following, terminal, continues,
+        gamma=.9, lam=.8):
+    out = [0.] * len(reward)
+    tail = 0.
+    for t in reversed(range(len(reward))):
+        future = 0. if terminal[t] else following[t]
+        delta = reward[t] + gamma * future - current[t]
+        tail = delta + gamma * lam * (tail if continues[t] else 0.)
+        out[t] = tail
+    return out
+
+a = gae([4, 4, -2, 4, 1], [10, 10, 5, 10, 5],
+        [10, 5, 10, 5, 0], [False]*4 + [True],
+        [True]*4 + [False])
+print(round(a[0], 6))  # 1.321974</code></pre>
+<p>At a true end both the bootstrap and trace continuation stop. At a batch cutoff we may have a valid next observation to bootstrap from but no next error in this batch. At a reset the trace must not cross into the next episode. In a vectorised environment keep a separate accumulator for every stream. If the simulator automatically resets, retrieve the final observation belonging to the truncated transition.</p>
+
+<h2 id="steadier-policies">Steadier policies</h2>
+<h3 data-covers="Entropy regularisation and soft actor–critic">What is it worth to keep alternatives alive?</h3>
+<p>Suppose the critic’s first estimates are poor. A policy that makes an action vanishingly unlikely may collect little fresh evidence to correct them. One choice is to pay a bonus for retaining uncertainty in the action distribution. For a finite action space let $H(\pi)=-\sum_a\pi(a)\log\pi(a)$. At a single state consider</p>
+$$\max_{\pi}\left\{\sum_a\pi(a)q_a+\alpha H(\pi)\right\},\qquad \alpha&gt;0.$$
+<div class="statement">
+  <p><b>The soft maximum.</b> The maximising probabilities and resulting objective are</p>
+  $$\pi_*(a)=\frac{\exp(q_a/\alpha)}{\sum_b\exp(q_b/\alpha)},\qquad
+  v_{\rm soft}=\alpha\log\sum_b\exp(q_b/\alpha).$$
+  <details>
+    <summary>Measure the shortfall</summary>
+    <p>Substitute $\log\pi_*(a)=q_a/\alpha-\log Z$ into the relative entropy. Rearranging gives</p>
+    $$v_{\rm soft}-\{\mathbb E_\pi q+\alpha H(\pi)\}
+    =\alpha D_{\rm KL}(\pi\Vert\pi_*).$$
+    <p>Thus the optimum is unique. Factoring out the largest exponential also gives $\max q\le v_{\rm soft}\le\max q+\alpha\log|\mathcal A|$. As $\alpha$ decreases towards zero the values approach the hard maximum. At a tie the probability can still split across several maximisers. <span class="end"></span></p>
+    <p>On a fixed finite action set $H(\pi)=\log|\mathcal A|-D_{\rm KL}(\pi\Vert U)$ for a uniform reference $U$. Compare this with the tilted reference distribution in <a href="../../modelling/language-models/#instructions-and-preferences">Language models</a>. A nonuniform reference gives a different preference over actions. If the number of legal actions varies by state, even the extra state-dependent term deserves attention.</p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="softchoice">
+  <div class="fig-controls"><label class="slider"><span>Temperature</span> <input type="range" min="5" max="300" step="5" value="50"> <output></output></label><label class="slider"><span>Service score</span> <input type="range" min="-100" max="400" step="5" value="140"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The optimal entropy-regularised distribution for three action values as the price of entropy changes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> A separate three-choice decision. Run scores 2 and Wait scores zero. The middle score is adjustable. Make the two best actions tie and then decrease the temperature. The regularised value includes the entropy bonus.</figcaption>
+</figure>
+
+<p>Pay this entropy bonus on every visit and the objective itself changes. Under one timing convention a soft action value includes the current environment reward and all future regularised values. The state value adds today’s entropy.</p>
+$$V^\pi_{\rm soft}(s)=\mathbb E_{a\sim\pi}\big[Q^\pi_{\rm soft}(s,a)-\alpha\log\pi(a\mid s)\big],\qquad
+Q^\pi_{\rm soft}(s,a)=\mathbb E[r+\gamma V^\pi_{\rm soft}(S')\mid s,a].$$
+<p><b>Soft actor–critic</b> (SAC) uses off-policy experience and a stochastic actor. In a commonly used continuous-action version, draw $a'$ from the current actor at the recorded next state. Two delayed critics give the bootstrap target <a class="cite" href="#ref-14">[14]</a> <a class="cite" href="#ref-15">[15]</a></p>
+$$y=r+\gamma(1-d)\left[\min_{j=1,2}Q_{\bar w_j}(s',a')-\alpha\log\pi_\theta(a'\mid s')\right].$$
+<p>Regress both online critics on this stopped target. Taking a minimum can temper optimism and can also introduce pessimism. For the actor, sample fresh actions at replay states and minimise the sample average of</p>
+$$\alpha\log\pi_\theta(a\mid s)-\min_j Q_{w_j}(s,a).$$
+<p>The stored action belongs in the critic regression. The actor update needs an action drawn from the actor being changed. In a reparameterised actor, draw independent standard normal noise $\xi$, let $u=\mu_\theta(s)+\sigma_\theta(s)\odot\xi$, and use $a=\tanh u$ for a bounded action. During the actor update hold critic parameters fixed while keeping the derivative through its action input.</p>
+<div class="statement">
+  <details>
+    <summary>The price of a bounded action</summary>
+    <p>For $a_i=\tanh u_i$ the derivative is $1-a_i^2$. The density with respect to action coordinates therefore satisfies</p>
+    $$\log\pi_\theta(a\mid s)=\log p_\theta(u\mid s)-\sum_i\log(1-\tanh^2u_i).$$
+    <p>Near saturation a rounded action can equal one in floating point. Use the pre-squash value and the identity $\log(1-\tanh^2u)=2(\log2-u-\operatorname{softplus}(-2u))$ for a stable calculation. An additional affine rescaling of each action dimension has its own log Jacobian. The entropy of a continuous density depends on the units. A target entropy or a tuned temperature is tied to that convention.</p>
+    <p>Some versions learn the temperature to meet a target entropy. Check the sign convention of the reported entropy, whether the density is measured before or after the squash, and which gradients the temperature loss is allowed to change. These choices can alter the observed level of exploration. <a class="cite" href="#ref-15">[15]</a></p>
+  </details>
+</div>
+
+<h3 data-covers="Natural policy gradients and the Fisher metric">How far did the policy actually move?</h3>
+<p>Take a one-step problem paying one on A and zero on B. Set the chance of A to $p=\sigma(c\theta)$. The scale $c&gt;0$ changes the units of the parameter. Two programmers choosing $c=1$ and $c=10$ can represent exactly the same policy. The objective is $p$, so the ordinary gradient is $cp(1-p)$. A step of size $\eta$ in that parameter changes the logit by $\eta c^2p(1-p)$. The second programmer made a hundredfold larger logit change at the same probability.</p>
+<p>A <b>natural policy gradient</b> measures local distance using changes in the policy distribution. Under a fixed state weighting $d$, take the mean divergence from the old policy to the new one and expand for a small parameter displacement $u$. <a class="cite" href="#ref-16">[16]</a></p>
+$$\mathbb E_{s\sim d}D_{\rm KL}(\pi_\theta(\cdot\mid s)\Vert\pi_{\theta+u}(\cdot\mid s))
+=\tfrac12u^\top F u+o(\|u\|^2),$$
+$$F=\mathbb E_{s\sim d,a\sim\pi_\theta}\!\left[Z Z^\top\right],\qquad Z=\nabla_\theta\log\pi_\theta(a\mid s).$$
+<p>The linear term vanishes by the zero-mean score identity. To see the second derivative, differentiate $\sum_a\pi_\theta(a\mid s)=1$ twice on a common smooth support. The mean of $\nabla^2\log\pi$ plus the mean score outer product is zero. The negative expected log Hessian is therefore the Fisher matrix $F$.</p>
+<div class="statement">
+  <details>
+    <summary>The best small step</summary>
+    <p>For a gradient $g$ maximise $g^\top u$ subject to $\tfrac12u^\top Fu\le\delta$. Assume a positive definite $F$ and nonzero gradient. The Lagrange equation is $g=\lambda F u$. Choose the multiplier to meet the constraint.</p>
+    $$u_*=\sqrt{\frac{2\delta}{g^\top F^{-1}g}}F^{-1}g.$$
+    <p>This is the same geometry as the confidence ellipsoid in linear UCB. Now the ellipsoid prices changes of a probability distribution. Redundant parameters can make $F$ singular. One can restrict to identified directions or use a damped solve with $F+\varepsilon I$. Damping changes the geometry. In large networks a matrix-vector product and an iterative linear solve are often preferable to constructing the matrix.</p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="curvetwist">
+  <div class="fig-controls"><label class="slider"><span>Start chance</span> <input type="range" min="1" max="99" step="1" value="50"> <output></output></label><label class="slider"><span>Scale</span> <input type="range" min="10" max="500" step="10" value="200"> <output></output></label><label class="slider"><span>Step size</span> <input type="range" min="0" max="200" step="5" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Ordinary and natural steps on a single Bernoulli probability expressed in rescaled logit coordinates."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Write the logit as the scale times a parameter. Maximise the probability of a rewarding action. The initial probability is held fixed as you change the scale. Both updates use the same step size in their respective directions.</figcaption>
+</figure>
+
+<p>Here $F=c^2p(1-p)$, so the unnormalised natural direction is $1/c$. Multiplying by the step size changes the logit by $\eta$ for either programmer. This exact agreement uses a linear rescaling of a scalar logit. The general invariance is local. Finite steps under nonlinear reparameterisations, empirical Fisher estimates, damping and inaccurate solves can give different policies.</p>
+
+<h3 data-covers="Trust region policy optimisation (TRPO)">The states the new clerk may visit</h3>
+<p>Recall the exact difference between policies $\pi$ and $\pi'$ from the <a href="../bandits-and-mdps/#planning-with-a-known-model">last chapter</a>.</p>
+$$J(\pi')-J(\pi)=\frac1{1-\gamma}
+\mathbb E_{s\sim d^{\pi'},a\sim\pi'}A^\pi(s,a).$$
+<p>The old value estimates are useful, but the required state frequencies belong to the new policy. We have old data. Replace $d^{\pi'}$ by $d^\pi$ to obtain a surrogate. For a fixed state, with coverage of the new actions by the old policy, we can change the action distribution exactly by an importance ratio.</p>
+$$L_\pi(\pi')=\mathbb E_{s\sim d^\pi,a\sim\pi}
+\left[\frac{\pi'(a\mid s)}{\pi(a\mid s)}A^\pi(s,a)\right].$$
+<p>We have suppressed the positive return scale and the old constant. At $\pi'=\pi$ the surrogate has the right first-order direction because the old policy’s conditional mean advantage is zero. Farther away, the mismatch in state visitation can become the main error.</p>
+<div class="statement">
+  <details>
+    <summary>A bound on the missing term</summary>
+    <p>Write $f(s)=\sum_a\pi'(a\mid s)A^\pi(s,a)$ and let $\varepsilon$ be the largest total variation distance between the two action distributions in any state. Subtract the two discounted occupancy equations $d^\top=(1-\gamma)\mu^\top+\gamma d^\top P$.</p>
+    $$\|d^{\pi'}-d^\pi\|_1\le\gamma\|d^{\pi'}-d^\pi\|_1+
+    \gamma\max_s\|P_{\pi'}(s,\cdot)-P_\pi(s,\cdot)\|_1.$$
+    <p>The maximum row difference is at most $2\varepsilon$ because the transition rows are probability mixtures. Thus the occupancy difference is at most $2\gamma\varepsilon/(1-\gamma)$. Also $|f(s)|\le2\varepsilon\max_{s,a}|A^\pi(s,a)|$ by subtracting the old action average. Multiply the two estimates and restore the return scale.</p>
+    $$\left|J(\pi')-J(\pi)-\frac{L_\pi(\pi')}{1-\gamma}\right|
+    \le\frac{4\gamma\varepsilon^2}{(1-\gamma)^2}\max_{s,a}|A^\pi(s,a)|.$$
+    <p>This is one conservative explanation for taking small steps. It uses a worst-state distance, exact advantages and a common starting distribution. The guarantee weakens as the discount approaches one. <span class="end"></span></p>
+  </details>
+</div>
+<p><b>Trust region policy optimisation</b> (TRPO) works with a surrogate and a limit on mean old-to-new KL under sampled states. Linearise the objective, approximate the constraint by the Fisher quadratic, approximately solve for a direction, then shorten the proposed step until the measured surrogate and divergence pass the chosen checks. A mean empirical constraint differs from a uniform bound on every state. <a class="cite" href="#ref-17">[17]</a></p>
+
+<figure class="fig" data-figure="rarechange">
+  <div class="fig-controls"><label class="slider"><span>Rare mass</span> <input type="range" min="1" max="500" step="1" value="10"> <output></output></label><label class="slider"><span>New chance</span> <input type="range" min="1" max="99" step="1" value="99"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Maximum and mean old-to-new KL for a policy changed only in one rarely visited state."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> The action probability there used to be one half. All other states retain their policies. KL bars are in nats on a scale from zero to two. Reduce the old occupancy of the changed state while leaving the local change fixed.</figcaption>
+</figure>
+
+<p>If the old policy spends one percent of its discounted time in Worn, a big change there contributes only one hundredth of its local divergence to the mean. The new policy may also change how often it becomes Worn. An old-occupancy average alone cannot certify the largest change a future clerk will encounter.</p>
+
+<h3 data-covers="Proximal policy optimisation and the clipped objective">What clipping takes away</h3>
+<p><b>Proximal policy optimisation</b> (PPO) offers a first-order surrogate that is cheap to revisit for several minibatch passes. Fix the sampled log probabilities and advantage estimates from the old policy. For each observed state and action write $u=\exp(\log\pi_\theta(a\mid s)-\log\pi_{\rm old}(a\mid s))$. Maximise the empirical mean of <a class="cite" href="#ref-18">[18]</a></p>
+$$\min\{u\hat A,\ \operatorname{clip}(u,1-\epsilon,1+\epsilon)\hat A\}.$$
+<p>When $\hat A&gt;0$ the term is $\hat A\min(u,1+\epsilon)$. When $\hat A&lt;0$ it is $\hat A\max(u,1-\epsilon)$. These two one-sided changes remove the incentive for a larger improvement on that sample after a point. The side on which that sample is getting worse can still supply a corrective gradient.</p>
+
+<figure class="fig" data-figure="clipcredit">
+  <div class="fig-controls"><label class="slider"><span>New P(A)</span> <input type="range" min="1" max="99" step="1" value="75"> <output></output></label><label class="slider"><span>Clip width</span> <input type="range" min="1" max="60" step="1" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Averaged PPO clipped objective and the corresponding raw likelihood-ratio objective in a two-action example."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> The sampling policy chooses both actions equally. A has estimated advantage one and B minus one. Amber is the raw surrogate wherever it differs from the clipped one in blue. Can any two probabilities in the flat region be far apart?</figcaption>
+</figure>
+
+<p>Suppose the old policy was fair, the advantages are $+1,-1$ and $p$ is the new probability of the first action. The raw objective is $2p-1$. With equal sample weight the clipped objective is $\min(2p-1,\epsilon)$. At $\epsilon=0.2$, $p=0.6$ and $p=0.99$ have the same clipped value. The latter has much larger KL divergence. Shared parameters, optimiser momentum, entropy bonuses and other samples can all move an already flat term. Clipping does not enforce a distance constraint.</p>
+<p>Before the first update recompute the old ratios. With identical inputs, masks, sampling law and deterministic model evaluation they should be one. Keep the sampling snapshot fixed across the batch. Log divergence, the distribution of ratios, clipped fractions, entropy, estimated and actual returns. In the <a href="../../modelling/language-models/#instructions-and-preferences">language model example</a> the model used for a separate reference penalty may be much older than the sampling snapshot. Mixing up those denominators changes the update.</p>
+
+<h3 data-covers="Deterministic policy gradients for continuous actions">Turn the pressure dial</h3>
+<p>Now a technician can choose any roller pressure between $-1$ and $1$. A discrete maximum over a short list would throw away resolution. A deterministic actor $a=\mu_\theta(s)$ proposes a pressure. A differentiable critic predicts its consequences. Under smoothness and suitable bounded derivatives, the deterministic policy gradient for our discounted start objective is <a class="cite" href="#ref-19">[19]</a></p>
+$$\nabla_\theta J=\frac1{1-\gamma}\mathbb E_{s\sim d^\mu}
+\left[(D_\theta\mu_\theta(s))^\top
+\nabla_a Q^\mu(s,a)\big|_{a=\mu_\theta(s)}\right].$$
+<p>To derive it, differentiate $V^\mu(s)=Q^\mu(s,\mu_\theta(s))$. The direct term is the action derivative times the actor Jacobian. The remaining dependence of $Q^\mu$ on the policy passes through future values, giving $\gamma P_\mu\partial V^\mu$ as before. The same discounted-visit inverse collects the direct terms. There is no log density of a point mass to differentiate.</p>
+
+<figure class="fig" data-figure="continuousjet">
+  <div class="fig-controls"><label class="slider"><span>Actor logit</span> <input type="range" min="-400" max="400" step="5" value="-200"> <output></output></label><label class="slider"><span>Best action</span> <input type="range" min="-100" max="100" step="5" value="40"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A quadratic action-value curve and the bounded action supplied by a deterministic actor."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> The actor outputs a hyperbolic tangent. Green is the critic’s favourite action, amber the actor’s current choice. Move the actor towards the wrong extreme. Compare the critic slope with the gradient actually reaching the actor parameter.</figcaption>
+</figure>
+
+<p>For a fitted critic $1-(a-u)^2$ and $a=\tanh z$ the gradient reaching the actor is $2(u-a)(1-a^2)$. Near a saturated dial, the critic can tell us a large move would help while the actor receives very little gradient. More seriously, the actor can search out an attractive error in a part of action space the critic has hardly seen.</p>
+<p>Deep deterministic policy gradient (DDPG) combines a learned deterministic actor, a critic, exploration noise, replay and slowly updated targets. The critic uses stored actions. The actor differentiates the critic at its current actions. Substituting the replay state distribution and a fitted critic in the update introduces approximations to the displayed on-policy identity. Test the deployed policy without training noise and check how close its chosen actions are to the data that shaped the critic. <a class="cite" href="#ref-20">[20]</a></p>
+
+<h2 id="making-it-work">Making it work</h2>
+<h3 data-covers="Reward shaping with potential functions">Whose profit did we increase?</h3>
+<p>Suppose we pay the clerk a bonus every time the press becomes Ready. The short-term incentive to service a worn machine improves. So does the incentive to wear it out again. A very large bonus could make a wasteful cycle the best business in the shop. We wanted a useful hint during learning. We have rewritten the accounts.</p>
+<p>Here is a way to move credit earlier while keeping the ordering of policies. Give each state a number $\Phi(s)$ called its <b>potential</b>. It might be a rough guess at the value of having a healthy machine. On a transition pay</p>
+$$R'_{t+1}=R_{t+1}+\gamma\Phi(S_{t+1})-\Phi(S_t).$$
+<p>The hint is the change in the discounted worth of the machine. We pay for arriving somewhere promising and charge for the promise we already held. The two terms must use the same clock as the return. <a class="cite" href="#ref-21">[21]</a></p>
+
+<div class="statement">
+  <p><b>Potential-based reward shaping.</b> Fix a bounded potential in a discounted continuing task with $0\le\gamma&lt;1$, or take zero potential at every true end of a finite episode. For every policy the shaped values satisfy</p>
+  $$V'^\pi(s)=V^\pi(s)-\Phi(s),\qquad Q'^\pi(s,a)=Q^\pi(s,a)-\Phi(s).$$
+  <p>The advantage of each action is unchanged. Consequently every optimal action is still optimal, including exact ties.</p>
+  <details>
+    <summary>Keep the last term</summary>
+    <p>Stop after $T$ transitions. Write the extra payments in two rows, shifting the first index by one.</p>
+    $$\begin{aligned}
+      G'_{0:T}-G_{0:T}
+      &amp;=\sum_{k=1}^T\gamma^k\Phi(S_k)-\sum_{k=0}^{T-1}\gamma^k\Phi(S_k)\\
+      &amp;=-\Phi(S_0)+\gamma^T\Phi(S_T).
+    \end{aligned}$$
+    <p>Every interior term cancels on the realised path. The last term vanishes by the terminal convention, or tends uniformly to zero by boundedness and discounting. Condition first on the starting state and then also on the first action to get the two formulas. Subtract to recover the advantage. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="shapedfare">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Difference"><button type="button" data-value="correct">Discounted</button><button type="button" data-value="other">Plain</button></div><label class="slider"><span>Discount</span> <input type="range" min="50" max="100" step="1" value="90"> <output></output></label><label class="slider"><span>End potential</span> <input type="range" min="0" max="6" step="1" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Original return and shaped return after adding discounted or ordinary differences of a potential along two transitions."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> Base rewards are one and three. The potential starts at two and visits four before the end. With the correct discount only the endpoints survive. Change the last potential to see why it matters at termination.</figcaption>
+</figure>
+
+<p>At the initial settings we replace rewards $1,3$ with $2.6,-1$. The return goes from $3.7$ to $1.7$. We charged the two units of potential we started with. Switch to the ordinary difference. Now we pay $3,-1$, giving $2.1$. The extra $0.4$ is $(1-\gamma)$ times the potential at the intermediate state. A different route between the same endpoints can collect a different extra payment. The error compounds if the route is repeated.</p>
+<p>Even a <em>constant</em> terminal potential of five can change a decision if the agent can choose when to finish. Finishing after one step leaves $4.5$ at $\gamma=0.9$. Finishing after two leaves $4.05$. Either use zero or account for the boundary explicitly. At a logging cutoff where the task continues, bootstrap with the shaped value $V^\pi(S_T)-\Phi(S_T)$. Its second term cancels the leftover potential exactly.</p>
+<p>How could shaping help if the advantage stays the same? The learner has no idea what the advantage is yet. Compare a tabular Q-learner with shaped rewards and initial table zero to one with raw rewards and initial table $Q_0(s,a)=\Phi(s)$. If $Q'_t(s,a)=Q_t(s,a)-\Phi(s)$, then</p>
+$$R'+\gamma\max_b Q'_t(s',b)-Q'_t(s,a)
+=R+\gamma\max_b Q_t(s',b)-Q_t(s,a).$$
+<p>Under identical samples, learning rates and tie-breaking the relation persists at every update. A useful prior appeared as an initial value in the second learner. Compare either to an unshaped learner starting at zero and the early actions can be quite different. This equivalence needs a representation and update that can maintain the shift. Clipping the resulting rewards, refitting a shared network or changing the potential while learning requires a fresh argument.</p>
+
+<h3 data-covers="Evaluating RL agents across random seeds">Did the new rule learn a better policy?</h3>
+<p>The bookkeeper receives two reports. One says the Ready machine is worth 28.94. Another says it is worth 25.54. The exact optimum is 28.98. Which clerk should run the press?</p>
+<p>Neither number specifies an action. Even an accurate estimate for the better action in Ready says nothing about the ranking in Worn. Let’s separate three questions in a reproducible experiment. What value does the learner report? Which actions will it actually take? How much profit will those actions lose?</p>
+
+<h4>Hide the model from the learner</h4>
+<p>Use the continuing shop. Here is the whole simulator before adding noise. A probability in the final column specifies both possible next states. The remaining probability goes to Worn.</p>
+<div class="table"><table>
+  <thead><tr><th>State</th><th>Action</th><th>Mean reward</th><th>Chance of Ready</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Ready</th><td>Run</td><td>4</td><td>0.75</td></tr>
+    <tr><th scope="row">Ready</th><td>Rest</td><td>2</td><td>1</td></tr>
+    <tr><th scope="row">Worn</th><td>Run</td><td>1</td><td>0</td></tr>
+    <tr><th scope="row">Worn</th><td>Service</td><td>−2</td><td>1</td></tr>
+  </tbody>
+</table></div>
+<p>In the first condition the payment is exactly the entry in the table. In the second, independently add $+6$ or $-6$ with equal probability on every step. This changes the variance of observed targets. It leaves every fixed policy’s expected return and hence the correct answer unchanged. The first condition still has random wear and exploration.</p>
+<ul>
+  <li><b>Training.</b> Each learner gets one unbroken life of 16,384 transitions, starting Ready. All table entries start at zero. Ties go to Run. Every step, with probability 0.2 take a uniformly random action and otherwise act greedily. Use discount $0.9$ and a constant step size $0.1$ for the updated entry.</li>
+  <li><b>Rules.</b> Q-learning uses the maximum. Expected SARSA takes the expectation under that exploratory rule. Double Q chooses one table uniformly to update, uses it to select the next action and the other to evaluate it. For behaviour and reporting it averages the two tables. Each of its tables receives about half as many updates as the single table.</li>
+  <li><b>Pairing.</b> For each of 64 seeds make separate pseudorandom streams for wear, payment noise, exploration and table selection. Match the draws by seed and step across methods. A different choice today can put two methods in different states tomorrow. Pairing gives common random inputs, with no requirement that the resulting trajectories agree.</li>
+  <li><b>Measurement.</b> Freeze a copy after 64, 256, 1,024, 4,096 and 16,384 steps. Remove exploration, read out the two greedy actions and solve for their exact value. Leave the original training run undisturbed.</li>
+</ul>
+<p>For the resulting policy $\hat\pi$ we measure the <b>loss in value</b> from Ready, in units of discounted profit,</p>
+$$L=V^*(R)-V^{\hat\pi}(R),\qquad
+V^{\hat\pi}=(I-0.9P_{\hat\pi})^{-1}r_{\hat\pi}.$$
+<p>Run in Ready and Service in Worn gives $V^*=(1420/49,1180/49)$. Check the alternatives. Rest in Ready pays $2+0.9V^*(R)$ and Run in Worn pays $1+0.9V^*(W)$. Both fall short of the corresponding optimal value. The model is available to the examiner only. This removes all rollout noise from evaluation while retaining the randomness in what gets learnt.</p>
+
+<figure class="fig" data-figure="sampledpress">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Extra reward noise"><button type="button" data-value="1">Plus or minus 6</button><button type="button" data-value="0">None</button></div><label class="slider"><span>Steps</span> <input type="range" min="0" max="4" step="1" value="4"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Sixty-four independent training seeds per algorithm, with each learned greedy policy coloured by the two actions it takes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> Each position is the same seed across methods. Green means Run then Service in the two states, amber Run in both, pink Rest then Run and grey Rest then Service. The percentage counts optimal policies. Loss is the mean shortfall in discounted value from Ready.</figcaption>
+</figure>
+
+<p>Try going backwards from the last checkpoint to 1,024 steps. Turn off payment noise. Follow the same square across settings. With constant step sizes the estimates keep moving and the greedy policy can get worse after it has found the right answer. A theorem with diminishing steps would not promise monotonic improvement here either.</p>
+<div class="table"><table>
+  <thead><tr><th>Extra noise</th><th>Steps</th><th>Rule</th><th>Optimal out of 64</th><th>Mean max Q in Ready</th><th>Mean loss</th><th>SE of loss</th></tr></thead>
+  <tbody>
+    <tr><td>None</td><td>1,024</td><th scope="row">Q</th><td>63</td><td>27.4124</td><td>0.1403</td><td>0.1403</td></tr>
+    <tr><td>None</td><td>4,096</td><th scope="row">Q</th><td>58</td><td>28.2336</td><td>0.8418</td><td>0.3298</td></tr>
+    <tr><td>None</td><td>16,384</td><th scope="row">Q</th><td>64</td><td>28.4936</td><td>0</td><td>0</td></tr>
+    <tr><td>None</td><td>16,384</td><th scope="row">Expected</th><td>64</td><td>27.5017</td><td>0</td><td>0</td></tr>
+    <tr><td>None</td><td>16,384</td><th scope="row">Double</th><td>64</td><td>28.5404</td><td>0</td><td>0</td></tr>
+    <tr><td>±6</td><td>16,384</td><th scope="row">Q</th><td>51</td><td>28.9404</td><td>1.8600</td><td>0.4645</td></tr>
+    <tr><td>±6</td><td>16,384</td><th scope="row">Expected</th><td>46</td><td>26.2816</td><td>2.5616</td><td>0.5163</td></tr>
+    <tr><td>±6</td><td>16,384</td><th scope="row">Double</th><td>55</td><td>25.5365</td><td>1.2868</td><td>0.4011</td></tr>
+  </tbody>
+</table></div>
+<p>The two bookkeepers reported the last noisy Q and Double rows. The value estimate closest to the truth accompanies a larger average policy loss. There is another trap in this table. Expected SARSA bootstraps through an exploratory continuation. Even with perfect knowledge of that continuation, its best action value can lie below the value of acting greedily ever after. Measure each learner against the quantity it is trying to predict before calling a gap estimation bias.</p>
+<p>Look inside one mean. Of the 13 noisy Q runs with wrong policies, three run in both states and ten rest in Ready. Rest keeps the press Ready forever. A clerk who rests earns $2/(1-0.9)=20$ regardless of the rule for Worn. A clerk who always runs gets $10$ from Worn and $250/13$ from Ready. Therefore the aggregate loss can be reconstructed from the actions alone,</p>
+$$\frac{3(1420/49-250/13)+10(1420/49-20)}{64}\approx1.8600.$$
+
+<h4>How much of the difference is distinguishable?</h4>
+<p>Use one independent unit per training seed. Five checkpoints on the same trajectory do not give five independent replications. Nor would playing a thousand evaluation games with one trained network tell us how much the next training run will vary. Deep RL experiments can be sensitive to several sources of randomness and to implementation choices. <a class="cite" href="#ref-22">[22]</a> <a class="cite" href="#ref-23">[23]</a></p>
+<p>For seed $i$ subtract Double’s loss from Q’s loss. A positive difference favours Double. With $n$ matched seeds compute</p>
+$$D_i=L_{Q,i}-L_{\text{Double},i},\quad
+\bar D=\frac1n\sum_i D_i,\quad
+\operatorname{SE}(\bar D)=\sqrt{\frac{\sum_i(D_i-\bar D)^2}{n(n-1)}}.$$
+<p>The covariance of the two outcomes is already inside the variance of their difference. Positive correlation can help precision. Pairing merely by the row numbers of unrelated runs cannot manufacture a useful shared source of variation.</p>
+
+<figure class="fig" data-figure="pairedruns">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Extra reward noise"><button type="button" data-value="1">Plus or minus 6</button><button type="button" data-value="0">None</button></div><label class="slider"><span>Steps</span> <input type="range" min="0" max="4" step="1" value="4"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A dot for each seed’s paired loss difference between Q-learning and Double Q with a mean and uncertainty interval."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 20.</b> Positive values favour Double Q. Dots at similar differences are stacked with a little horizontal separation. Blue favours Double, amber favours Q and grey means a tie. Green gives the paired mean plus or minus 1.96 standard errors as a descriptive normal approximation. No correction for inspecting several checkpoints is included.</figcaption>
+</figure>
+
+<p>At the last noisy checkpoint, nine pairs favour Double, five favour Q and fifty tie. The mean advantage for Double is $0.5732$ with a standard error of $0.5343$. A rough normal interval of two-sided 95% nominal coverage is $[-0.474,1.620]$. The differences are highly discrete and we have looked at several checkpoints. Treat the interval as a description of scale. These data leave substantial room for either sign. Likewise, a measured standard error of zero when all 64 policies succeed describes that sample. It cannot rule out a rare failure.</p>
+<p>We compared complete recipes at a fixed interaction budget. The use of two tables changes how often each entry gets trained. Fixed exploration changes the continuation for Expected SARSA. A difference between rows cannot isolate the effect of maximisation bias. To study that mechanism alone, freeze a common set of noisy estimates and compare how the same selected action is scored with a shared or independent evaluator, as we did earlier.</p>
+<p>For a larger study, choose the metric, tasks and budget in advance. Tune on separate runs, then evaluate fresh seeds and report failed runs. If evaluation itself requires rollouts, record both levels of variation. For a suite of tasks, specify how scales and task weights are handled. One useful summary is the mean of the middle half of normalised scores, the <b>interquartile mean</b>. Accompany it with the full distribution or the fraction above several thresholds. A stratified bootstrap can resample training runs within each fixed task, preserving pairs where present. Claims about new tasks need an argument about task sampling too. <a class="cite" href="#ref-24">[24]</a></p>
+<p><b>Reproduce the experiment.</b> From the repository root run <code>node tools/rl/learn.mjs</code>. The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/rl/learn.mjs">complete experiment</a> uses no extra packages. It generates all 384 runs and the full table at five checkpoints. Add <code>--export</code> to regenerate the records in the figures. The two noise settings, three learners and 64 seeds consume 6,291,456 transitions altogether.</p>
+<p>Return to that first morning. We earned four units and got bad news worth $-1.5$. Was running a mistake? That observation compares one outcome with yesterday’s prediction. To assess the action, compare its <em>expected</em> return with the alternatives from the same state under a specified continuation. In the continuing shop we know the answer. The optimal clerk runs in Ready and still wears the press out one morning in four.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>Give each answer before opening it. The <a href="../../progress/">progress page</a> will bring these questions back.</p>
+<div class="recall">
+<details data-about="learning-values">
+  <summary>What are we holding fixed in policy evaluation?</summary>
+  <p>The action rule. We estimate the consequences of following it.</p>
+</details>
+<details data-about="learning-values">
+  <summary>Where does the first-visit return start?</summary>
+  <p>At the first occurrence of the state in each episode that reaches it. Include the reward of the action taken there.</p>
+</details>
+<details data-about="learning-values">
+  <summary>Why are every-visit samples dependent?</summary>
+  <p>A reward late in one episode can occur in the returns from several earlier visits.</p>
+</details>
+<details data-about="learning-values">
+  <summary>Can the true value produce a negative TD error?</summary>
+  <p>Yes. Under the policy its conditional mean given the state is zero. Individual rewards and next states vary.</p>
+</details>
+<details data-about="learning-values">
+  <summary>What is bootstrapping?</summary>
+  <p>Substituting an estimate of the remaining return as part of the current target.</p>
+</details>
+<details data-about="learning-values">
+  <summary>What weight goes on the final available target in a lambda return?</summary>
+  <p>With $m$ transitions it is $\lambda^{m-1}$. Every path still waiting has to stop there.</p>
+</details>
+<details data-about="learning-values">
+  <summary>Why might a tabular accumulating trace exceed one?</summary>
+  <p>A new visit adds one before all earlier contributions have decayed.</p>
+</details>
+<details data-about="learning-values">
+  <summary>Which next action does SARSA use?</summary>
+  <p>The next action actually selected by the behaviour rule. Q-learning uses the maximum value instead.</p>
+</details>
+<details data-about="learning-values">
+  <summary>What randomness remains in Expected SARSA?</summary>
+  <p>Even after the action average, reward and next state can be random.</p>
+</details>
+<details data-about="learning-values">
+  <summary>What does Double Q separate?</summary>
+  <p>One table selects an action and another scores it. Shared experience can still correlate their errors.</p>
+</details>
+<details data-about="function-approximation">
+  <summary>What is held fixed in a semi-gradient update?</summary>
+  <p>The target, even when it contains another prediction made with the parameters being learnt.</p>
+</details>
+<details data-about="function-approximation">
+  <summary>Which three ingredients form the deadly triad?</summary>
+  <p>Off-policy learning, bootstrapping and function approximation. Their combination permits instability.</p>
+</details>
+<details data-about="function-approximation">
+  <summary>Why can differentiating a squared sample error give the wrong Bellman gradient?</summary>
+  <p>Conditional target variance can depend on the weights. Squaring before averaging includes its derivative.</p>
+</details>
+<details data-about="function-approximation">
+  <summary>What does a delayed network buy?</summary>
+  <p>It slows the change in the targets during fitting. The targets may become stale and stability is not guaranteed.</p>
+</details>
+<details data-about="function-approximation">
+  <summary>Which network chooses the next action in Double DQN?</summary>
+  <p>The online network. The delayed one supplies its value.</p>
+</details>
+<details data-about="policy-gradients">
+  <summary>What is the state distribution in the discounted policy gradient?</summary>
+  <p>The normalised discounted visits under the current policy from the specified start distribution. For the unnormalised return multiply by $1/(1-\gamma)$.</p>
+</details>
+<details data-about="policy-gradients">
+  <summary>Why does a state baseline cancel?</summary>
+  <p>Given the state, the score averages to the derivative of the sum of action probabilities, which is zero.</p>
+</details>
+<details data-about="policy-gradients">
+  <summary>Why can the minimum-variance baseline differ from the state value?</summary>
+  <p>The squared norm of the score weights the returns when minimising the trace of gradient covariance.</p>
+</details>
+<details data-about="policy-gradients">
+  <summary>Which part of a bad critic can tilt the actor update?</summary>
+  <p>Its expected error at the next state can depend on the chosen action. The current state error acts like a baseline.</p>
+</details>
+<details data-about="policy-gradients">
+  <summary>What happens to GAE at the two endpoints of lambda?</summary>
+  <p>Zero gives the current TD error. One on a complete episode gives the return minus the current value.</p>
+</details>
+<details data-about="policy-gradients">
+  <summary>What stops at a rollout cutoff with a valid next observation?</summary>
+  <p>Stop the recursion into an unrelated row. Keep the bootstrap through that observation if the task continues.</p>
+</details>
+<details data-about="steadier-policies">
+  <summary>How does temperature enter a discrete soft optimum?</summary>
+  <p>Probabilities are proportional to $\exp(Q(a)/\alpha)$. A larger positive temperature flattens the distribution.</p>
+</details>
+<details data-about="steadier-policies">
+  <summary>What local distance does the Fisher matrix approximate?</summary>
+  <p>The second-order expansion of KL divergence is one half the Fisher quadratic form.</p>
+</details>
+<details data-about="steadier-policies">
+  <summary>What state distribution does a trust-region surrogate reuse?</summary>
+  <p>Visits under the old policy, while reweighting actions towards the proposed policy.</p>
+</details>
+<details data-about="steadier-policies">
+  <summary>Does PPO clipping bound the probability ratio?</summary>
+  <p>No. It removes incentive in part of the objective. A ratio can move much farther.</p>
+</details>
+<details data-about="steadier-policies">
+  <summary>What derivative does a deterministic actor need from a critic?</summary>
+  <p>The gradient of action value with respect to the action, evaluated at the actor’s own output.</p>
+</details>
+<details data-about="making-it-work">
+  <summary>What survives a finite sum of discounted potential payments?</summary>
+  <p>$-\Phi(S_0)+\gamma^T\Phi(S_T)$. Account for the last term at a cutoff or true end.</p>
+</details>
+<details data-about="making-it-work">
+  <summary>What is the independent unit when comparing matched training seeds?</summary>
+  <p>A pair of whole training runs. Form the difference within each pair before estimating its standard error.</p>
+</details>
+<details data-about="making-it-work">
+  <summary>Why measure the greedy policy separately from its predicted value?</summary>
+  <p>Action rankings govern behaviour. An average prediction can be accurate while several runs choose the wrong action.</p>
+</details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Write down the data available at the time of the update. Keep the target fixed in a semi-gradient step. The problems marked “in practice” concern choices that can change an experiment.</p>
+
+<h3>Easy</h3>
+<p>A piece of paper and a calculator will do for these.</p>
+
+<div class="problem">
+  <h4>1. Two visits to Worn</h4>
+  <p>Read the five-job log. Give the first-visit and every-visit estimates for Worn. A second episode visits Worn just once with a return of four. Pool the data both ways.</p>
+  <details><summary>Solution</summary>
+    <p>The two Worn returns are $-2+0.9(4+0.9)=2.41$ and $1$. The first estimate is $2.41$, and the every-visit estimate is $1.705$.</p>
+    <p>Across episodes the first-visit estimate becomes $(2.41+4)/2=3.205$. The every-visit estimate becomes $(2.41+1+4)/3=2.47$. Giving both episode means equal weight would give $2.8525$, a third answer. Check what the denominator is counting.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. A reset that looks profitable <span>in practice</span></h4>
+  <p>A Worn transition earns one. The final observation is Worn but an automatic reset returns Ready. Use $v(W)=5$, $v(R)=10$, $\gamma=0.9$ and $\alpha=0.25$. Compute the updated Worn value for a true end, a recording cutoff and a mistaken bootstrap through the reset.</p>
+  <details><summary>Solution</summary>
+    <p>A true end has target one. The update gives $5+0.25(1-5)=4$.</p>
+    <p>At a cutoff the value after the last observed action is still five. The target is $5.5$ and the update gives $5.125$.</p>
+    <p>The reset gives an unrelated ten. Bootstrapping through it makes the target $10$ and the estimate $6.25$. A test environment with distinct final and reset states can catch both mistakes.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Paying for exploration</h4>
+  <p>The next action values are ten and two. The policy explores uniformly with probability $0.2$ and otherwise takes the better action. Given reward one and discount $0.9$, find the SARSA target distribution, its variance, the Expected SARSA target and the Q-learning target.</p>
+  <details><summary>Solution</summary>
+    <p>There are two ways to choose the greedy action, deliberately or by chance. Its probability is $0.8+0.2/2=0.9$. SARSA targets $10$ with probability $0.9$ and $2.8$ with probability $0.1$.</p>
+    <p>Expected SARSA gives the conditional mean $9.28$. The conditional variance removed by averaging is $0.9(0.1)(10-2.8)^2=4.6656$. Q-learning uses $10$. It answers a different question about the next decision.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. Four noisy estimates</h4>
+  <p>Four equally good actions each have value zero. Each estimated value independently equals $+2$ or $-2$ with equal probability. What does maximisation report on average? Repeat with a fresh unbiased evaluator and then with one shared sign for all four original errors.</p>
+  <details><summary>Solution</summary>
+    <p>All estimates are negative with probability $1/16$. Otherwise the maximum is positive. Its mean is $2(15/16)-2(1/16)=1.75$.</p>
+    <p>A fresh independent evaluator has conditional mean zero for whichever action wins. With a shared sign the original maximum itself is just that common estimate and also averages to zero. The one-dimensional error distribution of each action was the same in all three calculations.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. Two clocks in replay <span>in practice</span></h4>
+  <p>There has been one insertion per update for 31 updates. A buffer keeps the most recent 12 transitions. The newest has age zero. The target network is copied after every eighth update. What are the mean replay age, the target age and the probability that a uniform draw predates the last copy update?</p>
+  <details><summary>Solution</summary>
+    <p>The buffer has transitions 20 through 31, of ages 11 through zero. Its mean age is $5.5$. The last copy was after update 24, seven updates ago.</p>
+    <p>Four transitions, 20 through 23, were inserted on strictly earlier updates. Their probability is $4/12=1/3$. Including the insertion during update 24 would answer a different question. Increasing the buffer length does not change the copy schedule.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Score of a switch</h4>
+  <p>An actor selects A with probability $p=\sigma(z)$ and B otherwise. Differentiate the two log probabilities. At $p=0.2$ the returns are five for A and one for B. Find the expected score times return and check by direct differentiation.</p>
+  <details><summary>Solution</summary>
+    <p>Since $dp/dz=p(1-p)$, the scores are $1-p$ and $-p$. Their expectation is zero. The expected product with return is</p>
+    $$0.2(0.8)5+0.8(-0.2)1=0.64.$$
+    <p>The expected payment is $1+4p$. Its slope is $4p(1-p)=0.64$. The signs reflect moving probability from B to A.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. A perfectly quiet gradient</h4>
+  <p>For the switch in problem 6 find a constant baseline that makes both sampled gradients identical. Does the mean return work?</p>
+  <details><summary>Solution</summary>
+    <p>For the two products to match we need $0.8(5-b)=-0.2(1-b)$. This gives $b=4.2$. Both products are $0.64$, so a single draw determines the gradient exactly in this special problem.</p>
+    <p>The value baseline is $1.8$. It gives samples $2.56$ and $0.16$ with the right mean and positive variance. An additional random payment within either action could leave variance even after optimising the baseline.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. A hidden finishing bonus <span>in practice</span></h4>
+  <p>Two actions yield zero true return and finish after one and three steps respectively. The potential starts at two and equals five at either terminal. With $\gamma=0.9$ compute the shaped returns. How can we preserve the tie?</p>
+  <details><summary>Solution</summary>
+    <p>The uncorrected returns are $-2+0.9(5)=2.5$ and $-2+0.9^3(5)=1.645$. Earlier termination wins even though both terminal states carry the same potential.</p>
+    <p>Set terminal potentials to zero, or subtract $\gamma\Phi(S_T)$ from the last shaped payment before discounting it to time zero. Both shaped returns then equal $-2$. A constant end value would cancel in a comparison at a common fixed horizon.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>Work out at least one limiting case before opening the solution.</p>
+
+<div class="problem">
+  <h4>9. A forward target from three errors</h4>
+  <p>Stop the five-job log just after Service. Bootstrap through Ready. Take $\lambda=0.5$. Compute the first lambda target by mixing the three available targets and again from the TD errors. What is the weight of the third error?</p>
+  <details><summary>Solution</summary>
+    <p>The targets are $13$, $11.65$ and $4+0.9(4)+0.81(-2)+0.729(10)=13.27$. The mixture weights are $0.5,0.25,0.25$. The answer is $12.73$.</p>
+    <p>The errors are $3,-1.5,2$. Add their discounted sum to the starting value,</p>
+    $$10+3+0.45(-1.5)+0.45^2(2)=12.73.$$
+    <p>The third error’s weight is $0.2025$. It is discounted in time as well as by the chance that the waiting rule reaches it. Multiplying the final target weight by another $1-\lambda$ would lose mass.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. How long should a forecast wait?</h4>
+  <p>In a single state, independent rewards have variance $\sigma^2$ and the frozen value estimate has error $e$. Show that the mean squared error of the $n$-step target is monotone in $n$. Which way does it go for $\gamma=0.9$, $\sigma=1$ and $e=2$? What if $e=3$?</p>
+  <details><summary>Solution</summary>
+    <p>The error consists of the discounted sum of centred reward noises and the constant $\gamma^n e$. Independent variances add, so with $B=\sigma^2/(1-\gamma^2)$,</p>
+    $$M_n=B+\gamma^{2n}(e^2-B),\qquad
+    <p>M_{n+1}-M_n=\gamma^{2n}(1-\gamma^2)(B-e^2).$$</p>
+    <p>Here $B\simeq5.263$. With error two the error square is four, so the risk rises with the horizon. With error three it falls. At equality all horizons tie. In a multi-state chain the terminal estimate has its own random error and covariance with the intervening rewards. An interior optimum is then possible.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. An importance ratio for the middle decision</h4>
+  <p>A logged first transition always pays two and enters the same state. There the behaviour chooses A with probability $1/4$ and the target chooses A with probability $3/4$. A ends with four, B ends with zero. Find the expected uncorrected two-step target and an unbiased corrected target for the fixed first action. Take $\gamma=0.9$.</p>
+  <details><summary>Solution</summary>
+    <p>Under the behaviour we expect $2+0.9(1)=2.9$. Under the target we want $2+0.9(3)=4.7$. The conditional transition model for the first action agrees in both cases. The intermediate action law differs.</p>
+    <p>Use $2+0.9\rho R_2$ with $\rho=3$ on A and $1/3$ on B. Its mean is $2+0.9(1/4)(3)(4)=4.7$. We can leave the first payment alone because it precedes that action. If the behaviour never samples A we cannot recover its unknown payoff by these ratios.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Two costs of target lag <span>in practice</span></h4>
+  <p>A scalar online parameter rises by one after every update, starting from zero. A delayed parameter follows $b_t=(1-\tau)b_{t-1}+\tau t$ with $b_0=0$. Find its limiting lag. At $\tau=0.1$ which periodic hard copy interval has the same long-run mean age?</p>
+  <details><summary>Solution</summary>
+    <p>Write $d_t=t-b_t$. Then $d_t=(1-\tau)(1+d_{t-1})$. Unroll the geometric sum to get</p>
+    $$d_t=\frac{1-\tau}{\tau}(1-(1-\tau)^t).$$
+    <p>At $\tau=0.1$ the limiting lag is nine. Hard copies after every $k$ updates cycle through ages $0$ to $k-1$, giving mean $(k-1)/2$. Thus $k=19$ matches the average on this ramp.</p>
+    <p>A step change would be propagated abruptly by one rule and gradually by the other. Equal mean age does not imply equal training dynamics.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. A critic that reverses the actor</h4>
+  <p>Two actions have true action values $Q_A=3$ and $Q_B=4$ and lead deterministically to different states. The critic overestimates A’s successor by two and estimates B’s successor exactly. Its current state error is $c$. Use a fair sigmoid actor whose logit favours A. Find the true and one-step estimated score gradients conditional on this state at $\gamma=0.9$.</p>
+  <details><summary>Solution</summary>
+    <p>Multiplying the two scores by their probabilities gives $+1/4,-1/4$. The true contribution is $(3-4)/4=-0.25$. Both estimated TD errors contain the same current subtraction, including $-c$, and that subtraction cancels.</p>
+    <p>The difference between the expected errors becomes $3+0.9(2)-4=0.8$. The estimate is $+0.2$. Sampling more transitions with this frozen critic can determine the wrong sign very precisely.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. How much density survives the dial? <span>in practice</span></h4>
+  <p>A continuous actor draws a scalar $u$ with log density $-2$ at a sample and emits $a=3\tanh u+1$. Here $\tanh u=0.8$. Compute the log density in action units. What error is made by accounting for the squashing but ignoring the final scale?</p>
+  <details><summary>Solution</summary>
+    <p>The absolute Jacobian is $3(1-0.8^2)=1.08$. Probability mass in corresponding small intervals is equal, so the transformed log density is $-2-\log(1.08)\simeq-2.0770$.</p>
+    <p>With only the squash correction it is $-2-\log(0.36)\simeq-0.9783$, too high by $\log 3$. At fixed temperature the missing constant has zero direct derivative with respect to the actor for this fixed transformation. It changes reported entropy and the scale seen by automatic entropy tuning.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. The wrong side of clipping</h4>
+  <p>For one PPO sample the old probability is $0.4$, the new probability is $0.64$ and $\epsilon=0.2$. Evaluate the sample term for advantages $+2$ and $-2$. Repeat at new probability $0.2$. Identify where there is still a gradient with respect to the ratio.</p>
+  <details><summary>Solution</summary>
+    <p>At ratio $1.6$ the clipped ratio is $1.2$. With positive advantage the minimum is $2.4$ and is flat. With negative advantage it is $-3.2$ and its derivative is $-2$.</p>
+    <p>At ratio $0.5$ the clipped ratio is $0.8$. The positive case gives $1$ with derivative $2$. The negative case gives $-1.6$ and is flat. The minimum removes a reward for changing too far in the favourable direction. It keeps the penalty for moving in the unfavourable direction.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. How many runs actually helped? <span>in practice</span></h4>
+  <p>For four independent matched seeds the two methods have losses $(2,8,3,7)$ and $(1,6,4,5)$. Compute the mean difference, its paired standard error and the standard error obtained by ignoring pairing. What is the effect of repeating each entry ten times in the analysis?</p>
+  <details><summary>Solution</summary>
+    <p>The differences are $1,2,-1,2$, with mean one and sum of squared deviations six. The paired standard error is $\sqrt{6/(4\cdot3)}\simeq0.707$. The original samples have means five and four, with sums of squared deviations 26 and 14. Under an independence calculation the standard error would be $\sqrt{(26+14)/12}\simeq1.826$.</p>
+    <p>The common variation cancelled in the differences. Copying the four pairs makes the naive count forty while preserving only four independent pieces of information. The naive paired standard error would shrink to $\sqrt{60/(40\cdot39)}\simeq0.196$. The evidence has not changed.</p>
+  </details>
+</div>
+
+<h3>Tough</h3>
+<p>For the final eight, make the sampling distribution and the quantity being differentiated explicit.</p>
+
+<div class="problem">
+  <h4>17. Project now or project at the end?</h4>
+  <p>A chain alternates between two states. Rewards on leaving them are one and zero respectively, $\gamma=1/2$, and the single feature column is $(1,2)^\top$. Sample at stationarity. Find the Monte Carlo regression coefficient and the fixed point of linear TD(0). Compare their weighted squared value errors.</p>
+  <details><summary>Solution</summary>
+    <p>The stationary weights are equal. Solve $V_1=1+V_2/2$ and $V_2=V_1/2$, obtaining $(4/3,2/3)$. Projection of the true value onto the feature gives</p>
+    $$w_{\rm MC}=\frac{4/3+2(2/3)}{1+4}=\frac8{15}.$$
+    <p>The TD target in state one is $1+w$, giving error one. In state two it is $w/2$, giving error $-3w/2$. Weight by the features and average to get $(1-3w)/2$. Its zero is $w_{\rm TD}=1/3$.</p>
+    <p>At the regression solution, errors in the two predictions are $-4/5$ and $2/5$. Their mean square is $2/5$. At the TD solution they are $-1$ and zero, giving $1/2$. The prediction with minimum squared value error and the prediction whose Bellman residual is orthogonal to the feature answer distinct optimisation questions.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. One sample or two?</h4>
+  <p>At a fixed state let the prediction be $w$ and its random bootstrap target $Y_w=1+Xw$ where $X$ is zero or one with equal probability. Minimise the half squared <em>mean</em> discrepancy and the <em>mean</em> half squared sample discrepancy. Construct an unbiased stochastic gradient for the first objective.</p>
+  <details><summary>Solution</summary>
+    <p>The first objective is $\tfrac12(1-w/2)^2$ and is minimised at two. The second is $[(1-w)^2+1]/4$ and is minimised at one. The difference is $w^2/8$, half the conditional variance of the target.</p>
+    <p>For the first gradient we need the product of two means $\mathbb E[1+(X-1)w]\,\mathbb E[X-1]$. Take two independent draws $X_1,X_2$ at the same current state. Use $[1+(X_1-1)w](X_2-1)$. Its expectation is $-(1-w/2)/2$, as required.</p>
+    <p>Reusing the first draw for both factors adds the covariance $w/4$. Two consecutive observations of a changing trajectory are generally neither conditionally independent draws from the same transition nor interchangeable with this construction.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. When the mean grows but typical paths shrink</h4>
+  <p>In the zero-reward example with two states and one feature, sample independently from stationary behaviour with $p=1/2$. Use the action importance ratio and $\alpha=1$. Starting at $w=1$, compute the distribution of the one-step multiplier. What happens to $\mathbb E[w_n]$ and to almost every individual path?</p>
+  <details><summary>Solution</summary>
+    <p>Half the time the action goes to state one. The importance ratio is zero so the multiplier is one. A quarter of the time the transition goes from one to two, giving multiplier $1+2(0.8)=2.6$. The remaining quarter goes from two to two, giving $1+2(-0.4)=0.2$.</p>
+    <p>All factors are positive and independent. Their mean is $1.2$, so $\mathbb E[w_n]=1.2^n$. Along a path take logarithms before averaging. The strong law gives</p>
+    $$\frac1n\log w_n\longrightarrow\tfrac14\log(2.6\cdot0.2)=\tfrac14\log(0.52)&lt;0$$
+    <p>almost surely. Thus $w_n$ tends to zero with probability one. Rare paths with many large factors carry growing weight in the arithmetic mean. A plot of a typical run and a proof about the mean can make quite different, correct statements.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. A baseline fitted too soon <span>in practice</span></h4>
+  <p>At one state collect $n$ independent action and return pairs. Let $Z_i$ be the score, $g=\mathbb E[Z_iG_i]$ and $\bar G$ the sample mean. What is the expectation of $n^{-1}\sum_i Z_i(G_i-\bar G)$? Give two equivalent repairs for $n&gt;1$. Explain why a single trajectory complicates this calculation.</p>
+  <details><summary>Solution</summary>
+    <p>Independence across pairs and $\mathbb E Z_i=0$ kill every cross term. The return paired with its own score remains,</p>
+    $$\mathbb E[Z_i\bar G]=\frac1n\mathbb E[Z_iG_i]=g/n.$$
+    <p>The expectation is $(1-1/n)g$. At one sample the estimator always vanishes. For larger samples multiply by $n/(n-1)$, or compute the baseline using all samples except the one whose score it multiplies.</p>
+    <p>Indeed $G_i-\bar G_{-i}=\frac{n}{n-1}(G_i-\bar G)$. This identity is algebraic. The unbiasedness argument uses independence. In one trajectory later states and rewards can depend on the earlier action. Dropping one row does not remove that dependence.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Where GAE hides a critic error</h4>
+  <p>On a continuing on-policy trajectory hold $v=V^\pi+e$ fixed. Assume bounded errors, $\gamma&lt;1$ and $0\le\lambda\le1$. Compare the infinite GAE computed with $v$ to that with $V^\pi$ on the same path. Which terms can bias the expected actor gradient? What changes at a finite cut after $m$ transitions?</p>
+  <details><summary>Solution</summary>
+    <p>Write $c=\gamma\lambda$ and $e_j=e(S_{t+j})$. Each error changes by $\gamma e_{j+1}-e_j$. Summing and shifting indices gives</p>
+    $$\Delta\widehat A=-e_0+\gamma(1-\lambda)\sum_{j=1}^\infty c^{j-1}e_j.$$
+    <p>The omitted final term tends to zero because $e$ is bounded and $c&lt;1$. With the exact critic the first TD error has conditional mean $A^\pi(s,a)$. Each later error averages to zero conditional on its own state, with actions drawn under $\pi$. Therefore we have isolated the extra contribution.</p>
+    <p>The current error is a state baseline. Future errors can depend on the current action. At $\lambda=1$ the infinite future contribution vanishes. At zero only $\gamma e_1$ remains after the baseline.</p>
+    <p>For a cut retain terms $j=1,\ldots,m-1$ and add $\gamma c^{m-1}e_m$. Even at one this leaves $\gamma^m e_m$ if the trajectory was truncated. At a true end with zero terminal error the boundary term vanishes.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Local geometry and a finite step</h4>
+  <p>A Bernoulli policy with logit $z$ earns one on success. Reparameterise $z=\exp u$ and start at $z=1$. Derive the unnormalised natural direction in both coordinates. Compare the new logits after additive steps of size $\eta$ in their respective directions. What is the first term by which they disagree?</p>
+  <details><summary>Solution</summary>
+    <p>Let $p=\sigma(z)$. In logit units $g_z=F_z=p(1-p)$, so the direction is one. The chain rule gives $g_u=zg_z$ and $F_u=z^2F_z$, hence direction $1/z$. Multiplication by $dz/du=z$ gives the same instantaneous logit change.</p>
+    <p>At the starting point the two steps yield $1+\eta$ and $\exp\eta$. The latter exceeds the former by $\eta^2/2+O(\eta^3)$. Agreement of tangent vectors does not require equality of finite coordinate steps. This change of coordinates covers positive logits, which suffices locally.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. An improving surrogate that loses money</h4>
+  <p>At the start choose Exit for zero or Enter for an immediate one and a trip to a second state. There choose Safe for zero or Risk for $-10$ and finish. Use $\gamma=0.9$. Under the old policy the probabilities of Enter and Risk are both $0.01$. The new probabilities are $0.9$ and $0.5$. Compute the true change and the unnormalised old-visit surrogate change. Explain the opposite signs.</p>
+  <details><summary>Solution</summary>
+    <p>The old second-state value is $-0.1$, so Enter is worth $0.91$ under old continuation. The old start value is $0.0091$. Under the new policy Enter is worth $1+0.9(-5)=-3.5$, giving start value $-3.15$. The change is $-3.1591$.</p>
+    <p>The local expected old advantages under the new actions are $(0.9-0.01)0.91=0.8099$ at the start and $-5-(-0.1)=-4.9$ at the second state. The old discounted visit weight there is $0.9(0.01)$. The surrogate change is</p>
+    $$0.8099+0.009(-4.9)=0.7658.$$
+    <p>The correct new weight is $0.9(0.9)=0.81$. Substitution gives $0.8099+0.81(-4.9)=-3.1591$. An exact importance ratio for the action at the second state does not repair a wrong frequency of reaching that state.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. How many perfect runs would convince you? <span>in practice</span></h4>
+  <p>Suppose an independently trained agent has an unknown probability $f$ of producing a suboptimal greedy policy at one prespecified checkpoint. Observe no failures in 64 runs. Find a one-sided 95% exact upper confidence bound on $f$ for this outcome. How many successes with no failures would place the bound at or below one per cent? Why is choosing the checkpoint after seeing all results a problem?</p>
+  <details><summary>Solution</summary>
+    <p>Under a fixed $f$ the chance of observing no failures is $(1-f)^{64}$. Invert this lower-tail test at level $0.05$. The endpoint is</p>
+    $$f_{\rm upper}=1-0.05^{1/64}\simeq0.04573.$$
+    <p>Thus a sample with zero loss variance can still be compatible with a failure probability of several per cent. The calculation assumes independent identical training trials, a fixed rule and a well-defined binary failure event.</p>
+    <p>Require $0.99^n\le0.05$. Taking logs and remembering that $\log(0.99)$ is negative gives $n\ge\log(0.05)/\log(0.99)\simeq298.07$, hence 299. A search over checkpoints gives several chances to see a perfect panel. Reselecting and reporting on the same seeds invalidates the fixed-checkpoint argument. Verify the chosen rule on fresh runs or use simultaneous inference appropriate to the search.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<ol class="references">
+  <li id="ref-1">R. Sutton and A. Barto. <a href="https://web.stanford.edu/class/psych209/Readings/SuttonBartoIPRLBook2ndEd.pdf">Reinforcement Learning: An Introduction</a>. 2018.</li>
+  <li id="ref-2">R. Sutton. <a href="https://jmvidal.cse.sc.edu/library/sutton88a.pdf">Learning to Predict by the Methods of Temporal Differences</a>. 1988.</li>
+  <li id="ref-3">H. van Seijen and others. <a href="https://arxiv.org/abs/1512.04087">True Online Temporal-Difference Learning</a>. 2015.</li>
+  <li id="ref-4">C. Watkins and P. Dayan. <a href="https://www.gatsby.ucl.ac.uk/~dayan/papers/cjch.pdf">Q-learning</a>. 1992.</li>
+  <li id="ref-5">H. van Hasselt. <a href="https://proceedings.neurips.cc/paper_files/paper/2010/hash/091d584fced301b442654dd8c23b3fc9-Abstract.html">Double Q-learning</a>. 2010.</li>
+  <li id="ref-6">H. van Hasselt and others. <a href="https://arxiv.org/abs/1812.02648">Deep Reinforcement Learning and the Deadly Triad</a>. 2018.</li>
+  <li id="ref-7">V. Mnih and others. <a href="https://arxiv.org/abs/1312.5602">Playing Atari with Deep Reinforcement Learning</a>. 2013.</li>
+  <li id="ref-8">V. Mnih and others. <a href="https://www.nature.com/articles/nature14236">Human-level control through deep reinforcement learning</a>. 2015.</li>
+  <li id="ref-9">H. van Hasselt, A. Guez and D. Silver. <a href="https://arxiv.org/abs/1509.06461">Deep Reinforcement Learning with Double Q-learning</a>. 2015.</li>
+  <li id="ref-10">R. Sutton, D. McAllester, S. Singh and Y. Mansour. <a href="https://proceedings.neurips.cc/paper/1999/hash/464d828b85b0bed98e80ade0a5c43b0f-Abstract.html">Policy Gradient Methods for Reinforcement Learning with Function Approximation</a>. 1999.</li>
+  <li id="ref-11">A. Agarwal and others. <a href="https://arxiv.org/abs/1908.00261">On the Theory of Policy Gradient Methods</a>. 2019.</li>
+  <li id="ref-12">R. Williams. <a href="https://people.cs.umass.edu/~barto/courses/cs687/williams92simple.pdf">Simple Statistical Gradient-Following Algorithms for Connectionist Reinforcement Learning</a>. 1992.</li>
+  <li id="ref-13">J. Schulman and others. <a href="https://arxiv.org/abs/1506.02438">High-Dimensional Continuous Control Using Generalized Advantage Estimation</a>. 2015.</li>
+  <li id="ref-14">T. Haarnoja and others. <a href="https://arxiv.org/abs/1801.01290">Soft Actor-Critic</a>. 2018.</li>
+  <li id="ref-15">T. Haarnoja and others. <a href="https://arxiv.org/abs/1812.05905">Soft Actor-Critic Algorithms and Applications</a>. 2018.</li>
+  <li id="ref-16">S. Kakade. <a href="https://proceedings.neurips.cc/paper/2001/hash/4b86abe48d358ecf194c56c69108433e-Abstract.html">A Natural Policy Gradient</a>. 2001.</li>
+  <li id="ref-17">J. Schulman and others. <a href="https://arxiv.org/abs/1502.05477">Trust Region Policy Optimization</a>. 2015.</li>
+  <li id="ref-18">J. Schulman and others. <a href="https://arxiv.org/abs/1707.06347">Proximal Policy Optimization Algorithms</a>. 2017.</li>
+  <li id="ref-19">D. Silver and others. <a href="https://proceedings.mlr.press/v32/silver14.html">Deterministic Policy Gradient Algorithms</a>. 2014.</li>
+  <li id="ref-20">T. Lillicrap and others. <a href="https://arxiv.org/abs/1509.02971">Continuous control with deep reinforcement learning</a>. 2015.</li>
+  <li id="ref-21">A. Ng, D. Harada and S. Russell. <a href="https://people.eecs.berkeley.edu/~pabbeel/cs287-fa09/readings/NgHaradaRussell-shaping-ICML1999.pdf">Policy Invariance Under Reward Transformations</a>. 1999.</li>
+  <li id="ref-22">P. Henderson and others. <a href="https://arxiv.org/abs/1709.06560">Deep Reinforcement Learning that Matters</a>. 2017.</li>
+  <li id="ref-23">C. Colas, O. Sigaud and P.-Y. Oudeyer. <a href="https://arxiv.org/abs/1806.08295">How Many Random Seeds?</a>. 2018.</li>
+  <li id="ref-24">R. Agarwal and others. <a href="https://arxiv.org/abs/2108.13264">Deep Reinforcement Learning at the Edge of the Statistical Precipice</a>. 2021.</li>
+</ol>
