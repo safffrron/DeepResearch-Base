@@ -1,0 +1,817 @@
+<p class="lede"><strong>In short</strong> <b>The shop has a log of 2,560 decisions. The proposed printing rule succeeds nine times in ten. A correct, unbiased estimator returns exactly zero on most of these logs.</b> There is no bug. We’ll find where the evidence went and how much of it we can recover.</p>
+<p>In the last two chapters the clerk could run a press or rehearse in a model. Now the factory is shut for the weekend. On the desk are four things. A record of old decisions and their outcomes. A few jobs shown by a master printer. Some sheets the master is willing to inspect on Monday. And a pile of comparisons saying which finished prints customers prefer. Which questions can we answer before reopening?</p>
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../reinforcement-learning/">Reinforcement learning</a>, a behaviour policy, a target policy, the meaning of $Q^\pi$ and a temporal-difference error.</li>
+      <li>From <a href="../../uncertainty/experiments-and-causality/">Experiments and causality</a>, what makes an observed comparison a fair test of an intervention. From <a href="../../uncertainty/expectation-and-limits/">Expectation and limits</a>, conditioning, bias and variance.</li>
+      <li>From <a href="../../learning/supervised-learning/">Supervised learning</a>, a train and test split and log loss. We’ll find out what changes when our predictor’s actions determine its future inputs.</li>
+    </ul>
+    <p>Call the rule that collected the record $\mu$ and the rule we want to judge $\pi$. Aim throughout at expected return from a specified initial population. Unless indicated otherwise a reward is observed after the action at time $t$ and is labelled $R_{t+1}$.</p>
+  </details>
+</div>
+
+<h2 id="judging-a-policy-from-logs">Judging a policy from logs</h2>
+<h3 data-covers="Off-policy evaluation by importance sampling">Which payments belong to the new clerk?</h3>
+<p>One label needs one decision. Standard is quick. Fine takes care. A past experiment flipped a fair coin to choose the setting. We recorded what we chose and whether the label passed. Here are four rows.</p>
+
+<figure class="fig" data-figure="auditfour">
+  <div class="fig-controls"><label class="slider"><span>Target Fine</span> <input type="range" min="0" max="100" step="1" value="100"> <output></output></label><label class="slider"><span>Recorded Fine</span> <input type="range" min="5" max="95" step="1" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four logged records and their action likelihood ratios under an alternative policy."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> The actions and pass marks stay fixed. The second slider changes the logging probability assumed by the analyst. The actual logger chose Fine with probability one half. The normalised estimate divides by the displayed weight sum.</figcaption>
+</figure>
+
+<p>Three passes out of four estimate the old rule’s success rate. A new rule always uses Fine. The two Fine labels passed. The two Standard results tell us nothing directly about how those same labels would have turned out under Fine. We need to count the Fine results more heavily to represent the new rule’s workload.</p>
+<p>This is <b>off-policy evaluation</b> (OPE). Fix a proposed rule before judging it. <b>Offline reinforcement learning</b> goes further by choosing a good rule using a fixed batch. <b>Imitation</b> tries to reproduce demonstrated behaviour, which may come without payment information. The difference matters even if all three procedures read the same file. <a class="cite" href="#ref-1">[1]</a></p>
+<p>Let $X$ be the information the clerk sees before choosing. The <b>propensity</b> $\mu(a\mid x)$ is the probability the logging rule assigned to action $a$ there. A requirement for nonparametric evaluation by reweighting is <b>overlap</b>, also called support or positivity. Wherever the target can choose $a$ with positive probability, the logger must be able to choose it too. Write $m(x,a)$ for the conditional mean reward that setting $a$ would produce. For independent records,</p>
+$$J(\pi)=\mathbb E_X\sum_a\pi(a\mid X)m(X,a),\qquad
+\widehat J_{\rm IS}=\frac1n\sum_{i=1}^n\underbrace{\frac{\pi(A_i\mid X_i)}{\mu(A_i\mid X_i)}}_{w_i}R_i.$$
+<p>The ratio is an <b>importance weight</b>. Given $X=x$, the conditional expectation of a weighted reward is</p>
+$$\sum_{a:\mu(a\mid x)&gt;0}\mu(a\mid x)\frac{\pi(a\mid x)}{\mu(a\mid x)}\mathbb E[R\mid x,a]
+=\sum_a\pi(a\mid x)m(x,a).$$
+<p>There are three substantive steps hidden inside the equality.</p>
+<ol>
+  <li>We used the actual assignment probabilities. If the software logged a score before filtering out illegal choices, the final sampling probability may be different. The probability of the realised action is what we need.</li>
+  <li>We identified the observed conditional reward with the reward from setting the action. Randomising conditional on the recorded information is one way to justify this. If a printer secretly selects Fine only for the hardest sheets, and all we record is colour, comparing outcomes given colour can still be confounded.</li>
+  <li>We kept the distribution of incoming jobs and the response to a given action fixed. If the proposed rule changes who places orders, its long-run business impact is a new question.</li>
+</ol>
+<p>With a fair logger and an always-Fine target the weights in the figure are $2,0,2,0$. Multiplying by outcomes $1,1,1,0$ and dividing by four gives one. Change the assumed logging probability to one quarter. The estimate becomes two. An estimated probability can leave $[0,1]$ because the weights in this particular sample need not sum to the sample size. Here we also used the wrong propensity.</p>
+<p>For <b>self-normalised importance sampling</b> divide by the realised weight sum. For nonnegative weights and a positive sum this stays inside the observed range. It is a ratio of random averages and can have finite-sample bias. With correct weights and integrability the numerator and denominator converge to $J(\pi)$ and one after dividing each by $n$. A zero denominator is a missing answer. Replacing it by a tiny constant and reporting zero silently changes the estimator.</p>
+<p>A useful concentration diagnostic on positive total mass is $\operatorname{ESS}=(\sum_i w_i)^2/\sum_i w_i^2$. When $k$ records share equal nonzero weight and all others have zero, this gives $k$. It ignores outcome noise, dependence and confounding. It cannot detect an action the logger never tried at all. Look at the largest weights, counts within important contexts and the mechanism that produced them as well.</p>
+
+<h4>Ten decisions in a row</h4>
+<p>Let a record now be an entire order of $H$ labels. A decision can affect the machine on which future decisions are made. Write $\mathcal H_t$ for the available history up to the action at $t$. A trajectory density under the logging rule factors as</p>
+$$p_\mu(\tau)=p(s_0)\prod_{t=0}^{H-1}
+\mu(A_t\mid\mathcal H_t)\,K(R_{t+1},S_{t+1}\mid\mathcal H_t,A_t).$$
+<p>Here $K$ describes the environment including the reward law. The target changes the action factors. Under a common starting distribution and common environmental response given observed history and action, those other factors cancel. The ratio for a prefix ending with action $t$ is</p>
+$$\rho_t=\frac{\pi(A_t\mid\mathcal H_t)}{\mu(A_t\mid\mathcal H_t)},\qquad
+W_t=\prod_{j=0}^{t}\rho_j,\qquad W_{-1}=1.$$
+<p>We need overlap along histories the target can reach. A marginal count of both actions somewhere in the file is insufficient. With $G=\sum_{t=0}^{H-1}\gamma^t R_{t+1}$ the full-path estimate averages $W_{H-1}G$ over independent trajectories.</p>
+
+<figure class="fig" data-figure="survivepath">
+  <div class="fig-controls"><label class="slider"><span>Steps</span> <input type="range" min="1" max="16" step="1" value="10"> <output></output></label><label class="slider"><span>Logger Fine</span> <input type="range" min="5" max="100" step="1" value="50"> <output></output></label><label class="slider"><span>Orders</span> <input type="range" min="1" max="1024" step="1" value="256"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Probability of an empty set of complete matches to an always-Fine policy as a function of horizon."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> A logged order matches only if every action was Fine. The horizontal scale counts decisions. The selected point gives the probability of finding no match in the whole log.</figcaption>
+</figure>
+
+<p>Suppose the logger chooses Fine independently with probability $q$ at every decision and the target always chooses Fine. A complete match has probability $q^H$. Its weight is $q^{-H}$. Every other full trajectory gets weight zero. In $n$ independent orders the count is binomial, giving</p>
+$$\mathbb E K=nq^H,\qquad \Pr(K=0)=(1-q^H)^n.$$
+<p>With $q=1/2$, $H=10$ and $n=256$, a complete match is worth 1,024 ordinary records. We expect a quarter of a match. The chance of none is $0.77871$. On those logs the full-path estimator gives zero whatever happened to the labels. On a log with exactly one match whose average payment is 0.9, the estimate is $1024(0.9)/256=3.6$. Rare large answers pay for the common zeros.</p>
+
+<div class="statement">
+  <p><b>Per-decision importance sampling.</b> A reward already observed need only be weighted up to the action that produced it. One unbiased estimate per trajectory is <a class="cite" href="#ref-3">[3]</a></p>
+  $$\widehat J_{\rm PD}=\sum_{t=0}^{H-1}\gamma^t W_t R_{t+1}.$$
+  <details>
+    <summary>Integrate away the future</summary>
+    <p>Condition just after the first reward of interest has arrived, including the next state. The conditional mean of the next action ratio is $\sum_a\mu(a\mid\mathcal H_{t+1})\rho_{t+1}(a)=1$. Integrating ratios from the last one backwards gives conditional mean one for the whole remaining product.</p>
+    $$\mathbb E_\mu[W_{H-1}R_{t+1}\mid\mathcal H_{t+1}]=W_tR_{t+1}.$$
+    <p>Take expectations and sum. Conditioning reduces variance of each separate summand. The covariance between summands can also change, so a universal ordering of the two total variances does not follow from that observation alone. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="prefixbill">
+  <div class="fig-controls"><label class="slider"><span>Target Fine</span> <input type="range" min="0" max="100" step="1" value="90"> <output></output></label><label class="slider"><span>Logger Fine</span> <input type="range" min="20" max="80" step="1" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Prefix versus full-path estimators of the total number of good labels in a single four-decision order."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> The logged actions are Fine, Fine, Standard, Fine. Only the third label failed. Each column shows the cumulative weight after that action. The last weight prices every payment in the full-trajectory estimator.</figcaption>
+</figure>
+
+<p>At the initial settings the action ratios are $1.8,1.8,0.2,1.8$. The prefix weights are $1.8,3.24,0.648,1.1664$. Three passed labels give $3(1.1664)=3.4992$ with the full weight and $1.8+3.24+1.1664=6.2064$ with the prefixes. Set the target to always Fine. The third action makes the final weight zero. The first two successes still contribute.</p>
+<p>Weight clipping replaces $W$ by $\min(W,c)$ to control extremes. For nonnegative returns the full-path estimator then loses $\mathbb E_\mu[(W-c)_+G]$ in expectation. If the only nonzero weight is 1,024, clipping it at ten keeps less than one per cent of the expected weighted reward. Apply clipping deliberately and report sensitivity to the threshold. Computing weights in log space helps numerical range. It cannot create missing trajectories.</p>
+
+<h3 data-covers="Doubly robust policy evaluation">Predict first, correct with what happened</h3>
+<p>For one label, fit a reward model $\hat m(x,a)$ on separate data. It can give a prediction even when a particular evaluation record used a different action. The <b>direct method</b> averages the predictions $\sum_a\pi(a\mid X_i)\hat m(X_i,a)$. Its reliability now depends on the model where the proposed policy acts. Can we use a logged reward to correct a model’s mistakes?</p>
+<p>Let $\hat\mu$ be the supplied logging probabilities, which may themselves be estimates. For each record compute the <b>doubly robust</b> score <a class="cite" href="#ref-2">[2]</a></p>
+$$\psi=\underbrace{\sum_a\pi(a\mid X)\hat m(X,a)}_{\text{prediction for the target}}
++\underbrace{\frac{\pi(A\mid X)}{\hat\mu(A\mid X)}(R-\hat m(X,A))}_{\text{correction on the observed action}}.$$
+<p>The two predictions have different arguments. The first averages under our target. The second subtracts what the model predicted for the action that actually happened. Subtracting the target average inside the residual loses the cancellation we need.</p>
+<div class="statement">
+  <p><b>Why two chances?</b> Condition on the fitted functions and use an independent evaluation record. With overlap and positive fitted denominators where needed,</p>
+  $$\mathbb E[\psi\mid X=x]-\sum_a\pi(a\mid x)m(x,a)
+  =\sum_a\pi(a\mid x)
+  \left(1-\frac{\mu(a\mid x)}{\hat\mu(a\mid x)}\right)
+  (\hat m(x,a)-m(x,a)).$$
+  <details>
+    <summary>Multiply the two errors</summary>
+    <p>Average the correction over the logged action. Its mean is $\sum_a\pi(a\mid x)(\mu/\hat\mu)(m-\hat m)$. The prediction error before correction is $\sum_a\pi(a\mid x)(\hat m-m)$. Group the two terms by action. If either function is correct everywhere required, one factor is zero. <span class="end"></span></p>
+    <p>If $\hat\mu$ stays above $c&gt;0$ on target support, Cauchy–Schwarz bounds the absolute average bias by the product of the two root mean squared errors under $X\sim p, A\sim\pi$, divided by $c$. Small denominators can still magnify both bias and variance. This calculation assumes the outcome is identified in the first place.</p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="robustmean">
+  <div class="fig-controls"><label class="slider"><span>Assumed Fine</span> <input type="range" min="5" max="100" step="1" value="50"> <output></output></label><label class="slider"><span>Model pass</span> <input type="range" min="0" max="100" step="1" value="80"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Expected values of direct regression, ordinary importance sampling and the doubly robust estimate as nuisance errors change."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The true logging probability is 0.50 and the true Fine success rate is 0.90. The target always uses Fine. The dashed mark is the correct value. Find the two ways to make the green estimate exact.</figcaption>
+</figure>
+
+<p>For an always-Fine target let the true logging chance be one half, the true success probability 0.9 and the prediction 0.8. With $\hat\mu=0.5$, add $0.5(0.9-0.8)/0.5$ in expectation to recover 0.9. With $\hat\mu=0.25$ we add 0.2 instead and get 1.0. Now give the model the correct mean. The expected correction vanishes under either denominator. The realised correction remains random even when the mean is exact.</p>
+<p>Fitting and evaluating on the same data can make every residual look small by memorisation. <b>Cross-fitting</b> splits whole independent units into folds. Fit the reward and logging models outside a fold, score its records, repeat so every record is held out once and average the scores. Keep a customer’s related sessions together when they form the independent unit. This separates nuisance fitting from each scored sample. It leaves a separate problem if you try hundreds of target policies on those same scores and announce the largest. <a class="cite" href="#ref-4">[4]</a></p>
+
+<h4>Put the correction inside time</h4>
+<p>Take fixed estimates $\hat Q_t(s,a)$ of the target policy’s action values and define a consistent state baseline $\hat V_t(s)=\sum_a\pi_t(a\mid s)\hat Q_t(s,a)$ with $\hat V_H=0$. Use histories in place of states if needed. The sequential doubly robust score is <a class="cite" href="#ref-3">[3]</a></p>
+$$\psi_{\rm seq}=\hat V_0(S_0)+
+\sum_{t=0}^{H-1}\gamma^t\widehat W_t
+\big[R_{t+1}+\gamma\hat V_{t+1}(S_{t+1})-\hat Q_t(S_t,A_t)\big].$$
+<p>Here $\widehat W_t$ uses the supplied propensities. Each residual asks whether the recorded reward and the predicted continuation were better than predicted for the chosen action. A convenient implementation works backwards. Given the recorded trajectory, put $D_H=0$ and compute</p>
+$$D_t=\hat V_t(S_t)+\hat\rho_t\big[R_{t+1}+\gamma D_{t+1}-\hat Q_t(S_t,A_t)\big].$$
+<p>Expand $D_0$ to recover the score. If the current action is impossible under the target, the correction at that point disappears and the prediction remains. Earlier compatible payments can still count.</p>
+<div class="statement">
+  <details>
+    <summary>Two proofs for the sequence</summary>
+    <p>First suppose the action ratios are correct. Given the history just before $A_t$,</p>
+    $$\mathbb E_\mu[W_t\hat Q_t(S_t,A_t)\mid\mathcal H_t]=W_{t-1}\hat V_t(S_t).$$
+    <p>In expectation each negative prediction cancels either the initial estimate or the previous positive continuation at the same discount. Only the per-decision weighted rewards remain.</p>
+    <p>Now suppose all the action values are correct. The residual has conditional mean zero given history and action under the shared environment law. Its weight is determined by then. Multiplication by a finite predictable weight preserves this zero expectation under integrability. The initial estimate already has the right mean. Both arguments require the fitted quantities to be fixed independently of the evaluated trajectory, or a suitable alternative justification. <span class="end"></span></p>
+  </details>
+</div>
+<p>How can we get those action values? In <b>fitted Q evaluation</b> (FQE), regress the observed action’s value on a target computed with the policy under review. At a finite horizon fit backwards in time. In a discounted continuing task iterate targets built from a frozen preceding fit. <a class="cite" href="#ref-5">[5]</a></p>
+$$y_i=r_i+\gamma(1-d_i)\sum_b\pi(b\mid s'_i)\hat Q_{\rm previous}(s'_i,b).$$
+<p>The indicator $d_i$ denotes true termination. A maximum over next actions would ask about a greedy continuation. FQE asks about a specified rule. A validation loss on logged pairs checks the regression where the data are. If the continuation demands many unobserved pairs, model error can enter repeatedly.</p>
+<h4>Open a realisation of the log</h4>
+<p>Return to the opening example. This is a controlled simulation. Each order has $H$ independent decisions, the logger uses Fine with probability $q$, and the chance of a good label is $p=0.9$ under Fine and 0.5 under Standard. The quality draws are independent given the actions. No wear, no carry-over. The new policy always uses Fine. Our score is the average fraction of good labels per order. We can either divide every reward by $H$ or estimate the total without discount and then divide by $H$.</p>
+<p>There is a special opportunity in this shop. An earlier action does not affect the distribution of today’s work. Therefore a correct estimate can weight each individual label by $\mathbf1\{A_t=F\}/q$, ignoring all the other actions. We call that the local estimate in the figures. In a shop where yesterday’s action altered today’s machine, replacing all history weights by the current action ratio would usually be wrong.</p>
+<p>More generally one can replace the path ratio at $t$ by its conditional expectation given the state and action in a Markov problem. This is the ratio of the target and behaviour state–action visitation probabilities at that time. For a discrete pair with positive behaviour probability,</p>
+$$\mathbb E_\mu[W_t\mid S_t=s,A_t=a]
+=\frac{\Pr_\pi(S_t=s,A_t=a)}{\Pr_\mu(S_t=s,A_t=a)}
+=\frac{d^\pi_t(s)}{d^\mu_t(s)}\frac{\pi_t(a\mid s)}{\mu_t(a\mid s)}.$$
+<p>Multiply by the event indicator before taking the unconditional expectation to verify the first equality. The reward mean given that pair must be independent of the earlier path for this substitution. Estimating the state ratio can itself be difficult. In the independent shop the state ratio is one. This is why we can use the short calculation here. <a class="cite" href="#ref-6">[6]</a></p>
+
+<figure class="fig" data-figure="onearchive">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Logger"><button type="button" data-value="0">50% Fine</button><button type="button" data-value="1">75% Fine</button></div><label class="slider"><span>Orders</span> <input type="range" min="0" max="2" step="1" value="1"> <output></output></label><label class="slider"><span>Labels</span> <input type="range" min="0" max="6" step="1" value="5"> <output></output></label><label class="slider"><span>Seed</span> <input type="range" min="0" max="255" step="1" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Five estimates made from the very same simulated set of printed orders."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> The first two methods weight outcomes by a full action sequence or a prefix. The next two correct a fixed prediction. The last uses just the current action, valid in this particular independent-label shop. The dashed reference is 0.9. The scale expands for extreme estimates.</figcaption>
+</figure>
+
+<p>Keep 256 orders, ten labels and the fair logger. Seed zero has no perfect match. The prefix estimate is $0.6211$, the doubly robust estimate with fixed forecast 0.8 is $0.9017$, and the local estimate is $0.9227$. Now select seed six. One order matches and nine of its ten labels pass. The full estimate is 3.6. The normalised estimate is 0.9, based on exactly one order. Reporting its value without that count would conceal most of the uncertainty.</p>
+<p>For the corrected scores, set an expected Fine payment of $b$ at every step. The remaining predicted total before step $t$ is $(H-t)b$ using zero-based time. Wherever the prefix weight is nonzero the chosen action was Fine, so the temporal-difference residual reduces to $R_{t+1}-b$. This makes all three prefix-based estimators instances of</p>
+$$Z_b=b+\frac1H\sum_{t=1}^H W^{(t)}(Y_t-b),\qquad
+W^{(t)}=\frac{\mathbf1\{\text{first }t\text{ choices all Fine}\}}{q^t}.$$
+<p>Here $Y_t$ is the pass mark on the $t$th label, now counting from one. Use $b=0$ to recover the per-decision estimate. We supplied $b=0.8$ as a deliberately imperfect model. The row $b=0.9$ is an oracle diagnostic. If we truly knew the answer we could simply report it. That row measures the noise left in a residual correction even with perfect forecasts.</p>
+
+<div class="statement">
+  <p><b>An exact error calculation.</b> Put $\sigma^2=p(1-p)$ and $d=p-b$. Average $Z_b$ over $n$ independent orders. Its mean is $p$ and its variance is</p>
+  $$\frac1{nH^2}\sum_{t=1}^H
+  \left[q^{-t}\sigma^2+\big(1+2(H-t)\big)(q^{-t}-1)d^2\right].$$
+  <details>
+    <summary>Count the shared prefixes</summary>
+    <p>Let $X_t=W^{(t)}(Y_t-b)$. Its mean is $d$. Since a prefix match occurs with probability $q^t$, its second moment is $q^{-t}(\sigma^2+d^2)$. Subtract $d^2$ to obtain its variance.</p>
+    <p>For $t&lt;s$ the product is nonzero only on a match through $s$. On that event the two pass marks are independent with mean $p$. Thus</p>
+    $$\mathbb E[X_t X_s]=q^s q^{-t}q^{-s}d^2=q^{-t}d^2,\qquad
+    \operatorname{Cov}(X_t,X_s)=(q^{-t}-1)d^2.$$
+    <p>There are $H-t$ later partners for each $t$. The variance of a sum counts each pair twice. Divide by $H^2$ and then by $n$. At $b=p$ all cross terms vanish. The $q^{-t}\sigma^2$ terms survive. Even the oracle correction is exposed to rare long prefixes. <span class="end"></span></p>
+  </details>
+  <details>
+    <summary>The other two rows</summary>
+    <p>Conditional on a full match, the average of $H$ Fine marks has mean $p$ and variance $\sigma^2/H$. The full weight is $q^{-H}$ with probability $q^H$ and otherwise zero. For the local method there are $nH$ independent one-step contributions with second moment $(p^2+\sigma^2)/q$. The two sampling variances are</p>
+    $$\frac{q^{-H}(p^2+\sigma^2/H)-p^2}{n},\qquad
+    \frac{(p^2+\sigma^2)/q-p^2}{nH}.$$
+    <p>One error grows exponentially in the order length. The other decreases. The difference comes from knowing that an earlier setting cannot change a later outcome in this particular shop.</p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="auditspread">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Logger"><button type="button" data-value="0">50% Fine</button><button type="button" data-value="1">75% Fine</button></div><label class="slider"><span>Orders</span> <input type="range" min="0" max="2" step="1" value="1"> <output></output></label><label class="slider"><span>Labels</span> <input type="range" min="0" max="6" step="1" value="5"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Root mean square errors from 4,096 logs beside exact population calculations."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Each row shows the measured error in colour and the exact root mean square error as a short dark tick. Bar lengths share a logarithmic scale starting at 0.001. The empty-log count in the readout refers to logs with no complete action match.</figcaption>
+</figure>
+
+<p>For each of two logging probabilities, simulate 4,096 logs of 1,024 orders and 12 labels. Use prefixes of each log for smaller sample sizes and shorter orders. Use the same action and outcome uniforms across logger settings, with different thresholds. Within a setting each estimator receives exactly the same realised actions and pass marks. We know the true answer, so we report <b>root mean square error</b> (RMSE), the square root of the average squared distance from 0.9. The table fixes 256 orders.</p>
+<div class="table"><table>
+  <thead><tr><th>Fine chance</th><th>Labels</th><th>No matches in 4,096 logs</th><th>Full</th><th>Prefix</th><th>DR 0.8</th><th>DR 0.9</th><th>Local</th></tr></thead>
+  <tbody>
+    <tr><td>0.50</td><td>1</td><td>0</td><td>0.06275</td><td>0.06275</td><td>0.02728</td><td>0.02638</td><td>0.06275</td></tr>
+    <tr><td>0.50</td><td>6</td><td>65</td><td>0.45346</td><td>0.17098</td><td>0.03966</td><td>0.03495</td><td>0.02535</td></tr>
+    <tr><td>0.50</td><td>8</td><td>1,493</td><td>0.90024</td><td>0.27228</td><td>0.06113</td><td>0.05311</td><td>0.02210</td></tr>
+    <tr><td>0.50</td><td>10</td><td>3,150</td><td>1.85514</td><td>0.45164</td><td>0.09932</td><td>0.08655</td><td>0.01971</td></tr>
+    <tr><td>0.50</td><td>12</td><td>3,804</td><td>3.76631</td><td>0.76766</td><td>0.16834</td><td>0.14887</td><td>0.01800</td></tr>
+    <tr><td>0.75</td><td>10</td><td>0</td><td>0.23340</td><td>0.09797</td><td>0.01895</td><td>0.01544</td><td>0.01241</td></tr>
+  </tbody>
+</table></div>
+<p>With ten labels and the fair logger, the exact full-path RMSE is $1.80910$. The measured value is $1.85514$. Even the sample mean of that unbiased estimator over 4,096 logs is $0.94053$. Its standard error from the exact variance is $1.80910/\sqrt{4096}\simeq0.02827$. The discrepancy is quite ordinary at that scale. At the higher logging chance, the expected number of matching orders rises from 0.25 to 14.42. How we collect the data can matter more than how cleverly we reuse them.</p>
+<p><b>Reproduce the comparison.</b> Run <code>node tools/offline/logs.mjs</code> from the repository root. The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/offline/logs.mjs">experiment</a> uses the <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/src/js/ledger.js">same sampler as the interactive log</a>. It prints measured errors and means for all 42 combinations. Add <code>--export</code> to regenerate the chart. Reusing prefixes pairs the comparisons. The 42 settings are not independent replications.</p>
+<p>One last trap. Resampling the orders of a log with no complete match will always give a full-weight estimate of zero. A naive bootstrap interval can then be $[0,0]$. The resampler cannot invent an observation outside the empirical support. Begin an evaluation report with coverage, the independent sampling unit and the intended deployment population. Only then attach an uncertainty interval.</p>
+
+<h2 id="offline-learning">Offline learning</h2>
+<h3 data-covers="Offline RL and out-of-distribution actions">An action with no witnesses</h3>
+<p>The manager now wants us to choose a new rule. Here the proposed policy depends on the file, so a favourable error can attract the optimiser. Begin with a more basic obstacle. Suppose every record in a different archive used Standard, whose pass probability is 0.6. A new setting has never been used. In factory A it ruins every sheet. In factory B it works every time. Both factories generate exactly the same archive, even if we watch the old rule for a million more jobs.</p>
+<p>Our target uses the new setting with probability $t$. If its unknown success rate is $z\in[0,1]$, the target value is $0.6(1-t)+tz$. With exact knowledge of the logged rate we have a sharp interval</p>
+$$0.6(1-t)\le J(\pi)\le0.6(1-t)+t.$$
+<p>Sharp means every value in it is compatible with the data law. The endpoints represent possible factories. This is an <b>identification interval</b>. It would still have width $t$ with no sampling uncertainty at all.</p>
+
+<figure class="fig" data-figure="missingpress">
+  <div class="fig-controls"><label class="slider"><span>Target new</span> <input type="range" min="0" max="100" step="1" value="50"> <output></output></label><label class="slider"><span>Unseen pass</span> <input type="range" min="0" max="100" step="1" value="80"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Possible values of a policy that sometimes takes an action absent from the log."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Standard succeeds with probability 0.6. The alternative was never logged. Its unknown pass rate can move the actual value anywhere in the blue interval while leaving the observation law fixed.</figcaption>
+</figure>
+
+<p>In the ten-label experiment a complete target path could occur, however rarely. Here its missing branch has probability zero under the data source. No importance ratio can restore a branch that cannot occur. A prediction for it depends on extra structure such as an independently established physical relation between settings. The data supplied no test of that relation at the new action.</p>
+<p>In continuous control an exact action can have probability zero even under a healthy density. The correct condition for ordinary importance sampling is absolute continuity of the target law relative to the logging law. A deterministic target selecting one precise angle can be singular relative to a continuous logger. Local smoothing can be useful under regularity assumptions. It introduces a bandwidth and an extrapolation question. Alternatively evaluate a specified noisy deployment rule and state that change of target.</p>
+
+<h4>How an unsupported estimate reaches a supported decision</h4>
+<p>A first decision offers 0.7 immediately or a trip to a second state with no first reward. At that second state the file contains only a familiar action worth 0.6. There is also an unobserved action of true value zero. Suppose a fitted network assigns the latter a score of 1.6. With discount 0.9, an optimality backup at the earlier, well-recorded decision gives</p>
+$$y_{\rm trip}=0+0.9\max(0.6,1.6)=1.44.$$
+
+<figure class="fig" data-figure="backwardleak">
+  <div class="fig-controls"><label class="slider"><span>New Q</span> <input type="range" min="-100" max="300" step="5" value="160"> <output></output></label><label class="slider"><span>Discount</span> <input type="range" min="0" max="100" step="1" value="90"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A two-step backup whose first decision depends on an estimate for an unseen action at the second state."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> A certain contract pays 0.7. The other reaches a state with a logged action worth 0.6 and an unlogged action of true value zero. Changing an unconstrained estimate can reverse both choices.</figcaption>
+</figure>
+
+<p>The greedy policy now takes the trip and then the unseen action. It earns zero. The logged second-state pair was fitted perfectly. At the first state a network that reproduces the mistaken target can also have zero training residual. The target itself introduced the error. Even capping both action estimates at one would leave the trip valued at 0.9 and thus preferable to 0.7.</p>
+<p>A Q-learner collecting fresh experience may try the new action, see the failure and revise its estimate. A strictly <b>offline</b> learner cannot do that. A replay buffer inside a running online agent is off-policy data, but it may still receive corrective evidence. The distinction is the ability to acquire more data while learning.</p>
+<p>One way to quantify distribution shift is a coverage ratio $C=\sup_{s,a}d^\pi(s,a)/d^\mu(s,a)$ using matching, normalised visit distributions. Interpret positive over zero as infinity and ignore pairs absent from both. For any nonnegative error function $e$,</p>
+$$\mathbb E_{d^\pi}e\le C\,\mathbb E_{d^\mu}e.$$
+<p>Insert the ratio and use its maximum. Time-specific versions can apply to intermediate distributions generated by a learning algorithm. A bound restricted to one fixed candidate does not automatically cover every policy the optimiser might consider. Raw dataset size cannot substitute for these coverage questions.</p>
+<p>Why attempt offline improvement at all? A file can contain one clerk who is good at setting up and another who is good at finishing. Suppose each of two equally likely clerks makes one correct and one incorrect choice at two independently rewarded stages, and both reach the same second state. With the stage visible and sufficient samples, a learner can select the good action at each and earn two while each clerk earned one. This is often called <b>stitching</b>. It requires compatible intermediate states. If one setup leaves damage hidden from the state description, the imagined combination can be impossible. The composition of demonstrations and exploratory data is central to offline benchmarks such as D4RL. <a class="cite" href="#ref-7">[7]</a></p>
+
+<h3 data-covers="Conservative value estimation in offline RL">Which mistakes should a learner fear?</h3>
+<p>One strategy limits the actions that can enter a backup. A discrete version maximises only over actions meeting a count or estimated behaviour-probability threshold. Batch-constrained approaches in continuous spaces can generate plausible candidate actions from a learned behaviour model, permit small perturbations and score that set. This trades access to a potentially superior rare action against protection from extrapolation. A poorly learned generator can still miss valid modes. <a class="cite" href="#ref-8">[8]</a></p>
+<p>A second strategy changes the fit itself. For a finite action set consider a discrete <b>conservative Q-learning</b> (CQL) objective with a log-sum-exp penalty and frozen backup targets $y$. Here $\hat\mu$ denotes the empirical distribution of actions at a recorded state and $D$ the dataset. <a class="cite" href="#ref-9">[9]</a></p>
+$$\begin{aligned}
+L(Q)&amp;=\tfrac12\mathbb E_{(s,a)\sim D}(Q(s,a)-y)^2\\
+&amp;\quad+\alpha\mathbb E_{s\sim D}\left[
+\log\sum_b e^{Q(s,b)}-\sum_a\hat\mu(a\mid s)Q(s,a)\right].
+\end{aligned}$$
+<p>The log-sum-exp is the entropy-regularised maximum from <a href="../reinforcement-learning/#steadier-policies">Reinforcement learning</a> at unit temperature. Equivalently the bracket is cross-entropy between the logged actions and the softmax of $Q$. Its derivative with respect to one score is</p>
+$$\operatorname{softmax}(Q(s,\cdot))_a-\hat\mu(a\mid s).$$
+<p>An action getting more softmax mass than its frequency experiences a downward push under gradient descent. Another action can be pushed <em>up</em>. A common shift of all scores leaves the bracket unchanged. Regression supplies the absolute level. On a completely unseen action, with independent tabular parameters and no other regularisation, the bracket can keep decreasing as that score goes to minus infinity. A large negative output is no measurement of its physical reward.</p>
+
+<figure class="fig" data-figure="qpressure">
+  <div class="fig-controls"><label class="slider"><span>Fine share</span> <input type="range" min="1" max="99" step="1" value="10"> <output></output></label><label class="slider"><span>Penalty</span> <input type="range" min="0" max="100" step="1" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two fitted action values versus the strength of a discrete conservative Q penalty in the one-step problem."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Standard and Fine have recorded average rewards 0.6 and 0.9. Blue is Fine and amber Standard. The dots show your penalty. The half-squared regression loss is averaged under the logged frequencies.</figcaption>
+</figure>
+
+<div class="statement">
+  <details>
+    <summary>Solve the fit on two actions</summary>
+    <p>Let $x$ be the Standard score and $z$ the Fine score, with recorded means $a,b$ and Fine frequency $f\in(0,1)$. Put $d=z-x$ and $\sigma(d)=1/(1+e^{-d})$. Ignoring terms independent of our scores, the objective is</p>
+    $$\tfrac12(1-f)(x-a)^2+\tfrac12 f(z-b)^2+\alpha[\log(1+e^d)-fd].$$
+    <p>Set both derivatives to zero and add. The signed penalty derivatives cancel. We obtain $(1-f)x+fz=(1-f)a+fb$. Substitute $x=(1-f)a+fb-fd$ into the stationarity condition for $z$.</p>
+    $$f(1-f)(d-(b-a))+\alpha(\sigma(d)-f)=0.$$
+    <p>The left side is strictly increasing in $d$. The figure finds the unique root by bisection. At zero penalty it gives $b-a$. As the penalty grows without bound the gap tends to $\log(f/(1-f))$. The large-penalty softmax imitates the frequencies. <span class="end"></span></p>
+  </details>
+</div>
+<p>Use $a=0.6$, $b=0.9$, $f=0.1$. At the switch between greedy decisions $d=0$. Solving gives $\alpha=0.1(0.9)(0.3)/(0.5-0.1)=0.0675$. At $\alpha=0.1$ the fitted scores are about $0.6413$ and $0.5282$. Here the penalty discards a genuinely better recorded action if those means are exact. Conservatism has a price. Its theoretical lower-bound statements require particular objectives and assumptions. A fitted neural score is not a pointwise confidence limit for every action.</p>
+
+<h4>Learn from high values among the actions we saw</h4>
+<p><b>Implicit Q-learning</b> (IQL) avoids querying a newly optimised action in the value backup. A simple presentation fits an upper <b>expectile</b> of the observed action values at each state. Write $u=Q_{\rm fixed}(s,a)-V(s)$. Minimise <a class="cite" href="#ref-10">[10]</a></p>
+$$\mathbb E_D\!\left[\left|\tau-\mathbf1\{u&lt;0\}\right|u^2\right],\qquad 0&lt;\tau&lt;1.$$
+<p>At one half this is ordinary least squares up to scale. With $\tau&gt;1/2$ a value below a sample is penalised more heavily than an equally distant value above it. The optimal constant satisfies $\tau\mathbb E[(Q-V)_+]=(1-\tau)\mathbb E[(V-Q)_+]$. Compare with a quantile, which balances counts on either side. An expectile also uses the distances.</p>
+
+<figure class="fig" data-figure="upperfit">
+  <div class="fig-controls"><label class="slider"><span>High share</span> <input type="range" min="1" max="99" step="1" value="20"> <output></output></label><label class="slider"><span>Expectile</span> <input type="range" min="1" max="99" step="1" value="80"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="An asymmetric squared-error fit to a value of three on the rare high action and one otherwise."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> The horizontal axis is the asymmetry parameter. Amber marks the ordinary mean, blue the fitted value. Raising the parameter favours positive residuals. An absent action contributes no terms.</figcaption>
+</figure>
+
+<p>Suppose the logged values are one and three, the latter occurring with frequency $f$. A solution between them obeys $\tau f(3-V)=(1-\tau)(1-f)(V-1)$. At $f=0.2$ and $\tau=0.8$ the two coefficients are equal and $V=2$. The mean was 1.4. The value still lies below three. The procedure has never asked for an unseen action’s value.</p>
+<p>Fit the recorded $Q(s,a)$ to $r+\gamma(1-d)V(s')$. Extract an actor by advantage-weighted regression, for example maximising $\mathbb E_D[\exp(\kappa(Q-V))\log\pi_\theta(a\mid s)]$ with capped weights in practice. Here $\kappa$ is an inverse temperature. In a tabular state with unlimited policy capacity the optimum assigns mass proportional to $\hat\mu(a\mid s)\exp(\kappa A(s,a))$. Normalise the weighted counts to see it. A shared continuous actor can still put probability between two demonstrated modes.</p>
+<p>In a genuinely offline comparison, keep the evaluation split separate from training and policy selection. Record the number of candidate policies you compared, evaluate a behaviour-cloning baseline, inspect support at chosen actions and report sensitivity to the conservatism parameter. If evaluation uses a simulator learned from the same archive, disclose which predictions the archive can actually test. A ranking that depends on unobserved actions remains conditional on those modelling assumptions.</p>
+
+<h2 id="imitation">Imitation</h2>
+<h3 data-covers="Behavioural cloning and covariate shift">A printer who never slips</h3>
+<p>In the next drawer we find demonstrations. The master aligned each sheet, chose a setting and moved on. We see the situation and the action. Nobody recorded what each decision was worth. If the master’s behaviour is a good guide, the simplest learner predicts the action from that situation.</p>
+<p>For expert policy $\pi_E$, denote the distribution of states at time $t$ by $d_t^E$. <b>Behavioural cloning</b> (BC) can minimise the negative log likelihood</p>
+$$L_{\rm BC}(\theta)=-\frac1H\sum_{t=0}^{H-1}
+\mathbb E_{s\sim d_t^E,a\sim\pi_E(\cdot\mid s)}\log\pi_\theta(a\mid s).$$
+<p>At a given state, cross-entropy is expert entropy plus $D_{\rm KL}(\pi_E\Vert\pi_\theta)$. With enough capacity, observations and the right inputs, minimisation can reproduce the conditional expert distribution on visited states. It puts no direct constraint on states the expert never visited.</p>
+<p>Imagine a long sheet with fifty labels. An aligned sheet needs a small advance. A slipped one needs a correction. The master always advances correctly. The learner makes an error with probability 0.02 on an aligned sheet. Its held-out accuracy there is 98 per cent. It has never seen a correction. For now suppose that once the sheet slips, all remaining labels are damaged.</p>
+
+<figure class="fig" data-figure="copyrun">
+  <div class="fig-controls"><label class="slider"><span>Error rate</span> <input type="range" min="0" max="20" step="1" value="2"> <output></output></label><label class="slider"><span>Labels</span> <input type="range" min="1" max="100" step="1" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Chance of drifting out of alignment by the end of a production run and expected number of damaged labels."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> While aligned, each label has the selected error probability. Once the sheet slips it stays out of alignment. Blue is the chance the current label is damaged. The total expected damage is the sum over all positions.</figcaption>
+</figure>
+
+<p>The chance of still being aligned after label $t$, counting from one, is $(1-e)^t$ for independent error probability $e$ while aligned. Thus with $H$ labels the expected damage is</p>
+$$C_H=\sum_{t=1}^H[1-(1-e)^t]
+=H-\frac{(1-e)(1-(1-e)^H)}e\quad(e&gt;0).$$
+<p>At $e=0$ it is zero. At $e=0.02,H=50$ the final label is damaged with probability $0.6358$. We lose an average of $18.8443$ labels. Multiplying the test error by fifty would have predicted one. It counted new mistakes on clean inputs and missed the consequences of earlier ones.</p>
+<p>For small $eH$, expand $1-(1-e)^t\simeq te$ and sum to obtain $eH(H+1)/2$. The same expression is an upper bound by the union bound, always capped by $H$. Quadratic growth is an early regime and a worst-case warning. It cannot continue beyond the whole sheet. <a class="cite" href="#ref-11">[11]</a></p>
+
+<div class="statement">
+  <details>
+    <summary>Drop the independence assumption</summary>
+    <p>Couple a deterministic expert and a learner from the same start, using the same environmental randomness while their actions agree. Let $e_i$ be the learner’s probability of disagreement on expert histories at step $i$, counting from one. A first disagreement at $i$ requires a disagreement on the coupled expert trajectory. Its probability is at most $e_i$.</p>
+    <p>With costs between zero and one per step, a first disagreement at $i$ can add at most $H-i+1$ to total cost. If the mean expert-distribution error is $\bar e$ then</p>
+    $$J_{\rm cost}(\pi)-J_{\rm cost}(\pi_E)
+    \le\sum_{i=1}^H(H-i+1)e_i\le H^2\bar e.$$
+    <p>This argument does not assume independent mistakes after the first one. It also explains why a mistake on the first label can be much more expensive than one on the last. <span class="end"></span></p>
+  </details>
+</div>
+<p>At deployment the learner visits states with distribution $d_t^\pi$. The supervised objective used $d_t^E$. The learner’s own actions have changed its future inputs. This is a form of <b>covariate shift</b>. If the master also saw a guide mark missing from our camera, even the mapping from observations to good actions can be ambiguous. More examples of the same incomplete observation may leave an irreducible error.</p>
+<p>In continuous action spaces there is another failure mode. Suppose either a displacement of $-1$ or $+1$ avoids a central ridge. A squared-error clone of an equally mixed expert predicts zero, the one unsafe displacement. A mixture model or a latent variable choosing a consistent mode across a whole job can be more appropriate. Check whether a trajectory of sampled actions still forms a coherent plan.</p>
+
+<h4>Measure the ability to recover</h4>
+<p>Let a slipped sheet be repaired before the current print with probability $r$ if it was already slipped at the start of that step. An aligned sheet slips with probability $e$ during its advance. Put $b_0=0$ and let $b_t$ be the probability that label $t$ is damaged. Condition on the previous position.</p>
+$$b_t=(1-b_{t-1})e+b_{t-1}(1-r)=e+(1-e-r)b_{t-1}.$$
+
+<figure class="fig" data-figure="askagain">
+  <div class="fig-controls"><label class="slider"><span>Recovery</span> <input type="range" min="0" max="100" step="1" value="80"> <output></output></label><label class="slider"><span>Error rate</span> <input type="range" min="0" max="20" step="1" value="2"> <output></output></label><label class="slider"><span>Labels</span> <input type="range" min="1" max="100" step="1" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Expected accumulated damage with and without learning to restore alignment."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> A recovery action can repair an already slipped sheet before the current label prints. Amber gives cumulative expected damage without recovery. Blue allows recovery at the displayed probability. The original error on aligned sheets stays fixed.</figcaption>
+</figure>
+
+<p>When $0&lt;e+r&lt;2$, the fixed point is $b_*=e/(e+r)$ and $b_t=b_*[1-(1-e-r)^t]$. With the same two per cent error on aligned sheets, recovery probability 0.8 lowers expected damage in fifty steps to $1.2142$. Two policies can achieve the same demonstration accuracy and very different outcomes. A separate recovery test set and a full-rollout evaluation answer questions that clean demonstrations cannot.</p>
+
+<h3 data-covers="DAgger and interactive imitation learning">Ask the master about the learner’s mistakes</h3>
+<p>On Monday the master can watch a trial run. A useful question is “What would you do <em>here</em>?” Ask at a state the learner reached by making a mistake. The master need never make that mistake in a demonstration. One answer can fill in a missing part of the policy.</p>
+<p><b>Dataset Aggregation</b> (DAgger) changes the distribution of training inputs through repeated interaction. <a class="cite" href="#ref-11">[11]</a></p>
+<ol>
+  <li>Fit an initial policy to expert demonstrations.</li>
+  <li>At round $i$ collect trajectories with the current learner, optionally mixing in an expert action with probability $\beta_i$ at each step. This is the roll-in distribution.</li>
+  <li>At visited states record the action the expert recommends. Keep this separate from the action actually executed. A failed learner action labelled as the correct response would teach the failure.</li>
+  <li>Append the newly labelled states to the accumulated dataset and train the next policy. Decrease the intervention probability as appropriate, then evaluate the policy to be deployed under its own decisions.</li>
+</ol>
+
+<figure class="fig" data-figure="labelfork">
+  <div class="fig-controls"><label class="slider"><span>On track</span> <input type="range" min="1" max="99" step="1" value="95"> <output></output></label><label class="slider"><span>Expert mix</span> <input type="range" min="0" max="100" step="1" value="0"> <output></output></label><label class="slider"><span>Steps</span> <input type="range" min="1" max="50" step="1" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Expected number of off-track expert labels available during an interactive roll-in."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> The first slider gives the learner’s chance of staying aligned on a good sheet. The learner cannot recover yet. An expert action always starts or keeps the next step aligned. Ask for a label before every decision, even when executing the learner.</figcaption>
+</figure>
+
+<p>Start aligned. A learner that stays on track with probability 0.95 but cannot recover produces about 7.17 off-track queries in twenty decisions. If the expert executes half the actions independently, this drops to about 0.86, even though we asked for twenty labels in both cases. At full intervention we see no recovery states. If running a faulty controller would damage the machine, collect recoveries in a suitable simulator or under controlled interventions and say how those states differ from deployment.</p>
+<p>Query timing matters. The state for label $t$ is the one before that action. In the figure, the slip probability during a good step is $(1-\beta)e$, and repair from a bad state has probability $\beta$. Use the previous recurrence with those two substitutions. Sum $b_0,\ldots,b_{H-1}$ to obtain expected off-track labels requested. Summing through $b_H$ instead would include a state after the last decision.</p>
+
+<div class="statement">
+  <p><b>Why train repeatedly on visited states?</b> Let $\ell_i(\pi)$ be average imitation loss of a candidate $\pi$ on the state distribution encountered in round $i$. Define the online learner’s regret after $N$ rounds by</p>
+  $$R_N=\sum_{i=1}^N\ell_i(\pi_i)-\min_{\pi\in\Pi}\sum_{i=1}^N\ell_i(\pi).$$
+  <details>
+    <summary>From regret to a policy</summary>
+    <p>Divide by $N$. The mean loss incurred by the sequence is the best single policy’s mean loss on the gathered distributions plus $R_N/N$. At least one iterate has loss no greater than that average. If each round runs the learner alone, $\ell_i(\pi_i)$ measures its own induced states. A uniformly selected iterate per episode achieves the same average in expectation.</p>
+    <p>With per-step expert mixing and loss in $[0,1]$, couple a mixed run and a learner-only run until the first intervention. Their state distributions can differ by at most the chance of an intervention so far, bounded by $\min(1,H\beta_i)$. Add the mean of these terms to move from training mixtures to learner visits. With finite samples we also need estimation error. Vanishing average regret alone cannot remove approximation error or guarantee that the very last network is best. <span class="end"></span></p>
+  </details>
+  <details>
+    <summary>When does task cost follow?</summary>
+    <p>Let $Q^E_t(s,a)$ be remaining expected cost after taking $a$ and then using the expert. Suppose choosing a wrong action and returning to the expert costs at most $u$ extra relative to $V^E_t(s)$. Sum $c_t+V^E_{t+1}(S_{t+1})-V^E_t(S_t)$ on learner trajectories with zero terminal value. The middle terms telescope, yielding</p>
+    $$J_{\rm cost}(\pi)-J_{\rm cost}(\pi_E)=
+    \sum_t\mathbb E_{d_t^\pi,\pi}[Q^E_t(S_t,A_t)-V^E_t(S_t)]
+    \le uH\epsilon_\pi,$$
+    <p>where $\epsilon_\pi$ is mean disagreement on the learner’s own visits for a deterministic expert. If $u$ is small, recovery limits the price of a mistake. If the first error can spoil a whole run permanently, $u$ can itself be of order $H$. Interactive imitation does not repair an irreversible transition. <span class="end"></span></p>
+  </details>
+</div>
+<p>DAgger requires interaction and access to expert labels at new states. An old immutable file alone cannot supply those labels. A different family of algorithms compares distributions of state–action pairs from learner rollouts and demonstrations. In generative adversarial imitation learning (GAIL), a discriminator tries to tell them apart and a policy learns from that signal. This can avoid asking the expert to label each new state. It still needs a way to produce learner experience, and demonstrator matching need not recover the unique reward a person had in mind. <a class="cite" href="#ref-12">[12]</a></p>
+
+<h2 id="learning-from-preferences">Learning from preferences</h2>
+<h3 data-covers="Reward models and preference-based reinforcement learning">The customer can compare two sheets</h3>
+<p>A customer has no way to tell us how far to move the rollers. They can put two sheets side by side and point at the more legible one. A demonstration would have specified an action. This comparison constrains the ordering of two outcomes. Many different action sequences could have produced either sheet.</p>
+<p>Let $\sigma^A,\sigma^B$ be two short segments from comparable starting conditions. A reward model assigns a score $r_\phi(s_t,a_t)$ to a step and adds scores to get $S_\phi(\sigma)$. One common <b>Bradley–Terry</b> model of the comparison is <a class="cite" href="#ref-13">[13]</a></p>
+$$\Pr_\phi(A\succ B)=\frac{\exp(S_A/\tau)}{\exp(S_A/\tau)+\exp(S_B/\tau)}
+=\operatorname{sigmoid}\left(\frac{S_A-S_B}{\tau}\right).$$
+<p>The scale $\tau&gt;0$ represents choice noise in this model. Denote the scaled gap by $d$ and the fraction of votes for A by $y$. The mean negative log likelihood is</p>
+$$\ell(d)=\log(1+e^d)-yd,\qquad
+\ell'(d)=\operatorname{sigmoid}(d)-y,\qquad
+\ell''(d)=p_d(1-p_d).$$
+
+<figure class="fig" data-figure="pairscore">
+  <div class="fig-controls"><label class="slider"><span>First wins</span> <input type="range" min="0" max="20" step="1" value="16"> <output></output></label><label class="slider"><span>Score gap</span> <input type="range" min="-500" max="500" step="5" value="140"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Pairwise logistic loss as a function of the score difference on twenty votes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Count one vote per comparison, with no ties. The blue mark is the proposed gap. The green mark is the optimum when finite. A perfect sweep has no finite unregularised maximum-likelihood gap.</figcaption>
+</figure>
+
+<p>With 16 votes out of 20, stationarity gives $d=\log(16/4)=\log4$. The gradient back into the reward model is $(p_d-y)(\nabla S_A-\nabla S_B)/\tau$. Every step in a winning segment can receive pressure to score higher. Which step actually made the print better? These data alone may never separate good alignment from a coincidental choice of ink that always accompanied it.</p>
+<p>At 20 votes out of 20 the unregularised likelihood keeps increasing as $d$ grows. It establishes a direction and supplies no finite maximum-likelihood gap. Regularisation, uncertainty estimates and a design that includes close comparisons matter. A recorded tie, a skipped comparison and two independent opposite votes can reflect different information. State how each was encoded.</p>
+
+<h4>What comparisons cannot identify</h4>
+<ul>
+  <li><b>Location.</b> Adding the same constant to both segment scores changes no probability. With equal-length segments, adding a constant to every step reward is also invisible. Deploying the resulting reward in a variable-length problem can introduce a preference for longer or shorter episodes.</li>
+  <li><b>Scale.</b> Multiplying all scores and the unknown comparison temperature by the same positive factor leaves every vote probability unchanged. Fix a convention. The scale matters once the score competes with a policy penalty.</li>
+  <li><b>Disconnected choices.</b> Draw a graph with items as vertices and comparisons as edges. Without cross-component comparisons a separate shift in each component is invisible. A network may still output an ordering across components by sharing features. That ordering uses the inductive assumptions of the network.</li>
+  <li><b>Who is judging.</b> Two groups with stable, opposed tastes can look like one highly uncertain judge when votes are pooled. Inspect disagreement by task and group before calling the average an individual preference.</li>
+</ul>
+<p>One way to collect useful comparisons is to train several predictors and ask about pairs on which they disagree. A vote probability near one half can also mean the two sheets are essentially indistinguishable. Disagreement about a meaningful difference and unavoidable ambiguity need different treatment. Keep an independently sampled evaluation set because actively chosen comparisons have a different distribution.</p>
+
+<h4>From the reward model to a policy</h4>
+<p>For a single context let $\pi_0$ be a reference policy, $r(a)$ a learned reward and $\beta&gt;0$ the price of diverging from the reference. Choose a distribution to maximise</p>
+$$\sum_a\pi(a)r(a)-\beta D_{\rm KL}(\pi\Vert\pi_0).$$
+<div class="statement">
+  <p><b>The tilted reference.</b> On the reference support define $Z=\sum_a\pi_0(a)e^{r(a)/\beta}$. The maximiser is</p>
+  $$\pi_*(a)=\frac{\pi_0(a)e^{r(a)/\beta}}{Z}.$$
+  <details>
+    <summary>One relative entropy</summary>
+    <p>Substitute $\log\pi_*=\log\pi_0+r/\beta-\log Z$ into the relative entropy from any feasible policy to the candidate. Rearranging gives</p>
+    $$\mathbb E_\pi r-\beta D_{\rm KL}(\pi\Vert\pi_0)=
+      \beta\log Z-\beta D_{\rm KL}(\pi\Vert\pi_*).$$
+    <p>The last term has maximum zero at equality. If the reference gives an action zero mass, assigning it positive mass has infinite divergence. A finite reward cannot buy a way around that support condition. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="reweightink">
+  <div class="fig-controls"><label class="slider"><span>Reward gap</span> <input type="range" min="-300" max="300" step="5" value="100"> <output></output></label><label class="slider"><span>Reference</span> <input type="range" min="1" max="99" step="1" value="20"> <output></output></label><label class="slider"><span>KL price</span> <input type="range" min="5" max="300" step="5" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Probability of a preference vote and the optimal policy under a reference penalty."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> The first action has the displayed reward advantage. The vote model uses unit temperature. The policy also depends on the reference mass and on how costly it is to move away.</figcaption>
+</figure>
+
+<p>Take a reward gap of one. A unit-temperature judge votes for the first option with probability $0.7311$. If the reference chose it with probability 0.2 and $\beta=0.5$, the optimal policy gives it probability $0.6488$. The vote predicts what a judge will pick when both options are placed before them. The policy determines how often to produce one option while paying to depart from prior behaviour.</p>
+<p>In a sequential environment the first action can alter the distribution of everything that follows. Use the appropriate regularised action value in a statewise improvement rule, including the continuation costs. Treating a collection of physically impossible future trajectories as freely reweightable actions can change the environment’s dynamics. For a fixed prompt and a generated answer, viewing a whole response as the choice is often convenient. Its log probability still factors into token log probabilities.</p>
+<p>In one reinforcement learning from human feedback (RLHF) pipeline, fit a supervised policy, train a reward model on response comparisons and use that model to improve the policy with a reference penalty. A new policy generates responses the original annotators may never have seen. This creates another distribution shift. <a class="cite" href="#ref-14">[14]</a></p>
+<p>There is also a direct algebraic route. If $\pi_*$ has the tilted form, then for two responses to the same prompt the unknown normaliser disappears on subtraction.</p>
+$$r(A)-r(B)=\beta\left[
+\log\frac{\pi_*(A)}{\pi_0(A)}-\log\frac{\pi_*(B)}{\pi_0(B)}
+\right].$$
+<p>Use a parameterised policy in place of $\pi_*$, substitute into the logistic preference likelihood and optimise on comparisons. This gives the usual direct preference optimisation (DPO) loss at unit comparison temperature. See <a href="../../modelling/language-models/#instructions-and-preferences">Language models</a> for the token calculation. The derivation specifies a relationship under a reward and preference model. It does not prove that an arbitrary set of inconsistent comparisons is generated by a single reward. <a class="cite" href="#ref-15">[15]</a></p>
+
+<h4>How a better optimiser finds a worse sheet</h4>
+<p>One candidate in twenty has a glossy defect. Plain sheets receive proxy score and real customer score 0.8. The proxy mistakes gloss for polish, gives the defect a score of one and the customer gives it only 0.2. Draw $n$ independent candidates and pick the highest proxy score. A defect wins whenever one is present.</p>
+
+<figure class="fig" data-figure="falsepolish">
+  <div class="fig-controls"><label class="slider"><span>Candidates</span> <input type="range" min="1" max="100" step="1" value="16"> <output></output></label><label class="slider"><span>Glossy rate</span> <input type="range" min="0" max="30" step="1" value="5"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Expected proxy score and true quality when selecting the highest-scoring of independent candidates."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> A plain print earns 0.8 on both scales. A glossy defect earns a proxy score of one and true quality 0.2. Increasing the candidate count makes it easier to find the defect. This is a constructed example.</figcaption>
+</figure>
+
+<p>If the defect rate is $f$, the chance of selecting it is $u=1-(1-f)^n$. Therefore the expected proxy is $0.8+0.2u$ while the actual quality is $0.8-0.6u$. With $f=0.05$ and $n=16$ the proxy reaches 0.912 and the customer score falls to 0.464. Every extra candidate improves one and damages the other. This constructed example isolates a mechanism behind reward model overoptimisation. It makes no quantitative prediction about a particular trained system. <a class="cite" href="#ref-16">[16]</a></p>
+<p>To detect it, freeze evaluation prompts or job types held back from fitting. At each optimisation budget collect new candidate pairs, randomise their displayed order and obtain fresh judgements independently of the proxy being optimised. Report both the proxy and external preference curve, along with disagreement and uncertainty over independent prompts. Compare with the reference policy, and keep a final panel out of the loop that selected the budget.</p>
+<p>Back at the desk on Friday, we can evaluate supported choices from the logs and state the assumptions behind any extrapolation. We can imitate what the master demonstrated and identify the states where those demonstrations run out. On Monday we can request recovery actions and compare the prints our learner now produces. When an answer remains uncertain, the most useful instruction to give the next shift may be exactly which observation to collect.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>Give each answer before opening it. The <a href="../../progress/">progress page</a> will bring these questions back.</p>
+<div class="recall">
+<details data-about="judging-a-policy-from-logs">
+  <summary>What must the recorded propensity describe?</summary>
+  <p>The probability the behaviour rule assigned to the action actually taken, given the information used for assignment.</p>
+</details>
+<details data-about="judging-a-policy-from-logs">
+  <summary>Why does a trajectory ratio contain only policies?</summary>
+  <p>The initial law and the conditional environment factors cancel when they are shared by both policies.</p>
+</details>
+<details data-about="judging-a-policy-from-logs">
+  <summary>Where must a sequential policy have coverage?</summary>
+  <p>Along histories reachable under the proposed policy, for each action it might take there.</p>
+</details>
+<details data-about="judging-a-policy-from-logs">
+  <summary>How many complete matches do we expect in $n$ orders of length $H$?</summary>
+  <p>With independent Fine probability $q$ at each step and an always-Fine target, the mean is $nq^H$.</p>
+</details>
+<details data-about="judging-a-policy-from-logs">
+  <summary>How can an estimate of a probability exceed one?</summary>
+  <p>An ordinary importance estimate divides by the record count. The realised weights may sum to much more than that count.</p>
+</details>
+<details data-about="judging-a-policy-from-logs">
+  <summary>What happens to self-normalisation when no trajectory matches?</summary>
+  <p>The denominator is zero. There is no normalised estimate to report.</p>
+</details>
+<details data-about="judging-a-policy-from-logs">
+  <summary>Which ratios price an early reward?</summary>
+  <p>Per-decision sampling multiplies ratios only through the action that produced it. Later ratios integrate to one.</p>
+</details>
+<details data-about="judging-a-policy-from-logs">
+  <summary>What does a doubly robust correction subtract?</summary>
+  <p>The predicted reward for the action recorded, or the target policy’s estimated action value in the sequential residual.</p>
+</details>
+<details data-about="judging-a-policy-from-logs">
+  <summary>Which two errors multiply in the one-step bias?</summary>
+  <p>The reward prediction error and one minus the ratio of the true propensity to the supplied propensity.</p>
+</details>
+<details data-about="judging-a-policy-from-logs">
+  <summary>Why hold out whole trajectories for cross-fitting?</summary>
+  <p>A nuisance model trained on a trajectory can memorise its rewards and distort the residual used to evaluate the same trajectory.</p>
+</details>
+<details data-about="judging-a-policy-from-logs">
+  <summary>Which action enters an FQE continuation?</summary>
+  <p>Average the previous fit over actions under the fixed policy being evaluated.</p>
+</details>
+<details data-about="judging-a-policy-from-logs">
+  <summary>When is a current action ratio alone enough?</summary>
+  <p>When earlier decisions leave the relevant state distribution unchanged and the outcome law is shared at a given state and action.</p>
+</details>
+<details data-about="offline-learning">
+  <summary>Which distinction separates weak coverage from missing support?</summary>
+  <p>A rare action can eventually appear under the logger. A zero-probability action never will.</p>
+</details>
+<details data-about="offline-learning">
+  <summary>Why does off-policy replay in a running system differ from offline learning?</summary>
+  <p>The running agent may collect corrective interactions. The offline learner has a fixed record.</p>
+</details>
+<details data-about="offline-learning">
+  <summary>How does an unseen action corrupt an earlier logged action?</summary>
+  <p>Its fitted score can enter a maximum in a target and propagate backwards through supported transitions.</p>
+</details>
+<details data-about="offline-learning">
+  <summary>What is the gradient of a discrete log-sum-exp conservative penalty?</summary>
+  <p>Softmax of the scores minus the logged action frequencies at the state.</p>
+</details>
+<details data-about="offline-learning">
+  <summary>What happens to that penalty under a common shift of the scores?</summary>
+  <p>It is unchanged. The regression term fixes the absolute level.</p>
+</details>
+<details data-about="offline-learning">
+  <summary>Which residuals get more weight in an upper expectile fit?</summary>
+  <p>Positive residuals, where an observed value lies above the fitted level. Distances as well as frequencies matter.</p>
+</details>
+<details data-about="imitation">
+  <summary>Whose state distribution trains an ordinary behavioural clone?</summary>
+  <p>The demonstrator’s distribution. The learner will induce its own at deployment.</p>
+</details>
+<details data-about="imitation">
+  <summary>Why can a small one-step error cause quadratic cost growth?</summary>
+  <p>The learner can make a mistake at many steps and each mistake can damage the entire remaining trajectory.</p>
+</details>
+<details data-about="imitation">
+  <summary>What should a DAgger record contain?</summary>
+  <p>The situation encountered during roll-in and the expert’s prescribed action there. Track the executed action separately.</p>
+</details>
+<details data-about="imitation">
+  <summary>Why can expert intervention reduce useful recovery examples?</summary>
+  <p>Taking over can prevent the learner reaching precisely the states in which its recovery behaviour is unknown.</p>
+</details>
+<details data-about="imitation">
+  <summary>What extra condition makes low disagreement translate to small cost?</summary>
+  <p>An error must have limited remaining cost when the expert takes over. An irreversible early failure can cost the whole horizon.</p>
+</details>
+<details data-about="learning-from-preferences">
+  <summary>What does a unit-temperature comparison of two segments identify?</summary>
+  <p>Under the logistic model the vote log odds identify their score difference. Absolute location is invisible.</p>
+</details>
+<details data-about="learning-from-preferences">
+  <summary>Why is a unanimous comparison difficult for a logistic fit?</summary>
+  <p>Without regularisation the likelihood improves as the winning gap grows without bound.</p>
+</details>
+<details data-about="learning-from-preferences">
+  <summary>What if two groups of items are never compared across groups?</summary>
+  <p>Each component can be shifted independently without altering any comparison likelihood.</p>
+</details>
+<details data-about="learning-from-preferences">
+  <summary>Why can vote probability differ from the optimised policy probability?</summary>
+  <p>The policy also depends on the reference distribution and the price of divergence.</p>
+</details>
+<details data-about="learning-from-preferences">
+  <summary>How can a larger candidate pool reduce real quality?</summary>
+  <p>If rare errors receive the highest proxy scores, more candidates increase the chance of selecting one.</p>
+</details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Before calculating, say which policy supplied the records and which policy you want to judge. The problems marked “in practice” ask you to make an experimental decision.</p>
+
+<h3>Easy</h3>
+<p>A piece of paper and a calculator will do for these.</p>
+
+<div class="problem">
+  <h4>1. A four-row audit</h4>
+  <p>Use the four records at the start of the chapter. The target takes Fine with probability 0.75 and the logger was fair. Compute the ordinary and normalised estimates and the effective sample size.</p>
+  <details><summary>Solution</summary>
+    <p>The weights in order are $1.5,0.5,1.5,0.5$. The first three rewards are one and the last zero. Weighted reward sums to $3.5$. Both denominators are four here, giving $0.875$.</p>
+    <p>The sum of squared weights is $2(2.25)+2(0.25)=5$. Effective sample size is $16/5=3.2$. Equality of the two estimates came from this particular balance of recorded actions.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. The wrong probability in the log <span>in practice</span></h4>
+  <p>A generator samples Fine with probability 0.8 and Standard otherwise. Half the Fine proposals are rejected by an independent check and replaced by Standard. The database saves the proposal probability. What is the right weight for an executed Fine action under an always-Fine target? What bias results from using the saved number when Fine succeeds with probability 0.9?</p>
+  <details><summary>Solution</summary>
+    <p>Fine is executed with probability $0.8(1/2)=0.4$. The correct weight is $1/0.4=2.5$. The saved probability gives weight $1.25$, producing expectation $0.4(1.25)(0.9)=0.45$. The bias is $-0.45$.</p>
+    <p>This calculation used the independence of the rejection step from outcomes. A filter using unrecorded paper quality might introduce confounding as well as a propensity error.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. How much data buys a match?</h4>
+  <p>For ten independent fair actions an order matches the deterministic target with probability $1/1024$. How many independent orders give at least a 95 per cent chance of one or more complete matches?</p>
+  <details><summary>Solution</summary>
+    <p>Require $(1-1/1024)^n\le0.05$. Take logs and divide by the negative $\log(1023/1024)$, obtaining $n\ge3066.13$ approximately. Round up to 3,067.</p>
+    <p>Even one match meets this criterion. It would be an extremely small sample from which to estimate the success of the target.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. A zero in the middle</h4>
+  <p>The action ratios in an order are $2,2,0,2$. The rewards are $1,0,1,1$. With discount 0.9 give the full-path and per-decision estimates of discounted total reward. How many complete matches contributed?</p>
+  <details><summary>Solution</summary>
+    <p>Cumulative weights are $2,4,0,0$. The last is zero so the full estimate is zero and there are no complete matches. The per-decision estimate is $2(1)+0.9(4)(0)=2$. Later terms vanish.</p>
+    <p>A normalised estimator using only the full weight is undefined. The first payment remains usable for a different estimator.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. A correction can go below zero</h4>
+  <p>The proposed policy always uses Fine. The logger uses Fine one quarter of the time. The predicted Fine mean is 0.8. Evaluate the one-record doubly robust score after a Fine success, a Fine failure and a Standard action. Average over Fine outcomes with true success probability 0.9 and over the logger.</p>
+  <details><summary>Solution</summary>
+    <p>A Fine success gives $0.8+4(1-0.8)=1.6$. A Fine failure gives $0.8+4(0-0.8)=-2.4$. Standard has zero importance ratio so its score is $0.8$ regardless of outcome.</p>
+    <p>Averaging gives $0.25[0.9(1.6)+0.1(-2.4)]+0.75(0.8)=0.9$. Clamping each score to the probability interval would destroy this particular cancellation.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. No observations of a setting <span>in practice</span></h4>
+  <p>Standard is known to succeed with probability 0.6. A rule uses a completely unobserved setting on 30 per cent of jobs, independently of job features. What is the sharp interval for its value? Would you guarantee it beats 0.5?</p>
+  <details><summary>Solution</summary>
+    <p>Standard contributes $0.7(0.6)=0.42$. The remaining jobs contribute between zero and $0.3$. The interval is $[0.42,0.72]$. Each endpoint is realised by an outcome law with exactly the same logged behaviour.</p>
+    <p>A guarantee above 0.5 would require a lower bound on the missing success rate strictly above $(0.5-0.42)/0.3=4/15$. The archive alone supplies no such bound.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. A damaged sheet</h4>
+  <p>A clone starts aligned, slips with probability 0.1 while aligned and has no recovery. For three labels find the damage probabilities and the expected number damaged. Compare with the probability of any damage.</p>
+  <details><summary>Solution</summary>
+    <p>The damage probabilities are $0.1$, $1-0.9^2=0.19$ and $1-0.9^3=0.271$. Their sum is $0.561$. This expectation uses linearity even though damage events are dependent.</p>
+    <p>Any slip persists, so the probability of at least one damaged label equals the final probability $0.271$. Orders with damage can lose more than one label.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. A pile of votes</h4>
+  <p>Twelve judges choose A and three choose B. Under the unit-temperature comparison model find the maximum-likelihood gap. What are the fitted individual scores? What if the temperature is two?</p>
+  <details><summary>Solution</summary>
+    <p>The empirical vote fraction is $12/15=0.8$. Its log odds are $\log4\simeq1.3863$. At unit temperature this is the gap. Every pair $(c+\log4,c)$ gives the same fit.</p>
+    <p>Doubling temperature requires doubling the raw score gap to preserve the probabilities. Neither count determines a unique absolute score.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>Work out at least one limiting case before opening the solution.</p>
+
+<div class="problem">
+  <h4>9. How much did clipping remove?</h4>
+  <p>Every target path has weight either zero or 1,024. The true expected target score is 0.9. Clip the full weights at 20. Compute the expectation of the ordinary clipped estimator and its bias. What happens under self-normalisation on logs containing matches?</p>
+  <details><summary>Solution</summary>
+    <p>The clipped weights are exactly $20/1024$ times the original weights on all records. The ordinary expectation becomes $0.9(20/1024)=0.017578125$, a bias of $-0.882421875$.</p>
+    <p>In a normalised ratio the common scale cancels on a nonempty matching set. A log without a match still has a zero denominator. For unequal nonzero weights, clipping can alter even the normalised answer.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. Work backwards through a log <span>in practice</span></h4>
+  <p>Two steps have rewards $(1,2)$, ratios $(2,0)$ and discount 0.9. The predictions for the recorded actions are $(3,4)$ and the target state values are $(2.5,5)$. Compute the sequential doubly robust estimate backwards and by the expanded residual formula.</p>
+  <details><summary>Solution</summary>
+    <p>Start at $D_2=0$. Then $D_1=5+0(2-4)=5$ and</p>
+    $$D_0=2.5+2(1+0.9(5)-3)=7.5.$$
+    <p>For the expanded version $W_0=2,W_1=0$. The first residual is $2.5$ and the second is $-2$. Hence $2.5+2(2.5)+0.9(0)(-2)=7.5$. The actual second action was impossible under the target, but the state reached after the first action still has a predicted continuation.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. A current ratio is insufficient</h4>
+  <p>Start in Ready. Fine at the first decision leaves the press Ready and Standard leaves it Worn. At the second decision both policies take the same action, earning one in Ready and zero in Worn. The logger was fair at the first step, and the target always takes Fine. The first reward is zero. Compare current-action weighting of the second reward with prefix weighting at unit discount.</p>
+  <details><summary>Solution</summary>
+    <p>The second action has ratio one everywhere. Its weighted reward under the log therefore averages $0.5$. The target reaches Ready with probability one and is worth one.</p>
+    <p>The prefix ratio is two on Fine-first orders and zero elsewhere. Weighting the second payment gives $0.5(2)(1)=1$. A state ratio at the second decision would give exactly those same two weights. The missing factor is the change in who reaches the state.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. A conservative fit can promote the rare action</h4>
+  <p>Fine occurs with frequency $f=0.2$ and the fitted value gap $z-x$ is $-3$. Compute the derivative of the discrete conservative penalty alone with respect to the two scores. Which way does a descent step push the rare action? Find the stationary gap of the penalty alone.</p>
+  <details><summary>Solution</summary>
+    <p>The softmax Fine mass is $\sigma(-3)\simeq0.04743$. The derivative with respect to $z$ is $0.04743-0.2=-0.15257$. The derivative with respect to $x$ is the opposite. A descent step raises Fine and lowers Standard.</p>
+    <p>The stationary condition is $\sigma(z-x)=0.2$, giving $z-x=\log(1/4)$. Rarity alone did not determine the direction. The current model was even less inclined towards Fine than the data. An overall offset is undetermined without a level-setting term.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Expectile versus quantile</h4>
+  <p>A value sample equals one with probability 0.8 and three otherwise. Find the 0.9 expectile, the 0.9 quantile and the mean. How does multiplying both values by ten affect each?</p>
+  <details><summary>Solution</summary>
+    <p>For $1&lt;v&lt;3$ the balance equation is $0.9(0.2)(3-v)=0.1(0.8)(v-1)$. Thus $v=0.62/0.26=31/13\simeq2.3846$. The lower 0.9 quantile, the smallest value whose cumulative probability reaches 0.9, is three. The mean is 1.4.</p>
+    <p>All three scale by ten. The expectile balances weighted residual distances, so it can sit strictly between the two observed values even when the chosen quantile is an endpoint.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. Training on the wrong timestamp <span>in practice</span></h4>
+  <p>Start aligned. A learner slips with chance $e$ while aligned and cannot recover. An expert always leaves the sheet aligned. Independently execute the expert with chance $\beta$ at each step, but request an expert label on every pre-action state. Derive the expected number of recovery labels for a two-decision run and compare with counting damaged outputs.</p>
+  <details><summary>Solution</summary>
+    <p>The first query is always aligned. To get a recovery label at the second we must execute the learner on the first and suffer a slip. The expected number is $(1-\beta)e$.</p>
+    <p>Write $a=(1-\beta)e$. Damage at the first label has probability $a$. At the second it has probability $(1-a)a+a(1-\beta)$. The expected damaged count adds the two probabilities. It usually exceeds the expected recovery queries because a new final slip can damage the last label with no later decision to label.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. A preference that depends on length</h4>
+  <p>A per-step reward gives one task a total of four in two steps and another a total of five in five steps. A training set contained only comparisons between segments of equal lengths. Show that adding a constant per step cannot be detected in those data. Which shift makes the two tasks tie without discount?</p>
+  <details><summary>Solution</summary>
+    <p>If each compared segment has $L$ steps, both totals shift by $Lc$. Their difference and hence every logistic probability remain unchanged. For the two deployment tasks the new totals are $4+2c$ and $5+5c$.</p>
+    <p>The tie occurs at $c=-1/3$. A more negative shift favours the shorter task. A reward that predicts every equal-length preference correctly can induce a different stopping rule. Information about completion time has to enter somewhere.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. How hard should we search? <span>in practice</span></h4>
+  <p>A glossy defect occurs independently with probability 0.05 and always wins the proxy comparison. True quality is 0.8 on plain and 0.2 on glossy. What is the largest integer candidate count keeping mean selected quality at least 0.6?</p>
+  <details><summary>Solution</summary>
+    <p>The mean is $0.2+0.6(0.95)^n$. Require $(0.95)^n\ge2/3$. The logarithmic bound is $n\le\log(2/3)/\log(0.95)\simeq7.90$, so the largest count is seven.</p>
+    <p>At seven the expectation is about $0.619$ and at eight about $0.598$. This is an example with a known defect process. In practice use fresh independent quality judgements to pick a budget and reserve final comparisons for the selected system.</p>
+  </details>
+</div>
+
+<h3>Tough</h3>
+<p>In each of the last eight, identify the particular assumption that makes the conclusion possible.</p>
+
+<div class="problem">
+  <h4>17. The best correction for a single label</h4>
+  <p>At a fixed context let exactly one action be the target. It is logged with probability $q&gt;0$ and pays a random amount with mean $p$ and variance $\sigma^2$. For fixed baseline $b$, derive the variance of $Z=b+\mathbf1\{A=F\}(Y-b)/q$. Optimise over $b$. Compare to predicting $b$ directly.</p>
+  <details><summary>Solution</summary>
+    <p>Let $D=\mathbf1\{A=F\}$. The mean of $D(Y-b)/q$ is $p-b$. Its second moment is $(\sigma^2+(p-b)^2)/q$ because $D^2=D$. Adding a constant does not change variance. Subtracting the square of the mean gives</p>
+    $$\operatorname{Var}(Z)=\frac{\sigma^2}{q}+\left(\frac1q-1\right)(p-b)^2.$$
+    <p>For $q&lt;1$ choose $b=p$. At $q=1$ all choices give the same score. If $b$ is known to equal $p$, reporting the constant has no noise. The corrected estimate buys unbiasedness for any fixed $b$ under the correct logger and pays for that guarantee with the observed reward noise.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. An estimator trained on its own answer <span>in practice</span></h4>
+  <p>A single context is logged once with Fine probability $q$. Fine has mean $p&gt;0$. An analyst fits a reward predictor that returns the recorded Fine outcome if Fine appeared and zero for Fine otherwise. They score that same record with the doubly robust formula for always Fine. Derive its expectation despite correct propensities. What changes with an independent evaluation record?</p>
+  <details><summary>Solution</summary>
+    <p>If the logged action was Fine, prediction equals the realised payment and the correction vanishes. Otherwise the prediction is zero and the action weight is zero. The estimator is $\mathbf1\{A=F\}Y$, with expectation $qp$. It is biased by $-(1-q)p$.</p>
+    <p>On an independent record, condition on the fitted prediction $b$. The conditional mean is $b+q(p-b)/q=p$. Averaging over the training record preserves $p$. Using a state-only input did not prevent dependence through the fitted weights.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. A hidden paper grade</h4>
+  <p>Half the sheets are excellent and always pass. The others always fail. The action has no effect. A senior printer uses Fine with probability 0.9 on excellent sheets and 0.1 otherwise. The grade is missing. Compute the always-Fine estimate using the marginal logging probability and show that an alternative unconfounded model produces the same observed law but a different causal value.</p>
+  <details><summary>Solution</summary>
+    <p>Overall Fine occurs with probability $0.5$. The joint probabilities of (Fine, pass), (Fine, fail), (Standard, pass), (Standard, fail) are $0.45,0.05,0.05,0.45$. Marginal importance weighting gives $0.45/0.5=0.9$. Setting Fine on every sheet in the given shop succeeds only half the time.</p>
+    <p>In a second shop randomise Fine fairly, then generate successes with probability 0.9 for Fine and 0.1 for Standard. This yields the identical four probabilities. Its interventional Fine value is 0.9. The observed law cannot distinguish the two shops. Even a perfect fit to the observed reward conditional on action need not repair the missing grade.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. A noisy winner among many policies</h4>
+  <p>Two fixed policies have identical value $v$. Their estimates are independent $v+Z_i$ with $Z_i\sim N(0,\sigma^2)$. An analyst deploys the one with larger estimate. Compute the bias of reporting the winning estimate as its value. What if a fresh evaluation is available?</p>
+  <details><summary>Solution</summary>
+    <p>Use $\max(x,y)=(x+y+|x-y|)/2$. The two mean-zero terms cancel in expectation and $Z_1-Z_2$ is normal with variance $2\sigma^2$. Integrating the half-normal density gives $\mathbb E|N(0,s^2)|=s\sqrt{2/\pi}$. Thus</p>
+    $$\mathbb E\max_i(v+Z_i)-v=\frac12\sqrt{2}\sigma\sqrt{2/\pi}=\frac{\sigma}{\sqrt\pi}.$$
+    <p>Every individual estimate was unbiased before selection. With a fresh independent evaluation, condition on the winning policy and obtain its true value in expectation. If the same logs created correlated errors the exact numerical bias depends on that correlation.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Importance weighting as a conditional expectation</h4>
+  <p>Assume a Markov reward kernel and Markov policies. At one time let $W$ be the prefix weight, $U=(S_t,A_t)$ and $Y=R_{t+1}$. Let $w(U)=\mathbb E_\mu[W\mid U]$. Prove that $w(U)Y$ has the same mean as $WY$ and no greater variance. When might the argument fail?</p>
+  <details><summary>Solution</summary>
+    <p>Given the state and action, the Markov reward law is independent of the earlier history that determined $W$. Thus $\mathbb E[WY\mid U,Y]=Y\mathbb E[W\mid U,Y]=Yw(U)$. Take expectations and use the conditional variance decomposition,</p>
+    $$\operatorname{Var}(WY)=\operatorname{Var}(w(U)Y)+
+    <p>\mathbb E[Y^2\operatorname{Var}(W\mid U,Y)].$$</p>
+    <p>The second term is nonnegative when the moments exist. With omitted history affecting both the weight and the reward, the conditional independence can fail. Estimating $w$ introduces an additional source of error. Finally this proof concerns one summand, with no claim about all cross-time covariances.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. How fast can a recovering clone fail?</h4>
+  <p>Let the slip and repair probabilities be $e,r$, with $0&lt;e+r&lt;2$. Derive a closed expression for expected damaged labels over $H$ steps from an aligned start. Compare the regimes $r=0$ at small $eH$ and fixed $r&gt;0$ at large $H$. Why can a tiny error on an expert test set fail to distinguish them?</p>
+  <details><summary>Solution</summary>
+    <p>Set $\lambda=1-e-r$ and $b_*=e/(e+r)$. The recurrence gives $b_t-b_*=\lambda(b_{t-1}-b_*)$, so $b_t=b_*(1-\lambda^t)$. Sum the geometric series,</p>
+    $$C_H=\frac{e}{e+r}\left[H-\frac{\lambda(1-\lambda^H)}{1-\lambda}\right].$$
+    <p>With no repair and $eH$ small, $b_t\simeq te$, giving $C_H\simeq eH(H+1)/2$. For fixed positive $r$ and large $H$, the leading term is $He/(e+r)$ with a bounded transient. If $e$ is also small relative to $r$, this is approximately $He/r$.</p>
+    <p>The demonstrator never slips, so clean accuracy probes $e$ and supplies no test of $r$. Measuring performance after deliberate offsets reveals a different capability.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. Which preferences can a score represent?</h4>
+  <p>Three pairs have observed win probabilities $\Pr(A\succ B)=0.8$, $\Pr(B\succ C)=0.8$ and $\Pr(C\succ A)=0.8$. Can one unit-temperature scalar reward represent all three? For equal numbers of votes on each pair, find the maximum-likelihood fitted probabilities. Explain a diagnostic use.</p>
+  <details><summary>Solution</summary>
+    <p>Each observed log odds is $\log4$. Differences of three scalar scores around a cycle must sum to zero, whereas these sum to $3\log4$. No exact fit exists.</p>
+    <p>Let the three directed score gaps be $d_1,d_2,d_3$ with sum zero. Their losses are the same strictly convex function $\ell(d)=\log(1+e^d)-0.8d$. Jensen gives $\sum_i\ell(d_i)\ge3\ell(0)$ with equality only at three zero gaps. All fitted probabilities are therefore one half. Any common score shift is equivalent.</p>
+    <p>Large directed cycle sums may indicate a mixture of tastes, context effects or sampling noise. Inspect repeated votes and uncertainty before deciding which explanation applies.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. A direct preference gradient <span>in practice</span></h4>
+  <p>For a preferred answer A and rejected answer B let $z=\beta[\log(\pi_\theta(A)/\pi_0(A))-\log(\pi_\theta(B)/\pi_0(B))]$ with the prompt held fixed. Differentiate $-\log\sigma(z)$. In a two-answer softmax model whose A logit is $u$ and B logit zero, find the optimal $u$ when A wins fraction $f\in(0,1)$ of comparisons. What changes if the reference gives A zero mass?</p>
+  <details><summary>Solution</summary>
+    <p>The derivative of the scalar loss with respect to $z$ is $-\sigma(-z)$. With a fixed reference the parameter gradient is</p>
+    $$-\beta\sigma(-z)\,[\nabla_\theta\log\pi_\theta(A)-\nabla_\theta\log\pi_\theta(B)].$$
+    <p>For the binary softmax, the policy log odds equal $u$. With reference log odds $u_0$, $z=\beta(u-u_0)$. Averaging both vote directions gives gradient $\beta(\sigma(z)-f)$ with respect to $u$. Its zero is $u=u_0+\log(f/(1-f))/\beta$.</p>
+    <p>A reference with zero A mass makes the log ratio ill-defined and assigns infinite forward KL to positive A mass. A finite tilted reward cannot create that action. Check the reference support and the probability calculation before applying the preference loss.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<ol class="references">
+  <li id="ref-1">S. Levine, A. Kumar, G. Tucker and J. Fu. <a href="https://arxiv.org/abs/2005.01643">Offline Reinforcement Learning: Tutorial, Review, and Perspectives on Open Problems</a>. 2020.</li>
+  <li id="ref-2">M. Dudík, J. Langford and L. Li. <a href="https://arxiv.org/abs/1103.4601">Doubly Robust Policy Evaluation and Learning</a>. 2011.</li>
+  <li id="ref-3">N. Jiang and L. Li. <a href="https://arxiv.org/abs/1511.03722">Doubly Robust Off-policy Value Evaluation for Reinforcement Learning</a>. 2016.</li>
+  <li id="ref-4">V. Chernozhukov and others. <a href="https://arxiv.org/abs/1608.00060">Double/Debiased Machine Learning for Treatment and Causal Parameters</a>. 2018.</li>
+  <li id="ref-5">H. Le, C. Voloshin and Y. Yue. <a href="https://arxiv.org/abs/1903.08738">Batch Policy Learning under Constraints</a>. 2019.</li>
+  <li id="ref-6">Q. Liu, L. Li, Z. Tang and D. Zhou. <a href="https://arxiv.org/abs/1810.12429">Breaking the Curse of Horizon: Infinite-Horizon Off-Policy Estimation</a>. 2018.</li>
+  <li id="ref-7">J. Fu and others. <a href="https://arxiv.org/abs/2004.07219">D4RL: Datasets for Deep Data-Driven Reinforcement Learning</a>. 2020.</li>
+  <li id="ref-8">S. Fujimoto, D. Meger and D. Precup. <a href="https://arxiv.org/abs/1812.02900">Off-Policy Deep Reinforcement Learning without Exploration</a>. 2019.</li>
+  <li id="ref-9">A. Kumar, A. Zhou, G. Tucker and S. Levine. <a href="https://arxiv.org/abs/2006.04779">Conservative Q-Learning for Offline Reinforcement Learning</a>. 2020.</li>
+  <li id="ref-10">I. Kostrikov, A. Nair and S. Levine. <a href="https://arxiv.org/abs/2110.06169">Offline Reinforcement Learning with Implicit Q-Learning</a>. 2022.</li>
+  <li id="ref-11">S. Ross, G. Gordon and J. A. Bagnell. <a href="https://arxiv.org/abs/1011.0686">A Reduction of Imitation Learning and Structured Prediction to No-Regret Online Learning</a>. 2011.</li>
+  <li id="ref-12">J. Ho and S. Ermon. <a href="https://arxiv.org/abs/1606.03476">Generative Adversarial Imitation Learning</a>. 2016.</li>
+  <li id="ref-13">P. Christiano and others. <a href="https://arxiv.org/abs/1706.03741">Deep Reinforcement Learning from Human Preferences</a>. 2017.</li>
+  <li id="ref-14">L. Ouyang and others. <a href="https://arxiv.org/abs/2203.02155">Training Language Models to Follow Instructions with Human Feedback</a>. 2022.</li>
+  <li id="ref-15">R. Rafailov and others. <a href="https://arxiv.org/abs/2305.18290">Direct Preference Optimization: Your Language Model Is Secretly a Reward Model</a>. 2023.</li>
+  <li id="ref-16">L. Gao, J. Schulman and J. Hilton. <a href="https://arxiv.org/abs/2210.10760">Scaling Laws for Reward Model Overoptimization</a>. 2023.</li>
+</ol>
