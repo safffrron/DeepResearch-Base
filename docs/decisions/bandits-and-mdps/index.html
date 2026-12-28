@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bandits and Markov decision processes, DeepResearch Base</title>
-<meta name="description" content="Exploring, planning, and the Bellman equations. Coming to DeepResearch Base.">
+<meta name="description" content="Exploring, planning, and the Bellman equations.">
 <meta name="author" content="Kislay Aditya Oj">
 <link rel="canonical" href="https://safffrron.github.io/DeepResearch-Base/decisions/bandits-and-mdps/">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Bandits and Markov decision processes, DeepResearch Base">
-<meta property="og:description" content="Exploring, planning, and the Bellman equations. Coming to DeepResearch Base.">
+<meta property="og:description" content="Exploring, planning, and the Bellman equations.">
 <meta property="og:url" content="https://safffrron.github.io/DeepResearch-Base/decisions/bandits-and-mdps/">
 <meta property="og:image" content="https://safffrron.github.io/DeepResearch-Base/assets/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -27,6 +27,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@400..600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="../../assets/css/site.css">
 <script type="module" src="../../assets/js/site.js"></script>
 </head>
@@ -43,13 +45,949 @@
     <p class="subtitle">Exploring, planning, and the Bellman equations.</p>
     <p class="needs">Builds on: <a href="../../uncertainty/stochastic-processes/" data-needs="uncertainty/stochastic-processes">Stochastic processes</a></p>
   </header>
+<p class="lede"><strong>In short</strong> <b>Which press should print the next sign?</b> The old press gives a usable print 55% of the time. Somebody delivers a new one. Its chance of success is fixed but unknown. Every rate from zero to one looks equally plausible. With one sign left to print I’d take the old press. With two left I’d try the new one.</p>
+<p>Why spend the first job on a press with a lower chance of success? A successful trial changes what we should do on the second job. A failed trial leaves us free to go back. We can put a price on that information. Later we’ll let the press wear out, so that a choice can change the machine itself as well as our knowledge of it.</p>
+<p>We’ll end up with one calculation that handles both problems. First make a few choices without it.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../../uncertainty/stochastic-processes/">Stochastic processes</a>, a Markov chain, a transition matrix with rows summing to one, and conditioning on the first step.</li>
+      <li>From <a href="../../uncertainty/bayesian-inference/">Bayesian inference</a>, a prior, a likelihood and a posterior. We’ll do the calculation for a coin again.</li>
+      <li>From <a href="../../foundations/linear-algebra/">Linear algebra</a>, linear systems and the meaning of a norm. Values will be column vectors and distributions will multiply them from the left.</li>
+    </ul>
+  </details>
+</div>
+
+<nav class="contents" aria-label="Contents"><ol>
+  <li><a href="#bandits">Bandits</a><ol><li><a href="#bandits-a-machine-you-learn-about-by-using-it">A machine you learn about by using it</a></li><li><a href="#bandits-can-a-careful-clerk-stop-too-early">Can a careful clerk stop too early?</a></li><li><a href="#bandits-send-the-next-job-where-the-doubt-is">Send the next job where the doubt is</a></li><li><a href="#bandits-let-each-possible-shop-have-a-vote">Let each possible shop have a vote</a></li><li><a href="#bandits-when-the-paper-matters">When the paper matters</a></li><li><a href="#bandits-what-did-the-experiments-buy">What did the experiments buy?</a></li></ol></li>
+  <li><a href="#markov-decision-processes">Markov decision processes</a><ol><li><a href="#markov-decision-processes-now-the-press-wears-out">Now the press wears out</a></li><li><a href="#markov-decision-processes-the-lamp-is-green-in-both-histories">The lamp is green in both histories</a></li><li><a href="#markov-decision-processes-how-many-mornings-are-we-paying-for">How many mornings are we paying for?</a></li><li><a href="#markov-decision-processes-a-rule-for-every-morning">A rule for every morning</a></li><li><a href="#markov-decision-processes-how-much-is-a-morning-worth">How much is a morning worth?</a></li></ol></li>
+  <li><a href="#bellman-equations">Bellman equations</a><ol><li><a href="#bellman-equations-stop-the-film-after-one-transition">Stop the film after one transition</a></li><li><a href="#bellman-equations-two-unknown-numbers">Two unknown numbers</a></li><li><a href="#bellman-equations-what-if-we-begin-with-nonsense">What if we begin with nonsense?</a></li><li><a href="#bellman-equations-choose-a-rule-while-solving-for-its-value">Choose a rule while solving for its value</a></li></ol></li>
+  <li><a href="#planning-with-a-known-model">Planning with a known model</a><ol><li><a href="#planning-with-a-known-model-take-a-better-action-once-then-take-it-every-time">Take a better action once. Then take it every time.</a></li><li><a href="#planning-with-a-known-model-improve-the-numbers-directly">Improve the numbers directly</a></li><li><a href="#planning-with-a-known-model-when-can-we-stop">When can we stop?</a></li><li><a href="#planning-with-a-known-model-the-last-morning-is-different">The last morning is different</a></li><li><a href="#planning-with-a-known-model-back-to-the-unopened-press">Back to the unopened press</a></li></ol></li>
+  <li><a href="#by-heart">By heart</a></li>
+  <li><a href="#problems">Problems</a><ol><li><a href="#problems-easy">Easy</a></li><li><a href="#problems-medium">Medium</a></li><li><a href="#problems-tough">Tough</a></li></ol></li>
+  <li><a href="#references">References</a></li>
+</ol></nav>
+<h2 id="bandits">Bandits</h2>
+<h3 id="bandits-a-machine-you-learn-about-by-using-it">A machine you learn about by using it</h3>
+<p>On a job the clerk picks one press, records one for a usable sign or zero for a spoiled one, then faces the next order. The clerk sees no result from the idle press. The rates stay put and each press makes independent attempts conditional on its own rate. This is a <b>stochastic multi-armed bandit</b>. The old name comes from a row of slot machines. Each possible action is called an arm. <a class="cite" href="#ref-1">[1]</a></p>
+
+<figure class="fig" data-figure="twopresses">
+  <div class="fig-controls"><button type="button" class="button">Use old</button><button type="button" class="button">Try new</button><button type="button" class="button">Reveal</button><button type="button" class="button">New shop</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two rows of twelve possible jobs and their observed successes or failures. Only the chosen press reveals a result."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Take twelve orders one at a time. A fresh shop draws a new success probability uniformly between zero and one and keeps it fixed. Green means success. Amber means failure. The lower bar is the current estimate of the new rate under the uniform prior. Revealing the rate ends the game.</figcaption>
+</figure>
+
+<p>At the end of twelve orders we might ask how many succeeded, which press is better, or which one we ought to have used at each step given what we knew then. These are different questions. A clerk who knows there are only two orders left can rationally leave a promising press poorly measured. A scientist designing a trial to decide which press to buy for the next ten years might happily sacrifice both orders.</p>
+<p>For the moment fix the true means <span class="nb"><span class="m">\mu_1,\ldots,\mu_K</span>.</span> Let <span class="m">A_t</span> be the arm chosen at round <span class="m">t</span> using only past observations, available side information and any private randomisation. Let <span class="m">X_t</span> be the reward observed after that choice. Our basic assumption is that conditional on the past and <span class="m">A_t=i</span> the reward has mean <span class="nb"><span class="m">\mu_i</span>.</span> Call the best mean <span class="nb"><span class="m">\mu_*</span>.</span> With <span class="m">T</span> rounds, define the gaps and pull counts</p>
+<div class="eq">\Delta_i=\mu_*-\mu_i,\qquad N_i(T)=\sum_{t=1}^T\mathbf1\{A_t=i\}.</div>
+<div class="statement">
+  <p><b>Regret is an account of where time went.</b> Relative to a clerk who knows the best mean from the start, the expected shortfall is</p>
+  <div class="eq">R_T=T\mu_*-\mathbb E\sum_{t=1}^T X_t
+  =\sum_{i=1}^K \term{gap}{\Delta_i}\,\term{count}{\mathbb E N_i(T)}.</div>
+  <details>
+    <summary>Why adaptive choices are fine</summary>
+    <p>Condition on the history immediately before the reward, including the chosen action. The conditional expectation of <span class="m">X_t</span> is <span class="nb"><span class="m">\mu_{A_t}</span>.</span> By iterated expectation,</p>
+    <div class="eq">\mathbb E\sum_t X_t=\mathbb E\sum_t\mu_{A_t}=\sum_i\mu_i\mathbb E N_i(T).</div>
+    <p>Since exactly one action is chosen at each round, <span class="nb"><span class="m">\sum_iN_i(T)=T</span>.</span> Subtract. We used no independence between past rewards and future actions. In fact a useful rule makes them depend on each other. <span class="end"></span></p>
+  </details>
+</div>
+<p>A <span class="term" data-term="gap">gap</span> is the expected price of a single choice of an arm. The <span class="term" data-term="count">expected count</span> tells us how often the rule pays it. If the new press has true rate 0.80, each old job costs 0.25 in expectation. If it has rate 0.54, each new job costs only 0.01. A poor estimate of a near tie can cause many wrong choices at little cost per choice.</p>
+<p>The nonnegative random sum <span class="m">\sum_t\Delta_{A_t}</span> is often called pseudo-regret before taking its expectation. The realised difference <span class="m">T\mu_*-\sum_t X_t</span> can be negative on a lucky run. Neither comparator gets to choose the arm that would happen to succeed on each particular job. That would require seeing the unobserved outcomes in advance. When we also average over a prior on the means we’ll say <b>Bayes regret</b>.</p>
+<p>Sublinear regret <span class="m">R_T=o(T)</span> means the expected shortfall per round tends to zero. It permits the total shortfall to grow without bound. If our sole objective were to recommend an arm at the end we might instead measure <span class="nb"><span class="m">\mathbb E[\mu_*-\mu_{\hat i_T}]</span>,</span> called simple regret. One measure charges for the trials. The other charges for the eventual recommendation.</p>
+
+<h3 id="bandits-can-a-careful-clerk-stop-too-early">Can a careful clerk stop too early?</h3>
+<p>A <b>greedy</b> rule uses the largest current estimate. Imagine trying two unknown presses once each. The better has rate 0.8 and the worse 0.6. With probability <span class="m">0.2\times0.6=0.12</span> the better fails and the worse succeeds. Their sample means are now zero and one. The worse arm’s cumulative average stays strictly positive at every finite time because the first success never leaves the numerator. Pure sample-mean greed will never try the better one again.</p>
+<p>On that event each remaining round has gap 0.2. Just this one way of being misled contributes <span class="m">0.024(T-2)</span> to expected regret. More time makes the mistake more expensive. It supplies no information about the neglected arm.</p>
+<p>An <span class="m">\epsilon</span><b>-greedy</b> rule flips an exploration coin at each round. With probability <span class="m">\epsilon_t</span> choose uniformly among all <span class="m">K</span> arms, including the greedy one. Otherwise choose a maximiser of the estimate. With a unique maximiser the greedy action has probability <span class="nb"><span class="m">1-\epsilon_t+\epsilon_t/K</span>.</span> With fixed positive <span class="m">\epsilon</span> even a clerk who knows every true mean pays <span class="m">\epsilon\sum_i\Delta_i/K</span> per step for the uniform part.</p>
+
+<figure class="fig" data-figure="vanishing">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Exploration schedule"><button type="button" data-value="0">Constant</button><button type="button" data-value="1">1 / t</button><button type="button" data-value="2">1 / t²</button></div><label class="slider"><span>Orders</span> <input type="range" min="0" max="16" step="1" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Chance of exploring one specified arm at the last step and of having tried it at least once during a given number of orders."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> On an exploration step choose uniformly between two presses. Ignore choices made by the greedy part. Doubling the orders under the middle schedule eventually adds about the same expected number of exploratory pulls each time. Compare the rightmost schedule.</figcaption>
+</figure>
+
+<div class="statement">
+  <p><b>Greedy in the limit with infinite exploration</b> (GLIE) asks for two things. Keep visiting each required state and action pair infinitely often, and let the policy become greedy with respect to its current estimates. In a one-state bandit with fresh independent exploration draws, the two conditions below suffice. <a class="cite" href="#ref-2">[2]</a></p>
+  <div class="eq">\epsilon_t\longrightarrow0,\qquad \sum_{t=1}^{\infty}\epsilon_t=\infty.</div>
+  <details>
+    <summary>Infinitely many chances</summary>
+    <p>Fix an arm. The probability of no uniform exploration draw of that arm from <span class="m">m</span> through <span class="m">n</span> is bounded by</p>
+    <div class="eq">\prod_{t=m}^n\left(1-\frac{\epsilon_t}K\right)\le
+    \exp\left(-\frac1K\sum_{t=m}^n\epsilon_t\right).</div>
+    <p>The bound tends to zero for every fixed <span class="nb"><span class="m">m</span>.</span> The event of finitely many such draws is a countable union over possible last times, so it too has probability zero. With finitely many arms this holds for all of them at once. The first condition sends the probability of departing from the greedy set to zero.</p>
+    <p>For independent, identically distributed bounded reward streams, imagine one infinite roll of results per arm, read in order when that arm is used. The strong law on each roll and the divergent counts give consistent sample means even at these adaptive times. With a unique best arm the greedy part eventually picks it almost surely. <span class="end"></span></p>
+  </details>
+</div>
+<p>The schedule <span class="m">1/t</span> has both properties. The schedule <span class="m">1/t^2</span> has a finite sum and, for two arms, leaves a positive chance of missing one arm on every exploration draw. The <span class="m">1/t</span> schedule guarantees neither an attractive finite-time constant nor adequate coverage of a complicated world. If reaching a remote state requires two consecutive unlikely experiments, the relevant chance may shrink like <span class="m">1/t^2</span> even when each exploration coin has probability <span class="nb"><span class="m">1/t</span>.</span> We’ll return to the distinction between a round and a visit.</p>
+
+<h3 id="bandits-send-the-next-job-where-the-doubt-is">Send the next job where the doubt is</h3>
+<p>Uniform exploration gives the press we have tried a thousand times as many exploratory opportunities as the one we have tried twice. A different idea asks how good each press might plausibly be. For independent rewards in <span class="m">[0,1]</span> the sample mean of the first <span class="m">s</span> observations of a specified arm satisfies the one-sided Hoeffding bound</p>
+<div class="eq">P(\hat\mu_{i,s}-\mu_i\ge u)\le e^{-2su^2}.</div>
+<p>The same bound holds on the other side. Set the right side to <span class="m">t^{-4}</span> and solve. After one pull of each unknown arm, one version of the <b>upper confidence bound</b> rule, UCB1, chooses <a class="cite" href="#ref-3">[3]</a></p>
+<div class="eq">A_t\in\arg\max_i\left\{\hat\mu_{i,N_i(t-1)}+\sqrt{\frac{2\log t}{N_i(t-1)}}\right\}.</div>
+<p>The bonus shrinks with observations. It grows slowly with the clock if the arm is ignored. An index above one is possible and useful for ranking poorly known arms. For a press whose mean is genuinely known, use that mean with zero uncertainty. That last convention is the variant we use in the shop.</p>
+
+<figure class="fig" data-figure="optimist">
+  <div class="fig-controls"><label class="slider"><span>Round</span> <input type="range" min="2" max="14" step="1" value="10"> <output></output></label><label class="slider"><span>Tried (%)</span> <input type="range" min="1" max="100" step="1" value="40"> <output></output></label><label class="slider"><span>Mean</span> <input type="range" min="0" max="100" step="1" value="35"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A confidence index against the number of observations at a fixed time, with the known alternative as a horizontal line."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Hold the empirical mean fixed and vary the number of observations at the same round. The horizontal axis doubles the count at equal intervals. The green line is the old press. Amber marks the proposed history. The index can exceed one. It is a score for choosing an action.</figcaption>
+</figure>
+
+<div class="statement">
+  <p><b>Where logarithmic regret comes from.</b> For ordinary UCB1 with one initial observation per arm, an arm with <span class="m">\Delta_i&gt;0</span> is pulled in expectation at most</p>
+  <div class="eq">\frac{8\log T}{\Delta_i^2}+1+\frac{\pi^2}{3}</div>
+  <p>times for <span class="nb"><span class="m">T\ge K</span>.</span> The next argument uses fixed sample counts before substituting the random ones.</p>
+  <details>
+    <summary>Proof with a random clock</summary>
+    <p>Fix an optimal arm and a round <span class="nb"><span class="m">t</span>.</span> For each fixed <span class="nb"><span class="m">s&lt;t</span>,</span> its estimate on the first <span class="m">s</span> observations is too low by more than the bonus with probability at most <span class="nb"><span class="m">t^{-4}</span>.</span> For the suboptimal arm its estimate is too high by more than the bonus with the same bound. A union over possible counts for these two arms bounds the chance of either failure by <span class="nb"><span class="m">2(t-1)t^{-4}</span>.</span> We did not condition on the event that the learner chose precisely <span class="m">s</span> pulls.</p>
+    <p>Outside these failures, the optimal index is at least <span class="nb"><span class="m">\mu_*</span>.</span> The other is at most <span class="nb"><span class="m">\mu_i+2\sqrt{2\log t/s}</span>.</span> Once <span class="m">s&gt;8\log T/\Delta_i^2</span> the latter is strictly smaller. There can be at most <span class="m">\lfloor8\log T/\Delta_i^2\rfloor+1</span> ordinary pulls up to and including the crossing. Every later one needs a failure.</p>
+    <p>Summing the failure probabilities costs at most <span class="nb"><span class="m">2\sum_{t\ge1}t^{-2}=\pi^2/3</span>,</span> a deliberately loose last bound. Multiply the count bound by <span class="m">\Delta_i</span> and sum. Each fixed positive gap contributes order <span class="m">\log T/\Delta_i</span> to regret. <span class="end"></span></p>
+  </details>
+</div>
+<p>At a tiny gap this can exceed the number of jobs in the shop. Split the arms at a threshold <span class="nb"><span class="m">\delta</span>.</span> All choices of arms with gaps below <span class="m">\delta</span> together cost at most <span class="nb"><span class="m">T\delta</span>.</span> For the other arms the leading sum is at most <span class="nb"><span class="m">8K\log T/\delta</span>.</span> Balancing gives order <span class="nb"><span class="m">\sqrt{KT\log T}</span>,</span> plus lower-order terms in this argument. A gap-dependent guarantee and a worst-instance guarantee answer different questions.</p>
+<p>What sets the price of information? A Bernoulli rate 0.01 and a rate 0.11 differ by 0.10, as do 0.45 and 0.55. The observations fluctuate differently. A likelihood-sensitive index asks for the largest <span class="m">q\ge\hat\mu</span> such that <span class="m">s\,d(\hat\mu,q)</span> fits a time-dependent budget, where</p>
+<div class="eq">d(p,q)=p\log\frac pq+(1-p)\log\frac{1-p}{1-q}.</div>
+<p>For <span class="m">s</span> binary observations, <span class="m">s\,d(\hat\mu,q)</span> is the log likelihood advantage of the fitted rate over <span class="nb"><span class="m">q</span>.</span> KL-UCB uses this geometry. The precise exploration function matters for the guarantee. For nearby interior probabilities <span class="nb"><span class="m">d(p,p+h)\simeq h^2/[2p(1-p)]</span>,</span> so the same likelihood budget permits different widths near the edge and in the middle. <a class="cite" href="#ref-4">[4]</a></p>
+
+<h3 id="bandits-let-each-possible-shop-have-a-vote">Let each possible shop have a vote</h3>
+<p>The new press has unknown rate <span class="nb"><span class="m">\theta</span>.</span> A <span class="m">\operatorname{Beta}(a,b)</span> density on <span class="m">0&lt;\theta&lt;1</span> is proportional to <span class="nb"><span class="m">\theta^{a-1}(1-\theta)^{b-1}</span>.</span> Seeing <span class="m">s</span> successes and <span class="m">f</span> failures multiplies it by <span class="nb"><span class="m">\theta^s(1-\theta)^f</span>.</span> Thus</p>
+<div class="eq">\theta\mid s,f\sim\operatorname{Beta}(a+s,b+f),\qquad
+P(\text{next succeeds}\mid s,f)=\frac{a+s}{a+b+s+f}.</div>
+<p>The second formula averages the next Bernoulli success probability over the posterior. It is a prediction for a single job. It leaves open how valuable the observation will be for later jobs.</p>
+<div class="statement">
+  <details>
+    <summary>Where did the actions go?</summary>
+    <p>A history contains both actions and observations. Given a candidate rate, its likelihood factors into terms for the behaviour policy choosing each action given the past and terms for the chosen arm supplying its reward. If the policy only uses that recorded past and private randomness independent of the true rate, the action factors for this observed history are identical across candidate rates. They cancel in Bayes’ rule. The old press likelihood cancels as well because its rate is known.</p>
+    <p>This argument would need revisiting if the person assigning jobs saw a hidden warning light correlated with the unknown quality. The action itself could then carry information absent from our log.</p>
+  </details>
+</div>
+<p><b>Thompson sampling</b> draws a possible world from the posterior and takes an action optimal for that draw. Draw one rate per unknown press from the joint posterior, respecting dependence, and use the highest sampled rate. For our known alternative <span class="m">b_0=0.55</span> the new press is chosen with probability <span class="nb"><span class="m">P(\theta&gt;b_0\mid s,f)</span>.</span> This is probability matching. A greedy posterior-mean rule instead makes a hard comparison of the two means. <a class="cite" href="#ref-5">[5]</a> <a class="cite" href="#ref-6">[6]</a></p>
+
+<figure class="fig" data-figure="wetink">
+  <div class="fig-controls"><label class="slider"><span>Successes</span> <input type="range" min="0" max="30" step="1" value="3"> <output></output></label><label class="slider"><span>Failures</span> <input type="range" min="0" max="30" step="1" value="2"> <output></output></label><label class="slider"><span>Old rate</span> <input type="range" min="5" max="95" step="1" value="55"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Posterior density of the new success probability after observed successes and failures, split at the known old rate."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The blue dashed line is the posterior mean. The area under the amber part of the curve is the probability of choosing new by Thompson sampling. Each density is rescaled vertically to fit. Compare one success and one failure with twenty of each.</figcaption>
+</figure>
+
+<p>With the uniform prior and three successes in five attempts the posterior is <span class="nb"><span class="m">\operatorname{Beta}(4,3)</span>.</span> Its mean is <span class="nb"><span class="m">4/7\simeq0.5714</span>.</span> The chance its rate exceeds 0.55 is about 0.5585. Greedy takes the new press every time at this record. Thompson takes it about 56% of the time. In a one-job decision the posterior mean determines the optimal expected reward. Sampling for exploration on the last job can cost money.</p>
+<div class="statement">
+  <details>
+    <summary>Compute the amber area</summary>
+    <p>For a uniform prior and integer counts, an exact finite sum avoids sampling a random rate. Take <span class="m">s+f+1</span> independent standard uniforms. Their <span class="m">(s+1)</span>st smallest has density proportional to <span class="nb"><span class="m">u^s(1-u)^f</span>,</span> because <span class="m">s</span> values must lie below it and <span class="m">f</span> above. It therefore has the desired posterior distribution. It exceeds <span class="m">b_0</span> if at most <span class="m">s</span> uniforms are below <span class="nb"><span class="m">b_0</span>.</span></p>
+    <div class="eq">P(\theta&gt;b_0\mid s,f)=\sum_{j=0}^s {s+f+1\choose j} b_0^j(1-b_0)^{s+f+1-j}.</div>
+    <p>For much larger counts use a stable binomial tail or an incomplete beta routine. A small initial term can underflow before the recurrence reaches the bulk of the distribution.</p>
+  </details>
+</div>
+
+<h3 id="bandits-when-the-paper-matters">When the paper matters</h3>
+<p>Suppose the clerk sees the paper weight and the required ink before choosing. One press handles heavy card beautifully and crumples thin sheets. Pooling all jobs into one mean can recommend a poor press for either type of work. A <b>contextual bandit</b> sees features <span class="m">x_{t,a}</span> for each available action, chooses one and observes only its reward. Its comparator can choose the best action for the current context. <a class="cite" href="#ref-7">[7]</a></p>
+<p>In the shared linear model the conditional mean is <span class="nb"><span class="m">x_{t,a}^\top\theta_*</span>.</span> Interactions matter. Adding a common paper feature to both scores shifts both equally. Include a press-by-paper interaction if the preferred machine can reverse. With <span class="m">x_t</span> denoting the chosen features and <span class="m">Y_t</span> the observed reward, ridge regression before round <span class="m">t</span> gives</p>
+<div class="eq">V_t=\lambda I+\sum_{j&lt;t}x_jx_j^\top,\qquad
+b_t=\sum_{j&lt;t}x_jY_j,\qquad \hat\theta_t=V_t^{-1}b_t.</div>
+<p>Positive <span class="m">\lambda</span> keeps unobserved directions invertible. Imagine the set of plausible parameters is an ellipsoid <span class="nb"><span class="m">(\theta-\hat\theta_t)^\top V_t(\theta-\hat\theta_t)\le\alpha_t^2</span>.</span> Which point in it makes a candidate action look best?</p>
+<div class="statement">
+  <p><b>Linear UCB.</b> The maximum of <span class="m">x^\top\theta</span> over that ellipsoid is</p>
+  <div class="eq">x^\top\hat\theta_t+\alpha_t\sqrt{x^\top V_t^{-1}x}.</div>
+  <details>
+    <summary>Maximise over the ellipse</summary>
+    <p>Write the extra reward as <span class="nb"><span class="m">(V_t^{-1/2}x)^\top V_t^{1/2}(\theta-\hat\theta_t)</span>.</span> The second vector has length at most <span class="nb"><span class="m">\alpha_t</span>.</span> By Cauchy–Schwarz their dot product is at most the product of their lengths. For <span class="m">x\ne0</span> attain it with</p>
+    <div class="eq">\theta=\hat\theta_t+\frac{\alpha_t V_t^{-1}x}{\sqrt{x^\top V_t^{-1}x}}.</div>
+    <p>The maximising parameter generally changes with the proposed action. A single Thompson draw, in contrast, supplies one common parameter for comparing all actions that round. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="ellipsebonus">
+  <div class="fig-controls"><label class="slider"><span>Horizontal</span> <input type="range" min="0" max="100" step="1" value="20"> <output></output></label><label class="slider"><span>Vertical</span> <input type="range" min="0" max="100" step="1" value="2"> <output></output></label><label class="slider"><span>Query angle</span> <input type="range" min="0" max="90" step="1" value="60"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A ridge estimate in two coordinates with its uncertainty ellipse and the point most favourable to a chosen context direction."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> The two counts refer to observations along the coordinate axes. Their mean rewards are fixed at 0.6 and 0.4. The ridge penalty and illustrative confidence radius are both one. Rotate the green query. Where is the largest remaining bonus?</figcaption>
+</figure>
+
+<p>Repeatedly observing horizontal features shrinks the horizontal bonus. It leaves the vertical bonus alone. With one-hot features for independent arms and unit length the bonus in coordinate <span class="m">i</span> reduces to <span class="nb"><span class="m">\alpha_t/\sqrt{\lambda+N_i}</span>.</span> General features let one observation reduce uncertainty for several actions.</p>
+<p>The geometric calculation alone supplies no coverage guarantee. For example, under a correctly specified linear conditional mean, features chosen before the reward, conditionally <span class="m">R</span>-sub-Gaussian noise and <span class="nb"><span class="m">\|\theta_*\|_2\le S</span>,</span> a self-normalised concentration bound gives a simultaneous radius of the form <a class="cite" href="#ref-8">[8]</a></p>
+<div class="eq">\alpha_t=R\sqrt{2\log\frac{\det(V_t)^{1/2}}{\det(\lambda I)^{1/2}\delta}}+\sqrt\lambda S.</div>
+<p>The last term pays for ridge bias. The log determinant measures how much the observed design has grown. In code solve <span class="m">V_t z=x</span> and compute <span class="nb"><span class="m">x^\top z</span>.</span> A Cholesky factor can also give the log determinant by summing twice the log diagonal. A fixed tuned bonus in a misspecified model may work well, but the theorem’s probability statement needs its assumptions.</p>
+
+<h3 id="bandits-what-did-the-experiments-buy">What did the experiments buy?</h3>
+<p>Return to the old press at 0.55 and the new one with a uniform prior. Compare five rules. Greedy compares the posterior mean with the old rate. The second rule explores uniformly on 10% of jobs and otherwise uses that greedy comparison. The third tries the unknown press first and uses the UCB1 formula on its sample mean, with the old mean known exactly. The fourth is Thompson sampling. The last plans optimally for the stated prior and number of jobs. We’ll derive that last rule at the end.</p>
+
+<figure class="fig" data-figure="ordertable">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Quantity"><button type="button" data-value="2">Regret</button><button type="button" data-value="0">Successes</button><button type="button" data-value="1">New trials</button></div><label class="slider"><span>Jobs</span> <input type="range" min="0" max="6" step="1" value="6"> <output></output></label><label class="slider"><span>New rate</span> <input type="range" min="0" max="4" step="1" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Exact expected regret, number of successes and trials of the new press under five policies and several fixed worlds."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> The prior averages over shops, each with one fixed unknown rate. Other slider positions set a particular true rate without telling the policy. The old rate is 0.55 throughout. Regret bars use the largest regret in the view. At equality all regret is zero.</figcaption>
+</figure>
+
+<div class="table"><table>
+<thead><tr><th>Jobs</th><th>Greedy</th><th>10% exploration</th><th>UCB</th><th>Thompson</th><th>Bayes optimal</th></tr></thead>
+<tbody>
+<tr><th scope="row">1</th><td>0.10125</td><td>0.10375</td><td>0.15125</td><td>0.12375</td><td>0.10125</td></tr>
+<tr><th scope="row">2</th><td>0.20250</td><td>0.20488</td><td>0.30250</td><td>0.22894</td><td>0.19417</td></tr>
+<tr><th scope="row">4</th><td>0.40500</td><td>0.39869</td><td>0.60500</td><td>0.39876</td><td>0.26333</td></tr>
+<tr><th scope="row">8</th><td>0.81000</td><td>0.75511</td><td>1.21000</td><td>0.64458</td><td>0.37345</td></tr>
+<tr><th scope="row">16</th><td>1.62000</td><td>1.36358</td><td>2.42000</td><td>0.97403</td><td>0.55689</td></tr>
+<tr><th scope="row">32</th><td>3.24000</td><td>2.29093</td><td>4.54871</td><td>1.39312</td><td>0.76496</td></tr>
+<tr><th scope="row">64</th><td>6.48000</td><td>3.54265</td><td>7.52748</td><td>1.90667</td><td>1.02765</td></tr>
+</tbody>
+</table></div>
+<p>These are expected losses in usable signs relative to someone who knows the rate at the start. The prior average reward per job of that informed clerk is</p>
+<div class="eq">\int_0^{0.55}0.55\,d\theta+\int_{0.55}^1\theta\,d\theta
+=\frac{1+0.55^2}{2}=0.65125.</div>
+<p>Greedy never tries the new press, so its regret per job is exactly 0.10125. The conservative UCB bonus buys too many trials on this short horizon. In a shop where the new rate is 0.25, UCB loses about 18.70 expected signs in 64 jobs. Where the true rate is 0.80 it loses essentially none. The logarithmic guarantee for fixed gaps does not rank policies after 64 jobs under this prior.</p>
+<p>At 64 jobs Thompson and the optimal policy use the new press on average 28.80 and 28.43 times. Their regrets differ by nearly 0.88 signs. Total trial counts averaged over shops hide <em>which</em> shops kept using the new machine. In a fixed world regret is the gap times the wrong count. Averaging over worlds requires averaging that product, including its dependence on the true gap.</p>
+<div class="statement">
+  <details>
+    <summary>Reproduce the comparison</summary>
+    <p>The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/planning/shop.mjs">table program</a> and <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/src/js/decisions.js">decision rules</a> use finite sums and backward induction. With Node from the project root run</p>
+    <pre class="code"><code>node tools/planning/shop.mjs</code></pre>
+    <p>There is no Monte Carlo error in the table. At each possible count pair the program averages the two possible actions with their actual choice probabilities. For an unknown trial the success probability is the posterior predictive in the prior average, or the fixed true rate in a specified world. Only a new-press observation changes the counts. The policy never sees the true rate. It uses the same prior and decision rule in both evaluations. Jobs are undiscounted, ties in greedy and optimal choices favour the old press and the clock for UCB begins at one.</p>
+    <p>Floating-point arithmetic still matters. We treat optimal action values within <span class="m">10^{-12}</span> as a tie. The optional <code>--export</code> switch regenerates the data for the figure. The twelve-order game above is a separate random trajectory. One trajectory need not resemble the expectations here.</p>
+  </details>
+</div>
+
+<h2 id="markov-decision-processes">Markov decision processes</h2>
+<h3 id="markov-decision-processes-now-the-press-wears-out">Now the press wears out</h3>
+<p>The clerk has made a purchase. One press remains. Its behaviour is known. Every morning it is either Ready or Worn. There is time for one action each morning. Running it earns money today but can leave tomorrow’s clerk a worn machine. Servicing a worn machine costs the morning and two units of money. Here is the complete model. From here on a reward is net income in these units.</p>
+
+<div class="table"><table>
+<thead><tr><th>Now</th><th>Action</th><th>Reward</th><th>Ready next</th><th>Worn next</th></tr></thead>
+<tbody>
+<tr><td>Ready</td><td>Run</td><td>4</td><td>3/4</td><td>1/4</td></tr>
+<tr><td>Ready</td><td>Rest</td><td>2</td><td>1</td><td>0</td></tr>
+<tr><td>Worn</td><td>Run</td><td>1</td><td>0</td><td>1</td></tr>
+<tr><td>Worn</td><td>Service</td><td>−2</td><td>1</td><td>0</td></tr>
+</tbody>
+</table></div>
+
+<p>Rest earns two because the shop hires the machine out for a light job that cannot wear it. A machine that runs while Worn stays Worn. There is no change of condition until after the reward for the chosen job is earned.</p>
+
+<figure class="fig" data-figure="workgraph">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Condition"><button type="button" data-value="0">Ready</button><button type="button" data-value="1">Worn</button></div><div class="seg" role="radiogroup" aria-label="Choice"><button type="button" data-value="0">Run</button><button type="button" data-value="1">Care</button></div><label class="slider"><span>Wear</span> <input type="range" min="0" max="100" step="1" value="25"> <output></output></label><label class="slider"><span>Service cost</span> <input type="range" min="0" max="6" step="1" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two-state press with next-state probabilities, immediate reward and arrows for one state and action pair."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> “Care” means rest when ready and service when worn. Choose a state, then a command. Each selection specifies one row of the controlled transition model. Only running a ready press is affected by the wear probability.</figcaption>
+</figure>
+
+<p>In a <b>Markov decision process</b> (MDP), observe <span class="nb"><span class="m">S_t</span>,</span> choose <span class="m">A_t</span> from the legal actions in that state, receive <span class="m">R_{t+1}</span> and move to <span class="nb"><span class="m">S_{t+1}</span>.</span> The subscript on the reward is a timing convention. <span class="m">R_{t+1}</span> is paid on the very first transition after choosing <span class="nb"><span class="m">A_t</span>.</span> The joint law <span class="m">p(s',r\mid s,a)</span> specifies both consequences, including any dependence between them. We’ll use finite state and action sets and bounded rewards. <a class="cite" href="#ref-10">[10]</a> <a class="cite" href="#ref-11">[11]</a></p>
+<div class="statement">
+  <p><b>The Markov assumption.</b> Let <span class="m">H_t</span> include all observed states, actions and rewards through the observation of <span class="nb"><span class="m">S_t</span>.</span> For each possible history ending in <span class="m">s</span> and each admissible <span class="nb"><span class="m">a</span>,</span></p>
+  <div class="eq">P(S_{t+1}=s',R_{t+1}=r\mid H_t,A_t=a)=p(s',r\mid s,a).</div>
+  <p>The same kernel at every time also imposes time homogeneity. For continuous rewards read the statement as a conditional distribution over reward sets.</p>
+</div>
+<p>It is a claim about what the state remembers. Yesterday may have caused today’s wear. Once we know today’s condition, yesterday adds no information about the next outcome of a specified action in our model. A policy is still free to consult yesterday. The assumption concerns the consequences of an action when it is given.</p>
+<p>Two summaries suffice for the expected additive returns used below. Write <span class="m">P_a(s,s')=\sum_r p(s',r\mid s,a)</span> and <span class="nb"><span class="m">r_a(s)=\sum_{s',r}r\,p(s',r\mid s,a)</span>.</span> The sum of expected immediate reward and expected continuation value only uses these marginals. If the question is instead the chance that total profit falls below zero, correlated immediate and future outcomes can matter. Two models with the same <span class="m">P_a</span> and <span class="m">r_a</span> can give different answers.</p>
+
+<h3 id="markov-decision-processes-the-lamp-is-green-in-both-histories">The lamp is green in both histories</h3>
+<p>Suppose the clerk cannot observe wear directly. A lamp is green with probability 0.9 on Ready and 0.3 on Worn. Two clerks see green. The first knows the machine has just been serviced. The second watched it run for days without maintenance. If their probabilities of Ready before seeing the light were <span class="m">p=1</span> and <span class="nb"><span class="m">p=0.2</span>,</span> their posterior probabilities are</p>
+<div class="eq">P(\text{Ready}\mid\text{green})=\frac{0.9p}{0.9p+0.3(1-p)}=1\quad\text{or}\quad \frac37.</div>
+<p>After a Run the chance of Ready tomorrow is three quarters of that posterior. The same green light and action give two different predictions. Even the probability of a green light tomorrow changes. The lamp colour alone has failed as a state.</p>
+
+<figure class="fig" data-figure="signalboard">
+  <div class="fig-controls"><label class="slider"><span>Prior ready</span> <input type="range" min="0" max="100" step="1" value="50"> <output></output></label><label class="slider"><span>Green if worn</span> <input type="range" min="1" max="100" step="1" value="30"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Prior and posterior probabilities that the press is ready, followed by the predicted probability after running it."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> A ready press shows green 90% of the time. Fix a green reading. The prior is supplied by the earlier history. Change it without touching the lamp model. The last bar predicts readiness after one Run, before seeing any more information.</figcaption>
+</figure>
+
+<p>What should we carry forward instead? One answer is a <b>belief state</b>, the whole conditional distribution of the hidden state given the history. In our two-state shop the probability of Ready determines the whole distribution. Predict it through the chosen action and update it with the observation. A fully observed reward can itself tell us which hidden state we were in. Include that information too. <a class="cite" href="#ref-9">[9]</a></p>
+<div class="statement">
+  <details>
+    <summary>One filtering step</summary>
+    <p>Let <span class="m">b_t(s)</span> denote the current belief. After action <span class="nb"><span class="m">a</span>,</span> suppose the next visible data are reward <span class="m">r</span> and a lamp observation <span class="m">o</span> drawn using only <span class="m">s'</span> and <span class="nb"><span class="m">a</span>.</span> Sum over possible starting states, then normalise.</p>
+    <div class="eq">b_{t+1}(s')=\frac{P(o\mid s',a)\sum_s p(s',r\mid s,a)b_t(s)}
+    {\sum_u P(o\mid u,a)\sum_s p(u,r\mid s,a)b_t(s)}.</div>
+    <p>The denominator is the predictive probability of the data. The formula assumes it is positive. The new belief depends on the old belief, action and observation. It can serve as a Markov state for control even though the set of possible beliefs is continuous. Earlier, a beta posterior let us summarise an unknown fixed rate by two counts. Both examples ask us to keep the information needed for the next decision.</p>
+  </details>
+</div>
+
+<h3 id="markov-decision-processes-how-many-mornings-are-we-paying-for">How many mornings are we paying for?</h3>
+<p>An <b>episode</b> might end when the current order is finished. A <b>continuing</b> task might keep the shop open indefinitely. A discount <span class="m">\gamma</span> assigns less weight to rewards further on. For <span class="m">h</span> remaining steps and optional terminal value <span class="nb"><span class="m">F</span>,</span></p>
+<div class="eq">G_t^{(h)}=R_{t+1}+\gamma R_{t+2}+\cdots+\gamma^{h-1}R_{t+h}+\gamma^h F(S_{t+h}).</div>
+<p>With a terminal state after the last reward we often use <span class="nb"><span class="m">F=0</span>.</span> With a finite horizon we can take <span class="nb"><span class="m">\gamma=1</span>.</span> For an infinite continuing task with <span class="m">0\le\gamma&lt;1</span> and <span class="m">|R_t|\le R_{\max}</span> the discounted series converges absolutely. Split off its first term.</p>
+<div class="eq">G_t=\sum_{j=0}^{\infty}\gamma^jR_{t+j+1}=R_{t+1}+\gamma G_{t+1},\qquad |G_t|\le\frac{R_{\max}}{1-\gamma}.</div>
+
+<figure class="fig" data-figure="futurepay">
+  <div class="fig-controls"><label class="slider"><span>Discount</span> <input type="range" min="0" max="99" step="1" value="90"> <output></output></label><label class="slider"><span>Kept terms</span> <input type="range" min="1" max="80" step="1" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Weights on successive rewards in a discounted sum, with the first group highlighted."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> The first reward has weight one. Blue bars are kept and amber bars omitted. The readout counts the entire infinite tail, including terms beyond the right edge. Increase the discount to 0.99 and ask how much of a constant stream eighty terms buy.</figcaption>
+</figure>
+
+<p>At <span class="m">\gamma=0.9</span> a unit stream is worth ten. Keeping ten terms retains <span class="m">1-0.9^{10}\simeq65.13\%</span> of that value. The popular effective length <span class="m">1/(1-\gamma)</span> is the sum of the weights. It is a poor cutoff if we want a small tail error. The absolute tail after <span class="m">h</span> steps is at most <span class="nb"><span class="m">R_{\max}\gamma^h/(1-\gamma)</span>.</span></p>
+<p>Another interpretation pays each next reward and then ends the process independently with probability <span class="nb"><span class="m">1-\gamma</span>.</span> The first reward is certain. We reach reward <span class="m">j+1</span> with probability <span class="nb"><span class="m">\gamma^j</span>.</span> Averaging the undiscounted sum up to that random stop gives the same expected value as discounting. It does not give the same distribution of realised returns. If quitting depends on the action, model it in the transitions.</p>
+<p>A continuing factory might care instead about <span class="nb"><span class="m">\liminf_{T\to\infty}T^{-1}\mathbb E\sum_{t=0}^{T-1}R_{t+1}</span>.</span> This average-reward objective gives a finite score to a perpetual unit stream. Merely setting <span class="m">\gamma=1</span> in an infinite discounted sum would make it diverge. A time limit imposed by a simulator can likewise call for a continuation estimate when it cuts off a task that is actually continuing. A real end to the order and a data collection cutoff require different treatment.</p>
+
+<h3 id="markov-decision-processes-a-rule-for-every-morning">A rule for every morning</h3>
+<p>A <b>deterministic stationary policy</b> maps each state <span class="m">s</span> to one action <span class="nb"><span class="m">\pi(s)</span>.</span> A <b>stochastic stationary policy</b> specifies probabilities <span class="m">\pi(a\mid s)</span> and uses them at each visit. Stationary means the same rule at the same state on every date. A finite-horizon rule may depend on the time remaining. We can either put the time in the state or index the policy by time.</p>
+<p>Compare two plans that always run in Ready. Under one, whenever the machine is Worn we toss a fair coin between servicing and running. Under the other we toss once at opening and follow either “always service” or “always run” for the rest of the shop’s life. Start Worn. Both plans service today with probability a half. If we run today we will still be Worn tomorrow. Under the second plan that observation tells us we picked “always run”. Tomorrow’s chance of service is zero. Under the first it is still a half.</p>
+
+<figure class="fig" data-figure="chooseblend">
+  <div class="fig-controls"><label class="slider"><span>Service</span> <input type="range" min="0" max="100" step="1" value="50"> <output></output></label><label class="slider"><span>Discount</span> <input type="range" min="50" max="98" step="1" value="90"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Value starting worn under fresh randomisation each visit or one choice between policies at the start."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Always run when ready. In blue toss a fresh coin on every visit to Worn. In amber choose once between always servicing Worn and never servicing it. Both use the same chance on the first visit. The plot multiplies values by one minus the discount to keep its scale.</figcaption>
+</figure>
+
+<p>At <span class="m">\gamma=0.9</span> these plans are worth about 21.13 and 17.04 respectively from Worn. A coin tossed once gives a mixture of complete policy returns. A coin tossed at each visit generates a new transition matrix and a different return. A hidden persistent choice may have to be part of the state.</p>
+
+<h3 id="markov-decision-processes-how-much-is-a-morning-worth">How much is a morning worth?</h3>
+<p>Fix a policy for all future decisions. The <b>state value</b> is the expected return starting in <span class="nb"><span class="m">s</span>.</span> The <b>action value</b> fixes just the first action, then follows the policy. This definition still makes sense if the policy itself would never choose that action. The <b>advantage</b> compares the one-off choice with the usual plan.</p>
+<div class="eq">V^\pi(s)=\mathbb E_\pi[G_t\mid S_t=s],\qquad
+Q^\pi(s,a)=\mathbb E[G_t\mid S_t=s,\ \text{take }a\text{ then follow }\pi],</div>
+<div class="eq">A^\pi(s,a)=Q^\pi(s,a)-V^\pi(s).</div>
+<p>Average over the policy’s first move to get <span class="nb"><span class="m">V^\pi(s)=\sum_a\pi(a\mid s)Q^\pi(s,a)</span>.</span> Immediately, <span class="nb"><span class="m">\sum_a\pi(a\mid s)A^\pi(s,a)=0</span>.</span> At least one allowed action has nonnegative advantage. An action that is never taken can have the largest one.</p>
+
+<figure class="fig" data-figure="advantagebill">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Starting state"><button type="button" data-value="1">Worn</button><button type="button" data-value="0">Ready</button></div><label class="slider"><span>Service</span> <input type="range" min="0" max="100" step="1" value="50"> <output></output></label><label class="slider"><span>Discount</span> <input type="range" min="60" max="98" step="1" value="90"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two action values, their advantages and the value of the state under a fixed policy."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> Choose the first action once, then follow the stated policy. The last bar is the policy average of the first two. Can an action have positive advantage even if the policy never takes it?</figcaption>
+</figure>
+
+<p>Under the fair coin at every Worn visit, <span class="m">V^\pi(W)\simeq21.129</span> at discount 0.9. Run once and return to the rule and we have <span class="nb"><span class="m">1+0.9(21.129)\simeq20.016</span>.</span> Service once and return to it and we have <span class="nb"><span class="m">-2+0.9(26.935)\simeq22.242</span>.</span> The two advantages are about <span class="m">-1.113</span> and <span class="nb"><span class="m">1.113</span>.</span> The immediate cost of service was three units relative to Run. Its advantage is positive because of where the next morning begins.</p>
+
+<h2 id="bellman-equations">Bellman equations</h2>
+<h3 id="bellman-equations-stop-the-film-after-one-transition">Stop the film after one transition</h3>
+<p>Where did those values come from? The definition seems to require an infinite collection of possible careers for the clerk. Stop after one action. Given the next state and the fixed stationary rule, the remaining career has exactly the distribution of a fresh start from that state. Take conditional expectations in <span class="nb"><span class="m">G_t=R_{t+1}+\gamma G_{t+1}</span>.</span></p>
+<div class="eq">Q^\pi(s,a)=\sum_{s',r}p(s',r\mid s,a)\left[r+\gamma V^\pi(s')\right].</div>
+<p>Average over the chosen action, or substitute the policy average at the next state. These are the <b>Bellman expectation equations</b>. <a class="cite" href="#ref-11">[11]</a> <a class="cite" href="#ref-10">[10]</a></p>
+<div class="eq">V^\pi(s)=\sum_a\pi(a\mid s)\left[r_a(s)+\gamma\sum_{s'}P_a(s,s')V^\pi(s')\right],</div>
+<div class="eq">Q^\pi(s,a)=r_a(s)+\gamma\sum_{s'}P_a(s,s')\sum_b\pi(b\mid s')Q^\pi(s',b).</div>
+<p>The order of operations in the first equation describes a physical order of events. We choose a distribution of actions before finding out which state was drawn. The next morning we see that state before choosing again. Moving a choice across an expectation can give the clerk advance knowledge of the wear event.</p>
+
+<h3 id="bellman-equations-two-unknown-numbers">Two unknown numbers</h3>
+<p>Take the policy Run in Ready, Service in Worn. Write <span class="m">x=V^\pi(R)</span> and <span class="nb"><span class="m">y=V^\pi(W)</span>.</span> The two equations are</p>
+<div class="eq">x=4+\gamma(0.75x+0.25y),\qquad y=-2+\gamma x.</div>
+<p>Substitution gives</p>
+<div class="eq">x=\frac{4-0.5\gamma}{1-0.75\gamma-0.25\gamma^2}
+=\frac{4-0.5\gamma}{(1-\gamma)(1+0.25\gamma)},\qquad y=-2+\gamma x.</div>
+<p>With <span class="m">\gamma=0.9</span> we get <span class="m">x=1420/49\simeq28.980</span> and <span class="nb"><span class="m">y=1180/49\simeq24.082</span>.</span> A negative immediate payment can be part of a valuable state. There is no contradiction. The state includes the future after repair.</p>
+<p>Stack the state equations for any stationary policy. Define <span class="m">P_\pi(s,s')=\sum_a\pi(a\mid s)P_a(s,s')</span> and <span class="nb"><span class="m">r_\pi(s)=\sum_a\pi(a\mid s)r_a(s)</span>.</span> The resulting system has one unknown per state.</p>
+<div class="eq">V^\pi=r_\pi+\gamma P_\pi V^\pi,\qquad
+(I-\gamma P_\pi)V^\pi=r_\pi.</div>
+<div class="statement">
+  <p><b>What the inverse counts.</b> For <span class="m">0\le\gamma&lt;1</span> and a stochastic <span class="nb"><span class="m">P_\pi</span>,</span></p>
+  <div class="eq">(I-\gamma P_\pi)^{-1}=I+\gamma P_\pi+\gamma^2P_\pi^2+\cdots.</div>
+  <details>
+    <summary>Multiply out a finite sum</summary>
+    <p>Multiply the sum through power <span class="m">m</span> by <span class="nb"><span class="m">I-\gamma P_\pi</span>.</span> Everything cancels except <span class="nb"><span class="m">I-\gamma^{m+1}P_\pi^{m+1}</span>.</span> A product of stochastic matrices is stochastic. Its entries stay between zero and one, so the remainder tends to zero. Each entry in the original series converges by comparison with the geometric series. This proves existence and gives the inverse.</p>
+    <p>Entry <span class="m">(s,j)</span> is <span class="nb"><span class="m">\sum_{t\ge0}\gamma^tP_\pi(S_t=j\mid S_0=s)</span>,</span> the expected discounted visits to <span class="nb"><span class="m">j</span>,</span> including the present. Multiplying that row by <span class="m">r_\pi</span> pays the expected reward on each visit. Each row sum is <span class="nb"><span class="m">1/(1-\gamma)</span>.</span> Every entry is nonnegative. Both facts will do work shortly. <span class="end"></span></p>
+  </details>
+</div>
+
+<p>In a program solve the linear system directly. Forming an explicit inverse to multiply it by one column costs extra work. For a small dense matrix use a factorisation. For a large sparse system we often have a cheap way to multiply <span class="m">P_\pi</span> by a vector. This suggests successive sweeps of the right side.</p>
+
+<figure class="fig" data-figure="fixedplanner">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Policy in Worn"><button type="button" data-value="1">Service</button><button type="button" data-value="0">Run</button></div><label class="slider"><span>Discount</span> <input type="range" min="0" max="99" step="1" value="90"> <output></output></label><label class="slider"><span>Sweeps</span> <input type="range" min="0" max="60" step="1" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Blue and amber value iterates for the two conditions converge towards dashed exact solutions."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> The policy always runs in Ready. Start both estimates at zero. One sweep uses the old estimates on both right-hand sides before replacing either. A negative first estimate for Worn records the cost of servicing now. Watch what the next sweep adds.</figcaption>
+</figure>
+
+<div class="statement">
+  <details>
+    <summary>Check the solve in NumPy</summary>
+    <pre class="code"><code>import numpy as np
+
+P = np.array([[.75, .25], [1., 0.]])
+r = np.array([4., -2.])
+g = .9
+v = np.linalg.solve(np.eye(2) - g*P, r)
+d = np.linalg.solve(np.eye(2) - g*P.T, (1-g)*np.array([1., 0.]))
+assert np.allclose(v, r + g*P @ v)
+assert np.isclose(d.sum(), 1.)
+assert np.isclose(d @ r, (1-g)*v[0])
+print(v.round(5), d.round(5))
+# [28.97959 24.08163] [0.81633 0.18367]</code></pre>
+    <p>Why the transpose in the second solve? Starting Ready, the row of discounted visits is <span class="nb"><span class="m">e_R^\top(I-\gamma P)^{-1}</span>.</span> Multiply by <span class="m">1-\gamma</span> to make a probability distribution <span class="nb"><span class="m">d^\top</span>.</span> Solving for its column form puts <span class="m">P^\top</span> on the left. A randomly sampled time with probability <span class="m">(1-\gamma)\gamma^t</span> of time <span class="m">t</span> finds the machine Ready with probability <span class="nb"><span class="m">40/49</span>.</span> This discounted occupancy depends on the initial state. It need not be the stationary distribution of the machine.</p>
+  </details>
+</div>
+
+<h3 id="bellman-equations-what-if-we-begin-with-nonsense">What if we begin with nonsense?</h3>
+<p>Let <span class="m">v</span> be any proposed continuation values. One policy sweep is the operator <span class="nb"><span class="m">T_\pi v=r_\pi+\gamma P_\pi v</span>.</span> Its fixed point is <span class="nb"><span class="m">V^\pi</span>.</span> Compare two proposals <span class="m">v,w</span> by their largest absolute discrepancy <span class="nb"><span class="m">\|v-w\|_\infty=\max_s|v(s)-w(s)|</span>.</span> An average cannot exceed the largest absolute entry in magnitude.</p>
+<div class="eq">\begin{aligned}
+|(T_\pi v)(s)-(T_\pi w)(s)|
+&amp;=\gamma\left|\sum_j P_\pi(s,j)(v(j)-w(j))\right|\\
+&amp;\le\gamma\sum_j P_\pi(s,j)\|v-w\|_\infty
+=\gamma\|v-w\|_\infty.
+\end{aligned}</div>
+<p>Take the maximum over <span class="nb"><span class="m">s</span>.</span> When <span class="m">\gamma&lt;1</span> this is a <b>contraction</b>. Starting anywhere, <span class="m">k</span> sweeps leave an error at most <span class="nb"><span class="m">\gamma^k\|v_0-V^\pi\|_\infty</span>.</span> Two fixed points would have a distance at most <span class="m">\gamma</span> times itself and must coincide. The result is sharp. Adding the same constant to all entries changes every new entry by <span class="m">\gamma</span> times the constant.</p>
+
+<figure class="fig" data-figure="supcontract">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Next states"><button type="button" data-value="same">Both ready</button><button type="button" data-value="mixed">Run, service</button></div><label class="slider"><span>Discount</span> <input type="range" min="0" max="99" step="1" value="90"> <output></output></label><label class="slider"><span>Ready error</span> <input type="range" min="-5" max="5" step="1" value="4"> <output></output></label><label class="slider"><span>Worn error</span> <input type="range" min="-5" max="5" step="1" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two signed coordinate differences before and after a Bellman policy update, with two possible ways of measuring their size."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> Blue represents the Ready coordinate, amber the Worn coordinate. The first policy rests or services so both states lead to Ready. Start with an error in that coordinate alone. Compare the largest absolute coordinate with the Euclidean length.</figcaption>
+</figure>
+
+<p>Why that particular norm? Let each state go to Ready with certainty. An error vector <span class="m">(4,0)</span> becomes <span class="m">(3.6,3.6)</span> at discount 0.9. Its largest coordinate fell. Its Euclidean length grew from 4 to <span class="nb"><span class="m">3.6\sqrt2\simeq5.09</span>.</span> One bad estimate has been copied into two states. Row sums control the largest coordinate. Column sums can be quite large.</p>
+<p>When <span class="m">\gamma=1</span> an error constant across states survives every continuing stochastic sweep. With a proper terminating policy one can instead restrict the transition matrix to transient states. Its rows can lose probability to a terminal state. If eventual absorption is certain in a finite chain, powers of that transient matrix go to zero. The first-step equations for the transient states can still have a unique solution. The terminal boundary condition is doing essential work.</p>
+
+<h3 id="bellman-equations-choose-a-rule-while-solving-for-its-value">Choose a rule while solving for its value</h3>
+<p>With a proposed continuation <span class="nb"><span class="m">v</span>,</span> compare the return of every legal first action. Keep the largest at each state. Define the <b>optimality operator</b></p>
+<div class="eq">(Tv)(s)=\max_a\left\{r_a(s)+\gamma\sum_jP_a(s,j)v(j)\right\}.</div>
+<p>For the shop the two rows read</p>
+<div class="eq">(Tv)(R)=\max\{4+\gamma(0.75v_R+0.25v_W),\ 2+\gamma v_R\},</div>
+<div class="eq">(Tv)(W)=\max\{1+\gamma v_W,\ -2+\gamma v_R\}.</div>
+<p>We’ve replaced a fixed weighted average over actions by a maximum. The next state is still random. At Worn, service wins precisely when <span class="nb"><span class="m">\gamma(v_R-v_W)&gt;3</span>.</span> At Ready, Run wins when <span class="nb"><span class="m">2&gt;0.25\gamma(v_R-v_W)</span>.</span> The same difference in future values decides both questions.</p>
+
+<div class="statement">
+  <p><b>Optimality for a finite discounted MDP.</b> The equation <span class="m">v=Tv</span> has exactly one solution <span class="nb"><span class="m">V_*</span>.</span> Choosing any maximising action in each state at that solution gives a deterministic stationary policy attaining the best expected discounted return, even among policies that remember the history and randomise.</p>
+  <details>
+    <summary>Why the maximum is enough</summary>
+    <p>For two lists, <span class="nb"><span class="m">|\max_i x_i-\max_i y_i|\le\max_i|x_i-y_i|</span>.</span> To see one direction, take an index attaining the first maximum and bound the second maximum below by the entry at that same index. Reverse roles for the other direction. Apply the inequality to action values and use the row-sum argument on each action. Then <span class="nb"><span class="m">\|Tv-Tw\|_\infty\le\gamma\|v-w\|_\infty</span>.</span></p>
+    <p>Start with <span class="m">v_0=0</span> and put <span class="nb"><span class="m">v_{k+1}=Tv_k</span>.</span> Successive differences shrink geometrically. The sum of their norms beyond any step is bounded by a geometric tail tending to zero. Hence the sequence is Cauchy in finite-dimensional space. Its limit <span class="m">v</span> satisfies <span class="m">Tv=v</span> by continuity. Contraction gives uniqueness.</p>
+    <p>Let <span class="m">\pi</span> pick a maximising action in each state. Then <span class="nb"><span class="m">T_\pi v=Tv=v</span>,</span> so <span class="nb"><span class="m">v=V^\pi</span>.</span> For any history and any other choice rule,</p>
+    <div class="eq">\mathbb E[R_{t+1}+\gamma v(S_{t+1})\mid H_t]\le v(S_t).</div>
+    <p>Every permitted first action is bounded by the maximum. Randomising averages such bounds. Multiply by <span class="nb"><span class="m">\gamma^t</span>,</span> take expectations and sum to time <span class="nb"><span class="m">n-1</span>.</span> All the intermediate values cancel, leaving</p>
+    <div class="eq">\mathbb E\left[\sum_{t=0}^{n-1}\gamma^tR_{t+1}+\gamma^n v(S_n)\mid S_0=s\right]\le v(s).</div>
+    <p>The last term vanishes in the limit because <span class="m">v</span> is bounded. The greedy policy attains the bound, so no use of past history can improve on it under these assumptions. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="maxclock">
+  <div class="fig-controls"><label class="slider"><span>Discount</span> <input type="range" min="0" max="99" step="1" value="90"> <output></output></label><label class="slider"><span>Wear</span> <input type="range" min="0" max="100" step="1" value="25"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three policy values from Worn against discount, with changing optimal choices."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Blue runs in both states, amber runs and services, green rests and services. The fourth deterministic rule, rest and run, has the same blue value from Worn. The upper envelope is optimal from Worn. The vertical scale multiplies return by one minus the discount.</figcaption>
+</figure>
+
+<p>At what discount is service first worth considering? Under Run in both states, <span class="m">y=1/(1-\gamma)</span> and <span class="nb"><span class="m">x-y=3/(1-0.75\gamma)</span>.</span> Service improves the Worn decision when <span class="nb"><span class="m">\gamma(x-y)&gt;3</span>,</span> or <span class="nb"><span class="m">\gamma&gt;4/7</span>.</span> Below that threshold Run is also optimal in Ready by the previous inequality. Above it the values we solved for Run and Service give <span class="nb"><span class="m">x-y=6/(1+0.25\gamma)</span>.</span> Check the two inequalities again. Service wins in Worn, and Run still wins in Ready for all these discounts. At equality the decision in Worn can go either way.</p>
+<p>For action values the corresponding fixed point is</p>
+<div class="eq">Q_*(s,a)=r_a(s)+\gamma\sum_j P_a(s,j)\max_b Q_*(j,b).</div>
+<p>The maximum here is <em>inside</em> the sum over next states because the next action can depend on the observed next state. Today’s action <span class="m">a</span> has already been set. This distinction is the difference between a plan that can react to a worn press and a schedule of jobs written before any wear occurs.</p>
+
+<h2 id="planning-with-a-known-model">Planning with a known model</h2>
+<h3 id="planning-with-a-known-model-take-a-better-action-once-then-take-it-every-time">Take a better action once. Then take it every time.</h3>
+<p>There are two obvious ways to look for a good rule. Keep a policy on the page and improve it. Or keep a table of numbers and improve what they predict. We now have the facts needed to understand both algorithms.</p>
+<p>Suppose a clerk follows policy <span class="nb"><span class="m">\pi</span>.</span> We calculate <span class="m">Q^\pi(s,a)</span> by taking one different action and then going back to the old rule. If that looks better, why should it be safe to keep taking the new choice forever? The calculation promised a return to the old rule after <em>one</em> move. It did not evaluate repeated changes.</p>
+<div class="statement">
+  <p><b>Policy improvement.</b> Suppose <span class="m">\pi'</span> satisfies <span class="m">T_{\pi'}V^\pi\ge V^\pi</span> in every state. Then <span class="m">V^{\pi'}\ge V^\pi</span> in every state. Any state with strict improvement in the first inequality also improves strictly in the second.</p>
+  <details>
+    <summary>Apply the same test again</summary>
+    <p>The operator <span class="m">T_{\pi'}</span> preserves componentwise inequalities because its transition probabilities and discount are nonnegative. Put <span class="nb"><span class="m">u=V^\pi</span>.</span> Start with <span class="nb"><span class="m">u\le T_{\pi'}u</span>.</span> Repeated application gives</p>
+    <div class="eq">u\le T_{\pi'}u\le T_{\pi'}^2u\le\cdots\longrightarrow V^{\pi'}.</div>
+    <p>The limit follows from contraction. No later iterate can erase a strict gain already made in the first step. A state where the two policies take identical actions can also improve by reaching another state where the action changed. <span class="end"></span></p>
+  </details>
+</div>
+<p>An especially simple choice of <span class="m">\pi'</span> takes an action maximising <span class="m">Q^\pi</span> in every state. Its one-step value is at least the old average. Alternate exact policy evaluation and this greedy improvement. This is <b>policy iteration</b>. Keep an old maximising action on ties. Then a change strictly increases at least one coordinate while decreasing none. There are only finitely many deterministic policies. We cannot return to one we left. At a stable policy <span class="nb"><span class="m">T V^\pi=T_\pi V^\pi=V^\pi</span>,</span> which proves optimality. <a class="cite" href="#ref-10">[10]</a></p>
+
+<figure class="fig" data-figure="policychain">
+  <div class="fig-controls"><label class="slider"><span>Discount</span> <input type="range" min="0" max="99" step="1" value="90"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Successive deterministic policies, values and the actions that change after each exact evaluation."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> Start by resting in Ready and running in Worn. Each row first solves for that rule and then compares both alternatives at both states. Keep an old action on a tie. At 0.90, why does the first change in Worn alter the next choice in Ready?</figcaption>
+</figure>
+
+<p>At <span class="m">\gamma=0.9</span> start with Rest in Ready and Run in Worn. The values are 20 and 10. Switching to Run once in Ready gives <span class="nb"><span class="m">4+0.9(0.75\times20+0.25\times10)=19.75</span>.</span> Keep resting. Switching to Service in Worn gives <span class="nb"><span class="m">-2+0.9(20)=16</span>.</span> Change that action. The new values are 20 and 16. Now Run in Ready gives <span class="nb"><span class="m">4+0.9(0.75\times20+0.25\times16)=21.1</span>.</span> The risk of wear has become cheaper because tomorrow’s response to wear has improved. We switch again.</p>
+<p>There is a practical lesson in the way these gains travel. A set of one-step deviations evaluated only under the original rule can miss an improvement unlocked by another decision. Re-evaluation changes the appeal of the remaining alternatives.</p>
+
+<div class="statement">
+  <p><b>Whose visits weight the gain?</b> Let <span class="m">\mu</span> be the start distribution, <span class="m">J(\pi)=\mu^\top V^\pi</span> and <span class="nb"><span class="m">d_{\mu}^{\pi'}(s)=(1-\gamma)\sum_{t\ge0}\gamma^t P_{\mu,\pi'}(S_t=s)</span>.</span> The performance difference identity is <a class="cite" href="#ref-12">[12]</a></p>
+  <div class="eq">J(\pi')-J(\pi)=\frac1{1-\gamma}\,
+  \mathbb E_{\substack{s\sim d_\mu^{\pi'}\\a\sim\pi'(\cdot\mid s)}}[A^\pi(s,a)].</div>
+  <details>
+    <summary>Old advantages, new visits</summary>
+    <p>Put <span class="nb"><span class="m">g=T_{\pi'}V^\pi-V^\pi</span>.</span> Entry <span class="m">g(s)</span> is exactly the new action distribution’s average of old advantages. Subtract the old value from the new policy’s Bellman equation, adding and subtracting the one-step deviation.</p>
+    <div class="eq">V^{\pi'}-V^\pi=g+\gamma P_{\pi'}(V^{\pi'}-V^\pi).</div>
+    <p>Multiply by <span class="m">(I-\gamma P_{\pi'})^{-1}</span> and then by the initial row <span class="nb"><span class="m">\mu^\top</span>.</span> The row of discounted visits derived above gives the result. As another proof, unroll the difference along a trajectory under <span class="m">\pi'</span> and telescope the old values. <span class="end"></span></p>
+  </details>
+</div>
+<p>Check the second improvement in the shop. Start Ready. At the old policy Rest and Service we change only the Ready action, whose one-step advantage is <span class="nb"><span class="m">1.1</span>.</span> Under the new policy the normalised discounted visits to Ready are <span class="nb"><span class="m">40/49</span>.</span> The total gain is <span class="nb"><span class="m">10(40/49)(1.1)=440/49</span>.</span> Add the old value 20 and recover <span class="nb"><span class="m">1420/49</span>.</span> Using the old occupancy would have predicted 11 instead of about 8.98. The new policy wears the press out more often. This is the distribution change that a local policy surrogate has to reckon with.</p>
+
+<h3 id="planning-with-a-known-model-improve-the-numbers-directly">Improve the numbers directly</h3>
+<p>Instead of solving an entire linear system before the next change, start with an arbitrary table <span class="nb"><span class="m">v_0</span>.</span> Perform <b>value iteration</b>, <span class="nb"><span class="m">v_{k+1}=Tv_k</span>.</span> At each state compute the expected return for every allowed action using only the old table. Write down the largest. The maximising actions can change between sweeps. With <span class="m">v_0=0</span> the first few sweeps at discount 0.9 are</p>
+<div class="table"><table>
+<thead><tr><th>Sweeps</th><th>Ready</th><th>Worn</th><th>Greedy action in Worn using this row</th></tr></thead>
+<tbody>
+<tr><th scope="row">0</th><td>0</td><td>0</td><td>Run</td></tr>
+<tr><th scope="row">1</th><td>4</td><td>1</td><td>Run</td></tr>
+<tr><th scope="row">2</th><td>6.925</td><td>1.900</td><td>Service</td></tr>
+<tr><th scope="row">3</th><td>9.102</td><td>4.233</td><td>Service</td></tr>
+<tr><th scope="row">20</th><td>25.666</td><td>20.768</td><td>Service</td></tr>
+<tr><th scope="row">60</th><td>28.931</td><td>24.033</td><td>Service</td></tr>
+</tbody>
+</table></div>
+<p>At sweep two the table still describes the best two-job return with zero value afterwards. The last column uses that table as a continuation, so it is the first decision with <em>three</em> jobs. Confusing the sweep that produced a value with the next action greedy for that value is an easy off-by-one error.</p>
+<p>A dense sweep with <span class="m">S</span> states and <span class="m">A</span> actions per state costs order <span class="m">AS^2</span> operations. A dense direct policy solve costs order <span class="m">S^3</span> with a conventional elimination algorithm. With sparse transitions count the nonzero next-state entries. Partial policy evaluation between improvements gives a family of intermediate strategies. Updating one state in place can make information travel faster in a helpful order, but it changes the sequence of tables. The synchronous finite-horizon interpretation relies on using the old table throughout a sweep.</p>
+
+<h3 id="planning-with-a-known-model-when-can-we-stop">When can we stop?</h3>
+<p>In a real problem the unknown <span class="m">V_*</span> cannot appear in the stopping test. We can calculate the <b>Bellman residual</b> <span class="m">\delta=\|Tv-v\|_\infty</span> with one complete sweep. Two useful guarantees come from inserting intermediate terms. <a class="cite" href="#ref-13">[13]</a></p>
+<div class="statement">
+  <p>For any <span class="m">v</span> and a policy <span class="m">\pi_v</span> greedy for it,</p>
+  <div class="eq">\|v-V_*\|_\infty\le\frac{\delta}{1-\gamma},\qquad
+  \|V_*-V^{\pi_v}\|_\infty\le\frac{2\gamma\delta}{1-\gamma}.</div>
+  <details>
+    <summary>Prove both certificates</summary>
+    <p>Insert <span class="m">Tv</span> between <span class="m">v</span> and <span class="nb"><span class="m">TV_*=V_*</span>.</span> The triangle inequality and contraction give</p>
+    <div class="eq">\|v-V_*\|_\infty\le\delta+\gamma\|v-V_*\|_\infty.</div>
+    <p>Rearrange. Since <span class="nb"><span class="m">T_{\pi_v}v=Tv</span>,</span> exactly the same residual bounds <span class="m">\|v-V^{\pi_v}\|_\infty</span> by <span class="nb"><span class="m">\delta/(1-\gamma)</span>.</span> For the policy guarantee insert the common vector <span class="m">Tv=T_{\pi_v}v</span> between <span class="m">TV_*</span> and <span class="nb"><span class="m">T_{\pi_v}V^{\pi_v}</span>.</span></p>
+    <div class="eq">\begin{aligned}
+    \|V_*-V^{\pi_v}\|_\infty
+    &amp;\le\|TV_*-Tv\|_\infty+\|T_{\pi_v}v-T_{\pi_v}V^{\pi_v}\|_\infty\\
+    &amp;\le\gamma\|V_*-v\|_\infty+\gamma\|v-V^{\pi_v}\|_\infty
+    \le\frac{2\gamma\delta}{1-\gamma}.
+    \end{aligned}</div>
+    <p>The exact maximum over states and an exact greedy step matter. A small average fitted discrepancy on a training distribution can miss a rare state with a decisive effect. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="residcert">
+  <div class="fig-controls"><label class="slider"><span>Discount</span> <input type="range" min="0" max="99" step="1" value="90"> <output></output></label><label class="slider"><span>Sweeps</span> <input type="range" min="0" max="100" step="1" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Bellman residual, certified bound on the value error, actual value error and exact loss of the greedy policy."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> The value iteration starts at zero. The bound uses only the residual and the discount. The actual error and policy loss use separate exact solves for this example. All errors are maximum absolute differences across states. Bars rescale when the bound changes.</figcaption>
+</figure>
+
+<p>With two sweeps the largest value error is still 22.182. The greedy policy already has zero loss. Action comparisons depend on differences. Adding a constant to both continuation values changes no comparison at all. Yet the residual of a table <span class="m">V_*+c\mathbf1</span> is <span class="nb"><span class="m">(1-\gamma)|c|</span>.</span> We can know the right decision much earlier than we know precisely what it is worth.</p>
+<p>If the goal is a maximum value error of 0.1 at <span class="nb"><span class="m">\gamma=0.99</span>,</span> demand a residual no larger than 0.001 for the table being returned. The difference between successive <em>synchronous</em> tables is the residual of the earlier table. For the newer table, contraction gives the extra factor <span class="nb"><span class="m">\gamma</span>.</span> A stable-looking action list alone supplies no general stopping guarantee. A benefit many steps away may not yet have reached the state where a choice has to be made.</p>
+
+<h3 id="planning-with-a-known-model-the-last-morning-is-different">The last morning is different</h3>
+<p>Now the shop has a contract for exactly <span class="m">H</span> mornings. At closing we get <span class="m">F(s)</span> for a machine left in state <span class="nb"><span class="m">s</span>.</span> Put <span class="nb"><span class="m">V_0=F</span>.</span> For <span class="m">h=1,\ldots,H</span> days remaining, compute</p>
+<div class="eq">Q_h(s,a)=r_a(s)+\gamma\sum_jP_a(s,j)V_{h-1}(j),\qquad
+V_h(s)=\max_a Q_h(s,a),\qquad \pi_h(s)\in\arg\max_a Q_h(s,a).</div>
+<p>This is <b>backward induction</b>. The subscript counts time remaining. Every legal first move is followed by a problem with exactly one fewer morning. If the table is optimal for that shorter problem, no continuation after a given first move can do better than the corresponding <span class="nb"><span class="m">Q_h</span>.</span> We can attain it by following the stored shorter plan. The terminal table supplies the base case. This proof needs no contraction. <a class="cite" href="#ref-10">[10]</a></p>
+
+<figure class="fig" data-figure="lastorder">
+  <div class="fig-controls"><label class="slider"><span>Jobs left</span> <input type="range" min="1" max="12" step="1" value="3"> <output></output></label><label class="slider"><span>Service cost</span> <input type="range" min="0" max="6" step="1" value="2"> <output></output></label><label class="slider"><span>Ready salvage</span> <input type="range" min="0" max="12" step="1" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A strip of optimal actions at each remaining horizon for ready and worn presses."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> There is no discount in this finite job. A ready machine can have a cash value at closing, set by the salvage slider. Worn is worth zero at closing. Read left to right to build the table. Walk from your selected column towards the left to carry out the plan.</figcaption>
+</figure>
+
+<p>Set <span class="nb"><span class="m">\gamma=1</span>,</span> <span class="nb"><span class="m">F=0</span>.</span> Worn on the last morning means Run for 1. Service would pay <span class="m">-2</span> and leave a useful machine after the contract ends. With two mornings, Run then Run pays 2. Service then Run pays <span class="nb"><span class="m">-2+4=2</span>.</span> With three, service pays <span class="nb"><span class="m">-2+V_2(R)=-2+7.25=5.25</span>,</span> while Run pays <span class="nb"><span class="m">1+V_2(W)=3</span>.</span> Thus “what should I do in Worn?” has no answer independent of the clock. A scrap value for a ready machine changes even the last action.</p>
+
+<h3 id="planning-with-a-known-model-back-to-the-unopened-press">Back to the unopened press</h3>
+<p>We can solve the question we started with. One old press has a known rate <span class="m">b_0</span> and a new one has a uniform prior on its unknown rate. The physical presses do not change. The <em>record</em> changes. After <span class="m">s</span> successes and <span class="m">f</span> failures on the new press let <span class="nb"><span class="m">m=(s+1)/(s+f+2)</span>.</span> Store the two counts and the number of remaining jobs <span class="nb"><span class="m">h</span>.</span> The posterior predicts everything needed for the next transition. <a class="cite" href="#ref-9">[9]</a></p>
+<div class="statement">
+  <p><b>The price of an experiment.</b> Let <span class="m">B_h(s,f)</span> be the largest expected number of usable signs in the remaining jobs. Put <span class="nb"><span class="m">B_0(s,f)=0</span>.</span> Compare</p>
+  <div class="eq">\begin{aligned}
+  O_h(s,f)&amp;=b_0+B_{h-1}(s,f),\\
+  N_h(s,f)&amp;=m\{1+B_{h-1}(s+1,f)\}+(1-m)B_{h-1}(s,f+1),\\
+  B_h(s,f)&amp;=\max\{O_h(s,f),N_h(s,f)\}.
+  \end{aligned}</div>
+  <details>
+    <summary>Why the old counts stay put</summary>
+    <p>The old result is random, but learning it cannot change the known old rate or the posterior for the independent new press. The continuation is the same after either old result, so averaging the immediate reward gives <span class="nb"><span class="m">b_0</span>.</span> A new success both earns one and changes the posterior. The reward and next state are correlated. The two branches account for both consequences.</p>
+    <p>From an empty record with <span class="m">H</span> original jobs only states with <span class="m">s+f+h\le H</span> are reachable. Their number grows as <span class="nb"><span class="m">H^3</span>.</span> A bottom-up calculation can retain two neighbouring horizons for values if only the opening action is needed. Storing the whole policy lets us look up every later decision. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="endlesson">
+  <div class="fig-controls"><label class="slider"><span>Jobs left</span> <input type="range" min="1" max="20" step="1" value="2"> <output></output></label><label class="slider"><span>Successes</span> <input type="range" min="0" max="12" step="1" value="0"> <output></output></label><label class="slider"><span>Failures</span> <input type="range" min="0" max="12" step="1" value="0"> <output></output></label><label class="slider"><span>Old rate</span> <input type="range" min="5" max="95" step="1" value="55"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Bayes-optimal choice of press as the numbers of successes and failures and the time to go change."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> Each square is a possible record on the new press, starting at zero in the lower left. A white dot marks an experiment undertaken despite a posterior mean no greater than the old rate. Amber outlines the selected record. Keep the rates fixed and change the time left.</figcaption>
+</figure>
+
+<p>One job, no observations. The old press gives 0.55, the new one 0.50. Take old. Two jobs, no observations. Taking old first leaves the same one-job comparison, so it is worth <span class="nb"><span class="m">0.55+0.55=1.10</span>.</span> If we try new and succeed, its mean rises to <span class="nb"><span class="m">2/3</span>.</span> If we fail, it falls to <span class="m">1/3</span> and we go back to old. The value of trying new first is</p>
+<div class="eq">\frac12(1+2/3)+\frac12(0.55)=\frac{133}{120}\simeq1.10833.</div>
+<p>The immediate sacrifice is <span class="nb"><span class="m">0.05</span>.</span> The expected gain on the final job is <span class="nb"><span class="m">\tfrac12(2/3-0.55)=7/120</span>.</span> The net gain is <span class="m">1/120</span> of a successful job. An extra cost a little above that for the first experiment would reverse the decision. The calculation is sensitive because this is a genuinely close choice.</p>
+<p>Move the figure to a record of one success and one failure, still with two jobs left. The mean is still one half. A success would now lift it only to <span class="nb"><span class="m">3/5</span>.</span> The information gain is just <span class="nb"><span class="m">\tfrac12(0.60-0.55)=0.025</span>.</span> Take old. Two identical posterior means have given different optimal decisions. A mean alone was an inadequate state.</p>
+<div class="statement">
+  <details>
+    <summary>Run the recursion yourself</summary>
+    <pre class="code"><code>from functools import cache
+from fractions import Fraction as F
+
+old = F(11, 20)
+
+@cache
+def value(h, s, f):
+    if h == 0:
+        return F(0)
+    m = F(1+s, 2+s+f)
+    keep = old + value(h-1, s, f)
+    trial = (m * (1 + value(h-1, s+1, f))
+             + (1-m) * value(h-1, s, f+1))
+    return max(keep, trial)
+
+print(value(2, 0, 0), value(2, 1, 1))
+print(float(64*(1 + old**2)/2 - value(64, 0, 0)))
+# 133/120 11/10
+# 1.027651197599...</code></pre>
+    <p>The rational numbers keep every comparison exact. Memoising the three arguments makes repeated histories with the same remaining horizon and counts share the same calculation. The 64-job regret is the last cell of our earlier table, independently of how a random twelve-job game went.</p>
+  </details>
+</div>
+<p>Our first shop required learning a rate. Our second required maintaining a machine. Once we found the right state, both became planning problems with known transition laws. What happens when we cannot write down the law, even after choosing a good state? A real clerk gets a sequence of mornings and observes only the transitions actually taken. That is where <a href="../reinforcement-learning/">reinforcement learning</a> begins.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>Give each answer before opening it. The <a href="../../progress/">progress page</a> will bring these questions back.</p>
+<div class="recall">
+<details data-about="bandits">
+  <summary>What is the comparator in expected stochastic bandit regret?</summary>
+  <p>A rule that knows the best fixed mean in advance. It cannot foresee the particular lucky outcome of each trial.</p>
+</details>
+<details data-about="bandits">
+  <summary>Why is <span class="m">R_T=\sum_i\Delta_i\mathbb E N_i(T)</span> still valid with adaptive actions?</summary>
+  <p>Condition on the history and chosen action before the current reward. Its conditional mean is the chosen arm’s mean. Then sum and take expectations.</p>
+</details>
+<details data-about="bandits">
+  <summary>Why can sample-mean greed incur linear regret?</summary>
+  <p>Early unlucky evidence can leave the better arm permanently below a worse one. Neglecting it prevents correction.</p>
+</details>
+<details data-about="bandits">
+  <summary>What does GLIE require?</summary>
+  <p>Infinite visits to the relevant state and action pairs and a policy that becomes greedy in the limit. Vanishing exploration alone guarantees neither coverage nor consistent estimates.</p>
+</details>
+<details data-about="bandits">
+  <summary>Where does the square root bonus in UCB1 come from?</summary>
+  <p>Setting the one-sided Hoeffding tail <span class="m">e^{-2su^2}</span> to <span class="m">t^{-4}</span> gives <span class="nb"><span class="m">\sqrt{2\log t/s}</span>.</span> Control all possible pull counts before inserting an adaptive count.</p>
+</details>
+<details data-about="bandits">
+  <summary>Why does a fixed-gap bound scale like <span class="m">\log T/\Delta</span> in regret?</summary>
+  <p>Resolving a gap costs order <span class="m">\log T/\Delta^2</span> pulls under UCB1. Each such pull costs gap <span class="nb"><span class="m">\Delta</span>.</span></p>
+</details>
+<details data-about="bandits">
+  <summary>What does Thompson sampling draw?</summary>
+  <p>One possible model from the joint posterior. Its chosen action maximises expected immediate reward in that sampled model.</p>
+</details>
+<details data-about="bandits">
+  <summary>How does a linear bandit share evidence across actions?</summary>
+  <p>The design matrix accumulates chosen feature outer products. Observations reduce the bonus for new features pointing in well-observed directions.</p>
+</details>
+<details data-about="markov-decision-processes">
+  <summary>What must a Markov state predict?</summary>
+  <p>Conditional on the current state and action, earlier history cannot change the joint distribution of the next state and reward.</p>
+</details>
+<details data-about="markov-decision-processes">
+  <summary>When is a lamp reading inadequate?</summary>
+  <p>When two histories ending in the same light and action predict different outcomes. A posterior over hidden states can retain the missing information.</p>
+</details>
+<details data-about="markov-decision-processes">
+  <summary>How much weight does the first reward have?</summary>
+  <p>One. The reward after the next action is discounted by <span class="nb"><span class="m">\gamma</span>.</span> After <span class="m">h</span> steps the terminal value has weight <span class="nb"><span class="m">\gamma^h</span>.</span></p>
+</details>
+<details data-about="markov-decision-processes">
+  <summary>Why is the effective horizon a poor hard cutoff?</summary>
+  <p>The weight sum is <span class="nb"><span class="m">1/(1-\gamma)</span>,</span> yet the fraction of weight beyond <span class="m">h</span> terms is <span class="nb"><span class="m">\gamma^h</span>.</span> That can still be substantial at the effective horizon.</p>
+</details>
+<details data-about="markov-decision-processes">
+  <summary>How does one random policy differ from randomising every visit?</summary>
+  <p>A single initial choice persists and influences the conditional distribution of later actions. Fresh randomisation uses the same state-based probabilities at every visit.</p>
+</details>
+<details data-about="markov-decision-processes">
+  <summary>Which decisions are fixed by <span class="nb"><span class="m">Q^\pi(s,a)</span>?</span></summary>
+  <p>Take <span class="m">a</span> once at <span class="m">s</span> and use <span class="m">\pi</span> afterwards, even if <span class="m">\pi</span> normally never takes <span class="nb"><span class="m">a</span>.</span></p>
+</details>
+<details data-about="markov-decision-processes">
+  <summary>Why is average advantage zero at a state?</summary>
+  <p>State value is the policy-weighted mean of the action values. Subtracting it centres those action values under the policy.</p>
+</details>
+<details data-about="bellman-equations">
+  <summary>What is a Bellman expectation backup?</summary>
+  <p>Add expected immediate reward to the discounted average of the proposed next values, using the transition law and the policy.</p>
+</details>
+<details data-about="bellman-equations">
+  <summary>What does entry <span class="m">(s,j)</span> of <span class="m">(I-\gamma P_\pi)^{-1}</span> count?</summary>
+  <p>Expected discounted visits to <span class="m">j</span> starting at <span class="nb"><span class="m">s</span>,</span> including the initial visit.</p>
+</details>
+<details data-about="bellman-equations">
+  <summary>Why does a stochastic transition matrix preserve a sup-norm bound?</summary>
+  <p>Each output is a convex combination of input coordinates. It cannot exceed the largest absolute coordinate in magnitude.</p>
+</details>
+<details data-about="bellman-equations">
+  <summary>Why might the Euclidean error grow in a sweep?</summary>
+  <p>Several states may copy one state’s error. Row sums constrain each coordinate separately and leave the sum of their squares free to grow.</p>
+</details>
+<details data-about="bellman-equations">
+  <summary>Why does taking a maximum preserve contraction?</summary>
+  <p>The difference of two maxima is bounded in magnitude by the largest pointwise difference. Each action backup already contracts by the discount.</p>
+</details>
+<details data-about="bellman-equations">
+  <summary>Where is the maximisation in the action-value optimality equation?</summary>
+  <p>Inside the average over the next state. The next action can depend on the state actually observed there.</p>
+</details>
+<details data-about="planning-with-a-known-model">
+  <summary>Why does a profitable one-step change justify a permanent change?</summary>
+  <p>If the one-step test holds at every state, monotonicity gives a nondecreasing sequence of new-policy backups from the old value. Their limit is the new policy’s value.</p>
+</details>
+<details data-about="planning-with-a-known-model">
+  <summary>What stops exact policy iteration cycling on ties?</summary>
+  <p>Keep a current maximiser when tied. Any switch then strictly improves at least one value and decreases none. There are finitely many deterministic policies.</p>
+</details>
+<details data-about="planning-with-a-known-model">
+  <summary>Which occupancy enters the performance difference identity?</summary>
+  <p>The new policy’s discounted visit distribution weights advantages evaluated under the old policy.</p>
+</details>
+<details data-about="planning-with-a-known-model">
+  <summary>What does the Bellman residual certify?</summary>
+  <p>A sup-norm residual <span class="m">\delta</span> bounds the value error by <span class="m">\delta/(1-\gamma)</span> for a discounted MDP. A sampled average discrepancy is a different quantity.</p>
+</details>
+<details data-about="planning-with-a-known-model">
+  <summary>What is the boundary condition in backward induction?</summary>
+  <p>At zero actions remaining use the specified terminal payoff. Work towards larger remaining horizons and retain the maximising action at each state and horizon.</p>
+</details>
+<details data-about="planning-with-a-known-model">
+  <summary>Why might two beta posteriors with the same mean lead to different actions?</summary>
+  <p>Their concentrations differ. One observation can change the optimal continuation for one posterior but leave the other nearly unchanged.</p>
+</details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Use the reward on the first transition without a discount. State is observed before the choice. The problems marked “in practice” concern choices that can change an experiment.</p>
+
+<h3 id="problems-easy">Easy</h3>
+<p>A piece of paper and a calculator will do for these.</p>
+
+<div class="problem">
+  <h4>1. Where the lost jobs went</h4>
+  <p>Three presses have means <span class="nb"><span class="m">0.8,0.6,0.5</span>.</span> A learner’s expected counts in 100 orders are <span class="nb"><span class="m">55,30,15</span>.</span> Compute expected reward and regret. Could the realised reward exceed 80?</p>
+  <details><summary>Solution</summary>
+    <p>The mean reward is <span class="nb"><span class="m">55(0.8)+30(0.6)+15(0.5)=69.5</span>.</span> The best mean gives a comparator of <span class="nb"><span class="m">80</span>.</span> Regret is <span class="nb"><span class="m">10.5</span>,</span> also <span class="nb"><span class="m">30(0.2)+15(0.3)</span>.</span></p>
+    <p>A realised count above 80 is possible with random successes. The comparator here is an expected reward. A negative realised shortfall does not overturn the expected regret calculation.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. What does ten percent exploration mean? <span>in practice</span></h4>
+  <p>With four arms and a unique greedy choice, compare a rule that explores uniformly over all arms 10% of the time with a rule that explores only among the other three 10% of the time. In 1,200 rounds with the same greedy arm, how many selections does each arm expect?</p>
+  <details><summary>Solution</summary>
+    <p>Under the first convention the greedy choice has probability <span class="nb"><span class="m">0.9+0.1/4=0.925</span>.</span> The others each get <span class="nb"><span class="m">0.025</span>.</span> Expected counts are <span class="nb"><span class="m">1110,30,30,30</span>.</span></p>
+    <p>Under the second convention they are <span class="nb"><span class="m">1080,40,40,40</span>.</span> Logging the exploration coin alone does not give the actual probability of selecting a particular action. The distinction matters if another estimator uses the logged action probability.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Greedy or Thompson?</h4>
+  <p>An unknown Bernoulli press starts with a uniform prior. After two successes and one failure, find its posterior, predictive mean and probability of beating a known rate of one half. How do the two policies choose?</p>
+  <details><summary>Solution</summary>
+    <p>The posterior is <span class="m">\operatorname{Beta}(3,2)</span> and its mean is <span class="nb"><span class="m">3/5</span>.</span> The chance of beating one half is the probability of at most two heads in four fair tosses, <span class="nb"><span class="m">(1+4+6)/16=11/16</span>.</span></p>
+    <p>Posterior-mean greed always picks the new press at this record. Thompson picks it with probability <span class="nb"><span class="m">11/16</span>.</span> Sampling a success bit from a Bernoulli with parameter <span class="m">3/5</span> would be a different rule.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. An apparently impossible index</h4>
+  <p>At <span class="m">t=100</span> an arm has been tried four times and succeeded once. Its competitor has known rate 0.9. Calculate the UCB1 index for the uncertain arm. Why is it harmless that the index exceeds one? What could go wrong if we clipped every index to one?</p>
+  <details><summary>Solution</summary>
+    <p>Its mean is <span class="nb"><span class="m">1/4</span>.</span> The bonus is <span class="nb"><span class="m">\sqrt{2\log(100)/4}\simeq1.517</span>,</span> so the index is about <span class="m">1.767</span> and the rule explores.</p>
+    <p>The upper bound is loose and the number serves to order actions. A confidence set for a Bernoulli mean could be intersected with <span class="nb"><span class="m">[0,1]</span>,</span> but using all the clipped endpoints as indices would tie many different uncertainty levels. How those ties are broken could then change behaviour.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. What does the lamp remember?</h4>
+  <p>The chance of green is <span class="m">0.9</span> if Ready and <span class="m">0.3</span> if Worn. A clerk has a prior probability of Ready of <span class="nb"><span class="m">1/3</span>.</span> After seeing green and before observing any reward, what are the chances of Ready now and Ready tomorrow if the clerk chooses Run?</p>
+  <details><summary>Solution</summary>
+    <p>Green has probability <span class="nb"><span class="m">0.9/3+0.3(2/3)=0.5</span>.</span> Ready and green together have probability <span class="nb"><span class="m">0.3</span>.</span> The posterior Ready chance is <span class="nb"><span class="m">0.3/0.5=0.6</span>.</span></p>
+    <p>From Ready a Run preserves it with probability <span class="nb"><span class="m">0.75</span>.</span> From Worn a Run cannot restore it. The predicted probability is <span class="nb"><span class="m">0.6(0.75)=0.45</span>.</span> Tomorrow’s lamp or the observed reward can further change our belief.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Payday</h4>
+  <p>A three-step job pays <span class="m">-2,4,1</span> in that order. The machine left at closing is worth 5. With discount <span class="m">0.8</span> calculate the return and the difference if we forget the terminal value.</p>
+  <details><summary>Solution</summary>
+    <p>The return is <span class="nb"><span class="m">-2+0.8(4)+0.8^2(1)+0.8^3(5)=4.40</span>.</span> The three immediate payments alone total <span class="m">1.84</span> after discounting. Omitting the terminal value loses <span class="nb"><span class="m">2.56</span>.</span></p>
+    <p>Discounting the initial <span class="m">-2</span> one extra time would shift the whole clock. The terminal asset is valued after all three transitions and therefore carries the third power.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. Zero average without zero choices</h4>
+  <p>In one state a policy chooses the first of two actions with probability <span class="nb"><span class="m">1/4</span>.</span> Their action values are 14 and 6. Find the state value, both advantages and the expected one-step gain of switching to a fair coin and then returning to the old policy.</p>
+  <details><summary>Solution</summary>
+    <p>The state value is <span class="nb"><span class="m">14/4+3(6)/4=8</span>.</span> Advantages are 6 and <span class="nb"><span class="m">-2</span>.</span> Their old weighted mean is <span class="nb"><span class="m">6/4-3(2)/4=0</span>.</span></p>
+    <p>A fair coin gives mean action value 10 and a one-step gain of two. Computing the gain from a permanent change would require knowing how often the new policy visits this state.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. The closing shift</h4>
+  <p>Suppose the press is Worn, one job remains, there is no discount and a Ready machine has salvage value <span class="nb"><span class="m">z</span>.</span> Worn has zero salvage. For which values of <span class="m">z</span> is Service strictly optimal? What if two jobs remain and <span class="nb"><span class="m">z=0</span>?</span></p>
+  <details><summary>Solution</summary>
+    <p>With one job, Run gives 1 and Service gives <span class="nb"><span class="m">-2+z</span>.</span> Service wins for <span class="nb"><span class="m">z&gt;3</span>.</span> At three the choices tie.</p>
+    <p>With two jobs and no salvage, Run then Run gives 2. Service then Run gives <span class="nb"><span class="m">-2+4=2</span>.</span> This is a tie too. An extra day has changed the effective value of handing over a Ready machine.</p>
+  </details>
+</div>
+
+<h3 id="problems-medium">Medium</h3>
+<p>Work out at least one limiting case before opening the solution.</p>
+
+<div class="problem">
+  <h4>9. A disappearing exploration budget</h4>
+  <p>Two arms use independent exploration coins with <span class="nb"><span class="m">\epsilon_t=1/t</span>.</span> Suppose an arm would never be selected greedily. Bound the probability it has never been tried after <span class="m">T</span> rounds by a simple power of <span class="nb"><span class="m">T+1</span>.</span> Now change the schedule to <span class="m">1/t^2</span> and give a positive lower bound on the probability of never trying it.</p>
+  <details><summary>Solution</summary>
+    <p>For the first schedule the product of miss probabilities is at most</p>
+    <div class="eq">\exp\!\left(-\tfrac12\sum_{t=1}^T1/t\right)\le\exp(-\tfrac12\log(T+1))=(T+1)^{-1/2}.</div>
+    <p>The inequality uses the integral of <span class="m">1/x</span> from one to <span class="nb"><span class="m">T+1</span>.</span> For the second schedule use a union bound on ever trying it. That probability is at most <span class="nb"><span class="m">\tfrac12\sum_{t=1}^\infty t^{-2}=\pi^2/12</span>.</span> The probability of never trying it is at least <span class="nb"><span class="m">1-\pi^2/12\simeq0.178</span>.</span> This lower bound does not even need independence.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. One failure and the value of looking again</h4>
+  <p>A new press has had one failure and no successes under the uniform prior. There are two jobs left. Find the range of known old rates <span class="m">b</span> for which the new press has strictly lower posterior mean but is strictly better to try first.</p>
+  <details><summary>Solution</summary>
+    <p>The mean is <span class="nb"><span class="m">1/3</span>,</span> so consider <span class="nb"><span class="m">b&gt;1/3</span>.</span> Trying old first gives <span class="nb"><span class="m">2b</span>.</span> After a new success the mean becomes <span class="m">1/2</span> and after a failure it is <span class="nb"><span class="m">1/4</span>.</span> For <span class="m">b\ge1/2</span> neither observation improves tomorrow’s choice, so the new press loses.</p>
+    <p>For <span class="m">1/3&lt;b&lt;1/2</span> trying new gives <span class="nb"><span class="m">\tfrac13(1+1/2)+\tfrac23 b=1/2+2b/3</span>.</span> This exceeds <span class="m">2b</span> precisely when <span class="nb"><span class="m">b&lt;3/8</span>.</span> The required interval is <span class="nb"><span class="m">(1/3,3/8)</span>.</span> At the upper end the information just pays for today’s loss.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. A new direction in the design <span>in practice</span></h4>
+  <p>A linear bandit uses <span class="nb"><span class="m">V=I+\sum_jx_jx_j^\top</span>.</span> Nine observations used <span class="nb"><span class="m">x=(1,0)</span>.</span> Find the unit-radius bonus in directions <span class="nb"><span class="m">(1,0)</span>,</span> <span class="m">(0,1)</span> and <span class="nb"><span class="m">(1,1)/\sqrt2</span>.</span> Then add one observation of <span class="nb"><span class="m">(0,1)</span>.</span> Must its reward be known to calculate the change in bonus?</p>
+  <details><summary>Solution</summary>
+    <p>Initially <span class="nb"><span class="m">V=\operatorname{diag}(10,1)</span>.</span> The three bonuses are <span class="nb"><span class="m">1/\sqrt{10}</span>,</span> one and <span class="nb"><span class="m">\sqrt{(1/10+1)/2}=\sqrt{0.55}</span>.</span></p>
+    <p>After the extra observation <span class="nb"><span class="m">V=\operatorname{diag}(10,2)</span>.</span> The bonuses are <span class="nb"><span class="m">1/\sqrt{10}</span>,</span> <span class="m">1/\sqrt2</span> and <span class="nb"><span class="m">\sqrt{0.30}</span>.</span> The direction suffices for the fixed-radius bonus. Its observed reward is needed for the fitted mean. An adaptive radius may involve more information.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. The mixing coin</h4>
+  <p>At discount 0.9 the policy always runs in Ready. At each Worn visit it independently services with probability one half. Derive its values. Compare with choosing the entire policy by one fair toss at the beginning, starting Worn.</p>
+  <details><summary>Solution</summary>
+    <p>The Ready equation gives <span class="nb"><span class="m">0.325x-0.225y=4</span>.</span> At Worn the immediate reward is <span class="m">-0.5</span> and the next state is equally likely Ready or Worn. Thus <span class="nb"><span class="m">-0.45x+0.55y=-0.5</span>.</span></p>
+    <p>Solving gives <span class="m">x=835/31\simeq26.9355</span> and <span class="nb"><span class="m">y=655/31\simeq21.1290</span>.</span> With one initial toss, half the time the Worn value is 10 and half the time it is <span class="nb"><span class="m">1180/49</span>.</span> Their mean is <span class="nb"><span class="m">835/49\simeq17.0408</span>.</span> After a Worn run, the fresh-toss rule may still service tomorrow. The once-only rule is committed.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. A unit of maintenance subsidy</h4>
+  <p>Keep Run in Ready and Service in Worn, starting Ready at discount 0.9. Each Service now earns an extra unit. Use discounted occupancy to compute the exact increase in value, then explain why the calculation alone does not establish the new optimal policy.</p>
+  <details><summary>Solution</summary>
+    <p>With the policy fixed the transition matrix stays put. Normalised Worn occupancy is <span class="nb"><span class="m">9/49</span>.</span> Its expected discounted visits are <span class="nb"><span class="m">(9/49)/(1-0.9)=90/49</span>.</span> Since service is taken on each such visit, the value increases by <span class="nb"><span class="m">90/49</span>.</span></p>
+    <p>This is an exact change for the stated policy. To claim optimality, evaluate the alternative action in each state using the new values. A change to payments can change the preferred action and hence the occupancy of a newly optimised policy.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. What does a residual of 0.02 buy? <span>in practice</span></h4>
+  <p>For discount <span class="m">0.95</span> the largest absolute difference between a value table and a full optimality backup is 0.02. Bound the current value error, the error after one more synchronous backup and the loss of the policy greedy for the current table. Does the same answer follow from a mean absolute difference of 0.02?</p>
+  <details><summary>Solution</summary>
+    <p>The current value error is at most <span class="nb"><span class="m">0.02/0.05=0.4</span>.</span> Contraction bounds the next error by <span class="nb"><span class="m">0.95(0.4)=0.38</span>.</span> The greedy policy loss is at most <span class="nb"><span class="m">2(0.95)(0.02)/0.05=0.76</span>.</span></p>
+    <p>A mean allows some coordinates to be much worse. Over 100 states with uniform weighting, a single residual of two and 99 zeros gives exactly that mean. A sampled mean with zero probability on some states can hide arbitrarily large errors there unless separate bounds are available.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. A finite episode at discount one</h4>
+  <p>From a single live state every action under the fixed rule earns one and then ends the episode with probability <span class="nb"><span class="m">p</span>.</span> Otherwise the same state returns. Find the undiscounted expected return and the contraction factor of the live-state expectation update. What changes at <span class="nb"><span class="m">p=0</span>?</span></p>
+  <details><summary>Solution</summary>
+    <p>For <span class="m">p&gt;0</span> the first-step equation is <span class="nb"><span class="m">v=1+(1-p)v</span>,</span> so <span class="nb"><span class="m">v=1/p</span>.</span> This is also the expected length of a geometric waiting time including the successful step.</p>
+    <p>On the live state the update multiplies differences by <span class="nb"><span class="m">1-p&lt;1</span>.</span> The fixed zero terminal condition removes the terminal coordinate from the iteration. At <span class="m">p=0</span> the sequence never ends and the equation becomes <span class="nb"><span class="m">v=1+v</span>,</span> with no finite solution.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. A delayed improvement</h4>
+  <p>One action ends the episode immediately with reward 2. A second pays zero now, then zero on the next transition and 5 on the third before ending. The discount is 0.8. Starting from zero, what does value iteration predict at the initial state after one, two and three sweeps? Explain the danger of a seemingly stable first action.</p>
+  <details><summary>Solution</summary>
+    <p>Represent the second action with two intermediate states. With one step the longer path has collected nothing, so the initial value is 2. With two steps it is still 2. With three steps the late payment contributes <span class="nb"><span class="m">0.8^2(5)=3.2</span>.</span> The optimal first action changes.</p>
+    <p>The same initial entry on two sweeps does not show that all entries are stable. The delayed reward has only just propagated through the intermediate states. Check the full residual or a horizon-based error bound.</p>
+  </details>
+</div>
+
+<h3 id="problems-tough">Tough</h3>
+<p>Keep track of the distribution of the state you use to evaluate a change of policy.</p>
+
+<div class="problem">
+  <h4>17. Why a confidence statement can fail after looking</h4>
+  <p>A fair coin is tossed once. If it is heads stop and report the sample mean. Otherwise toss once more and report the mean of the two. Find the expected report and compare it with the mean at either fixed sample size. What part of the UCB proof prevents an analogous misuse of a tail bound?</p>
+  <details><summary>Solution</summary>
+    <p>The possible reports and probabilities are one with probability <span class="nb"><span class="m">1/2</span>,</span> one half with probability <span class="m">1/4</span> and zero with probability <span class="nb"><span class="m">1/4</span>.</span> The expectation is <span class="nb"><span class="m">5/8</span>,</span> even though each fixed-size mean has expectation <span class="nb"><span class="m">1/2</span>.</span></p>
+    <p>Conditioning on the chosen count has selected particular outcomes. For example, given that the sample size was one, the mean is certainly one. The UCB argument controls the event of a bad estimate at any allowed fixed count on a pre-existing reward sequence. A union of those events includes a failure at the selected count. This avoids pretending the selected count was fixed independently of the observations.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. When a richer state is necessary <span>in practice</span></h4>
+  <p>A two-step process pays either <span class="m">+1</span> or <span class="m">-1</span> with equal probability at step one. In world A the second payment repeats the first. In world B it is the negative of the first. Show that an observer retaining only the time cannot in general model either full payment process as Markov. Construct states that work, and compare the two undiscounted probabilities of a negative total.</p>
+  <details><summary>Solution</summary>
+    <p>At the second step both histories have the same clock. In A, after observing <span class="m">+1</span> the next reward is certainly <span class="m">+1</span> and after <span class="m">-1</span> it is certainly <span class="nb"><span class="m">-1</span>.</span> In B the conditionals are reversed. Either process violates the proposed state description even though the second marginal payment is fair.</p>
+    <p>Store the clock and the first sign after it becomes available. The next payment is now deterministic in each world. In A the total is 2 or <span class="nb"><span class="m">-2</span>,</span> hence negative half the time. In B it is always zero. Both expected totals are zero. Matching per-time expected rewards would miss both the dependence and the risk.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. An exact law for Thompson’s trial count</h4>
+  <p>In the uniform-prior shop, Thompson sampling compares the posterior draw to the known rate <span class="nb"><span class="m">b</span>.</span> Prove that its expected number of new-press trials over <span class="m">H</span> jobs, averaged over the prior and data, is exactly <span class="nb"><span class="m">H(1-b)</span>.</span> Why does this fail to determine Bayes regret?</p>
+  <details><summary>Solution</summary>
+    <p>Let <span class="m">\mathcal H_{t-1}</span> be the information before job <span class="nb"><span class="m">t</span>.</span> Conditional on it the selection probability is the posterior probability <span class="nb"><span class="m">P(\theta&gt;b\mid\mathcal H_{t-1})</span>.</span> The tower property gives</p>
+    <div class="eq">P(A_t=\text{new})=\mathbb E[P(\theta&gt;b\mid\mathcal H_{t-1})]=P(\theta&gt;b)=1-b.</div>
+    <p>Sum over the jobs. At <span class="m">b=0.55</span> and <span class="m">H=64</span> this gives 28.8 without solving the recursion. The argument uses a correctly specified prior predictive experiment, not a fixed unknown rate chosen after the fact.</p>
+    <p>A rule using an independent coin of probability <span class="m">1-b</span> on every job has the same marginal counts. Its choices carry no information about which world it inhabits. Thompson’s choices become correlated with the true rate through observations. Regret depends on that joint distribution.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. The price of perturbing a transition law</h4>
+  <p>Two models use the same policy and discount. Their expected rewards differ in sup norm by at most <span class="nb"><span class="m">\epsilon_r</span>.</span> Each pair of transition rows differs in sum of absolute differences by at most <span class="nb"><span class="m">\epsilon_P</span>.</span> In both models absolute rewards are bounded by <span class="nb"><span class="m">M</span>.</span> Prove a bound on <span class="m">\|V-\widetilde V\|_\infty</span> and improve the transition term when the span of <span class="m">\widetilde V</span> is known.</p>
+  <details><summary>Solution</summary>
+    <p>Subtract the two fixed-point equations and collect the terms involving the unknown value difference.</p>
+    <div class="eq">(I-\gamma P)(V-\widetilde V)=r-\widetilde r+\gamma(P-\widetilde P)\widetilde V.</div>
+    <p>The inverse is nonnegative with row sums <span class="nb"><span class="m">1/(1-\gamma)</span>.</span> Since <span class="nb"><span class="m">\|\widetilde V\|_\infty\le M/(1-\gamma)</span>,</span> we have</p>
+    <div class="eq">\|V-\widetilde V\|_\infty\le\frac{\epsilon_r}{1-\gamma}+\frac{\gamma\epsilon_PM}{(1-\gamma)^2}.</div>
+    <p>Each row of <span class="m">P-\widetilde P</span> sums to zero. Subtracting a constant from <span class="m">\widetilde V</span> leaves the product unchanged. Subtract the midpoint of its maximum and minimum. The resulting norm is half its span. The second term can therefore be replaced by <span class="nb"><span class="m">\gamma\epsilon_P\operatorname{span}(\widetilde V)/(2(1-\gamma))</span>.</span> Transition error matters most when it redirects probability between very different futures.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Can the greedy policy be certified early?</h4>
+  <p>Let <span class="nb"><span class="m">\|v-V_*\|_\infty\le e</span>.</span> At every state compute tentative action values using <span class="nb"><span class="m">v</span>.</span> Give a sufficient condition on the gap between the two highest tentative action values for their winner to be uniquely optimal. Apply it to the two-sweep table in the shop and explain the result.</p>
+  <details><summary>Solution</summary>
+    <p>Each tentative action value is within <span class="m">\gamma e</span> of the corresponding optimal action value, since its future term averages the value error. If the tentative best exceeds its runner-up by more than <span class="nb"><span class="m">2\gamma e</span>,</span> even opposite errors cannot reverse the ordering. Apply this at every state with more than one feasible action.</p>
+    <p>At two sweeps <span class="nb"><span class="m">v=(6.925,1.9)</span>.</span> The residual gives <span class="nb"><span class="m">e=23.325</span>.</span> The gap in Worn is <span class="nb"><span class="m">0.9(6.925-1.9)-3=1.5225</span>,</span> far below <span class="nb"><span class="m">2(0.9)(23.325)=41.985</span>.</span> The certificate fails even though we can separately solve the shop and see that the choice is correct. A large near-common error across states makes this sufficient bound conservative.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Randomisation and an extra constraint</h4>
+  <p>In a single continuing state, action H earns two and spends one unit of ink. Action L earns and spends zero. The state always returns. Impose a constraint that expected normalised discounted ink use is at most <span class="nb"><span class="m">0.4</span>.</span> Find the best deterministic stationary policy and the best stationary randomised one. Does this contradict the optimality theorem?</p>
+  <details><summary>Solution</summary>
+    <p>For a stationary policy choosing H with probability <span class="nb"><span class="m">p</span>,</span> the normalised discounted ink cost is <span class="nb"><span class="m">(1-\gamma)\sum_{t\ge0}\gamma^t p=p</span>.</span> Normalised reward is <span class="nb"><span class="m">2p</span>.</span> A deterministic stationary policy has <span class="m">p=0</span> or one. Only zero is feasible.</p>
+    <p>The randomised policy with <span class="m">p=0.4</span> attains normalised reward <span class="nb"><span class="m">0.8</span>.</span> No feasible rule can exceed this because every unit of reward costs half a unit of ink on every trajectory. The chapter’s theorem concerns an unconstrained expected return in the specified MDP. An additional expected resource constraint changes the optimisation problem. A hard pathwise budget would be yet another problem.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. Two actions away from an experiment <span>in practice</span></h4>
+  <p>Consider infinitely many independent episodes, each beginning at a start state. Reaching a special outcome requires two specified actions in a row. At both decisions those actions are always non-greedy and only occur via independent uniform exploration over two choices. On episode <span class="m">n</span> both use <span class="nb"><span class="m">\epsilon_n=1/n</span>.</span> Does the harmonic schedule guarantee infinitely many occurrences? Propose a schedule tied to actual visits.</p>
+  <details><summary>Solution</summary>
+    <p>The outcome occurs with probability <span class="nb"><span class="m">1/(4n^2)</span>.</span> The expected total number of occurrences is <span class="nb"><span class="m">\pi^2/24</span>,</span> finite. A nonnegative count that is infinite with positive probability has infinite expectation. So almost surely only finitely many occurrences result, despite the divergent sum of the exploration probabilities at the start.</p>
+    <p>Use a separate counter for each visited state. At its <span class="m">j</span>th visit explore uniformly with probability <span class="nb"><span class="m">1/j</span>.</span> The first action then occurs infinitely often almost surely, making the second state recur infinitely often. Its own harmonic clock now gives infinitely many second actions. This argument uses the reset structure, reachable second state and fresh exploration draws. It gives no general assurance for unreachable states.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. An experiment worth exactly one more job</h4>
+  <p>In the two-job uniform-prior experiment let the known rate be any <span class="nb"><span class="m">b\in[0,1]</span>.</span> Find the exact range where a risk-neutral planner tries the new press first despite its strictly lower mean. Next find the fee for using the new press on the first job alone that just removes this incentive at <span class="nb"><span class="m">b=0.55</span>.</span> Explain why the answer changes if the fee is paid on every new-press job.</p>
+  <details><summary>Solution</summary>
+    <p>A strictly lower new mean requires <span class="nb"><span class="m">b&gt;1/2</span>.</span> For <span class="m">b\ge2/3</span> even a first success cannot make new strictly preferable tomorrow, so experimenting gives no improvement. Between these rates old first is worth <span class="m">2b</span> and new first is worth <span class="nb"><span class="m">\tfrac12(1+2/3)+\tfrac12 b=5/6+b/2</span>.</span> The latter wins for <span class="nb"><span class="m">b&lt;5/9</span>.</span> The interval is <span class="nb"><span class="m">(1/2,5/9)</span>.</span></p>
+    <p>At <span class="m">b=11/20</span> the advantage is <span class="nb"><span class="m">5/6-3b/2=1/120</span>.</span> A fee paid only for the opening trial removes the advantage at exactly this value.</p>
+    <p>If every new-press job incurs the fee <span class="nb"><span class="m">c</span>,</span> the second job also pays it on a first success while <span class="nb"><span class="m">2/3-c&gt;0.55</span>.</span> Old first still leads to old. The expected charge for the experimental plan is now <span class="nb"><span class="m">3c/2</span>.</span> Equality occurs at <span class="nb"><span class="m">c=1/180</span>,</span> which indeed leaves the second decision unchanged after a success. Always check that a proposed price lies inside the region for which its continuation was calculated.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<ol class="references">
+  <li id="ref-1">T. Lattimore and C. Szepesvári. <a href="https://tor-lattimore.com/downloads/book/book.pdf">Bandit Algorithms</a>. 2020.</li>
+  <li id="ref-2">S. Singh, T. Jaakkola, M. L. Littman and C. Szepesvári. <a href="https://ics.uci.edu/~dechter/courses/ics-295/fall-2019/papers/2000-singh-littmansingh98convergence.pdf">Convergence Results for Single-Step On-Policy Reinforcement-Learning Algorithms</a>. 2000.</li>
+  <li id="ref-3">P. Auer, N. Cesa-Bianchi and P. Fischer. <a href="https://people.eecs.berkeley.edu/~russell/classes/cs294/s11/readings/Auer%2Bal:2002.pdf">Finite-time Analysis of the Multiarmed Bandit Problem</a>. 2002.</li>
+  <li id="ref-4">A. Garivier and O. Cappé. <a href="https://arxiv.org/abs/1102.2490">The KL-UCB Algorithm for Bounded Stochastic Bandits and Beyond</a>. 2011.</li>
+  <li id="ref-5">D. Russo and others. <a href="https://arxiv.org/abs/1707.02038">A Tutorial on Thompson Sampling</a>. 2017.</li>
+  <li id="ref-6">E. Kaufmann, N. Korda and R. Munos. <a href="https://arxiv.org/abs/1205.4217">Thompson Sampling: An Asymptotically Optimal Finite Time Analysis</a>. 2012.</li>
+  <li id="ref-7">L. Li, W. Chu, J. Langford and R. Schapire. <a href="https://arxiv.org/abs/1003.0146">A Contextual-Bandit Approach to Personalized News Article Recommendation</a>. 2010.</li>
+  <li id="ref-8">Y. Abbasi-Yadkori, D. Pál and C. Szepesvári. <a href="https://arxiv.org/abs/1102.2670">Online Least Squares Estimation with Self-Normalized Processes</a>. 2011.</li>
+  <li id="ref-9">M. Tec, Y. Duan and P. Müller. <a href="https://arxiv.org/abs/2205.04023">A Comparative Tutorial of Bayesian Sequential Design and Reinforcement Learning</a>. 2022.</li>
+  <li id="ref-10">R. Sutton and A. Barto. <a href="https://web.stanford.edu/class/psych209/Readings/SuttonBartoIPRLBook2ndEd.pdf">Reinforcement Learning: An Introduction</a>. Second edition, 2018, chapters 2–4.</li>
+  <li id="ref-11">R. Bellman. <a href="https://gwern.net/doc/statistics/decision/1957-bellman-dynamicprogramming.pdf">A Markovian Decision Process</a>. 1957.</li>
+  <li id="ref-12">A. Agarwal, S. Kakade, J. Lee and G. Mahajan. <a href="https://arxiv.org/abs/1908.00261">On the Theory of Policy Gradient Methods</a>. 2019, lemma 3.2.</li>
+  <li id="ref-13">B. Scherrer. <a href="https://arxiv.org/abs/1306.0539">On the Performance Bounds of some Policy Search Dynamic Programming Algorithms</a>. 2013.</li>
+</ol>
 <section class="known" data-chapter="decisions/bandits-and-mdps">
-<p class="unwritten">This chapter isn’t written yet. It will cover the sections below. Tick the ones you already know by heart.</p>
+<h2>What do you know by heart?</h2>
 <ul class="outline">
-  <li id="bandits"><input type="checkbox" class="tick" id="known-1" data-part="decisions/bandits-and-mdps/bandits"><div><label for="known-1">Bandits.</label> Multi-armed bandits and expected regret; Epsilon-greedy exploration and GLIE; Upper confidence bound algorithms for bandits; Thompson sampling with a beta posterior; Contextual bandits and linear UCB</div></li>
-  <li id="markov-decision-processes"><input type="checkbox" class="tick" id="known-2" data-part="decisions/bandits-and-mdps/markov-decision-processes"><div><label for="known-2">Markov decision processes.</label> Markov decision processes and the Markov state assumption; Episodic and continuing tasks and discounted returns; Deterministic versus stochastic policies; State values, action values and advantage functions</div></li>
-  <li id="bellman-equations"><input type="checkbox" class="tick" id="known-3" data-part="decisions/bandits-and-mdps/bellman-equations"><div><label for="known-3">Bellman equations.</label> Bellman expectation equations; Exact policy evaluation by solving a linear system; Bellman contraction in the sup norm; Bellman optimality equations</div></li>
-  <li id="planning-with-a-known-model"><input type="checkbox" class="tick" id="known-4" data-part="decisions/bandits-and-mdps/planning-with-a-known-model"><div><label for="known-4">Planning with a known model.</label> Policy improvement and policy iteration; Value iteration and convergence criteria; Finite-horizon planning by backward induction</div></li>
+  <li><input type="checkbox" class="tick" id="known-1" data-part="decisions/bandits-and-mdps/bandits"><div><label for="known-1">Bandits.</label> Multi-armed bandits and expected regret; Epsilon-greedy exploration and GLIE; Upper confidence bound algorithms for bandits; Thompson sampling with a beta posterior; Contextual bandits and linear UCB</div></li>
+  <li><input type="checkbox" class="tick" id="known-2" data-part="decisions/bandits-and-mdps/markov-decision-processes"><div><label for="known-2">Markov decision processes.</label> Markov decision processes and the Markov state assumption; Episodic and continuing tasks and discounted returns; Deterministic versus stochastic policies; State values, action values and advantage functions</div></li>
+  <li><input type="checkbox" class="tick" id="known-3" data-part="decisions/bandits-and-mdps/bellman-equations"><div><label for="known-3">Bellman equations.</label> Bellman expectation equations; Exact policy evaluation by solving a linear system; Bellman contraction in the sup norm; Bellman optimality equations</div></li>
+  <li><input type="checkbox" class="tick" id="known-4" data-part="decisions/bandits-and-mdps/planning-with-a-known-model"><div><label for="known-4">Planning with a known model.</label> Policy improvement and policy iteration; Value iteration and convergence criteria; Finite-horizon planning by backward induction</div></li>
 </ul>
 <p class="tally" aria-live="polite"></p>
 </section>
@@ -80,7 +1018,7 @@
       <li><a href="https://scholar.google.com/citations?hl=en&user=58uDMx8AAAAJ">Google Scholar</a></li>
       <li><a href="https://x.com/blindlamp">X</a></li>
     </ul>
-    <p class="foot-state"><span>44 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
+    <p class="foot-state"><span>45 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
   </div>
 </footer>
 </body>
