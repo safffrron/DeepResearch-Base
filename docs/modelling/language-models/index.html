@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Language models, DeepResearch Base</title>
-<meta name="description" content="Scaling laws, pretraining, and everything that happens after it. Coming to DeepResearch Base.">
+<meta name="description" content="Scaling laws, pretraining, and everything that happens after it.">
 <meta name="author" content="Kislay Aditya Oj">
 <link rel="canonical" href="https://safffrron.github.io/DeepResearch-Base/modelling/language-models/">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Language models, DeepResearch Base">
-<meta property="og:description" content="Scaling laws, pretraining, and everything that happens after it. Coming to DeepResearch Base.">
+<meta property="og:description" content="Scaling laws, pretraining, and everything that happens after it.">
 <meta property="og:url" content="https://safffrron.github.io/DeepResearch-Base/modelling/language-models/">
 <meta property="og:image" content="https://safffrron.github.io/DeepResearch-Base/assets/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -27,6 +27,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@400..600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="../../assets/css/site.css">
 <script type="module" src="../../assets/js/site.js"></script>
 </head>
@@ -43,13 +45,913 @@
     <p class="subtitle">Scaling laws, pretraining, and everything that happens after it.</p>
     <p class="needs">Builds on: <a href="../../modelling/sequence-models-and-attention/" data-needs="modelling/sequence-models-and-attention">Sequence models and attention</a>, <a href="../../decisions/reinforcement-learning/" data-needs="decisions/reinforcement-learning">Reinforcement learning</a></p>
   </header>
+<p class="lede"><strong>In short</strong> <b>Which way does the blue arrow point?</b> The clerk answers “right”. We turn the blue arrow round, leave all the other signs alone and ask again. “Right.” The clerk got the first question right. Did he read the sign?</p>
+<p>It costs one question to measure how often somebody is right. Sometimes it costs two to find out whether the answer depends on the evidence. We’ll train a small reader, make that second question, and get answers from the actual weights on this page. Then we’ll change the way a language model is paid. A model can get better at pleasing a judge while its chance of saying the right word falls. We’ll find the exact place in the arithmetic where that becomes possible.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../sequence-models-and-attention/">Sequence models and attention</a>, how a stream becomes tokens, why a causal mask hides the future, and how a query takes a weighted sum of values.</li>
+      <li>From <a href="../generative-models/">Generative models</a>, the difference between fitting a distribution and choosing one answer from it. From <a href="../energy-and-diffusion/">Energy-based models and diffusion</a>, how to normalise a set of exponential weights.</li>
+      <li>We’ll need the derivative of a log probability. We’ll build the part of reinforcement learning that uses it here, starting with two possible replies.</li>
+    </ul>
+  </details>
+</div>
+
+<nav class="contents" aria-label="Contents"><ol>
+  <li><a href="#pretraining">Pretraining</a><ol><li><a href="#pretraining-how-much-should-the-clerk-read">How much should the clerk read?</a></li><li><a href="#pretraining-fit-a-surface-then-walk-along-a-budget">Fit a surface, then walk along a budget</a></li><li><a href="#pretraining-which-pages-count-as-more-reading">Which pages count as more reading?</a></li><li><a href="#pretraining-can-the-clerk-consult-just-two-desks">Can the clerk consult just two desks?</a></li><li><a href="#pretraining-what-happens-to-a-word-a-long-way-back">What happens to a word a long way back?</a></li><li><a href="#pretraining-a-reader-small-enough-to-take-apart">A reader small enough to take apart</a></li><li><a href="#pretraining-what-can-a-better-clerk-teach">What can a better clerk teach?</a></li></ol></li>
+  <li><a href="#instructions-and-preferences">Instructions and preferences</a><ol><li><a href="#instructions-and-preferences-whose-words-go-on-the-bill">Whose words go on the bill?</a></li><li><a href="#instructions-and-preferences-what-if-the-supervisor-can-choose-but-cannot-write">What if the supervisor can choose but cannot write?</a></li><li><a href="#instructions-and-preferences-a-reward-from-two-answers">A reward from two answers</a></li><li><a href="#instructions-and-preferences-what-would-perfect-optimisation-buy">What would perfect optimisation buy?</a></li><li><a href="#instructions-and-preferences-paying-for-decisions-one-word-at-a-time">Paying for decisions one word at a time</a></li><li><a href="#instructions-and-preferences-three-policies-in-one-update">Three policies in one update</a></li><li><a href="#instructions-and-preferences-can-we-use-a-comparison-directly">Can we use a comparison directly?</a></li><li><a href="#instructions-and-preferences-the-most-persuasive-wrong-answer">The most persuasive wrong answer</a></li></ol></li>
+  <li><a href="#reinforcement-learning-for-reasoning">Reinforcement learning for reasoning</a><ol><li><a href="#reinforcement-learning-for-reasoning-when-the-answer-can-be-checked">When the answer can be checked</a></li><li><a href="#reinforcement-learning-for-reasoning-build-the-update-for-a-single-question">Build the update for a single question</a></li><li><a href="#reinforcement-learning-for-reasoning-the-denominator-chooses-whose-error-counts">The denominator chooses whose error counts</a></li><li><a href="#reinforcement-learning-for-reasoning-who-checks-the-checker">Who checks the checker?</a></li></ol></li>
+  <li><a href="#looking-inside">Looking inside</a><ol><li><a href="#looking-inside-where-does-the-clerk-keep-blue">Where does the clerk keep “blue”?</a></li><li><a href="#looking-inside-five-directions-in-two-dimensions">Five directions in two dimensions</a></li><li><a href="#looking-inside-learning-a-dictionary-from-the-activations">Learning a dictionary from the activations</a></li><li><a href="#looking-inside-three-tests-for-a-proposed-feature">Three tests for a proposed feature</a></li></ol></li>
+  <li><a href="#by-heart">By heart</a></li>
+  <li><a href="#problems">Problems</a><ol><li><a href="#problems-easy">Easy</a></li><li><a href="#problems-medium">Medium</a></li><li><a href="#problems-tough">Tough</a></li></ol></li>
+  <li><a href="#references">References</a></li>
+</ol></nav>
+<h2 id="pretraining">Pretraining</h2>
+<h3 id="pretraining-how-much-should-the-clerk-read">How much should the clerk read?</h3>
+<p>The sign shop keeps a log. One line reads “blue left, amber right, asked blue, answered left”. Cut the log into tokens <span class="nb"><span class="m">x_1,\ldots,x_D</span>.</span> Feed in everything up to and including token <span class="nb"><span class="m">t-1</span>,</span> get one number <span class="m">z_v</span> per possible next token <span class="nb"><span class="m">v</span>,</span> and turn these numbers into probabilities with a softmax. The number at the real next token determines the bill.</p>
+<div class="eq">\ell_t=-\log p_\theta(x_t\mid x_{&lt;t})=\log\sum_v e^{z_v}-z_{x_t},\qquad
+\frac{\partial\ell_t}{\partial z_v}=p_\theta(v\mid x_{&lt;t})-\mathbf 1\{v=x_t\}.</div>
+<p>The sign of that last expression tells you which way the optimiser will try to move each score. If the answer is left, the model gets charged for putting probability elsewhere. If the next token is the comma, it gets charged for getting the comma wrong. A causal Transformer makes these predictions in parallel during training because the true prefix is already on the page. At generation time each new prefix includes a choice the model just made.</p>
+<p>Suppose there are a hundred predictable pieces of punctuation for every answer. Saving <span class="m">0.01</span> nats per punctuation mark pays for losing an entire nat on the answer. The mean loss improves. The clerk we employ to answer questions gets worse. This is our first reason for keeping separate columns for the training objective and the thing we want done.</p>
+<p>Now give the shop a fixed number of floating-point operations. It can buy a larger model or show the same model more tokens. In a dense linear layer with <span class="m">a</span> inputs and <span class="m">b</span> outputs, a token costs about <span class="m">2ab</span> operations for the matrix product, counting a multiply and an add separately. The backward pass has a product for the input gradient and one for the weight gradient. Sum across the dense matrices and call their parameter count <span class="nb"><span class="m">N</span>.</span></p>
+<div class="eq">C\simeq 6ND.</div>
+<p>Here <span class="m">D</span> counts tokens processed, including repeats. Embedding lookups, attention across positions, the output vocabulary, recomputation, padding and the optimiser deserve their own accounting. For example, the two attention products for one length-<span class="m">s</span> sequence of width <span class="m">d</span> take about <span class="m">4s^2d</span> forward operations before allowing for causality. The cost per token grows with <span class="m">s</span> even though the projection matrices have exactly the same size. And operations give a poor clock when the device is waiting for memory or another device.</p>
+
+<h3 id="pretraining-fit-a-surface-then-walk-along-a-budget">Fit a surface, then walk along a budget</h3>
+<p>A <b>scaling law</b> is a fit to measurements. Across a family of runs one useful fit to held-out mean log loss is <a class="cite" href="#ref-1">[1]</a> <a class="cite" href="#ref-2">[2]</a></p>
+<div class="eq">L(N,D)=\term{floor}{E}+\term{model}{A N^{-a}}+\term{data}{B D^{-b}},\qquad A,B,a,b&gt;0.</div>
+<p>The <span class="term" data-term="floor">floor</span> is the extrapolated level left when both resources grow. The <span class="term" data-term="model">model term</span> and the <span class="term" data-term="data">data term</span> describe two sources of reducible loss in this fit. Doubling the data multiplies the last term by <span class="nb"><span class="m">2^{-b}</span>.</span> It moves neither the first nor the second. When somebody quotes a percentage change, ask which quantity is in the denominator.</p>
+<div class="statement">
+  <p><b>The best split.</b> Write <span class="nb"><span class="m">K=C/6</span>.</span> In this model the optimum obeys</p>
+  <div class="eq">aA N_*^{-a}=bB D_*^{-b},\qquad
+  N_*=\left(\frac{aA}{bB}\right)^{1/(a+b)} K^{b/(a+b)},\qquad D_*=\frac{K}{N_*}.</div>
+  <details>
+    <summary>Why the exponents swap</summary>
+    <p>Spend the whole budget because both partial derivatives are negative. Set <span class="nb"><span class="m">u=\log N</span>,</span> so <span class="nb"><span class="m">\log D=\log K-u</span>.</span> The reducible part becomes <span class="nb"><span class="m">f(u)=A e^{-au}+BK^{-b} e^{bu}</span>.</span> An extra unit of <span class="m">u</span> buys model capacity at the expense of exactly one unit of log data.</p>
+    <div class="eq">f'(u)=-aA e^{-au}+bB K^{-b}e^{bu},\qquad f''(u)=a^2A e^{-au}+b^2BK^{-b}e^{bu}&gt;0.</div>
+    <p>There is one minimum. At it, the two <em>marginal</em> changes have the same magnitude. Solving <span class="m">e^{(a+b)u}=aA K^b/(bB)</span> gives the displayed result. Equal exponents give a square root for each resource and a constant ratio <span class="nb"><span class="m">D_*/N_*</span>.</span> The coefficients set that ratio. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="tokenbudget">
+  <div class="fig-controls"><label class="slider"><span>Compute</span> <input type="range" min="0" max="12" step="1" value="6"> <output></output></label><label class="slider"><span>Size / best</span> <input type="range" min="-40" max="40" step="1" value="15"> <output></output></label><label class="slider"><span>Model exponent</span> <input type="range" min="15" max="45" step="1" value="34"> <output></output></label><label class="slider"><span>Data exponent</span> <input type="range" min="15" max="45" step="1" value="28"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A bowl of excess loss against log model size at fixed compute, with the optimum and a chosen allocation marked."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Here the coefficients are both one in arbitrary units, and compute is the product of model and data units. Moving one octave to the right doubles the model and halves the data. The vertical scale is reducible loss divided by its minimum. Move the amber choice away from the green optimum, then change just the budget.</figcaption>
+</figure>
+
+<p>One real comparison helps set the scale. Hoffmann and colleagues trained Chinchilla with about 70 billion parameters on 1.4 trillion tokens, roughly the training compute of the much larger 280 billion parameter Gopher. Divide the first two numbers and you get about twenty tokens per parameter. That number belongs to a particular run. The constant ratio itself required a special case of the equation above. Different fits in the same paper give somewhat different exponents. <a class="cite" href="#ref-2">[2]</a></p>
+<p>How would we estimate them? Pick several budgets. At each, vary width and depth within a specified architecture family and vary the tokens inversely. Give each run a learning-rate schedule that actually ends with that run. A checkpoint one quarter of the way through a long schedule may still have a high learning rate. Substituting it for a short finished run confounds duration with the schedule. Plot the minima at fixed compute, fit the surface as a second check, and reserve at least one larger budget for prediction. Repeat near the valley. A shallow valley can give very uncertain optimal sizes and quite accurate predictions of loss.</p>
+<p>There is a second bill. If we expect to serve <span class="m">Q</span> generated tokens, an illustrative dense cost in the same units is <span class="nb"><span class="m">6ND+2NQ</span>.</span> Holding this total at <span class="m">C_{\rm life}</span> gives <span class="nb"><span class="m">D=C_{\rm life}/(6N)-Q/3</span>.</span> Larger models now take a greater bite out of training. At a given quality it can pay to train a smaller model longer. Price cache memory, latency and the input prompt separately before using this calculation to buy a machine.</p>
+
+<h3 id="pretraining-which-pages-count-as-more-reading">Which pages count as more reading?</h3>
+<p>Our second million pages are copies of the first million. They still cost a million pages to read. If every page was copied exactly once, the empirical distribution under uniform sampling is unchanged. With stochastic gradients a second pass can help optimisation. It supplies no new independent observation of what happens at a crossroads.</p>
+<p>Worse, a hundred copies of one page multiply its weight a hundredfold relative to a singleton. Now split every copy independently. Given that we are testing on one particular copy from a family of <span class="nb"><span class="m">r</span>,</span> each of the other <span class="m">r-1</span> independently misses training with probability <span class="nb"><span class="m">1-p</span>.</span> The probability that the test page has a relative in training is <span class="nb"><span class="m">1-(1-p)^{r-1}</span>.</span> A random test row also disproportionately comes from a large family.</p>
+
+<figure class="fig" data-figure="logmix">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Split unit"><button type="button" data-value="item">Copies</button><button type="button" data-value="family">Families</button></div><label class="slider"><span>Copies</span> <input type="range" min="1" max="30" step="1" value="4"> <output></output></label><label class="slider"><span>Train share</span> <input type="range" min="5" max="95" step="1" value="80"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A held-out copy and the probability of a relative in training under two splitting rules."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> The amber document has already landed in the test set. The grey documents are copies, including close paraphrases if our detector finds them. Each independent decision goes to train with the chosen probability. Compare four copies with a family of four kept together.</figcaption>
+</figure>
+
+<p>Make the unit of the split match the claim. To estimate performance on a new town, hold out towns. For a new edition of a known manual, use dates. For unseen problems, group translated versions and paraphrases of the same underlying question. Score the original test set and a version with matches removed or flagged, and publish how many examples disappear by source. Dropping every familiar phrase can leave a strange and harder test population.</p>
+<div class="statement">
+  <details>
+    <summary>How to find near copies</summary>
+    <p>Strip repeated page furniture. Keep the original and a normalised version for comparison. An exact digest of the latter finds identical strings. To catch edits, form sets <span class="m">S,T</span> of consecutive five-word windows. Imagine a uniformly random ordering of their union. The smallest item of each set is the same precisely when the smallest of the union belongs to the intersection. Hence</p>
+    <div class="eq">P(\min S=\min T)=\frac{|S\cap T|}{|S\cup T|}=J.</div>
+    <p>This is the idea of MinHash. With independent orderings, put <span class="m">b</span> bands of <span class="m">r</span> minima in an index. Nominate a pair if all rows agree in at least one band. The probability is <span class="nb"><span class="m">1-(1-J^r)^b</span>.</span> Recheck the windows of nominated pairs. This is a probabilistic search with missed pairs and false candidates.</p>
+    <p>A copied exam question in a long page can have tiny Jaccard similarity with the page. Also test containment <span class="m">|S\cap T|/|S|</span> for the short question and look for long matching spans. Inspect transitive clusters. Two manuals can each share a different half with a third manual. Connected components can then merge two unrelated sources. <a class="cite" href="#ref-3">[3]</a> <a class="cite" href="#ref-4">[4]</a></p>
+  </details>
+</div>
+
+<p>Filtering changes what the model can learn. A cheap language classifier may discard a bilingual explanation. A filter trained to like finished prose may throw away the tables from which the prose was derived. Keep a sample of the rejected pages, labelled by reason. Audit the tails by language, script, source, date and type of text. Estimate how much valuable material each stage removes as well as how much boilerplate survives it. Record provenance and permitted use before sampling.</p>
+<p>Suppose manuals are a tenth of the surviving tokens and we want a third of the training tokens to come from them. With replacement we’ll revisit them sooner. Let <span class="m">p_i</span> be the source fraction we have and <span class="m">q_i</span> the desired share. For per-token risk <span class="m">L_i</span> we want <span class="nb"><span class="m">L_q=\sum_i q_i L_i</span>.</span> Draw from <span class="m">p</span> and multiply each token’s loss by <span class="nb"><span class="m">q_i/p_i</span>,</span> or draw directly from <span class="nb"><span class="m">q</span>.</span> The expected gradient agrees when all needed sources have support and the within-source sampling agrees. Its variance and the order of repeats can differ enormously. Sampling documents uniformly is yet another distribution when their lengths differ.</p>
+<p>Which mixture should we want? One idea is to train a cheap proxy and upweight domains where it has high <em>excess</em> loss relative to a reference model, then use the learned mixture in a larger run. DoReMi uses this distinction. Raw loss would keep directing us to an incompressible list of random registration numbers. A reference that also cannot predict them removes much of that incentive. Transfer of mixture weights to another model size is an empirical question. <a class="cite" href="#ref-5">[5]</a></p>
+
+<h3 id="pretraining-can-the-clerk-consult-just-two-desks">Can the clerk consult just two desks?</h3>
+<p>Put several feed-forward networks in place of one in a Transformer block. An <b>expert</b> is one of these networks. A <b>router</b> gives a score <span class="m">u_e=w_e^\top h</span> to expert <span class="m">e</span> for the hidden state <span class="m">h</span> of one token. In a common version the largest <span class="m">k</span> scores make a set <span class="nb"><span class="m">S</span>.</span> Only these experts run. <a class="cite" href="#ref-6">[6]</a> <a class="cite" href="#ref-8">[8]</a></p>
+<div class="eq">g_e=\frac{e^{u_e}}{\sum_{j\in S}e^{u_j}}\quad(e\in S),\qquad
+y=\sum_{e\in S}g_e F_e(h).</div>
+<p>With eight equally sized experts and two active, one pays for two expert evaluations per token while storing all eight. The shared attention and other weights still run. For a batch, a device may need to read nearly every expert. Tokens must travel to the device that owns their experts and their results must return before the residual addition. A sparsely activated model can save arithmetic while making a network link the bottleneck.</p>
+<div class="statement">
+  <p><b>A top-one trap.</b> With a fixed selected set and upstream derivative <span class="nb"><span class="m">v=\nabla_y\ell</span>,</span> the derivative through the normalised gate is</p>
+  <div class="eq">\frac{\partial\ell}{\partial u_j}=g_j v^\top(F_j(h)-y)\quad (j\in S).</div>
+  <details>
+    <summary>Where the signal goes</summary>
+    <p>Differentiate the normalised weights to get <span class="nb"><span class="m">\partial g_i/\partial u_j=g_i(\mathbf1\{i=j\}-g_j)</span>.</span> Multiply by <span class="m">v^\top F_i</span> and sum over <span class="nb"><span class="m">i</span>.</span> An unselected score has zero derivative through this path away from changes in membership. The ranking itself changes discontinuously at a tie.</p>
+    <p>For <span class="m">k=1</span> the selected weight is identically one. The only selected expert equals the mixture and this derivative vanishes too. Switch uses the winning probability from the softmax over <em>all</em> experts to multiply its output. In that case even an unselected logit affects the denominator. When reading routing code, check which normalisation occurs before the selection and which occurs after it. <a class="cite" href="#ref-7">[7]</a> <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="shopgate">
+  <div class="fig-controls"><label class="slider"><span>Sent to E1</span> <input type="range" min="0" max="32" step="1" value="17"> <output></output></label><label class="slider"><span>Capacity factor</span> <input type="range" min="50" max="200" step="5" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four expert queues, with unfilled places in grey and overflow in amber."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Thirty-two tokens choose one expert each. The last three experts divide the remainder as evenly as possible. The denominator under each expert is its capacity. Can one expert refuse tokens while the layer has enough slots for everyone?</figcaption>
+</figure>
+
+<p>In one capacity-limited top-one scheme, <span class="m">T</span> tokens and <span class="m">M</span> experts give each expert <span class="m">\lceil cT/M\rceil</span> places. Overflow can skip the expert through a residual path. Other implementations queue, reroute or dispatch variable loads without dropping tokens. Backpropagation through a token that missed an expert cannot teach that expert to handle it. Track the fraction missed by domain as well as its mean.</p>
+<p>Why would a router collapse? An early lead sends one expert more data. It learns faster, so routing more data there can look sensible. One counterweight uses the hard fraction <span class="m">f_e</span> assigned before any drops and the mean soft probability <span class="m">P_e=T^{-1}\sum_t p_{te}</span> over all experts. Add <span class="m">\alpha M\sum_e f_e P_e</span> to the training loss, keeping the counts fixed in differentiation. With uniform hard fractions the value is <span class="nb"><span class="m">\alpha</span>.</span> In the limit where everyone is confidently sent to one desk it approaches <span class="nb"><span class="m">\alpha M</span>.</span> The derivative with respect to one logit is</p>
+<div class="eq">\frac{\alpha M}{T}p_{tj}\left(f_j-\sum_e p_{te}f_e\right).</div>
+<p>Gradient descent lowers the logit of an overused desk relative to the token’s soft average. The count is a discontinuous statistic, so treating this as a smooth guarantee of perfect balance would go too far. Another approach adjusts a per-expert bias for selection in response to observed load and uses the original scores for combining outputs. DeepSeek-V3 describes this and a small additional sequence-level balance term. Inspect load over the interval where congestion actually hurts. A balanced day can contain a disastrous second. <a class="cite" href="#ref-7">[7]</a> <a class="cite" href="#ref-9">[9]</a>
+
+<h3 id="pretraining-what-happens-to-a-word-a-long-way-back">What happens to a word a long way back?</h3>
+<p>The clerk can read every word through a window of 16 boards. Replace the window with a longer one. The computer now fits 256 boards. Why should that spoil the answer to a question it could already answer?</p>
+<p>Two effects have quite different cures. First, let the correct key have score <span class="m">s</span> and every other key score <span class="nb"><span class="m">u</span>.</span> Among <span class="m">n</span> boards the good key gets attention</p>
+<div class="eq">w=\frac{1}{1+(n-1)e^{u-s}},\qquad s-u=\log(n-1)+\log\frac{w}{1-w}.</div>
+<p>Even if the scores never change, keeping the same mass as we go from 16 to 256 requires an extra <span class="m">\log(255/15)=\log 17\simeq2.83</span> in the score gap. This is the effect of the denominator. Second, the scores themselves may change with distance.</p>
+<p>In <b>rotary position embeddings</b> (RoPE), take neighbouring coordinates of a query and key in pairs. Rotate each pair by an angle proportional to its position. For a single frequency <span class="nb"><span class="m">\omega</span>,</span> use the matrix <a class="cite" href="#ref-10">[10]</a></p>
+<div class="eq">R(t)=\begin{pmatrix}\cos(t\omega)&amp;-\sin(t\omega)\\ \sin(t\omega)&amp;\cos(t\omega)\end{pmatrix}.</div>
+<p>Put the query at <span class="m">m</span> and the key at <span class="nb"><span class="m">i</span>.</span> Because <span class="nb"><span class="m">R(m)^\top=R(-m)</span>,</span> their dot product is</p>
+<div class="eq">[R(m)q]^\top[R(i)k]=q^\top R(i-m)k
+=(q_1k_1+q_2k_2)\cos\phi+(q_2k_1-q_1k_2)\sin\phi,\quad \phi=(i-m)\omega.</div>
+<p>Move the entire sentence ten places. The difference stays the same. Move just the key and you can change a large positive score to a large negative one. The usual score sums these terms over pairs and divides by <span class="nb"><span class="m">\sqrt{d}</span>.</span> A common choice for pair <span class="m">j</span> is <span class="nb"><span class="m">\omega_j=10000^{-2j/d}</span>,</span> starting at zero. Some pairs turn many times across a training sequence. Some have seen only a small arc. A new combination of phases can appear well before any single angle looks unusual.</p>
+
+<figure class="fig" data-figure="rotationgap">
+  <div class="fig-controls"><label class="slider"><span>Pair index</span> <input type="range" min="0" max="7" step="1" value="0"> <output></output></label><label class="slider"><span>Stretch</span> <input type="range" min="0" max="4" step="1" value="2"> <output></output></label><label class="slider"><span>Distance (%)</span> <input type="range" min="0" max="100" step="1" value="85"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two aligned unit vectors after ordinary and interpolated rotary position encoding."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The blue score uses the original angles. The dashed line is the training limit of 16. Amber maps the right edge back to that limit. Change the pair index. For which pairs does the blue curve leave a small arc of the circle it had seen in training?</figcaption>
+</figure>
+
+<p><b>Position interpolation</b> replaces <span class="m">i</span> by <span class="m">i/s</span> for a stretch of <span class="nb"><span class="m">s</span>.</span> Distances up to <span class="m">sL</span> occupy the old angular extent of <span class="nb"><span class="m">L</span>.</span> Neighbouring positions have also become closer. Even distances inside the old window now look different. The original method includes further training on the new positions. Frequency-dependent approaches such as YaRN treat rapidly and slowly rotating pairs differently and adjust the attention temperature. These choices affect the denominator as well as the angular pattern. <a class="cite" href="#ref-11">[11]</a> <a class="cite" href="#ref-12">[12]</a></p>
+<p>A proper long-context run has to supply a reason to read far back. Concatenating short documents can fill a large tensor without creating a single useful dependency across documents. Record the length distribution, cross-document masking, position resets and fraction of loss-bearing tokens that actually require distant evidence. Compare short and long validation loss at the same token budget and also at the same compute budget. These are different comparisons. At evaluation, move the evidence, change it, add conflicting evidence with a resolution rule, and ask a question that needs two separated facts. Position alone can alter measured performance. <a class="cite" href="#ref-13">[13]</a></p>
+
+<h3 id="pretraining-a-reader-small-enough-to-take-apart">A reader small enough to take apart</h3>
+<p>Let’s isolate the two effects. There is one blue sign, one amber sign and <span class="m">n-2</span> grey ones. All arrows independently point left or right with equal probability. The two coloured positions are uniform and distinct. The last token asks either “blue?” or “amber?” with equal probability. The answer is one bit.</p>
+<p>There are six possible signs, one token each. Learn two query vectors of width 16, six key vectors of width 16 and six scalar values. That is <span class="m">2\times16+6\times16+6=134</span> numbers. The query at position <span class="m">n</span> attends to signs <span class="nb"><span class="m">0,\ldots,n-1</span>.</span> The answer logit is the weighted sum of the values.</p>
+<div class="eq">s_i=\frac{q^\top R(i-n)k_{x_i}}4,\quad
+w_i=\frac{e^{s_i}}{\sum_j e^{s_j}},\quad
+z=\sum_i w_i v_{x_i},\qquad P(\text{right})=\sigma(z)=\frac1{1+e^{-z}}.</div>
+<p>Here <span class="m">R</span> has eight rotation blocks. No residual path, hidden classifier or extra layer can rescue the head. Train it on length 16 alone. Train a second reader with every rotation set to the identity. Give the two identical initial numbers and training examples for each seed. A third evaluation takes the trained rotary reader and multiplies all its angles by <span class="m">16/n</span> at test time, with no update to the weights.</p>
+<p>For every test row make a twin by flipping only the requested arrow. A correct pair must give the right answer on <em>both</em> rows. A clerk who always says “right” scores one half in expectation on individual rows and exactly zero on pairs. A clerk who tosses a fresh fair coin on each row gets a quarter of the pairs in expectation. Because the twins share their distractors, squaring the measured single accuracy is generally wrong.</p>
+
+<figure class="fig" data-figure="spreadout">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Measure"><button type="button" data-value="1">Both correct</button><button type="button" data-value="0">Accuracy</button><button type="button" data-value="2">Attention</button></div><label class="slider"><span>Boards</span> <input type="range" min="4" max="8" step="1" value="8"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Five measured results for each of three attention rules as the number of signs changes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> Each blue dot is a trained reader. Runs zero through four go from top to bottom in each row. Amber is the mean. The horizontal axis measures performance, or the mean share of attention at the queried sign. Switch from 16 to 256 boards, then change the measure without changing the readers.</figcaption>
+</figure>
+
+<div class="table"><table>
+  <thead><tr><th>Signs</th><th>Single</th><th>Both</th><th>Mass on target</th><th>Nats</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">16</th><td>100.00%</td><td>100.00%</td><td>94.95%</td><td>0.00578</td></tr>
+    <tr><th scope="row">32</th><td>100.00%</td><td>100.00%</td><td>94.17%</td><td>0.00606</td></tr>
+    <tr><th scope="row">64</th><td>99.93%</td><td>99.90%</td><td>84.91%</td><td>0.01325</td></tr>
+    <tr><th scope="row">128</th><td>95.32%</td><td>90.75%</td><td>55.89%</td><td>0.16364</td></tr>
+    <tr><th scope="row">256</th><td>91.64%</td><td>82.92%</td><td>35.38%</td><td>0.31540</td></tr>
+  </tbody>
+</table></div>
+<p>These are measurements of the unmodified rotary reader averaged over five training seeds. At 64 the classification decision barely moves, yet the log loss has more than doubled. At 256 the mean pair score hides a range from 44.87% to 97.95%. Even the position effect is easy to misdescribe. In the four successive quarters of the 256-board row the paired scores are 78.8%, 83.0%, 73.2% and 98.3%. The farthest quarter beats the third. A simple story in which attention always fades with distance would have missed that.</p>
+
+<figure class="fig" data-figure="longreader">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Reader"><button type="button" data-value="rotary">Rotary</button><button type="button" data-value="rescale">Rescaled</button><button type="button" data-value="plain">Plain</button></div><label class="slider"><span>Boards</span> <input type="range" min="4" max="8" step="1" value="8"> <output></output></label><label class="slider"><span>Blue position</span> <input type="range" min="0" max="255" step="1" value="0"> <output></output></label><label class="slider"><span>Training run</span> <input type="range" min="0" max="4" step="1" value="3"> <output></output></label><button type="button" class="button">Reverse blue</button><button type="button" class="button">New grey directions</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A trained one-head reader answers a question about the blue arrow as it moves through a row of distractors."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Start with run three, the weakest at 256, then try the other four. The grey signs have independent directions. Amber points left and sits near the end. Each thin bar is an attention weight divided by the largest on this row. The lower bars use an absolute scale. Try to get a confident answer that stays put when the only relevant arrow changes.</figcaption>
+</figure>
+
+<p>Start at the first board with 256 signs and run three, deliberately chosen to show a failure. Blue points right. The model gives “right” about 17.75%. Reverse blue and this falls to 5.12%. The sign has had an effect, yet both answers are “left”. Rescale the positions and the same two probabilities become about 99.22% and 0.56%. Now choose run zero with the original rotations. It can get both decisions right while putting less than a tenth of its attention on the original target. Attention is a mixing coefficient. The values being mixed and the distance to the decision boundary matter too.</p>
+<div class="statement">
+  <details>
+    <summary>Reproduce the experiment</summary>
+    <p>The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/language/recall.py">training and scoring program</a> generates all data locally. We used CPU PyTorch 2.8.0, Python 3.11, one thread and deterministic operations. From the project root run</p>
+    <pre class="code"><code>python3 tools/language/recall.py</code></pre>
+    <p>Independent normal initial entries have standard deviation 0.25. Optimise binary cross-entropy with logits for 400 AdamW updates of 64 fresh examples each, learning rate 0.04 and weight decay 0.01. Seeds for the weights are 0 through 4. Training uses the corresponding seed plus 100. Each length uses 2,048 new base examples from seed <span class="nb"><span class="m">7000+n</span>,</span> shared across runs, each with one counterfactual twin. “Single”, loss and attention use the originals. A positive logit predicts right. Add the <code>--export</code> option to regenerate the numbers and weights used on this page. The interactive row uses its own distractors and fixes the query to blue.</p>
+    <p>Both the unrotated control and the rescaled evaluation passed every observed pair at every tested length. The unrotated control was allowed to ignore order because the task itself ignores order. It would have no way to answer “which of the two blue signs came last?” if we shuffled the signs. The rescaling comparison isolates a change of coordinates for these particular weights. It cannot establish that interpolating a full language model preserves local syntax or helps multi-step reasoning. The five runs share test rows. Count training seeds and test prompts separately when estimating uncertainty.</p>
+  </details>
+</div>
+
+<h3 id="pretraining-what-can-a-better-clerk-teach">What can a better clerk teach?</h3>
+<p>Say we can afford a very good reader while preparing lessons, but a small one must do the work in the shop. We could keep the large reader’s best word. Or we could keep its distribution over words. For an obscured sign the difference between <span class="m">(0.51,0.49,0)</span> and <span class="m">(0.99,0.01,0)</span> disappears when both lessons say only “right”.</p>
+<p>Write the teacher and student logits at the same prefix as <span class="nb"><span class="m">u,v</span>.</span> With temperature <span class="nb"><span class="m">T&gt;0</span>,</span> let <span class="m">q=\operatorname{softmax}(u/T)</span> and <span class="nb"><span class="m">p=\operatorname{softmax}(v/T)</span>.</span> The <b>distillation</b> loss at the prefix and its student derivative are <a class="cite" href="#ref-14">[14]</a></p>
+<div class="eq">H(q,p)=-\sum_j q_j\log p_j,\qquad
+\frac{\partial H}{\partial v_j}=\frac{p_j-q_j}{T}.</div>
+<p>The teacher is frozen, so minimising this cross-entropy minimises <span class="nb"><span class="m">D_{\rm KL}(q\Vert p)</span>.</span> Increasing the temperature makes the small probabilities easier to see. It also reduces the gradient.</p>
+
+<figure class="fig" data-figure="copiesloss">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Target"><button type="button" data-value="soft">Soft</button><button type="button" data-value="hard">Top word</button></div><label class="slider"><span>Temperature</span> <input type="range" min="5" max="60" step="1" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Teacher and student distributions over three replies, with the derivative of loss for one word."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> The teacher has logits <span class="m">(4,2,-1)</span> and the student <span class="nb"><span class="m">(3,-1,1)</span>.</span> Both rank “right” first. Read the sign of the derivative for “left”, then change the target to the single best word. A negative derivative tells gradient descent to raise the logit.</figcaption>
+</figure>
+
+<div class="statement">
+  <details>
+    <summary>Why multiply by <span class="nb"><span class="m">T^2</span>?</span></summary>
+    <p>With <span class="m">V</span> classes, expand each exponential around zero for large <span class="m">T</span> at fixed logits. For a student with mean logit <span class="nb"><span class="m">\bar v</span>,</span></p>
+    <div class="eq">p_j=\frac1V+\frac{v_j-\bar v}{VT}+O(T^{-2}).</div>
+    <p>Subtract the teacher expansion. The constant cancels. Dividing by <span class="m">T</span> again gives</p>
+    <div class="eq">T^2\frac{\partial H}{\partial v_j}=\frac{(v_j-\bar v)-(u_j-\bar u)}V+O(T^{-1}).</div>
+    <p>This is the limiting gradient of a squared distance between <em>centred</em> logits with factor <span class="nb"><span class="m">1/(2V)</span>.</span> A common shift is invisible to a softmax. The usual <span class="m">T^2</span> multiplier keeps this signal comparable when mixing it with a hard-label loss at temperature one. At finite temperature the approximation need not be accurate. <span class="end"></span></p>
+  </details>
+</div>
+
+<p>Where did the prefix come from? If the teacher generates full strings and we train by likelihood on them, we can even work with different tokenisers by retokenising the text. Under a common token space and stopping rule, sampling full replies from <span class="m">q</span> gives a useful identity.</p>
+<div class="eq">D_{\rm KL}(q(y\mid x)\Vert p(y\mid x))
+=\sum_t \mathbb E_{y_{&lt;t}\sim q}\!\left[D_{\rm KL}(q_t\Vert p_t)\right].</div>
+<p>Expand the log ratio of products as a sum and average the next token conditionally at every prefix, counting only prefixes still alive. A sampled word is a noisy target for the conditional expectation. Greedy answers, truncated sampling, rejection by a verifier and a different source of prefixes each change the quantity being fitted. Training at teacher prefixes leaves the student’s own mistakes underrepresented. Letting it try and asking the teacher about the prefixes it actually reached gives a different distribution of lessons.</p>
+<p><b>Synthetic data</b> also includes generating the questions, distractors and feedback. In our experiment we wrote down the world that generated the correct answers. With open-ended text the teacher can repeat the same misconception in the prompt, the rationale and the grading rubric. Self-Instruct grows an instruction pool from seeds. Larger training pipelines also use generated responses and selection. <a class="cite" href="#ref-15">[15]</a> <a class="cite" href="#ref-16">[16]</a> Keep source, generator, decoding rule, filter and acceptance rate for each batch. Split by seed problem before generating variations. Compare with the same number of extra human tokens and report the teacher’s generation cost separately. A pile of elegant explanations selected for agreement with their author is weak evidence of correctness.</p>
+
+<h2 id="instructions-and-preferences">Instructions and preferences</h2>
+<h3 id="instructions-and-preferences-whose-words-go-on-the-bill">Whose words go on the bill?</h3>
+<p>A perfectly good continuation of a question in an exam paper is the next question. In a discussion forum it might be an answer, a joke or an argument. At the shop counter we would like one particular sort of continuation. Show the model a question followed by the clerk’s reply. Now pay close attention to the precise string we use.</p>
+<p>A <b>chat template</b> serialises roles, text, separators, tool results and end markers into a token stream. The human-readable list of messages is an input to that program. The model gets its output. Our toy template has nine tokens. It starts the user turn, records the sign and the request, closes that turn, opens a reply, and the clerk supplies “left” and the end marker.</p>
+<pre class="code"><code>index    0     1     2     3     4    5    6      7     8
+token    start user  blue  left  ask  end  reply  left  end
+score    .     .     .     .     .    .    .      yes   yes
+logit    .     .     .     .     .    .    .      6     7</code></pre>
+<p>At inference the template supplies everything through “reply”. So during <b>supervised fine-tuning</b> (SFT) we choose to score only the tokens at positions 7 and 8. The probability of the answer at 7 comes from the output at 6. The answer itself is visible when predicting 8. Let <span class="m">m_i</span> be one for a target we supervise and zero elsewhere. Over a batch of unpadded targets the loss is</p>
+<div class="eq">L_{\rm SFT}=-\frac{\sum_{b,i}m_{bi}\log p_\theta(x_{bi}\mid x_{b,&lt;i})}{\sum_{b,i}m_{bi}}.</div>
+<p>A loss mask answers “which guesses cost us?” An attention mask answers “which earlier words can this guess see?” The user’s words can be free of direct loss and still receive gradients through all the keys and values that helped generate “left”.</p>
+
+<figure class="fig" data-figure="turnlabels">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Targets"><button type="button" data-value="right">Reply</button><button type="button" data-value="all">All</button><button type="button" data-value="late">One late</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A stream of conversation tokens with the supervised targets highlighted and their losses below."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> The numbers are illustrative negative log probabilities in nats. Read across each row. Blue marks the token being predicted. Its prediction was made one position earlier. The other tokens can still inform a later prediction.</figcaption>
+</figure>
+
+<p>Here is the shift written once in PyTorch. The input logits have shape batch by time by vocabulary. The targets and Boolean supervision flags have shape batch by time. A real transformer also needs the proper attention mask on its forward pass.</p>
+<pre class="code"><code>import torch
+import torch.nn.functional as F
+
+def reply_loss(logits, ids, supervise):
+    keep = supervise[:, 1:].bool()
+    if not keep.any():
+        raise ValueError("no reply targets in this batch")
+    scores = logits[:, :-1, :][keep].float()
+    target = ids[:, 1:][keep]
+    return F.cross_entropy(scores, target)
+
+ids = torch.tensor([[0, 1, 2, 3, 4, 5, 6, 3, 5]])
+keep = torch.tensor([[0, 0, 0, 0, 0, 0, 0, 1, 1]])
+z = torch.zeros(1, 9, 7, requires_grad=True)
+loss = reply_loss(z, ids, keep)
+loss.backward()
+print(round(loss.item(), 5))
+print(z.grad.abs().sum(-1).nonzero()[:, 1].tolist())
+# 1.94591
+# [6, 7]</code></pre>
+<p>All words tie so the cost per target is <span class="nb"><span class="m">\log 7</span>.</span> More useful is the second line. It tests exactly which output positions receive a direct gradient. If a training library takes unshifted labels and shifts inside its loss, feed it unshifted labels. Shifting twice trains the wrong prediction. A batch of only masked targets deserves an explicit decision before reduction. In a distributed run synchronise that decision and the denominator across workers.</p>
+<div class="statement">
+  <details>
+    <summary>A test before a long run</summary>
+    <ol>
+      <li>Render one exchange two ways. Render the training example including the answer, then render the input you will actually use to generate. Compare token IDs up to the first predicted answer token. A repeated start marker or a boundary that merges with the first word can spoil equality even if the printed text looks right.</li>
+      <li>Print the token and target flag at every position for a two-turn exchange. Check whether earlier assistant turns are meant to count. Check that a real end marker is scored even when its ID is also used for padding. Position and role distinguish them.</li>
+      <li>Pack two examples. With dropout disabled, change the first and compare the second’s logits. For independent packing they should agree up to rounding, with the same local positions. An end token alone does not block attention.</li>
+      <li>Overfit a tiny set, then decode from the serving prefix with the intended stop rule. Compare the first generated token, termination and output format. Teacher-forced validation always supplies the correct history. Generation tests the history the model makes for itself.</li>
+    </ol>
+  </details>
+</div>
+
+<h3 id="instructions-and-preferences-what-if-the-supervisor-can-choose-but-cannot-write">What if the supervisor can choose but cannot write?</h3>
+<p>The clerk replies “left” or “the blue sign points left”. A supervisor prefers the second when several signs were mentioned and the first when a driver asks for a single word. The same sentence can win under one prompt and lose under another. We ask for paired judgements at a fixed prompt <span class="nb"><span class="m">x</span>.</span> There are three separate fits in a classical reinforcement learning from human feedback (RLHF) pipeline. Fit a policy to demonstrations, fit a judge to comparisons of sampled replies, then improve the policy against the judge while keeping it close to a reference. <a class="cite" href="#ref-17">[17]</a> <a class="cite" href="#ref-18">[18]</a></p>
+
+<h3 id="instructions-and-preferences-a-reward-from-two-answers">A reward from two answers</h3>
+<p>Give a complete reply <span class="m">y</span> a scalar score <span class="nb"><span class="m">r_\phi(x,y)</span>.</span> For two replies <span class="m">a,b</span> write <span class="nb"><span class="m">\Delta=r_\phi(x,a)-r_\phi(x,b)</span>.</span> The Bradley–Terry model sets the chance that a person picks <span class="m">a</span> to <span class="nb"><span class="m">\sigma(\Delta)</span>.</span> Equivalently, the preference odds are <span class="nb"><span class="m">e^\Delta</span>.</span> For <span class="m">k</span> wins out of <span class="nb"><span class="m">n</span>,</span> the average negative log likelihood is</p>
+<div class="eq">\ell(\Delta)=-\frac{k}{n}\log\sigma(\Delta)-\left(1-\frac{k}{n}\right)\log\sigma(-\Delta)
+=\log(1+e^\Delta)-\frac{k}{n}\Delta.</div>
+<p>Its derivative is <span class="nb"><span class="m">\sigma(\Delta)-k/n</span>.</span> Eight wins out of ten ask for a gap of <span class="nb"><span class="m">\log(8/2)=\log 4</span>.</span> Unanimity asks for an infinite gap in the unconstrained one-pair model.</p>
+
+<figure class="fig" data-figure="scoregap">
+  <div class="fig-controls"><label class="slider"><span>Wins out of 10</span> <input type="range" min="0" max="10" step="1" value="8"> <output></output></label><label class="slider"><span>Score gap</span> <input type="range" min="-400" max="400" step="5" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Average pairwise log loss over a two-answer score gap."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Ten people compare the same two answers. Amber is the score difference we give the first. Green marks the best finite gap. See what happens to the green point at unanimity.</figcaption>
+</figure>
+
+<p>Add any <span class="m">c(x)</span> to every score for one prompt and the probabilities are unchanged. Even within a prompt, a disconnected comparison graph gives a separate unknown offset in each component. A shared neural network can make predictions across components because of its inductive bias. The missing comparisons have supplied no evidence for those offsets. A scalar also imposes transitive odds. If the measured odds favour <span class="m">a</span> over <span class="m">b</span> by two to one and <span class="m">b</span> over <span class="m">c</span> by two to one, the model requires four to one for <span class="m">a</span> over <span class="nb"><span class="m">c</span>.</span> Real groups of people can violate this.</p>
+<p>Randomise answer order. Retain ties and disagreement, record the instructions given to annotators and separate prompts by family before validation. Compare equal-length answers as well as natural pairs. A judge that learns “longer wins” can achieve good held-out accuracy on a collection in which good writers consistently wrote more. What happens when a policy can generate filler cheaply?</p>
+
+<h3 id="instructions-and-preferences-what-would-perfect-optimisation-buy">What would perfect optimisation buy?</h3>
+<p>Fix the prompt. Let <span class="m">\rho(y)</span> be a frozen reference distribution, usually the supervised model, and <span class="m">\pi(y)</span> the reply distribution we can change. Consider complete replies, including how they end. Charge <span class="m">\beta&gt;0</span> units of reward per nat of departure from the reference.</p>
+<div class="eq">J(\pi)=\mathbb E_{\pi}[r(y)]-\beta D_{\rm KL}(\pi\Vert\rho),\qquad
+D_{\rm KL}(\pi\Vert\rho)=\sum_y\pi(y)\log\frac{\pi(y)}{\rho(y)}.</div>
+<div class="statement">
+  <p><b>The reference tilted by reward.</b> On a finite set with reference support and finite rewards the unique optimum is</p>
+  <div class="eq">\pi_*(y)=\frac{\rho(y)e^{r(y)/\beta}}{Z},\qquad Z=\sum_y\rho(y)e^{r(y)/\beta}.</div>
+  <details>
+    <summary>Complete the relative entropy</summary>
+    <p>Write <span class="m">\log(\pi/\pi_*)=\log(\pi/\rho)-r/\beta+\log Z</span> and take an expectation under <span class="nb"><span class="m">\pi</span>.</span> Rearrange.</p>
+    <div class="eq">J(\pi)=\beta\log Z-\beta D_{\rm KL}(\pi\Vert\pi_*).</div>
+    <p>Relative entropy is nonnegative, with equality only for the same distribution. A reply to which <span class="m">\rho</span> assigns zero probability would cost infinite relative entropy for any positive mass. For an infinite reply space also check that the normalising sum is finite and the expectations exist. <span class="end"></span></p>
+  </details>
+</div>
+<p>Compare two replies. Their odds in the policy equal the reference odds multiplied by <span class="nb"><span class="m">\exp((r_a-r_b)/\beta)</span>.</span> An extra <span class="m">\beta\log 2</span> in reward doubles the odds. An additive prompt offset cancels. Multiplying the rewards by ten with the same price is equivalent to dividing the price by ten. Reward scale matters even when every ranking stays the same.</p>
+
+<figure class="fig" data-figure="titlereward">
+  <div class="fig-controls"><label class="slider"><span>KL price</span> <input type="range" min="5" max="250" step="5" value="50"> <output></output></label><label class="slider"><span>Clear in ref.</span> <input type="range" min="1" max="98" step="1" value="15"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Reference probabilities and the exact maximiser of expected reward less the price of relative entropy."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> The clear, vague and wrong replies earn <span class="nb"><span class="m">1,0.4,0</span>.</span> Split the reference mass left over after “clear” in the ratio seven to three. Make “clear” rare. How low must the price fall before it becomes the most common answer?</figcaption>
+</figure>
+
+<h3 id="instructions-and-preferences-paying-for-decisions-one-word-at-a-time">Paying for decisions one word at a time</h3>
+<p>We cannot enumerate the replies. We can sample. A <b>policy</b> is the next-token distribution at a state <span class="nb"><span class="m">s_t=(x,y_{&lt;t})</span>.</span> Its action is the token <span class="nb"><span class="m">y_t</span>.</span> Appending the action gives the next state. The <b>return</b> is the sum of rewards still to come. Start with one reward after the last token. For a fixed judge, differentiating the finite sum gives</p>
+<div class="eq">\nabla_\theta\mathbb E_{\pi_\theta}r
+=\sum_y r(y)\pi_\theta(y)\nabla_\theta\log\pi_\theta(y)
+=\mathbb E_{\pi_\theta}\!\left[r(y)\sum_t\nabla_\theta\log\pi_\theta(y_t\mid s_t)\right].</div>
+<p>This is the policy gradient. If we sample a reply with a high reward, increasing the log probabilities of its tokens increases the chance of seeing it again. We need no derivative through the sampled words or through the human who scored the reply.</p>
+<div class="statement">
+  <details>
+    <summary>Why subtract a baseline?</summary>
+    <p>For any state <span class="nb"><span class="m">s</span>,</span> average over its next action <span class="nb"><span class="m">a</span>.</span></p>
+    <div class="eq">\sum_a\pi_\theta(a\mid s)\nabla_\theta\log\pi_\theta(a\mid s)=\nabla_\theta\sum_a\pi_\theta(a\mid s)=0.</div>
+    <p>Multiply by any quantity known before that action, such as a fitted prediction <span class="m">V(s)</span> of the return. Its contribution still averages to zero. Subtract it from the return, holding the baseline fixed in the policy derivative. This can cut variance. It also lets us drop earlier rewards that this action cannot change.</p>
+    <p>For a one-word answer “left” with probability <span class="m">p=\sigma(z)</span> the derivative of its log probability with respect to <span class="m">z</span> is <span class="nb"><span class="m">1-p</span>.</span> The other word gives <span class="nb"><span class="m">-p</span>.</span> The expected gradient is <span class="nb"><span class="m">p(1-p)(r_L-r_R)</span>.</span> Paying both actions an extra pound changes neither the difference nor the gradient. <span class="end"></span></p>
+  </details>
+</div>
+<p>The <b>advantage</b> of an action is its expected return minus the value of the state before it. We often estimate it. In one implementation we sample using a snapshot <span class="nb"><span class="m">\pi_{\rm old}</span>,</span> score the final reply and subtract <span class="m">\beta\log(\pi_{\rm old}(y_t\mid s_t)/\rho(y_t\mid s_t))</span> at each step. These individual charges can be negative. Their sum averaged over on-policy replies is <span class="m">\beta D_{\rm KL}(\pi_{\rm old}\Vert\rho)</span> by the same chain rule as in distillation. At the sampling policy the explicit derivative of the log ratio inside the expectation has mean zero. This is why a stopped, sampled charge has the right first-order policy gradient there.</p>
+<p>Fit a <b>critic</b> <span class="m">V(s_t)</span> to predict the remaining return. For undiscounted finite replies the one-step prediction error is <span class="nb"><span class="m">\delta_t=r_t+V(s_{t+1})-V(s_t)</span>,</span> with zero terminal value at a true end. One estimate of advantage is <span class="m">\hat A_t=\sum_{l\ge0}\lambda^l\delta_{t+l}</span> through the end. At <span class="m">\lambda=1</span> all intermediate values cancel and the result is the observed return minus <span class="nb"><span class="m">V(s_t)</span>.</span> At zero it relies on one step and the critic. A length cutoff is a distinct event. Deciding whether to bootstrap a value there changes the task.</p>
+
+<h3 id="instructions-and-preferences-three-policies-in-one-update">Three policies in one update</h3>
+<p>Generating the replies was expensive. Proximal policy optimisation (PPO) takes several steps on the same batch. Keep the sampled tokens, their old log probabilities and the estimated advantages fixed. For a token use <a class="cite" href="#ref-19">[19]</a></p>
+<div class="eq">u_t=\frac{\term{new}{\pi_\theta(y_t\mid s_t)}}{\term{old}{\pi_{\rm old}(y_t\mid s_t)}},\qquad
+L_t=\min\!\left\{u_t\hat A_t,\ \operatorname{clip}(u_t,1-\epsilon,1+\epsilon)\hat A_t\right\}.</div>
+<p>Maximise the mean of these terms. The <span class="term" data-term="new">current policy</span> changes after each step. The <span class="term" data-term="old">sampling snapshot</span> stays put during the batch, then refreshes. The reference <span class="m">\rho</span> used for the KL charge may stay fixed through the whole training run. Substituting the reference for the snapshot silently changes the ratio.</p>
+
+<figure class="fig" data-figure="oldpolicy">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Advantage"><button type="button" data-value="1">Positive</button><button type="button" data-value="-1">Negative</button></div><label class="slider"><span>Policy ratio</span> <input type="range" min="0" max="200" step="1" value="150"> <output></output></label><label class="slider"><span>Clip width</span> <input type="range" min="1" max="60" step="1" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The straight importance-weighted objective and the one-sided flat part of the clipped surrogate."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> The blue line is the smaller of two proposed payoffs. Amber shows the original where they differ. We maximise the blue line. The advantage has magnitude one. Keep the ratio at 1.5 and reverse the sign. Which side still has a slope?</figcaption>
+</figure>
+
+<p>For positive advantage the reward for raising the ratio flattens above <span class="nb"><span class="m">1+\epsilon</span>.</span> For negative advantage the reward for lowering it flattens below <span class="nb"><span class="m">1-\epsilon</span>.</span> A damaging change on the opposite side still has a gradient. Shared parameters mean updates from other tokens can push a ratio farther past the boundary. Clipping the incentive puts no hard bound on either the ratio or the KL.</p>
+<p>Why call this a surrogate? For a fixed state and adequate support, <span class="nb"><span class="m">\mathbb E_{\pi_{\rm old}}[u_t f(a)]=\mathbb E_{\pi_\theta}[f(a)]</span>.</span> The state is still a prefix sampled by the old policy. To reweight the whole reply exactly would require a product of ratios through its length. That product can have tremendous variance. PPO deliberately uses local ratios and a conservative surrogate. Check that the initial ratios are one before any update, then monitor their tails, the fraction clipped, reference divergence, length and independent performance. A sampler using temperature or truncation can differ from the distribution used to recompute its log probabilities.</p>
+
+<h3 id="instructions-and-preferences-can-we-use-a-comparison-directly">Can we use a comparison directly?</h3>
+<p>We have just solved a harder problem on paper than we can solve by enumeration. Use the solution backwards. If the ideal reward-regularised policy is <span class="nb"><span class="m">\pi_*</span>,</span> the reward that would produce it satisfies</p>
+<div class="eq">r(x,y)=\beta\log\frac{\pi_*(y\mid x)}{\rho(y\mid x)}+\beta\log Z(x).</div>
+<p>Both answers in a comparison have the same prompt. Subtract their rewards. The unknown normaliser disappears. Insert the difference into the preference model and represent the unknown policy directly by <span class="nb"><span class="m">\pi_\theta</span>.</span> For an observed winner <span class="m">w</span> and loser <span class="nb"><span class="m">l</span>,</span> <b>direct preference optimisation</b> (DPO) minimises <a class="cite" href="#ref-20">[20]</a></p>
+<div class="eq">\ell_{\rm DPO}=-\log\sigma(m),\qquad
+m=\beta\left[\log\frac{\pi_\theta(w\mid x)}{\rho(w\mid x)}
+-\log\frac{\pi_\theta(l\mid x)}{\rho(l\mid x)}\right].</div>
+<p>Each log probability is a <em>sum</em> of token log probabilities over a complete answer. The common prompt is conditioning information. Length-normalising the sums produces a different margin. The reference can be evaluated once and cached if the text, tokenisation, mask and reference stay fixed. The basic offline fit needs neither a separately trained reward network nor new replies during each optimiser step.</p>
+<div class="statement">
+  <details>
+    <summary>Which pair gets the effort?</summary>
+    <p>Differentiate <span class="m">-\log\sigma(m)</span> and keep the reference fixed.</p>
+    <div class="eq">\nabla_\theta\ell_{\rm DPO}=-\beta\sigma(-m)
+    \left(\nabla_\theta\log\pi_\theta(w\mid x)-\nabla_\theta\log\pi_\theta(l\mid x)\right).</div>
+    <p>A pair already given a large positive margin carries little weight. At the reference every pair starts at margin zero regardless of how probable the preferred answer was in absolute terms. If two replies share a long prefix, contributions from identical tokens under identical prefixes cancel. Later identical words need not cancel because their histories differ. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="pairshift">
+  <div class="fig-controls"><label class="slider"><span>Mass on pair</span> <input type="range" min="1" max="99" step="1" value="40"> <output></output></label><label class="slider"><span>Winner share</span> <input type="range" min="1" max="99" step="1" value="80"> <output></output></label><label class="slider"><span>DPO scale</span> <input type="range" min="5" max="300" step="5" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Policy and reference shares for a preferred answer, a rejected answer and an unobserved alternative."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> The winner share is conditional on choosing one of the two compared answers. Set it to 80% and shrink the total mass of the pair. The loss stays fixed even as the third answer takes nearly every draw.</figcaption>
+</figure>
+
+<p>Do the arithmetic once. The reference gives the winner, loser and an unjudged alternative probabilities <span class="nb"><span class="m">(0.48,0.32,0.20)</span>.</span> The new policy gives them <span class="nb"><span class="m">(0.32,0.08,0.60)</span>.</span> The winner has lost a third of its probability. Yet its odds against the loser have risen from <span class="m">1.5</span> to <span class="nb"><span class="m">4</span>.</span> At <span class="m">\beta=1</span> the inferred chance of a preference for the winner rises from <span class="m">1/2</span> to <span class="nb"><span class="m">8/11</span>.</span> The loss falls from <span class="m">\log 2</span> to <span class="nb"><span class="m">\log(11/8)</span>.</span> The comparison has no opinion about the third reply.</p>
+<p>Here is the distinction to keep. The algebra identifying rewards up to a prompt offset assumes a reference, a regularised optimum and a model for preferences. Fitting a finite, possibly inconsistent set of comparisons with a shared network gives an estimate under those assumptions. There is no promise that unconstrained alternatives, new prompts or samples from the updated policy will be good. Measure the winner and loser log probabilities separately and judge fresh generations.</p>
+
+<h3 id="instructions-and-preferences-the-most-persuasive-wrong-answer">The most persuasive wrong answer</h3>
+<p>We can see the danger without changing a single weight. Draw <span class="m">n</span> independent replies from a frozen policy. Keep the one with highest judge score. A fraction <span class="m">h</span> are polished errors, awarded 1 by the judge. Of the rest, 40% are correct and score 0.8. The remaining plain errors score zero. The actual task pays one for a correct reply and zero otherwise.</p>
+<p>The selected reply is right if there is no polished error and at least one correct reply. Subtract the case in which every draw is a plain error.</p>
+<div class="eq">P(\text{right after selection})=(1-h)^n-[0.6(1-h)]^n.</div>
+<p>One draw at <span class="m">h=0.02</span> is right with probability <span class="nb"><span class="m">0.392</span>.</span> Eight draws give about <span class="nb"><span class="m">0.8365</span>.</span> At 256 draws the probability has fallen below <span class="nb"><span class="m">0.006</span>.</span> With enough draws the rare error becomes almost certain to win.</p>
+
+<figure class="fig" data-figure="toohelpful">
+  <div class="fig-controls"><label class="slider"><span>Draws</span> <input type="range" min="0" max="10" step="1" value="5"> <output></output></label><label class="slider"><span>Polished error</span> <input type="range" min="0" max="100" step="1" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Expected proxy score and genuine accuracy after selecting the highest-scoring of several candidates."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> Each doubling moves the marker one step along the horizontal log scale. Blue is the probability of being right. Amber is the mean score given by a flawed judge. Lines interpolate the exact formula between integer sample counts. Take the polished errors away and look at the right edge again.</figcaption>
+</figure>
+
+<p>The expected maximum proxy score cannot fall. Couple the two searches by giving the longer one exactly one more draw. It can always keep its old choice. No such argument holds for the true outcome. This is <b>over-optimisation</b> of an imperfect proxy. When a policy learns behaviour that earns reward by exploiting a defect in the judge we call it <b>reward hacking</b>. Experiments can isolate the effect by treating a stronger model as a stand-in for ground truth while varying pressure on a weaker proxy. The stronger model is itself an approximation. <a class="cite" href="#ref-21">[21]</a></p>
+<p>Before increasing pressure, freeze a separate evaluation protocol. Plot proxy score and task success against the same horizontal axis, such as sampling budget or measured change from the reference. Adjudicate a random sample as well as high-scoring failures. Present answers blind to the evaluator, randomise order and test whether harmless changes in length and style flip its decision. If the evaluator is repeatedly used to pick a checkpoint, reserve a fresh final test. We have just seen how much selection alone can do.</p>
+
+<h2 id="reinforcement-learning-for-reasoning">Reinforcement learning for reasoning</h2>
+<h3 id="reinforcement-learning-for-reasoning-when-the-answer-can-be-checked">When the answer can be checked</h3>
+<p>Give the clerk a town map. Ask for a route from the station to the museum using exactly three turns and avoiding closed roads. Writing a good route from scratch might require search. Checking a proposed route is easy. Follow the named edges, count the turns and inspect the endpoint. There can be many right solutions. I need no canonical sentence against which to compare the text.</p>
+<p>In <b>reinforcement learning with verifiable rewards</b> (RLVR) a checker supplies a reward for a sampled reply. It might test a numerical result, execute a candidate against tests in an isolated environment, or validate a formal derivation. The checked property matters. A correct endpoint may follow a fabricated route. A final-answer checker rewards a lucky guess and an impeccable derivation equally. A process checker buys more information only to the extent that its intermediate judgements are reliable.</p>
+<p>Here is the whole difficulty in a small example. The model samples four routes to the same destination. The checker returns <span class="nb"><span class="m">(0,1,0,0)</span>.</span> We would like to increase the probability of the successful route relative to its siblings. How surprised should we be by one success? A learned critic would estimate how hard the state was. <b>Group relative policy optimisation</b> (GRPO) uses samples of the same problem as a comparison group. DeepSeekMath introduced the method. DeepSeek-R1 describes reasoning experiments using rule-based rewards among other training stages. <a class="cite" href="#ref-22">[22]</a> <a class="cite" href="#ref-23">[23]</a></p>
+
+<h3 id="reinforcement-learning-for-reasoning-build-the-update-for-a-single-question">Build the update for a single question</h3>
+<p>Draw <span class="m">G</span> replies independently from the sampling policy at prompt <span class="nb"><span class="m">x</span>.</span> Let <span class="m">r_i</span> be an outcome score. Choose the population standard deviation within this group. We’ll give a constant group zero advantage and ignore the small numerical stabiliser in the arithmetic.</p>
+<div class="eq">\bar r=\frac1G\sum_i r_i,\qquad s^2=\frac1G\sum_i(r_i-\bar r)^2,\qquad
+A_i=\begin{cases}(r_i-\bar r)/s &amp; s&gt;0,\\0&amp;s=0.\end{cases}</div>
+<p>The four scores give mean <span class="nb"><span class="m">1/4</span>,</span> variance <span class="m">3/16</span> and standard deviation <span class="nb"><span class="m">\sqrt3/4</span>.</span> The winner gets <span class="m">\sqrt3</span> and each loser <span class="nb"><span class="m">-1/\sqrt3</span>.</span> Every generated token in one reply inherits its reply’s advantage in this outcome version. There is no direct attribution of the success to the crucial turn.</p>
+<p>For the token at position <span class="m">t</span> in reply <span class="nb"><span class="m">i</span>,</span> let <span class="m">u_{it}</span> be the current-to-old probability ratio. Write <span class="m">C(u,A)</span> for the clipped minimum in the PPO figure. One common group objective, before an optional reference penalty, is</p>
+<div class="eq">\frac1G\sum_{i=1}^G\frac1{T_i}\sum_{t=1}^{T_i} C(u_{it},A_i).</div>
+<p>Use a fresh group for each prompt. Keep the advantages fixed during the update. Some variants include a separate KL penalty at each prefix, some alter the clipping thresholds, others change the denominator or which groups enter a batch. Ask for the actual expression used in a comparison. The name alone leaves these choices open. <a class="cite" href="#ref-22">[22]</a> <a class="cite" href="#ref-24">[24]</a> <a class="cite" href="#ref-25">[25]</a></p>
+
+<figure class="fig" data-figure="groupwins">
+  <div class="fig-controls"><label class="slider"><span>Pass chance</span> <input type="range" min="0" max="100" step="1" value="90"> <output></output></label><label class="slider"><span>Group size</span> <input type="range" min="2" max="64" step="1" value="8"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Probability of all failures, mixed rewards and all successes in one group, compared with at least one success."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> The first three bars partition the groups. The fourth adds the last two classes together. Set the pass chance near one. Generating a correct solution becomes easy just as learning from differences becomes hard.</figcaption>
+</figure>
+
+<p>Suppose each reply independently passes with probability <span class="m">p</span> at this prompt. The probability of a nonconstant group is <span class="nb"><span class="m">1-p^G-(1-p)^G</span>.</span> Near zero this is approximately <span class="m">Gp</span> for fixed <span class="nb"><span class="m">G</span>.</span> Near one, replace <span class="m">p</span> by <span class="nb"><span class="m">1-p</span>.</span> An all-correct group can be a fine outcome for a customer and give the centred reward term no gradient at all. A reference penalty could still act.</p>
+<p>The formula is conditional on the prompt. For a class where half the questions always pass and half never pass, the average pass rate is one half and the probability of a mixed group is zero. Substituting the average pass rate into the formula predicts almost all groups mixed at <span class="nb"><span class="m">G=8</span>.</span> This is why a histogram of per-question pass counts can be more useful than the overall mean.</p>
+
+<div class="statement">
+  <p><b>The sample is in its own baseline.</b> Write <span class="m">g_i=\nabla_\theta\log\pi_\theta(y_i\mid x)</span> for the score of the entire sampled reply. With independent on-policy samples, fixed <span class="m">x</span> and no standardisation,</p>
+  <div class="eq">\mathbb E\left[\frac1G\sum_i (r_i-\bar r)g_i\right]
+  =\left(1-\frac1G\right)\nabla_\theta\mathbb E[r\mid x].</div>
+  <details>
+    <summary>Proof and a way round it</summary>
+    <p>In the product <span class="m">\bar r g_i</span> there is one term <span class="nb"><span class="m">r_i g_i/G</span>.</span> Every other <span class="m">r_j</span> is independent of <span class="m">g_i</span> given the prompt. Its contribution has mean zero because <span class="nb"><span class="m">\mathbb E[g_i\mid x]=0</span>.</span> Subtracting removes one <span class="m">G</span>th of the very term we wanted.</p>
+    <p>Leave out reply <span class="m">i</span> when forming its baseline. Then <span class="m">r_i-\bar r_{-i}=G(r_i-\bar r)/(G-1)</span> for <span class="nb"><span class="m">G&gt;1</span>.</span> This restores the mean for the unclipped, unnormalised whole-reply score. Dividing by a random group deviation or by the reply’s own length is outside this proof. <span class="end"></span></p>
+  </details>
+</div>
+
+<h3 id="reinforcement-learning-for-reasoning-the-denominator-chooses-whose-error-counts">The denominator chooses whose error counts</h3>
+<p>Let <span class="m">k</span> of <span class="m">G</span> replies pass, with <span class="nb"><span class="m">0&lt;k&lt;G</span>.</span> Substitute <span class="m">k/G</span> in the formula for <span class="nb"><span class="m">s</span>.</span></p>
+<div class="eq">A_{\rm pass}=\sqrt{\frac{G-k}{k}},\qquad A_{\rm fail}=-\sqrt{\frac{k}{G-k}}.</div>
+<p>A lone success in a group of 16 gets <span class="nb"><span class="m">\sqrt{15}</span>.</span> A success with fifteen successes in the group gets <span class="nb"><span class="m">1/\sqrt{15}</span>.</span> The same binary reward has bought very different coefficients. Standardisation is a choice of weighting. For <span class="m">G=2</span> all nonconstant binary groups give <span class="nb"><span class="m">+1,-1</span>,</span> but with larger groups the distribution of the other replies matters in a more complicated way.</p>
+
+<figure class="fig" data-figure="groupweight">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Reduction"><button type="button" data-value="sequence">Per reply</button><button type="button" data-value="token">Per token</button></div><label class="slider"><span>Winner length</span> <input type="range" min="1" max="128" step="1" value="8"> <output></output></label><label class="slider"><span>Loser length</span> <input type="range" min="1" max="128" step="1" value="64"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Total and per-token absolute advantage coefficients for two unequal replies."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> Give one reply advantage <span class="m">+1</span> and the other <span class="nb"><span class="m">-1</span>.</span> Compare the two ways of averaging before clipping, with ratios equal to one. The bottom bars are rescaled to fit. The numbers beside them are the actual absolute coefficients.</figcaption>
+</figure>
+
+<p>Imagine the winning route takes eight tokens, the losing one 64. Averaging within each reply gives each winning token weight <span class="m">1/16</span> and each losing token magnitude <span class="nb"><span class="m">1/128</span>.</span> Pool all generated tokens and both magnitudes are <span class="nb"><span class="m">1/72</span>.</span> A third choice divides a sum by a fixed budget such as <span class="nb"><span class="m">G T_{\max}</span>,</span> preserving the relative weight of the sums across batches. With a random count in the denominator, a batch of long replies gets a different overall scale. None of these weights alone tells us the parameter update. Each multiplies a score vector, possibly affected by clipping. <a class="cite" href="#ref-24">[24]</a> <a class="cite" href="#ref-25">[25]</a></p>
+<p>In particular, changing the length of an unsuccessful reply changes how much its early choices are penalised under per-reply averaging. Log the length distributions of successes, failures and truncated generations separately. Count generated tokens spent on discarded groups when reporting cost. Resampling until there are enough informative groups changes which prompts the optimiser sees. Compare policies on the original question distribution.</p>
+
+<div class="statement">
+  <details>
+    <summary>A KL estimate with a twist</summary>
+    <p>At one fixed prefix let <span class="m">a</span> be sampled from the current policy <span class="nb"><span class="m">p</span>,</span> with reference <span class="m">q</span> and common positive support. Set <span class="nb"><span class="m">v=q(a)/p(a)</span>.</span> Then <span class="m">v-1-\log v</span> is nonnegative for every draw. Since <span class="nb"><span class="m">\mathbb E_p v=1</span>,</span></p>
+    <div class="eq">\mathbb E_p[v-1-\log v]=D_{\rm KL}(p\Vert q).</div>
+    <p>At <span class="m">p=q</span> this estimator is zero. For close policies its first-order term in <span class="m">v-1</span> cancels. This identity concerns the value at samples from <span class="nb"><span class="m">p</span>.</span> With samples from another policy, the averaging distribution is different. Even on-policy, differentiating only the integrand with a sampled action held fixed generally misses the derivative of its sampling probability. An unbiased estimate of a value need not give an unbiased gradient by automatic differentiation. One of the problems computes both derivatives explicitly.</p>
+  </details>
+</div>
+
+<h3 id="reinforcement-learning-for-reasoning-who-checks-the-checker">Who checks the checker?</h3>
+<p>Let <span class="m">p</span> be the true success rate before checking, <span class="m">t</span> the chance of passing a correct answer and <span class="m">f</span> the chance of passing an incorrect one. The fraction of accepted answers that really are correct is a conditional probability in the opposite direction.</p>
+<div class="eq">P(\text{correct}\mid\text{pass})=\frac{pt}{pt+(1-p)f}.</div>
+<p>Only one attempt in a hundred is right on a hard problem. With 95% sensitivity and 2% false passes among wrong attempts, there are 950 true passes and 1,980 false ones per hundred thousand attempts in expectation. Most positive rewards now go to wrong answers.</p>
+
+<figure class="fig" data-figure="cheaptest">
+  <div class="fig-controls"><label class="slider"><span>Correct</span> <input type="range" min="1" max="999" step="1" value="10"> <output></output></label><label class="slider"><span>Sensitivity</span> <input type="range" min="1" max="100" step="1" value="95"> <output></output></label><label class="slider"><span>False passes</span> <input type="range" min="0" max="200" step="1" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The composition of accepted answers for a verifier with adjustable sensitivity and false positive rate."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> The first control sets the base rate before checking. The first two bars divide the passing population and their labels give expected counts rounded to the nearest attempt. The last bar uses all attempts as its denominator. Keep the verifier fixed and change the population.</figcaption>
+</figure>
+
+<p>How would we catch this in the shop? Make maps where there is no valid route. Include detours that end at the museum but break the turn limit, repeated junction names and solutions with many different valid wordings. Ask a second implementation or a human to check a random sample of both passes and failures. Repeat for the latest policy. It has been trained to find outputs the checker accepts, so a false pass rate measured on an earlier model can be badly misleading.</p>
+<p>Finally separate three questions. How often does one draw solve a fresh problem? How often does a group contain a valid solution? Can our deployed selection rule actually find it? For a fixed prompt the independent chance of at least one success in <span class="m">k</span> draws is <span class="nb"><span class="m">1-(1-p)^k</span>.</span> Estimating it across questions requires averaging that quantity over questions. A perfect chooser could attain it. A judge like the one in our polished-error example can do much worse. This distinction will matter again when we let a model search at test time.</p>
+
+<h2 id="looking-inside">Looking inside</h2>
+<h3 id="looking-inside-where-does-the-clerk-keep-blue">Where does the clerk keep “blue”?</h3>
+<p>In our tiny reader we know exactly where to find a key for “blue left”. We put it in a table. Inside a trained Transformer an activation is a point <span class="m">h\in\mathbb R^d</span> at one layer and one token. It might tell a later layer that the question mentions a colour, that the answer must name a direction and that the text is in English. Should one coordinate belong to each fact?</p>
+<p>Even a pair of linear maps can disagree about which coordinate means what. Suppose <span class="m">h=Wx</span> and the next map is <span class="nb"><span class="m">Uh</span>.</span> Insert an orthogonal matrix <span class="m">Q</span> and use <span class="m">QW</span> followed by <span class="nb"><span class="m">UQ^\top</span>.</span> The end-to-end map is unchanged. A fact that used to occupy coordinate one can now touch every coordinate. Elementwise nonlinearities and other architectural choices restrict which rotations are symmetries. The example is enough to warn against assigning meaning to an axis purely because it is easy to plot.</p>
+
+<h3 id="looking-inside-five-directions-in-two-dimensions">Five directions in two dimensions</h3>
+<p>Take five possible features, each either absent or present. Draw five unit vectors <span class="m">d_i</span> from the centre of a regular pentagon to its corners. Represent an example with features <span class="m">a_i</span> by</p>
+<div class="eq">h=\sum_{i=1}^5 a_i d_i,\qquad
+d_j^\top h=\term{own}{a_j}+\term{other}{\sum_{i\ne j}a_i d_j^\top d_i}.</div>
+<p>The <span class="term" data-term="own">desired term</span> comes through exactly. The <span class="term" data-term="other">interference</span> comes from features that share the same space. Storing more directions than we have dimensions in this way is a model of <b>superposition</b>. Sparsity makes the bargain attractive. If very few features tend to be present together, interference may be a tolerable price for retaining them all. <a class="cite" href="#ref-26">[26]</a></p>
+
+<figure class="fig" data-figure="pentagonbits">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Active features"><button type="button" data-value="0">One</button><button type="button" data-value="01">Neighbours</button><button type="button" data-value="02">Separated</button></div><label class="slider"><span>Threshold</span> <input type="range" min="0" max="100" step="1" value="40"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Five unit directions in a plane and the projections of a sum of one or two directions."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> The active directions are blue. Amber marks their sum. Read out a feature by thresholding its dot product with the sum. Try to find a single threshold that reads all three settings correctly.</figcaption>
+</figure>
+
+<p>With feature one alone its dot product is 1. Either neighbour gets <span class="nb"><span class="m">\cos72^\circ\simeq0.309</span>.</span> A threshold of 0.4 separates them. Turn on one and three together. Each active direction now gets <span class="nb"><span class="m">1+\cos144^\circ\simeq0.191</span>.</span> The inactive feature between them gets <span class="nb"><span class="m">2\cos72^\circ\simeq0.618</span>.</span> No common threshold can put the two weaker scores above the stronger one.</p>
+<p>It would be a mistake to conclude that these two features have disappeared beyond recovery. For instance, the ten sums of two distinct pentagon vertices have two possible nonzero radii, each with five different directions. Given that exactly two were on, a lookup among those ten sums recovers the pair. Our cheap linear readout failed. On the other hand, all five vectors sum to zero, so “all present” and “all absent” really do collide. The question of what was stored and the question of what the next layer can read are different.</p>
+<div class="statement">
+  <details>
+    <summary>How much interference?</summary>
+    <p>For an idealised calculation let <span class="m">d_i</span> be independent directions uniform on the unit sphere in <span class="m">d</span> dimensions, and hold the coefficients fixed independently of them. Conditional on <span class="nb"><span class="m">d_j</span>,</span> each other dot product has mean zero by reflection. Rotational symmetry makes each squared coordinate have expectation <span class="m">1/d</span> because they add to one. The cross terms vanish by independence. Therefore</p>
+    <div class="eq">\mathbb E\!\left[(d_j^\top h-a_j)^2\mid d_j,a\right]=\frac1d\sum_{i\ne j}a_i^2.</div>
+    <p>With <span class="m">s</span> other active unit features the root mean square interference is <span class="nb"><span class="m">\sqrt{s/d}</span>.</span> It is the number active on that example that appears. Trying to avoid a false positive among thousands of inactive candidates is a harder, maximum-over-many problem. Learned directions and correlated features need not obey this random model. <span class="end"></span></p>
+  </details>
+</div>
+
+<h3 id="looking-inside-learning-a-dictionary-from-the-activations">Learning a dictionary from the activations</h3>
+<p>Freeze the language model. Collect activations from a specified place, say just after the residual addition in block 12, at specified token positions. Try to explain each by a few columns from the same dictionary <span class="nb"><span class="m">D=[d_1,\ldots,d_m]</span>,</span> often with <span class="m">m</span> much greater than <span class="nb"><span class="m">d</span>.</span> For one activation a useful sparse coding problem is</p>
+<div class="eq">\min_{z\ge0}\ \frac12\|h-b-Dz\|_2^2+\lambda\|z\|_1,\qquad \|d_j\|_2=1.</div>
+<p>The offset <span class="m">b</span> accounts for a mean. A coefficient <span class="m">z_j</span> says how much of direction <span class="m">d_j</span> is present. The norm constraint prevents a scaling trick. Without it, doubling <span class="m">D</span> and halving every code buys exactly the same reconstruction for half the magnitude penalty. In an overcomplete dictionary many codes can point to the same activation. Sparsity and the learned distribution have to do real work.</p>
+<p>For a moment suppose the columns are orthonormal. Set <span class="nb"><span class="m">u_j=d_j^\top(h-b)</span>.</span> Up to a constant each coordinate now minimises <span class="m">\tfrac12(u_j-z_j)^2+\lambda z_j</span> over <span class="nb"><span class="m">z_j\ge0</span>.</span> The unconstrained derivative is <span class="nb"><span class="m">z_j-u_j+\lambda</span>.</span> Respect the boundary and get <span class="nb"><span class="m">z_j=\max(0,u_j-\lambda)</span>.</span> Even a large survivor has lost <span class="nb"><span class="m">\lambda</span>.</span> A fixed price for using a coordinate instead gives a different answer.</p>
+<div class="statement">
+  <details>
+    <summary>Price each active coordinate</summary>
+    <p>For <span class="m">u_j&gt;0</span> compare zero, which costs <span class="nb"><span class="m">u_j^2/2</span>,</span> with the best positive choice <span class="nb"><span class="m">z_j=u_j</span>,</span> which costs <span class="nb"><span class="m">\lambda</span>.</span> Keep the full value if <span class="m">u_j&gt;\sqrt{2\lambda}</span> and zero otherwise, choosing zero at a tie. For nonpositive <span class="m">u_j</span> the optimum is zero. Constraining the number of active entries to at most <span class="m">k</span> would instead keep the largest <span class="m">k</span> positive coordinates, or all of them if fewer exist.</p>
+    <p>Why can’t we always just do this? Expand the squared norm. Its quadratic term is <span class="nb"><span class="m">z^\top D^\top Dz/2</span>.</span> Correlated columns introduce cross terms, so switching on one feature changes the best coefficient for another. A wide dictionary in a lower dimensional space cannot have orthonormal columns. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="fewfeatures">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Penalty"><button type="button" data-value="l1">Magnitude</button><button type="button" data-value="count">Count</button></div><label class="slider"><span>Cost</span> <input type="range" min="0" max="100" step="1" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Shrinkage and hard selection in an orthonormal dictionary of four features."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> The target coordinates are grey. Blue gives the exact minimiser for the chosen penalty. At equality the count rule takes zero. Compare the size of the strongest surviving coordinate. Equal numerical costs price different things.</figcaption>
+</figure>
+
+<p>A <b>sparse autoencoder</b> (SAE) learns a fast encoder as well as a dictionary. A basic version predicts <span class="m">z=\operatorname{ReLU}(W(h-b)+c)</span> and decodes <span class="nb"><span class="m">\hat h=b+Dz</span>.</span> Train on many activations to reduce reconstruction error and the cost of using the code. This amortises the search for a code over examples. A learned encoder need not solve each sparse coding problem exactly. Top-<span class="m">k</span> encoders impose a budget of active entries directly. Different widths, penalties and training procedures can split one feature into several, merge several into one, or leave features that almost never fire. <a class="cite" href="#ref-27">[27]</a> <a class="cite" href="#ref-28">[28]</a></p>
+
+<h3 id="looking-inside-three-tests-for-a-proposed-feature">Three tests for a proposed feature</h3>
+<p>A column fires on many mentions of blue. Before calling it the model’s representation of blue, try to make that account fail.</p>
+<ol>
+  <li><b>Prediction.</b> Choose the description on one set of examples. On fresh examples hold direction and position fixed and switch the colour. Try “blue” without a sign, blue signs without the word, quoted instructions and words correlated with blue in the training sample. Measure misses among positives and false alarms among negatives. Inspect weak and middling activations as well as the largest ten.</li>
+  <li><b>Reconstruction.</b> Compare the original model with one receiving <span class="m">\hat h</span> in place of <span class="m">h</span> at the exact site. Report the increase in held-out next-token loss, change in the output distribution, active count, dead features and squared error. A direction with very little activation variance may be read by a very large downstream weight. Equal reconstruction errors can have unequal consequences.</li>
+  <li><b>Intervention.</b> Keep the reconstruction residual <span class="nb"><span class="m">e=h-\hat h</span>.</span> Remove only <span class="m">z_jd_j</span> from the original hidden state and recompute the rest of the network. Compare <span class="m">h-z_jd_j</span> against <span class="nb"><span class="m">h</span>,</span> with a size-matched random direction and irrelevant prompts as controls. Also try transplanting the coefficient from a paired example. Specify the predicted change in the answer log odds before seeing it.</li>
+</ol>
+<p>Suppose the output log odds are locally <span class="nb"><span class="m">w^\top h+c</span>.</span> Removing the feature changes them by <span class="nb"><span class="m">-z_j w^\top d_j</span>.</span> A feature can fire strongly and have little effect if that inner product is small. Further nonlinear layers can make the effect depend on the prompt. Removal can also move the model to an activation it would never normally visit. Replicate across sites and runs. A causal effect under one edit is evidence about that edit, with potential redundancy and side effects still to explain.</p>
+<p>Return to the clerk. Turn the blue sign round and leave the street alone. That tests a dependency in the answer. Hold the sign fixed and change the rotation rule. That tests an explanation of a failure. Hold the input and weights fixed and edit an internal activation. That tests a proposed mechanism. All three experiments can start with exactly the same correct answer to the first question.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>Try to answer before opening each one. The <a href="../../progress/">progress page</a> brings these back for review.</p>
+<div class="recall">
+  <details data-about="pretraining">
+    <summary>What exactly is counted in <span class="nb"><span class="m">6ND</span>?</span></summary>
+    <p>A rough forward and backward count for dense matrix weights. <span class="m">D</span> counts processed tokens, including repeats. Attention across positions, the vocabulary and communication need separate treatment.</p>
+  </details>
+  <details data-about="pretraining">
+    <summary>When does the optimum give a constant ratio of tokens to parameters?</summary>
+    <p>For <span class="m">E+AN^{-a}+BD^{-b}</span> with cost proportional to <span class="nb"><span class="m">ND</span>,</span> equal exponents <span class="m">a=b</span> make <span class="m">N</span> and <span class="m">D</span> grow as the square root of compute. The coefficients set the ratio.</p>
+  </details>
+  <details data-about="pretraining">
+    <summary>Why group near copies before splitting?</summary>
+    <p>Given a test copy, independent splitting of its <span class="m">r-1</span> relatives gives training overlap with probability <span class="nb"><span class="m">1-(1-p)^{r-1}</span>.</span> Splitting whole detected families prevents that overlap.</p>
+  </details>
+  <details data-about="pretraining">
+    <summary>Which data mixture does a weighted loss fit?</summary>
+    <p>Drawing source <span class="m">i</span> with probability <span class="m">p_i</span> and weighting by <span class="m">q_i/p_i</span> targets mixture <span class="m">q</span> in expectation, provided it has support and the same within-source sampling.</p>
+  </details>
+  <details data-about="pretraining">
+    <summary>Why can a normalised top-one gate fail to learn from the main loss?</summary>
+    <p>A softmax over just the selected score is one. Away from a change in selection its derivative is zero. Taking the winner’s weight from a full softmax leaves a gradient.</p>
+  </details>
+  <details data-about="pretraining">
+    <summary>What is relative about rotary embeddings?</summary>
+    <p>Each pair satisfies <span class="nb"><span class="m">R(m)^\top R(i)=R(i-m)</span>.</span> Uniform interpolation divides the difference by the stretch, compressing nearby positions too.</p>
+  </details>
+  <details data-about="pretraining">
+    <summary>Why can adding distractors hurt even with unchanged scores?</summary>
+    <p>Each adds a term to the attention denominator. For equal distractor scores the required gap grows as <span class="m">\log(n-1)</span> to keep a fixed target mass.</p>
+  </details>
+  <details data-about="pretraining">
+    <summary>What does the two-question test add?</summary>
+    <p>It requires the answer to follow a controlled change of the relevant fact. A fixed guess can get one of two opposite answers right and cannot pass the pair.</p>
+  </details>
+  <details data-about="pretraining">
+    <summary>What does a soft teacher target preserve?</summary>
+    <p>Relative probabilities among alternatives at a prefix. The unscaled logit derivative at temperature <span class="m">T</span> is <span class="m">(p_j-q_j)/T</span> for student <span class="m">p</span> and teacher <span class="nb"><span class="m">q</span>.</span></p>
+  </details>
+  <details data-about="instructions-and-preferences">
+    <summary>Which logit predicts the first assistant token?</summary>
+    <p>The one at the preceding position, often the last token of the reply header. Apply the shift once and check the template against inference.</p>
+  </details>
+  <details data-about="instructions-and-preferences">
+    <summary>What can a masked user word still do?</summary>
+    <p>It can affect later predictions through attention and receive gradients through that path. The loss mask only removes its own direct prediction cost.</p>
+  </details>
+  <details data-about="instructions-and-preferences">
+    <summary>What do paired preferences identify?</summary>
+    <p>Score differences within a connected comparison graph under the preference model. Adding a common prompt-dependent constant is invisible.</p>
+  </details>
+  <details data-about="instructions-and-preferences">
+    <summary>How does the KL price change the optimal odds?</summary>
+    <p>Multiply reference odds by <span class="nb"><span class="m">\exp((r_a-r_b)/\beta)</span>.</span> Smaller positive <span class="m">\beta</span> makes a given reward difference matter more.</p>
+  </details>
+  <details data-about="instructions-and-preferences">
+    <summary>Why does a state-only baseline leave the expected policy gradient unchanged?</summary>
+    <p>At a fixed state the action score has mean zero. The baseline cannot depend on that sampled action and is held fixed in the policy derivative.</p>
+  </details>
+  <details data-about="instructions-and-preferences">
+    <summary>Which policy goes below the PPO ratio?</summary>
+    <p>The snapshot that sampled the batch. The frozen reference used for a KL charge can be a different model.</p>
+  </details>
+  <details data-about="instructions-and-preferences">
+    <summary>Which side does PPO flatten?</summary>
+    <p>For positive advantage it flattens above <span class="nb"><span class="m">1+\epsilon</span>.</span> For negative advantage it flattens below <span class="nb"><span class="m">1-\epsilon</span>.</span> Neither imposes a hard cap on the ratio.</p>
+  </details>
+  <details data-about="instructions-and-preferences">
+    <summary>Why does the partition function disappear in DPO?</summary>
+    <p>Both answers condition on the same prompt, so the unknown <span class="m">\beta\log Z(x)</span> cancels in the reward difference.</p>
+  </details>
+  <details data-about="instructions-and-preferences">
+    <summary>Can the preferred answer become less probable as pair loss falls?</summary>
+    <p>Yes. Its odds against the rejected one can rise while probability moves to a third answer. Evaluate fresh samples.</p>
+  </details>
+  <details data-about="instructions-and-preferences">
+    <summary>Why can a larger search hurt?</summary>
+    <p>More draws also make rare high-scoring errors easier to find. The maximum judge score is monotone in nested searches. True quality need not be.</p>
+  </details>
+  <details data-about="reinforcement-learning-for-reasoning">
+    <summary>What is the chance of a mixed binary group?</summary>
+    <p>For <span class="m">G</span> independent samples at a fixed pass probability <span class="nb"><span class="m">p</span>,</span> it is <span class="nb"><span class="m">1-p^G-(1-p)^G</span>.</span> Compute it per prompt before averaging.</p>
+  </details>
+  <details data-about="reinforcement-learning-for-reasoning">
+    <summary>What does including a reply in its own baseline do?</summary>
+    <p>For the unclipped whole-reply policy gradient with independent samples, mean subtraction multiplies the expectation by <span class="nb"><span class="m">(G-1)/G</span>.</span> Leaving that reply out removes the factor.</p>
+  </details>
+  <details data-about="reinforcement-learning-for-reasoning">
+    <summary>Which tokens have more weight under per-reply averaging?</summary>
+    <p>With equal absolute advantage, a token of a shorter reply has more weight. Pooling tokens equalises their coefficients before clipping.</p>
+  </details>
+  <details data-about="reinforcement-learning-for-reasoning">
+    <summary>Why can most approved replies be wrong?</summary>
+    <p>Among passes the correct fraction is <span class="nb"><span class="m">pt/(pt+(1-p)f)</span>.</span> At low prevalence <span class="m">p</span> even a small false positive rate <span class="m">f</span> can dominate.</p>
+  </details>
+  <details data-about="looking-inside">
+    <summary>How can five features fit in two dimensions?</summary>
+    <p>Use overlapping directions and exploit sparse co-occurrence. Dot products then carry interference, so the readout can fail when features occur together.</p>
+  </details>
+  <details data-about="looking-inside">
+    <summary>How would you test a sparse feature beyond reconstruction?</summary>
+    <p>Form a hypothesis on one set, test it on held-out contrasts, measure downstream loss under reconstruction, then edit one coefficient with the residual retained and compare matched controls.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Most of the difficulties in this chapter come from having two distributions on the page. Name them before starting. The problems marked “in practice” concern choices that can change an experiment.</p>
+
+<h3 id="problems-easy">Easy</h3>
+<p>A piece of paper and a calculator will do for these.</p>
+
+<div class="problem">
+  <h4>1. An expensive comma</h4>
+  <p>A validation set has 900 punctuation tokens and 100 answers. Model A loses 0.20 nats per punctuation token and 0.40 per answer. Model B loses 0.15 and 0.80 respectively. Which wins on mean loss? Can you infer which has higher answer accuracy?</p>
+  <details><summary>Solution</summary>
+    <p>A pays <span class="m">180+40=220</span> nats and B pays <span class="nb"><span class="m">135+80=215</span>.</span> The mean falls from <span class="m">0.220</span> to <span class="nb"><span class="m">0.215</span>.</span> The saving of 45 on punctuation covers the extra 40 on answers.</p>
+    <p>Mean answer loss alone does not fix accuracy. The highest probability can stay on the correct word while its value changes, or a few very confident mistakes can dominate the mean. Report answer loss and answer decisions separately.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. A budget in operations <span>in practice</span></h4>
+  <p>A dense model has two billion counted matrix parameters. There are <span class="m">2.4\times10^{20}</span> training operations. Estimate the token budget. You double the parameter count and want to double the tokens too. What does that cost?</p>
+  <details><summary>Solution</summary>
+    <p>Each processed token costs about <span class="m">6(2\times10^9)=1.2\times10^{10}</span> operations. The budget buys <span class="m">2\times10^{10}</span> tokens. The second plan costs four times as much, <span class="m">9.6\times10^{20}</span> operations.</p>
+    <p>This approximation would miss the extra attention work if the new run also increased sequence length. The question supplies no throughput or memory bandwidth from which to infer elapsed time.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Whose relative is in the test set?</h4>
+  <p>A family has four copies. Each goes to training independently with probability <span class="nb"><span class="m">0.8</span>.</span> Given that one particular copy is in test, what is its chance of having a training relative? What is the unconditional chance that this family occurs on both sides?</p>
+  <details><summary>Solution</summary>
+    <p>With the particular test copy fixed, only three independent decisions remain. The first answer is <span class="nb"><span class="m">1-0.2^3=0.992</span>.</span></p>
+    <p>For the second, exclude all training and all test. The result is <span class="nb"><span class="m">1-0.8^4-0.2^4=0.5888</span>.</span> The first experiment has already told us that a particular copy is in test, which changes the answer.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. Empty desks and lost work <span>in practice</span></h4>
+  <p>Four experts have eight places each. The assigned counts are <span class="nb"><span class="m">(17,5,5,5)</span>.</span> How many tokens overflow? What capacity factor in the chapter’s ceiling rule gives 17 places if it must be chosen in steps of 0.05?</p>
+  <details><summary>Solution</summary>
+    <p>Nine tokens overflow at desk one. The other three have three empty places each. There are exactly enough places in total but the tokens did not choose them.</p>
+    <p>We need <span class="nb"><span class="m">\lceil8c\rceil\ge17</span>,</span> equivalently <span class="nb"><span class="m">8c&gt;16</span>.</span> The smallest allowed value is <span class="nb"><span class="m">2.05</span>.</span> At <span class="m">2.00</span> we are still one place short. Paying for this on all desks is expensive if only one is crowded.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. Rotate a key</h4>
+  <p>Take a single coordinate pair with <span class="m">q=(1,0)</span> and <span class="nb"><span class="m">k=(0,1)</span>.</span> Set the angular frequency to <span class="m">\pi/2</span> per position. The query is at 6 and the key at 5. Find the unscaled dot product. Move both ten positions. Then interpolate all positions by a factor of two.</p>
+  <details><summary>Solution</summary>
+    <p>The signed displacement is <span class="nb"><span class="m">-1</span>,</span> so the key rotates clockwise through a quarter turn to <span class="nb"><span class="m">(1,0)</span>.</span> The dot product is one. Moving both gives the same displacement and score.</p>
+    <p>Halving the displacement makes the phase <span class="nb"><span class="m">-\pi/4</span>.</span> The dot product is <span class="nb"><span class="m">-\sin(-\pi/4)=1/\sqrt2</span>.</span> Taking the displacement in the opposite order would have given the wrong sign.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. The shift that erased the lesson <span>in practice</span></h4>
+  <p>A reply begins at token 7 and ends at 8. The two target costs are 0.70 and 0.05 nats. What is the mean supervised cost? An implementation reports 0.05. Inspecting the gradient of the logits, you find a nonzero row only at 7. What happened?</p>
+  <details><summary>Solution</summary>
+    <p>Both targets should cost <span class="m">(0.70+0.05)/2=0.375</span> nats per target, with direct logit gradients at 6 and 7.</p>
+    <p>The observed value and gradient fit a mask that retained only token 8, the end marker. Inspect target indices after the shift. The model may quickly learn when to stop without getting direct supervision for the answer. A small training loss can be a warning here.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. A judge’s odds</h4>
+  <p>At one prompt the estimated chance of preferring A to B is three quarters. The estimate for B over C is two thirds. Under a scalar Bradley–Terry model what should A versus C give? Can you determine the reward of B?</p>
+  <details><summary>Solution</summary>
+    <p>The two odds are <span class="m">3</span> and <span class="nb"><span class="m">2</span>.</span> The score differences add, so the odds multiply to <span class="m">6</span> and the probability is <span class="nb"><span class="m">6/7</span>.</span></p>
+    <p>Choose <span class="m">r_B=0</span> to get <span class="m">r_A=\log3</span> and <span class="nb"><span class="m">r_C=-\log2</span>.</span> Add a common number to all three scores and every comparison stays unchanged. This shows why the value of B is undetermined.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. When every answer passes</h4>
+  <p>For independent draws with pass probability <span class="m">0.9</span> and group size four, find the probability of at least one pass and the probability of a nonconstant reward. How many constant groups contain a pass, as a fraction of all groups?</p>
+  <details><summary>Solution</summary>
+    <p>The chance of at least one pass is <span class="nb"><span class="m">1-0.1^4=0.9999</span>.</span> A mixed group has probability <span class="nb"><span class="m">1-0.1^4-0.9^4=0.3438</span>.</span></p>
+    <p>The difference <span class="m">0.6561</span> is exactly the probability that every reply passes. Such groups have no centred outcome signal. They may still contribute a KL term or be useful for a different objective.</p>
+  </details>
+</div>
+
+<h3 id="problems-medium">Medium</h3>
+<p>Work out at least one limiting case before opening the solution.</p>
+
+<div class="problem">
+  <h4>9. The shape of a bad allocation</h4>
+  <p>For <span class="m">L=E+A/N^a+B/D^a</span> at fixed <span class="nb"><span class="m">ND=K</span>,</span> derive <span class="nb"><span class="m">D_*/N_*</span>.</span> If the chosen model is <span class="m">q</span> times the optimal size, express its reducible loss divided by the minimum. Take <span class="m">a=1/3</span> and <span class="nb"><span class="m">q=8</span>.</span></p>
+  <details><summary>Solution</summary>
+    <p>At the optimum <span class="nb"><span class="m">A/N_*^a=B/D_*^a</span>,</span> so <span class="nb"><span class="m">(D_*/N_*)^a=B/A</span>.</span> Calling either contribution <span class="nb"><span class="m">c</span>,</span> the new model term is <span class="m">cq^{-a}</span> and the new data term <span class="nb"><span class="m">cq^a</span>.</span></p>
+    <div class="eq">\frac{L-E}{L_*-E}=\frac{q^{-a}+q^a}{2}.</div>
+    <p>The example gives <span class="nb"><span class="m">(1/2+2)/2=1.25</span>.</span> An eightfold change in model size has bought a 25% penalty on the reducible part. The percentage change in total loss would also depend on <span class="nb"><span class="m">E</span>.</span></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. Which source is paying? <span>in practice</span></h4>
+  <p>One percent of sampled tokens come from manuals, but half the desired tokens should. Give importance weights for manuals and the rest. For a scalar token gradient identically one, calculate the variance of a one-sample reweighted estimate. Compare direct sampling.</p>
+  <details><summary>Solution</summary>
+    <p>The weights are <span class="m">0.5/0.01=50</span> and <span class="nb"><span class="m">0.5/0.99=50/99</span>.</span> The reweighted mean is one. Its second moment is</p>
+    <div class="eq">0.01(50)^2+0.99(50/99)^2=\frac{2500}{99}.</div>
+    <p>Subtract one to obtain <span class="nb"><span class="m">2401/99\simeq24.25</span>.</span> Direct sampling from the target with a unit gradient gives variance zero. In a real model gradients vary too. The point is that the weights can introduce substantial noise all by themselves.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. What a router learns</h4>
+  <p>Three full softmax probabilities are <span class="nb"><span class="m">(0.6,0.3,0.1)</span>.</span> The first two experts return scalars <span class="m">2</span> and <span class="nb"><span class="m">-1</span>.</span> Combine the top two after renormalising. With upstream derivative one, find the three logit derivatives. Repeat with just the top expert, first renormalising and then using its full probability.</p>
+  <details><summary>Solution</summary>
+    <p>With two the weights are <span class="m">2/3,1/3</span> and the output is one. The derivatives are <span class="nb"><span class="m">(2/3,-2/3,0)</span>,</span> from <span class="nb"><span class="m">g_i(F_i-y)</span>.</span></p>
+    <p>With one renormalised expert the output is two and all derivatives vanish locally. With the full gate the output is <span class="nb"><span class="m">2p_1=1.2</span>.</span> Its derivatives are <span class="nb"><span class="m">2p_1(1-p_1,-p_2,-p_3)=(0.48,-0.36,-0.12)</span>.</span> In all cases the derivatives sum to zero as a common shift of the logits must have no effect.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Can a small attention weight be enough?</h4>
+  <p>One blue sign has value <span class="m">+5</span> when pointing right and <span class="m">-5</span> when pointing left. All distractors have value <span class="nb"><span class="m">-0.25</span>.</span> Assume the weight on blue is <span class="m">w</span> in both cases. The positive logit predicts right. Find the condition for both decisions to be correct. Is <span class="m">w=0.06</span> enough?</p>
+  <details><summary>Solution</summary>
+    <p>For right the logit is <span class="nb"><span class="m">5w-0.25(1-w)=5.25w-0.25</span>.</span> It is positive precisely when <span class="nb"><span class="m">w&gt;1/21</span>.</span> For left it is <span class="nb"><span class="m">-5w-0.25(1-w)</span>,</span> always negative on the allowed interval.</p>
+    <p>So <span class="m">0.06</span> suffices, despite 94% of the mass being elsewhere. The positive logit is only <span class="nb"><span class="m">0.065</span>,</span> a fragile decision. In the actual reader reversing the sign may change the key and thus the weight too.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. An expensive answer becomes cheap</h4>
+  <p>The reference puts one reply at probability <span class="m">0.01</span> and its sole alternative at <span class="nb"><span class="m">0.99</span>.</span> The first earns one more reward unit than the second. Find the largest KL price at which the first is at least as probable as the second under the exact optimum. Would a prompt-specific bonus of 50 change this?</p>
+  <details><summary>Solution</summary>
+    <p>The optimal odds for the first are <span class="nb"><span class="m">e^{1/\beta}/99</span>.</span> Requiring these to be at least one gives <span class="nb"><span class="m">1/\beta\ge\log 99</span>,</span> or <span class="nb"><span class="m">\beta\le1/\log99\simeq0.2176</span>.</span></p>
+    <p>Adding the same 50 to both scores multiplies the two unnormalised weights by the same factor. Cancelling it first is numerically preferable to exponentiating both large scores.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. Four clipped updates</h4>
+  <p>Take clip width <span class="nb"><span class="m">0.2</span>.</span> For ratios <span class="m">0.6</span> and <span class="m">1.5</span> and advantages <span class="m">+2</span> and <span class="nb"><span class="m">-2</span>,</span> give all four values of the clipped surrogate and its slopes with respect to the ratio.</p>
+  <details><summary>Solution</summary>
+    <p>For <span class="nb"><span class="m">+2</span>,</span> the expression is <span class="nb"><span class="m">2\min(u,1.2)</span>.</span> At <span class="m">0.6</span> it gives <span class="m">1.2</span> with slope <span class="nb"><span class="m">2</span>.</span> At <span class="m">1.5</span> it gives <span class="m">2.4</span> with slope zero.</p>
+    <p>For <span class="m">-2</span> it is <span class="nb"><span class="m">-2\max(u,0.8)</span>.</span> At <span class="m">0.6</span> the value is <span class="m">-1.6</span> with slope zero. At <span class="m">1.5</span> it gives <span class="m">-3</span> with slope <span class="nb"><span class="m">-2</span>.</span> Multiplying by a negative advantage reverses the ordering. Clipping the ratio first and always using it would erase two useful correction signals.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. When an easy win vanishes <span>in practice</span></h4>
+  <p>The reference probabilities of a preferred and rejected answer are <span class="nb"><span class="m">0.30,0.20</span>.</span> After training they are <span class="nb"><span class="m">0.15,0.05</span>.</span> Compute the DPO margin and preference probability at <span class="nb"><span class="m">\beta=2</span>.</span> What measurement is missing if we want to claim the system got better?</p>
+  <details><summary>Solution</summary>
+    <p>The odds against the rejected answer doubled, from <span class="m">1.5</span> to <span class="nb"><span class="m">3</span>.</span> The margin is <span class="m">2\log 2=\log 4</span> and the implied preference probability is <span class="nb"><span class="m">4/5</span>.</span> At the reference it was one half.</p>
+    <p>The total mass of the compared pair fell from <span class="m">0.50</span> to <span class="nb"><span class="m">0.20</span>.</span> Collect fresh generations under the intended decoding rule and evaluate the other replies too, on held-out prompts. The table of pairwise odds cannot tell us what the extra <span class="m">0.30</span> bought.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. A certificate with too many errors</h4>
+  <p>On a population with prevalence <span class="m">p=0.01</span> and checker sensitivity <span class="nb"><span class="m">t=0.95</span>,</span> how small must the false pass rate be for 90% of accepted answers to be correct? If no false passes are seen on 100 independent wrong answers, would you count that as adequate evidence?</p>
+  <details><summary>Solution</summary>
+    <p>Solve <span class="m">pt/(pt+(1-p)f)\ge0.9</span> to get <span class="nb"><span class="m">f\le pt/[9(1-p)]\simeq0.001066</span>,</span> about <span class="nb"><span class="m">0.107\%</span>.</span></p>
+    <p>Even a checker with a true 1% false pass rate, almost ten times too high, passes zero of 100 wrong answers with probability <span class="nb"><span class="m">0.99^{100}\simeq0.366</span>.</span> A clean hundred is quite compatible with a bad checker. A larger independent test must also resemble the current policy’s errors.</p>
+  </details>
+</div>
+
+<h3 id="problems-tough">Tough</h3>
+<p>In these, state what is held fixed when you differentiate, and what the experiment could rule out.</p>
+
+<div class="problem">
+  <h4>17. Is the larger model still worth serving?</h4>
+  <p>Let <span class="m">L=E+A/N+B/D</span> and impose the lifetime budget <span class="nb"><span class="m">ND+qN=K</span>,</span> with <span class="m">q\ge0</span> measured in training-token equivalents. Solve for the optimal <span class="m">N</span> and <span class="nb"><span class="m">D</span>.</span> Interpret the limit as <span class="m">q</span> grows. What fails at the extreme?</p>
+  <details><summary>Solution</summary>
+    <p>Substitute <span class="nb"><span class="m">D=K/N-q</span>.</span> Apart from the floor, minimise <span class="m">A/N+BN/(K-qN)</span> on the positive feasible interval. The derivative is</p>
+    <div class="eq">-\frac A{N^2}+\frac{BK}{(K-qN)^2}.</div>
+    <p>The first term increases with <span class="m">N</span> and so does the second for <span class="nb"><span class="m">q&gt;0</span>.</span> At the two ends the objective diverges. Taking the positive square root of the stationarity equation gives <span class="nb"><span class="m">K-qN=N\sqrt{BK/A}</span>.</span> Therefore</p>
+    <div class="eq">N_*=\frac K{q+\sqrt{BK/A}},\qquad D_*=\sqrt{BK/A}.</div>
+    <p>For this special pair of exponents the data budget stays fixed as <span class="m">q</span> grows. The model shrinks towards zero and serving absorbs nearly the entire budget. Long before that, a continuous parameter count, the loss fit and a linear serving cost cease to describe feasible models. The independence of <span class="m">D_*</span> from <span class="m">q</span> is specific to the chosen fit.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. What can paired tests prove? <span>in practice</span></h4>
+  <p>A random prompt and its flipped twin have the same marginal distribution after relabelling. Let single accuracy be <span class="m">a</span> and both-correct probability be <span class="nb"><span class="m">b</span>.</span> Find the full range of possible <span class="m">b</span> given only <span class="nb"><span class="m">a</span>.</span> For the 256-sign rotary result use <span class="m">a=0.91641</span> and <span class="m">b=0.82920</span> to estimate the chance of two wrong answers and the chance of one wrong answer. Why might the first estimate turn slightly negative?</p>
+  <details><summary>Solution</summary>
+    <p>Let the two correctness indicators have the same marginal mean <span class="nb"><span class="m">a</span>.</span> Their four cell probabilities are <span class="nb"><span class="m">b,a-b,a-b,1-2a+b</span>.</span> Nonnegativity gives</p>
+    <div class="eq">\max(0,2a-1)\le b\le a.</div>
+    <p>These cells construct every allowed joint distribution. Substitution gives <span class="m">1-2a+b=-0.00362</span> for both wrong and <span class="m">2(a-b)=0.17442</span> for exactly one wrong. A negative probability exposes a missing empirical equality.</p>
+    <p>The table estimates <span class="m">a</span> on the original rows only. The twins have the same distribution in the population, yet their empirical mean need not match. Count both margins or average them before using the identities. Rounding alone at five decimal places is far too small to account for this discrepancy. The accompanying program also measures the twin mean. It is <span class="nb"><span class="m">0.91279</span>.</span> Using both gives <span class="m">1-0.91641-0.91279+0.82920=0</span> to displayed precision. The observed fraction of pairs with two mistakes really is zero, and the fraction with one is <span class="nb"><span class="m">0.17080</span>.</span> Reusing the same test prompts across training runs also matters for error bars.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. A teacher with a long tail</h4>
+  <p>A teacher supplies only its top <span class="m">k</span> probabilities and their total mass <span class="nb"><span class="m">m</span>.</span> A student puts mass <span class="m">s</span> on that same set. Decompose the full forward KL into the contribution of the two masses and conditional KL terms inside and outside the set. What lower bound is computable if the tail is hidden?</p>
+  <details><summary>Solution</summary>
+    <p>Write <span class="m">S</span> for the retained words. For <span class="m">j</span> in <span class="nb"><span class="m">S</span>,</span> factor <span class="m">q_j=mq(j\mid S)</span> and <span class="nb"><span class="m">p_j=sp(j\mid S)</span>.</span> For the remaining words use <span class="m">1-m</span> and <span class="nb"><span class="m">1-s</span>.</span> Sum the two pieces of each logarithm to get</p>
+    <div class="eq">D(q\Vert p)=D_{\rm Bern}(m\Vert s)+mD(q_S\Vert p_S)+(1-m)D(q_{S^c}\Vert p_{S^c}).</div>
+    <p>The first term is <span class="nb"><span class="m">m\log(m/s)+(1-m)\log((1-m)/(1-s))</span>.</span> Drop the last nonnegative term for a bound. This is exactly the KL after pooling the hidden vocabulary into a single “other” class. Equality requires agreement of the conditional tails when the teacher has tail mass.</p>
+    <p>Renormalising only the visible words and fitting their conditional distribution loses the mass penalty too. If the teacher sends only renormalised scores, the original <span class="m">m</span> is missing and that penalty is no longer available.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. How much selection is too much?</h4>
+  <p>In the polished-error example set <span class="nb"><span class="m">a=1-h</span>,</span> <span class="m">b=0.6a</span> with <span class="nb"><span class="m">0&lt;h&lt;1</span>.</span> Success after <span class="m">n</span> draws is <span class="nb"><span class="m">S_n=a^n-b^n</span>.</span> Find the first integer <span class="m">n\ge1</span> for which another draw cannot improve the result. Evaluate it at <span class="nb"><span class="m">h=0.02</span>.</span></p>
+  <details><summary>Solution</summary>
+    <p>The increment is <span class="nb"><span class="m">S_{n+1}-S_n=(1-b)b^n-(1-a)a^n</span>.</span> Divide by the positive <span class="nb"><span class="m">a^n(1-b)</span>.</span> The increment is nonpositive just when</p>
+    <div class="eq">0.6^n\le\frac{1-a}{1-b}.</div>
+    <p>The left side decreases strictly. Take the ceiling of <span class="m">\log((1-a)/(1-b))/\log0.6</span> and at least one. If equality holds there are two adjacent maximisers. Here <span class="m">0.02/0.412\simeq0.04854</span> lies between <span class="m">0.6^5=0.07776</span> and <span class="nb"><span class="m">0.6^6=0.046656</span>.</span> The best count is six. The highest expected proxy score would keep sending us towards more draws.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Differentiating the wrong expectation</h4>
+  <p>Let <span class="m">p_\theta(1)=\sigma(\theta)=p</span> and <span class="nb"><span class="m">q(1)=q</span>,</span> with both probabilities strictly between zero and one. Draw <span class="m">a</span> from <span class="m">p_\theta</span> and compute <span class="nb"><span class="m">F=q(a)/p_\theta(a)-1-\log(q(a)/p_\theta(a))</span>.</span> Find the derivative of the expected value and the expectation of the derivative with the draw held constant. Compare at <span class="nb"><span class="m">p=0.8,q=0.5</span>.</span></p>
+  <details><summary>Solution</summary>
+    <p>The expected value is Bernoulli KL. Its derivative with respect to <span class="m">p</span> is the difference of log odds, and <span class="nb"><span class="m">dp/d\theta=p(1-p)</span>.</span> Thus</p>
+    <div class="eq">\frac{d}{d\theta}\mathbb E_{p_\theta}F=p(1-p)\log\frac{p(1-q)}{q(1-p)}.</div>
+    <p>With <span class="nb"><span class="m">v=q(a)/p_\theta(a)</span>,</span> differentiating at fixed <span class="m">a</span> gives <span class="nb"><span class="m">(1-v)\nabla_\theta\log p_\theta(a)=(1-v)(a-p)</span>.</span> Its expectation is zero minus <span class="nb"><span class="m">\mathbb E_q[a-p]</span>,</span> or <span class="nb"><span class="m">p-q</span>.</span></p>
+    <p>The two answers are about <span class="m">0.2218</span> and <span class="nb"><span class="m">0.3</span>.</span> The missing term is <span class="nb"><span class="m">\mathbb E_p[F(a)(a-p)]</span>,</span> from differentiating the sampling distribution. Checking the numerical value of a loss on samples cannot establish what gradient the implementation computes.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Which group sizes change the gradient?</h4>
+  <p>For independent Bernoulli rewards at a fixed prompt, compare the centred and standardised whole-reply score estimators before clipping. Use population standard deviation, assign zero to a constant group and assume no random length divisor. Show what happens for <span class="m">G=2</span> and <span class="nb"><span class="m">G=3</span>.</span> Why does the same argument fail at <span class="nb"><span class="m">G=4</span>?</span></p>
+  <details><summary>Solution</summary>
+    <p>For a mixed group of two, <span class="nb"><span class="m">s=1/2</span>.</span> On constant groups the centred numerator vanishes already. Hence the standardised estimator equals twice the centred one on every draw. Its expectation is <span class="m">2(1-1/2)</span> times the policy gradient, exactly the original gradient.</p>
+    <p>For three, every mixed group has <span class="nb"><span class="m">s=\sqrt2/3</span>.</span> The coefficient in expectation is <span class="nb"><span class="m">(3/\sqrt2)(1-1/3)=\sqrt2</span>.</span> For four, a one-pass group has <span class="m">s=\sqrt3/4</span> while a two-pass group has <span class="nb"><span class="m">s=1/2</span>.</span> There is no single sample-independent multiplier that turns every centred group into a standardised one.</p>
+    <p>In fact for a Bernoulli action whose reward is the action, the logit score is <span class="nb"><span class="m">a-p</span>.</span> The standardised sample gradient is <span class="m">s</span> in a mixed group, since the mean of <span class="m">(a-\bar a)(a-p)</span> is <span class="nb"><span class="m">s^2</span>.</span> Thus its expectation divided by <span class="m">p(1-p)</span> at <span class="m">G=4</span> is <span class="nb"><span class="m">\sqrt3[(1-p)^2+p^2]+3p(1-p)</span>.</span> This varies with difficulty. A single learning-rate change cannot correct it across prompts.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. An extra feature that never pays</h4>
+  <p>For a fixed dictionary consider <span class="m">\tfrac12\|h-Dz\|^2+\lambda\sum_jz_j</span> with <span class="nb"><span class="m">z_j\ge0</span>.</span> Show what <span class="m">d_j^\top(h-Dz)</span> must equal on active coordinates and what inequality it must satisfy on inactive ones. Explain how a one-pass threshold of <span class="m">D^\top h</span> can violate this test.</p>
+  <details><summary>Solution</summary>
+    <p>Let <span class="nb"><span class="m">e=h-Dz</span>.</span> The derivative in coordinate <span class="m">j</span> is <span class="nb"><span class="m">\lambda-d_j^\top e</span>.</span> On an active coordinate small changes of either sign are feasible, so <span class="nb"><span class="m">d_j^\top e=\lambda</span>.</span> At zero only positive moves are feasible. The derivative must be nonnegative, hence <span class="nb"><span class="m">d_j^\top e\le\lambda</span>.</span> These conditions suffice by convexity.</p>
+    <p>Take two identical unit columns <span class="nb"><span class="m">d</span>,</span> target <span class="m">h=d</span> and <span class="nb"><span class="m">\lambda=0.2</span>.</span> Independently thresholding each correlation gives <span class="nb"><span class="m">(0.8,0.8)</span>,</span> a reconstruction of <span class="nb"><span class="m">1.6d</span>.</span> The residual correlation is <span class="m">-0.6</span> even though the positive coordinates require <span class="nb"><span class="m">0.2</span>.</span> Any nonnegative pair summing to <span class="m">0.8</span> passes the test. Even the exact optimal code need not be unique.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. A feature for the last blue sign <span>in practice</span></h4>
+  <p>Change the reader so every prompt contains two blue arrows with opposite directions. Ask for the direction of the later one. Construct a paired evaluation that an order-blind query must fail. Design a controlled test of a proposed internal feature for the later blue direction. How could an apparently successful intervention still mislead?</p>
+  <details><summary>Solution</summary>
+    <p>Swap the two blue tokens without changing any other position or the query. The multiset stays fixed and the correct answer flips. For a head with position-independent keys and values the sum of weighted values is invariant to this permutation. Deterministic decoding gives zero paired accuracy and one half accuracy over the balanced twins.</p>
+    <p>For a position-aware model first confirm it solves the paired task. Select the feature and site using a discovery split. On new pairs record the change in its coefficient and the right-versus-left output log odds. Transplant only that coefficient from the twin while retaining the recipient’s other features and reconstruction residual. Compare with the original, a reconstruction-only pass, a matched random direction, and swaps of irrelevant grey signs. Repeat at unseen distances and with both label orders.</p>
+    <p>An intervention might write directly into a generic “say right” direction. Test queries about amber on the same prompts and tasks with a reversed response code. A feature for the stored fact and one for the final response should behave differently. Even this battery cannot establish that a single coordinate is the unique mechanism.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<ol class="references">
+  <li id="ref-1">J. Kaplan and others. <a href="https://arxiv.org/abs/2001.08361">Scaling Laws for Neural Language Models</a>. 2020.</li>
+  <li id="ref-2">J. Hoffmann and others. <a href="https://arxiv.org/abs/2203.15556">Training Compute-Optimal Large Language Models</a>. 2022.</li>
+  <li id="ref-3">K. Lee and others. <a href="https://arxiv.org/abs/2107.06499">Deduplicating Training Data Makes Language Models Better</a>. 2021.</li>
+  <li id="ref-4">G. Penedo and others. <a href="https://arxiv.org/abs/2306.01116">The RefinedWeb Dataset for Falcon LLM</a>. 2023.</li>
+  <li id="ref-5">S. M. Xie and others. <a href="https://arxiv.org/abs/2305.10429">DoReMi</a>. 2023.</li>
+  <li id="ref-6">N. Shazeer and others. <a href="https://arxiv.org/abs/1701.06538">Outrageously Large Neural Networks</a>. 2017.</li>
+  <li id="ref-7">W. Fedus, B. Zoph and N. Shazeer. <a href="https://arxiv.org/abs/2101.03961">Switch Transformers</a>. 2021.</li>
+  <li id="ref-8">A. Q. Jiang and others. <a href="https://arxiv.org/abs/2401.04088">Mixtral of Experts</a>. 2024.</li>
+  <li id="ref-9">DeepSeek-AI. <a href="https://arxiv.org/abs/2412.19437">DeepSeek-V3 Technical Report</a>. 2024.</li>
+  <li id="ref-10">J. Su and others. <a href="https://arxiv.org/abs/2104.09864">RoFormer</a>. 2021.</li>
+  <li id="ref-11">S. Chen, S. Wong, L. Chen and Y. Tian. <a href="https://arxiv.org/abs/2306.15595">Extending Context Window of Large Language Models via Positional Interpolation</a>. 2023.</li>
+  <li id="ref-12">B. Peng, J. Quesnelle, H. Fan and E. Shippole. <a href="https://arxiv.org/abs/2309.00071">YaRN</a>. 2023.</li>
+  <li id="ref-13">N. F. Liu and others. <a href="https://arxiv.org/abs/2307.03172">Lost in the Middle</a>. 2023.</li>
+  <li id="ref-14">G. Hinton, O. Vinyals and J. Dean. <a href="https://arxiv.org/abs/1503.02531">Distilling the Knowledge in a Neural Network</a>. 2015.</li>
+  <li id="ref-15">Y. Wang and others. <a href="https://arxiv.org/abs/2212.10560">Self-Instruct</a>. 2022.</li>
+  <li id="ref-16">A. Grattafiori and others. <a href="https://arxiv.org/abs/2407.21783">The Llama 3 Herd of Models</a>. 2024.</li>
+  <li id="ref-17">P. Christiano and others. <a href="https://arxiv.org/abs/1706.03741">Deep reinforcement learning from human preferences</a>. 2017.</li>
+  <li id="ref-18">L. Ouyang and others. <a href="https://arxiv.org/abs/2203.02155">Training language models to follow instructions with human feedback</a>. 2022.</li>
+  <li id="ref-19">J. Schulman and others. <a href="https://arxiv.org/abs/1707.06347">Proximal Policy Optimization Algorithms</a>. 2017.</li>
+  <li id="ref-20">R. Rafailov and others. <a href="https://arxiv.org/abs/2305.18290">Direct Preference Optimization</a>. 2023.</li>
+  <li id="ref-21">L. Gao, J. Schulman and J. Hilton. <a href="https://arxiv.org/abs/2210.10760">Scaling Laws for Reward Model Overoptimization</a>. 2022.</li>
+  <li id="ref-22">Z. Shao and others. <a href="https://arxiv.org/abs/2402.03300">DeepSeekMath</a>. 2024.</li>
+  <li id="ref-23">DeepSeek-AI. <a href="https://arxiv.org/abs/2501.12948">DeepSeek-R1</a>. 2025.</li>
+  <li id="ref-24">Z. Liu and others. <a href="https://arxiv.org/abs/2503.20783">Understanding R1-Zero-Like Training</a>. 2025.</li>
+  <li id="ref-25">Q. Yu and others. <a href="https://arxiv.org/abs/2503.14476">DAPO</a>. 2025.</li>
+  <li id="ref-26">N. Elhage and others. <a href="https://arxiv.org/abs/2209.10652">Toy Models of Superposition</a>. 2022.</li>
+  <li id="ref-27">H. Cunningham and others. <a href="https://arxiv.org/abs/2309.08600">Sparse Autoencoders Find Highly Interpretable Features in Language Models</a>. 2023.</li>
+  <li id="ref-28">L. Gao and others. <a href="https://arxiv.org/abs/2406.04093">Scaling and evaluating sparse autoencoders</a>. 2024.</li>
+</ol>
 <section class="known" data-chapter="modelling/language-models">
-<p class="unwritten">This chapter isn’t written yet. It will cover the sections below. Tick the ones you already know by heart.</p>
+<h2>What do you know by heart?</h2>
 <ul class="outline">
-  <li id="pretraining"><input type="checkbox" class="tick" id="known-1" data-part="modelling/language-models/pretraining"><div><label for="known-1">Pretraining.</label> Scaling laws and compute-optimal training; Pretraining data filtering, deduplication and mixtures; Mixture-of-experts routing and load balancing; Long-context training and rotary embedding scaling; Synthetic data and distillation from larger models</div></li>
-  <li id="instructions-and-preferences"><input type="checkbox" class="tick" id="known-2" data-part="modelling/language-models/instructions-and-preferences"><div><label for="known-2">Instructions and preferences.</label> Supervised fine-tuning and chat templates; The RLHF pipeline with reward models, PPO and a KL penalty; Direct preference optimisation (DPO); Reward hacking and over-optimisation</div></li>
-  <li id="reinforcement-learning-for-reasoning"><input type="checkbox" class="tick" id="known-3" data-part="modelling/language-models/reinforcement-learning-for-reasoning"><div><label for="known-3">Reinforcement learning for reasoning.</label> Reinforcement learning with verifiable rewards and GRPO</div></li>
-  <li id="looking-inside"><input type="checkbox" class="tick" id="known-4" data-part="modelling/language-models/looking-inside"><div><label for="known-4">Looking inside.</label> Superposition and sparse autoencoders</div></li>
+  <li><input type="checkbox" class="tick" id="known-1" data-part="modelling/language-models/pretraining"><div><label for="known-1">Pretraining.</label> Scaling laws and compute-optimal training; Pretraining data filtering, deduplication and mixtures; Mixture-of-experts routing and load balancing; Long-context training and rotary embedding scaling; Synthetic data and distillation from larger models</div></li>
+  <li><input type="checkbox" class="tick" id="known-2" data-part="modelling/language-models/instructions-and-preferences"><div><label for="known-2">Instructions and preferences.</label> Supervised fine-tuning and chat templates; The RLHF pipeline with reward models, PPO and a KL penalty; Direct preference optimisation (DPO); Reward hacking and over-optimisation</div></li>
+  <li><input type="checkbox" class="tick" id="known-3" data-part="modelling/language-models/reinforcement-learning-for-reasoning"><div><label for="known-3">Reinforcement learning for reasoning.</label> Reinforcement learning with verifiable rewards and GRPO</div></li>
+  <li><input type="checkbox" class="tick" id="known-4" data-part="modelling/language-models/looking-inside"><div><label for="known-4">Looking inside.</label> Superposition and sparse autoencoders</div></li>
 </ul>
 <p class="tally" aria-live="polite"></p>
 </section>
@@ -80,7 +982,7 @@
       <li><a href="https://scholar.google.com/citations?hl=en&user=58uDMx8AAAAJ">Google Scholar</a></li>
       <li><a href="https://x.com/blindlamp">X</a></li>
     </ul>
-    <p class="foot-state"><span>42 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
+    <p class="foot-state"><span>43 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
   </div>
 </footer>
 </body>
