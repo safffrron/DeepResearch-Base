@@ -1,0 +1,953 @@
+<p class="lede"><strong>In short</strong> <b>We put ten training examples on two workers. Both workers finished, agreed on a gradient and got the wrong answer.</b> They said $-2.5625$. The same ten examples on one processor gave $-3.2$. The network had one parameter. Nothing was lost in transmission.</p>
+<p>When a model outgrows one device we divide its work, its numbers and sometimes even a single multiplication. Which quantities must still be identical to the small run? Which differences are harmless? Which changes amount to training a different model? We’ll follow a decoder through one update and a failure, with a few experiments small enough to repeat on a laptop.</p>
+<div class="statement">
+  <details>
+    <summary>What we ran and what we count</summary>
+    <p>We ran the gradient and collective tests with two local CPU processes using PyTorch 2.8.0 and Gloo. We also measured saved tensor storage, counted operations with the CPU profiler and restarted a small training run with dropout. The GPU peaks, link speeds, timing diagrams and large-model memory figures below are calculations under stated assumptions. None is a measured multi-GPU benchmark.</p>
+    <ul>
+      <li>From <a href="../gpu-programming/">GPU programming</a>, tiles, memory traffic, streams and matrix products. From <a href="../../foundations/numerical-methods/#floating-point">Numerical methods</a>, rounding, range and precision.</li>
+      <li>From <a href="../../modelling/sequence-models-and-attention/#transformers">Sequence models and attention</a>, the two attention products and a residual block. From <a href="../../learning/neural-networks/">Neural networks</a>, reverse-mode differentiation.</li>
+    </ul>
+    <p>GB and TB use powers of 1,000. MiB and GiB are $2^{20}$ and $2^{30}$ bytes. A FLOP is one floating-point operation. FLOP/s is a rate. One multiply–accumulate counts as two operations even when one instruction does both.</p>
+  </details>
+</div>
+
+<h2 id="counting-the-cost">Counting the cost</h2>
+<h3 data-covers="Parameter counts, multiply–accumulates and model FLOPs">Follow one weight</h3>
+<p>Build a bias-free decoder with vocabulary $V=32{,}768$, width $d=1{,}024$, $L=16$ blocks and sequence length $T=2{,}048$. Use ordinary multi-head attention with 16 heads. In each block two linear maps take the hidden width up to $4d$ and back. There are two normalisation scales of length $d$ per block and one final scale. Tie the input embedding table to the output classifier. There are no learned position vectors.</p>
+<p>For attention, the query, key, value and output projections cost $4d^2$ weights. Splitting evenly among heads changes the shapes within the product. The head widths still sum to $d$. The two feed-forward matrices add $d(4d)+(4d)d=8d^2$. Thus</p>
+$$P=\term{blocks}{12Ld^2}+\term{vocab}{Vd}+\term{scales}{(2L+1)d}
+=201{,}326{,}592+33{,}554{,}432+33{,}792=234{,}914{,}816.$$
+<p>The <span class="term" data-term="blocks">block matrices</span> share no parameters across layers. The <span class="term" data-term="vocab">word table</span> occurs once in storage. The <span class="term" data-term="scales">scales</span> are small. Gated feed-forward layers, grouped keys and values, untied embeddings or a different position scheme all change this count.</p>
+
+<div class="statement">
+  <p><b>Where does the six come from?</b> Let $X$ contain $N$ token rows of width $i$, $W$ have shape $i\times o$ and $Y=XW$. Let $G$ be the incoming derivative of a scalar loss with respect to $Y$. If both input and parameter gradients are needed, the three products have the same leading cost.</p>
+  <details>
+    <summary>Write all three products</summary>
+    <div class="table"><table>
+      <thead><tr><th>Product</th><th>Output entries</th><th>Inner length</th><th>MACs</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">$XW$</th><td>$No$</td><td>$i$</td><td>$Nio$</td></tr>
+        <tr><th scope="row">$GW^\top$</th><td>$Ni$</td><td>$o$</td><td>$Nio$</td></tr>
+        <tr><th scope="row">$X^\top G$</th><td>$io$</td><td>$N$</td><td>$Nio$</td></tr>
+      </tbody>
+    </table></div>
+    <p>Write $dY=dX\,W+X\,dW$. Rearrange the trace of $G^\top dY$ to read off the last two derivatives. At two FLOPs per multiply–accumulate the total is $6Nio$, or six per token per matrix weight. A frozen weight can still be needed to differentiate its input. A lookup gathers rows without doing a full matrix product. <span class="end"></span></p>
+  </details>
+</div>
+<p>Apply the rule to the block matrices and the dense output classifier, including the tied table once for the projection. The embedding lookup and its gradient scatter are outside this matrix count. With $h$ heads of width $d/h$, forming $QK^\top$ costs $hT^2(d/h)=T^2d$ multiply–accumulates per sequence. Applying the attention probabilities to the values costs the same. Both require two further products in backward. Divide by $T$ and sum the layers.</p>
+$$F_{\rm token}^{\rm square}=6(12Ld^2+Vd)+12LTd.$$
+<p>For an implementation that skips the strictly upper triangle in causal attention, replace $T^2$ by $T(T+1)/2$. The last term becomes $6L(T+1)d$. A kernel that multiplies the whole square and masks it afterwards did the whole multiplication. Tiling can leave some masked work inside a diagonal tile. State the convention before comparing results.</p>
+
+<figure class="fig" data-figure="layercount">
+  <div class="fig-controls"><label class="slider"><span>Width</span> <input type="range" min="8" max="13" step="1" value="10"> <output></output></label><label class="slider"><span>Blocks</span> <input type="range" min="1" max="96" step="1" value="16"> <output></output></label><label class="slider"><span>Tokens</span> <input type="range" min="7" max="17" step="1" value="11"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Counts of parameters and training operations in a tied, bias-free decoder."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Width and context double with each step. The vocabulary is 32,768. Each block has four attention projections, an expansion by four followed by a contraction, and two scale vectors. Amber counts the square attention products. Green shows their causal alternative.</figcaption>
+</figure>
+
+<p>Our square count is $1{,}811{,}939{,}328$ FLOPs per token. The linear part alone is $1{,}409{,}286{,}144$. Four local sequences contain 8,192 tokens and cost about 14.84 trillion training FLOPs in the square convention. These counts omit normalisation, softmax, nonlinearities, optimiser steps, padding overhead and recomputation. For long sequences even the leading attention term can outgrow the familiar $6P$ approximation.</p>
+
+<h3 data-covers="Estimating weight, gradient, optimiser and activation memory">Which bytes are present together?</h3>
+<p>Take one possible mixed-precision Adam layout. Keep a two-byte working weight, a two-byte gradient, a four-byte master weight and two four-byte moments. The first moment averages gradients. The second averages their squares. That is $2+2+4+8=16$ bytes per trainable scalar. With our parameter count we need 3,758,637,056 bytes or roughly 3.50 GiB. Automatic mixed precision with FP32 parameters and FP32 gradients may reach the same total by a different route. Changing the gradient type or allocating another persistent master changes the total.</p>
+<p>Now consider the features saved to compute gradients. One two-byte hidden state per layer costs $2LBTd$ bytes, with $B$ sequences on the current device. One matrix of attention probabilities per head per block costs $2LBhT^2$. At $B=4$ these allocations are 0.25 GiB and 8 GiB. A model with fewer than a quarter of a billion parameters can run out of memory on attention alone.</p>
+
+<figure class="fig" data-figure="wherebytes">
+  <div class="fig-controls"><label class="slider"><span>Sequences</span> <input type="range" min="1" max="16" step="1" value="4"> <output></output></label><label class="slider"><span>Tokens</span> <input type="range" min="7" max="14" step="1" value="11"> <output></output></label><label class="slider"><span>Heads</span> <input type="range" min="1" max="32" step="1" value="16"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Persistent model state, one saved attention matrix per block and one saved residual per block in gibibytes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> Sixteen blocks of width 1,024. Count 16 persistent bytes per parameter and two bytes per saved element. These are selected allocations. The attention term disappears as an explicit saved matrix with suitable tiled attention.</figcaption>
+</figure>
+
+<p>A tiled attention algorithm can keep normalising statistics and the output and reconstruct tiles of the attention matrix in backward. This changes storage and traffic without removing the need to take the dot products. That distinction drove the <a href="../gpu-programming/#attention-on-a-gpu">attention kernel</a> in the last chapter. <a class="cite" href="#ref-2">[2]</a></p>
+<p>Peak memory is a maximum over time. With separate allocations for persistent state $S$, saved activations $A(t)$, workspaces $W(t)$ and temporary communication buffers $C(t)$, a first estimate is</p>
+$$M_{\rm peak}=\max_t\{S(t)+A(t)+W(t)+C(t)\}.$$
+<p>Track storage identities. Two views of one buffer do not require two copies. A small saved slice may keep a large buffer alive. A prefetched layer can coexist with the current layer’s weights. Optimisers may initialise state lazily on the first update. Finally a caching allocator can hold reserved memory beyond its live tensor allocations. Measure an entire warmed-up update as well as the first one. Leave space for the runtime and for allocations outside the framework.</p>
+
+<h3 data-covers="Training throughput and model FLOP utilisation">A fast update of how much work?</h3>
+<p>With $D$ data replicas, local microbatch $B$, $K$ microbatches per update, length $T$ and elapsed seconds $\Delta$, the rate is $DBKT/\Delta$ tokens per second for equal full sequences. Count each training example once across the group. If eight devices cooperate on one tensor they have not processed eight independent examples. For padded batches report valid tokens explicitly, along with the shapes actually computed.</p>
+<p><b>Model FLOP utilisation</b> (MFU) compares the useful model operation rate with the corresponding hardware peak. For $G$ identical accelerators each offering dense rate $C$, <a class="cite" href="#ref-1">[1]</a></p>
+$$\operatorname{MFU}=\frac{\text{tokens per second}\ \times F_{\rm token}}{G C}.$$
+<p>Count one required forward and backward. Recomputing a hidden layer to save memory does not increase useful model FLOPs. A hardware-work measure can include that extra arithmetic. Match the denominator to the stated precision and dense or sparse convention. This ratio alone cannot say whether a low value came from waiting for data, poor kernels, small shapes or a network stall.</p>
+
+<figure class="fig" data-figure="ratedstep">
+  <div class="fig-controls"><label class="slider"><span>Sequences</span> <input type="range" min="1" max="16" step="1" value="4"> <output></output></label><label class="slider"><span>Tokens</span> <input type="range" min="7" max="14" step="1" value="11"> <output></output></label><label class="slider"><span>Step ms</span> <input type="range" min="50" max="2000" step="10" value="400"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two model FLOP utilisation estimates for the same eight-device training run."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Each device processes the displayed local batch per step. Illustrative dense peak of 100 TFLOP/s per device. The first convention counts the square attention product and the other only the causal triangle. An impossible rate is a useful warning.</figcaption>
+</figure>
+
+<p>Eight replicas each process four sequences of length 2,048 in a 400 ms step. The rate is $65{,}536/0.4=163{,}840$ tokens/s. At a hypothetical 100 dense TFLOP/s per device the square MFU is 37.11 per cent. Change only the numerator convention to the ideal causal triangle and it becomes 32.99 per cent. The wall clock did not move. In a real distributed measurement include a common interval, wait for outstanding work at its boundaries and let the slowest rank determine completion.</p>
+
+<h3 data-covers="Memory and communication costs of model sharding">A byte we own and a byte we borrow</h3>
+<p>A <b>rank</b> is a participant in a process group. In the examples a rank controls one accelerator unless we specifically use CPU processes. One seven-billion-parameter model at 16 bytes per parameter needs 112 GB before activations. Eight workers holding identical copies need 112 GB <em>each</em>. Splitting ownership evenly among eight gives a persistent floor of 14 GB each. What happens when a rank needs the rest of a layer to run a multiplication?</p>
+
+<figure class="fig" data-figure="splitcost">
+  <div class="fig-controls"><label class="slider"><span>Ranks</span> <input type="range" min="0" max="7" step="1" value="3"> <output></output></label><label class="slider"><span>Local work</span> <input type="range" min="1" max="16" step="1" value="4"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Memory for four ways of holding model state and communication per data-parallel rank for seven billion parameters."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> Count 16 bytes per parameter and two-byte gradients. The second control is the number of local microbatches per update. The full-shard example reshards weights after each forward and backward, fetching twice per microbatch. Gradients are reduced per microbatch there.</figcaption>
+</figure>
+
+<p>The figure counts a particular set of collective operations. One data-parallel gradient sum with two-byte entries acts on 14 GB, and a ring sends $2(7/8)14=24.5$ GB per rank. Gathering a full set of weights twice and reducing gradients to shards sends $3(7/8)14=36.75$ GB per rank for one microbatch if weights are released between uses. The second design saves resident memory by transferring more information during execution. We’ll derive every factor below. <a class="cite" href="#ref-3">[3]</a></p>
+
+<h2 id="finding-the-bottleneck">Finding the bottleneck</h2>
+<h3 data-covers="Tensor memory layouts and layout conversions">The multiplication that moved no numbers</h3>
+<p>Suppose a tensor has base address $a$, element size $b$ bytes, storage offset $o$ elements and strides $s_k$ in elements. The address for indices $i_k$ is</p>
+$$a+b\left(o+\sum_k i_k s_k\right).$$
+<p>For a contiguous $4\times4$ matrix the strides are $(4,1)$. Exchange the axes and the strides become $(1,4)$. There has been no need to move a single element. The new logical row now has neighbours four storage slots apart. Whether this hurts depends on the next kernel and how it assigns work. <a class="cite" href="#ref-4">[4]</a></p>
+
+<figure class="fig" data-figure="stridegrid">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="View"><button type="button" data-value="base">Original</button><button type="button" data-value="transpose">Transpose</button><button type="button" data-value="copy">Packed copy</button></div><label class="slider"><span>Row</span> <input type="range" min="0" max="3" step="1" value="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four by four matrix showing storage offsets before and after a transpose and explicit packing."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> Numbers inside the matrix identify the original elements. The lower strip gives physical storage slots. Highlighting follows one logical row. A transpose changes strides. Packing writes the same logical matrix into a new order.</figcaption>
+</figure>
+
+<p>Here is the head merge in miniature. A contiguous tensor with axes batch, head, token, channel has shape $(4,8,16,32)$ and strides $(4096,512,32,1)$. Swap heads and tokens. The shape becomes $(4,16,8,32)$ and strides $(4096,32,512,1)$. To view heads and channels as one contiguous dimension we would need the head stride to be $32$ times the channel stride. It is 512.</p>
+<pre class="code"><code>import torch
+
+x = torch.arange(4*8*16*32).view(4, 8, 16, 32)
+y = x.transpose(1, 2)
+z = y.reshape(4*16, 8*32)
+print(x.stride(), y.stride())
+print(z.untyped_storage().data_ptr()
+      == x.untyped_storage().data_ptr())  # False</code></pre>
+<p>In this CPU test the final reshape allocated 131,072 bytes for 16,384 eight-byte integers. A compatible view would have shared the original storage. In PyTorch, <code>view</code> needs stride compatibility, <code>reshape</code> can copy, and <code>contiguous()</code> can materialise the requested layout. Trace the consumer before adding a conversion. One packing step may pay for itself if a result is reused many times. Repeating it inside every layer can be the bottleneck.</p>
+
+<h3 data-covers="Using the PyTorch profiler to identify bottlenecks">Read the waiting time</h3>
+<p>Start with an end-to-end measurement outside the profiler. Warm up the actual shapes. Include the input iterator if the question is training throughput. For a GPU, a host clock around a launch measures mostly dispatch until the work is synchronised. Use device events in the intended stream for a kernel interval, or wait at the boundaries of a long region for wall time. Synchronising after each individual kernel would destroy the overlap we want to measure. <a class="cite" href="#ref-12">[12]</a></p>
+<p>Now collect a short trace. The following sketch expects an existing model, optimiser, loss and input iterator. Each call to <code>step</code> advances the profiler schedule by one update. <a class="cite" href="#ref-5">[5]</a></p>
+<pre class="code"><code>from torch.profiler import (profile, schedule, record_function,
+                            ProfilerActivity)
+
+activities = [ProfilerActivity.CPU]
+if device.type == "cuda":
+    activities.append(ProfilerActivity.CUDA)
+
+with profile(activities=activities, record_shapes=True,
+             profile_memory=True,
+             schedule=schedule(wait=2, warmup=2, active=3, repeat=1),
+             on_trace_ready=lambda p: p.export_chrome_trace("step.json")
+             ) as prof:
+    for _ in range(7):
+        with record_function("input"):
+            x, y = next(batches)
+            x = x.to(device, non_blocking=True)
+            y = y.to(device, non_blocking=True)
+        optimiser.zero_grad(set_to_none=True)
+        with record_function("model"):
+            loss = criterion(model(x), y)
+            loss.backward()
+        with record_function("update"):
+            optimiser.step()
+        prof.step()</code></pre>
+<p>In an operator table, <b>self time</b> excludes child operations. A parent’s total already includes child time on that thread. Summing both double counts. Even distinct kernels can overlap on different streams. Follow dependencies on the timeline from the last required output backwards. A long collective can be almost completely hidden. A small synchronisation in the wrong place can delay every later launch.</p>
+<div class="table"><table>
+  <thead><tr><th>Observation</th><th>Hypothesis</th><th>Change one thing</th></tr></thead>
+  <tbody>
+    <tr><td>All device lanes go idle before forward</td><td>Input or host dispatch stalls</td><td>Repeat with a resident synthetic batch of the same shapes and compare gaps.</td></tr>
+    <tr><td>Copies before every matrix product</td><td>A layout conversion is repeated</td><td>Record strides, move one packing step to the producer and verify the same results.</td></tr>
+    <tr><td>One rank starts its reduction late</td><td>Uneven lengths or slow input</td><td>Compare the time each rank makes its gradient ready before changing network settings.</td></tr>
+    <tr><td>Hundreds of tiny kernels with gaps</td><td>Dispatch cost or broken fusion</td><td>Inspect graph boundaries and compare a compiled region after warm-up.</td></tr>
+  </tbody>
+</table></div>
+<p>Shape capture and memory profiling carry overhead and may prolong tensor lifetimes. Recheck the proposed change without instrumentation. Match numerical results, valid token counts and the same point in the learning-rate schedule before accepting a speedup.</p>
+
+<h3 data-covers="Overlapping input pipelines and GPU computation">Do two jobs while the last batch runs</h3>
+<p>An input stage takes $a$ milliseconds and compute takes $b$. For $n$ batches in sequence we pay $n(a+b)$. With distinct resources, enough buffers and a dependency only from each input to its own compute, the first batch finishes after $a+b$. Every subsequent completion takes $\max(a,b)$ more. Hence</p>
+$$T_{\rm overlap}=a+b+(n-1)\max(a,b).$$
+
+<figure class="fig" data-figure="overlaptrain">
+  <div class="fig-controls"><label class="slider"><span>Input ms</span> <input type="range" min="1" max="20" step="1" value="6"> <output></output></label><label class="slider"><span>Compute ms</span> <input type="range" min="1" max="20" step="1" value="10"> <output></output></label><label class="slider"><span>Batches</span> <input type="range" min="2" max="12" step="1" value="5"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Timelines for serial batches and batches whose input work overlaps the previous computation."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Blue represents loading and transfer on one resource. Amber represents model work on a second resource. Each batch needs both in order. Compare fill, steady state and drain on the same clock.</figcaption>
+</figure>
+
+<p>Five batches at six and ten milliseconds cost 80 ms in series and 56 ms overlapped. The first input and last computation are still visible. If both operations saturate the same memory interface they can slow each other down. Separate lanes on a diagram give a possible schedule, not evidence that hardware sustained it.</p>
+<p>In a GPU input pipeline let workers prepare future data, stage it in pinned host memory and issue asynchronous copies on a transfer stream where the hardware permits concurrency. Record an event after each copy. The compute stream waits for that batch’s event before reading it. The next copy needs a different destination until compute is done with the first. Keep the source alive and unchanged until transfer completion. A nonblocking host call alone guarantees none of these dependencies. <a class="cite" href="#ref-6">[6]</a></p>
+<p>Prefetching trades memory for tolerance to jitter. If the average producer rate is below the consumer rate, a deeper queue postpones starvation. It cannot fix the long-run imbalance. For variable lengths, inspect the slow tail across workers. One very long sequence on one rank can hold the entire data group at a synchronisation.</p>
+
+<h3 data-covers="Operator fusion and intermediate memory traffic">Delete an intermediate trip</h3>
+<p>For $y=\operatorname{GELU}(ax+b)$ suppose $a,b$ are scalar constants. Implement multiply, add and activation as three separate streaming passes over $N$ two-byte inputs. Each reads $2N$ and writes $2N$ bytes. Three passes move $12N$ bytes through the measured boundary if there is no useful reuse. One kernel could keep both intermediates in registers, reading once and writing once for $4N$ bytes.</p>
+
+<figure class="fig" data-figure="fusebytes">
+  <div class="fig-controls"><label class="slider"><span>Elements</span> <input type="range" min="10" max="28" step="1" value="20"> <output></output></label><label class="slider"><span>Passes</span> <input type="range" min="1" max="8" step="1" value="3"> <output></output></label><label class="slider"><span>Bandwidth</span> <input type="range" min="100" max="2000" step="50" value="800"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Compulsory streaming traffic for a chain of pointwise functions before and after ideal fusion."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Each pass reads and writes one two-byte number per element. Constants live in registers. Assume no cache reuse between separate passes. This is a traffic calculation and a bandwidth time floor under those assumptions.</figcaption>
+</figure>
+
+<p>A threefold traffic reduction is a threefold speedup only in a very particular bandwidth-limited model. The fused program can require more live registers, lose occupancy, spill intermediates or repeat work used by another consumer. Caches can absorb some intermediate traffic in the original. Compare bytes at the same boundary and test the full iteration including what backward saves.</p>
+
+<h3 data-covers="Finding graph breaks in compiled PyTorch models">Where did the compiler stop?</h3>
+<p>A graph compiler needs a representation of several operations together to optimise across them. A Python decision based on the numerical contents of a tensor can interrupt capture. For example, <code>if x.sum().item() &gt; 0:</code> can require the device value on the host. In a compiled training step, look for breaks around logging, input-dependent control flow and unsupported calls. Details below refer to the PyTorch 2.8 interface. <a class="cite" href="#ref-7">[7]</a></p>
+<ol>
+  <li>Reproduce a small region in eager mode with representative inputs. Save outputs and gradients for comparison.</li>
+  <li>Run with <code>TORCH_LOGS="graph_breaks,recompiles"</code>. A graph break stops capture through part of the program. A recompilation can occur when a guard on a previously compiled graph fails, for example after a shape change. They can occur independently.</li>
+  <li>Use <code>torch.compile(f, fullgraph=True)</code> as a diagnostic when the region should be a single graph. Isolate logging outside the numerical region or use suitable tensor control flow. A selection like <code>torch.where</code> computes its input expressions before selecting. That can change cost and the behaviour of invalid branches.</li>
+  <li>Compare warm steady-state traces and cold-start costs. Test the range of lengths expected in production and verify the semantics of every rewritten branch.</li>
+</ol>
+
+<h3 data-covers="Kernel autotuning and shape specialisation">How many uses pay for the search?</h3>
+<p>An autotuner compares candidate tiles, warp counts or pipeline depths for a key such as shape and datatype. An excellent tile for a long matrix can spend much of a narrow product on masked lanes. Make sure the key distinguishes materially different layouts. If profiling a kernel modifies its inputs, restore them between candidates or each candidate solves a different problem. Triton exposes reset and restore options for that situation. <a class="cite" href="#ref-8">[8]</a></p>
+
+<figure class="fig" data-figure="warmshape">
+  <div class="fig-controls"><label class="slider"><span>Uses</span> <input type="range" min="1" max="200" step="1" value="40"> <output></output></label><label class="slider"><span>Shapes</span> <input type="range" min="1" max="32" step="1" value="4"> <output></output></label><label class="slider"><span>Setup ms</span> <input type="range" min="1" max="80" step="1" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Cumulative cost of an untuned kernel, a separately specialised kernel and a padded bucket."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> A call takes four milliseconds without tuning, two once specialised and 2.5 with padding to one shared bucket. New shapes arrive before any repeats. Each specialisation pays the displayed cost once. Times are illustrative.</figcaption>
+</figure>
+
+<p>At four milliseconds per ordinary call and two per tuned call, 20 ms of tuning pays off after ten uses of the same shape, with a tie at ten. For forty calls spread evenly over four keys each saving is just exhausted. A single padded bucket costing 2.5 ms per call and one setup costs 120 ms instead of 160. Padding all sequences up to a common length can be expensive in quadratic attention. Choose bucket boundaries using the observed length distribution, tune cost and memory limit. An average latency can hide the first call to a new shape.</p>
+
+<h2 id="precision">Precision</h2>
+<h3 data-covers="FP32, FP16, BF16 and TF32 precision trade-offs">Which small numbers disappear?</h3>
+<p>A signed normal binary number with $p$ significant bits near $2^e$ has spacing $2^{e-p+1}$ on the interval $[2^e,2^{e+1})$. One bit of the significand is implicit. Giving bits to the exponent increases the range of magnitudes. Giving them to the fraction improves resolution within each interval. The two questions are easy to confuse. <a class="cite" href="#ref-9">[9]</a> <a class="cite" href="#ref-10">[10]</a></p>
+<div class="table"><table>
+  <thead><tr><th>Format</th><th>Exponent bits</th><th>Fraction bits</th><th>Spacing above 1</th><th>Smallest positive normal</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">FP32</th><td>8</td><td>23</td><td>$2^{-23}$</td><td>$2^{-126}$</td></tr>
+    <tr><th scope="row">FP16</th><td>5</td><td>10</td><td>$2^{-10}$</td><td>$2^{-14}$</td></tr>
+    <tr><th scope="row">BF16</th><td>8</td><td>7</td><td>$2^{-7}$</td><td>$2^{-126}$</td></tr>
+    <tr><th scope="row">TF32 product input</th><td>8</td><td>10</td><td>$2^{-10}$</td><td>$2^{-126}$</td></tr>
+  </tbody>
+</table></div>
+<p>TF32 describes a computation path for eligible operations on supporting NVIDIA hardware. The arrays can stay FP32 in memory while products use reduced input precision and accumulate into FP32. Do not budget a 19-bit stored tensor. The actual choice depends on the device, operation and framework settings. Record those settings for comparisons. <a class="cite" href="#ref-11">[11]</a> <a class="cite" href="#ref-12">[12]</a></p>
+
+<figure class="fig" data-figure="floatgap">
+  <div class="fig-controls"><label class="slider"><span>Exponent</span> <input type="range" min="-20" max="14" step="1" value="0"> <output></output></label><label class="slider"><span>Extra bits</span> <input type="range" min="1" max="24" step="1" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Number reported by three floating-point formats when a small increment is added to a power of two."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Start at two to the chosen exponent and add a fraction equal to two to the negative extra bits. Compare the fraction of that increment retained. Round to nearest, ties to even, with gradual underflow.</figcaption>
+</figure>
+
+<p>At one, adding $2^{-10}$ takes one FP16 step and one eighth of a BF16 step. Nearest rounding keeps the increment in FP16 and discards it in BF16. A large value such as $10^5$ fits BF16’s exponent range and exceeds FP16’s largest finite value, 65,504. For IEEE-style gradual underflow FP16 subnormals have spacing $2^{-24}$. Some arithmetic paths flush subnormals to zero. An input, an internal accumulator and the output cast can each have a different precision.</p>
+<p>For a dot product, multiplying rounded inputs and adding into FP32 reduces successive summation error. It cannot reconstruct bits already removed from the inputs. Likewise, taking a maximum and subtracting it before exponentiation helps softmax avoid overflow regardless of the selected format. Algorithmic stability and wider accumulators address different sources of error.</p>
+
+<h3 data-covers="Mixed-precision training with master weights">Save the part of an update that nobody sees</h3>
+<p>Suppose a weight begins at one and every optimiser step wants to subtract $2^{-14}$. The FP16 value immediately below one is $1-2^{-11}$. The proposed change is less than half that gap. If we round the new weight to FP16 after every step, the next update starts at exactly one again. After 32 such updates the stored value is still one.</p>
+
+<figure class="fig" data-figure="hiddenstep">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Working copy"><button type="button" data-value="1">FP16</button><button type="button" data-value="2">BF16</button></div><label class="slider"><span>Steps</span> <input type="range" min="1" max="128" step="1" value="32"> <output></output></label><label class="slider"><span>Update bits</span> <input type="range" min="9" max="22" step="1" value="14"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Weights after small updates with and without a full-precision master copy."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Start at one and subtract two to the negative update bits each step. Amber rounds the accumulator every time. Blue keeps an FP32 accumulator and green shows the working copy made from it.</figcaption>
+</figure>
+
+<p>Keep a <b>master weight</b> in FP32. Apply the small updates to it and cast a working copy when needed. After 32 steps the master is $1-32(2^{-14})=0.998046875$, exactly representable in FP16. Some intermediate working copies showed no movement. The update history survived. BF16 has coarser spacing near one and can show a longer plateau even with the same moving master.</p>
+<p>Separate three choices in an implementation. In what format do model parameters live between steps? In what format does each kernel read and accumulate? In what format are gradients, momentum and second moments accumulated? A common PyTorch autocast recipe keeps parameters in FP32 and selects lower precision for eligible operations. It does not require manually allocating a second persistent parameter set. An explicit low-precision parameter scheme may maintain separate master weights. Inspect what the optimiser actually stores before using a byte formula. <a class="cite" href="#ref-13">[13]</a></p>
+
+<h3 data-covers="Automatic mixed precision and dynamic loss scaling">Move the gradients into range</h3>
+<p>If the backward pass forms numbers too small for an intermediate format, scaling the loss by a positive constant $S$ scales its exact derivatives by $S$. Unscale in sufficient precision before applying a nonlinear operation such as norm clipping or an optimiser. In a simple FP16 example the smallest important gradient is $2^{-30}$ and the largest $2^4$. Can a common power-of-two scale make both survive?</p>
+
+<figure class="fig" data-figure="scalewindow">
+  <div class="fig-controls"><label class="slider"><span>Tiny power</span> <input type="range" min="-40" max="-15" step="1" value="-30"> <output></output></label><label class="slider"><span>Large power</span> <input type="range" min="0" max="14" step="1" value="4"> <output></output></label><label class="slider"><span>Scale bits</span> <input type="range" min="0" max="30" step="1" value="8"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Feasible powers of two for scaling a small and a large gradient into the FP16 range."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> Green ticks keep both values finite and nonzero under IEEE-style FP16 rounding. The dot marks the current scale. Underflow or overflow can remove the entire feasible window.</figcaption>
+</figure>
+
+<p>Assume gradual underflow and ties to even. A value of $2^{-25}$ is exactly halfway between zero and the first positive FP16 subnormal and rounds to zero. Thus $S=2^k$ must have $k\ge6$ for the small gradient. For the large power we need $4+k\le15$, hence $k\le11$. If this operation flushes subnormals, requiring $-30+k\ge-14$ would need $k\ge16$. No exponent meets both requirements then. Dynamic scaling cannot repair an empty interval.</p>
+<p>A dynamic scaler checks for nonfinite gradients, skips the update on overflow and reduces the scale. After a run of successful steps it may increase it. The scale is held fixed across the microbatches contributing to one update. In BF16 the exponent range often removes the need for FP16-style scaling. It does not remove finite-precision error or unstable training. <a class="cite" href="#ref-14">[14]</a></p>
+<pre class="code"><code># CUDA FP16 sketch for an FP32 model and one optimiser.
+scaler = torch.amp.GradScaler("cuda")
+for x, y in loader:
+    optimiser.zero_grad(set_to_none=True)
+    with torch.autocast("cuda", dtype=torch.float16):
+        loss = criterion(model(x), y)
+    scaler.scale(loss).backward()
+    scaler.unscale_(optimiser)
+    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+    scaler.step(optimiser)
+    scaler.update()</code></pre>
+<p>At scale 1,024 a true gradient of norm 0.5 has scaled norm 512. Clip at one before unscaling and the resulting norm is $1/1024$. Unscale first and it stays 0.5. For a sharded gradient the norm must include every disjoint piece once. Workers jointly updating one model must also agree whether the step is skipped. An overflow may have originated in forward activations, where scaling the loss later offers no protection.</p>
+
+<h2 id="trading-time-for-memory">Trading time for memory</h2>
+<h3 data-covers="Activation checkpointing and recomputation">Rebuild the middle of the calculation</h3>
+<p>Reverse-mode differentiation ordinarily retains intermediate values for backward. Instead keep the inputs to a segment, release its internal activations after forward and recreate the needed intermediates during backward. This is <b>activation checkpointing</b>. We are exchanging extra computation for a shorter lifetime of tensors. The saved training state used to restart after a failure is a separate kind of checkpoint. <a class="cite" href="#ref-15">[15]</a></p>
+<div class="statement">
+  <p><b>A useful first estimate.</b> Consider $L$ equal blocks. Each saved boundary takes $b$ bytes, and rebuilding the interiors of a segment takes roughly $a$ bytes per block. For $k$ blocks per segment an idealised peak contribution is</p>
+  $$M(k)\simeq b\lceil L/k\rceil+ak.$$
+  <details>
+    <summary>Why a square root appears</summary>
+    <p>All segment inputs may still be live at the start of backward. Recomputing a segment then needs its temporary intermediates. Ignore integer rounding and differentiate $bL/k+ak$. The derivative is $-bL/k^2+a$, giving $k_*=\sqrt{bL/a}$. With equal sizes this is $\sqrt L$, and both terms contribute equally.</p>
+    <p>Check neighbouring integer choices, endpoints and the ceiling. In a real graph the first freed boundary, nonuniform layers, offloading and early stopping of recomputation change the memory curve. Minimising the forward storage count alone misses the second term. <span class="end"></span></p>
+  </details>
+</div>
+
+<h4>What the autograd engine saved</h4>
+<p>We ran eight residual blocks on CPU, each $x\mapsto x+W_2\operatorname{GELU}(W_1 x)$ in column notation, with width 64 and expansion 256. There were 128 input rows. We recorded distinct non-parameter storages saved through the forward hooks, excluding the final scalar objective, and counted calls to <code>aten::mm</code> and <code>aten::gelu</code> over forward and backward. FP32 inputs required gradients. The non-reentrant PyTorch checkpoint implementation was used. <a class="cite" href="#ref-16">[16]</a></p>
+
+<figure class="fig" data-figure="savedstates">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Checkpoint group"><button type="button" data-value="0">Off</button><button type="button" data-value="1">1</button><button type="button" data-value="2">2</button><button type="button" data-value="3">4</button><button type="button" data-value="4">8</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Measurements from eight CPU residual blocks with activation checkpointing in groups of different sizes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> Numbers on the controls give blocks per checkpointed segment. Blue counts distinct saved non-parameter storage in the forward pass. Amber counts profiled matrix multiplications across forward and backward. Each bar uses its own uncheckpointed or maximum scale.</figcaption>
+</figure>
+
+<div class="table"><table>
+  <thead><tr><th>Blocks per segment</th><th>Saved storages</th><th>Saved KiB</th><th>Block entries</th><th>Matrix products</th><th>GELU calls</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Off</th><td>24</td><td>2,304</td><td>8</td><td>48</td><td>8</td></tr>
+    <tr><th scope="row">1</th><td>8</td><td>256</td><td>16</td><td>64</td><td>16</td></tr>
+    <tr><th scope="row">2</th><td>4</td><td>128</td><td>16</td><td>64</td><td>16</td></tr>
+    <tr><th scope="row">4</th><td>2</td><td>64</td><td>16</td><td>64</td><td>16</td></tr>
+    <tr><th scope="row">8</th><td>1</td><td>32</td><td>16</td><td>64</td><td>16</td></tr>
+  </tbody>
+</table></div>
+<p>One segment input is $128(64)(4)=32{,}768$ bytes. Without checkpointing each block retained an input plus two full-width expansions, $32+128+128=288$ KiB. Eight give 2,304 KiB. Two products per block and three products per differentiated linear map give $8(2)(3)=48$ matrix calls. In this run replay added sixteen. The maximum absolute difference in the input and parameter gradients was zero for every grouping.</p>
+<p>These are retained forward storages and operation counts for this program. The smallest final row of the table says nothing about the peak during its eight-block replay. Nor does the ratio 64/48 measure elapsed time. Recompute may use a different kernel mix. In a fully sharded system it can also require new parameter transfers.</p>
+<p>The function must replay consistently. Dropout needs the appropriate random state. Updating a running statistic twice or reading mutable global state can invalidate the derivative. Non-reentrant checkpointing can stop recomputation once required values have been rebuilt. Count actual operations rather than assuming every Python statement runs exactly twice.</p>
+
+<h3 data-covers="Gradient accumulation and effective batch size">One update assembled from smaller pieces</h3>
+<p>A <b>microbatch</b> is one piece processed at a time. With $D$ data replicas each accumulating $K$ equal microbatches of $B$ sequences, an update covers $DKB$ sequences. The denominator of a token objective is the number of valid target tokens. A prompt mask or variable final batch can make that very different from $DKBT$.</p>
+<p>For a single worker and disjoint sets $I_k$ of valid targets,</p>
+$$\nabla_\theta \frac{\sum_k\sum_{i\in I_k}\ell_i}{N}
+=\sum_k\frac1N\sum_{i\in I_k}\nabla_\theta\ell_i,\qquad N=\sum_k|I_k|.$$
+<p>Zero gradients once, accumulate the derivative of each loss sum divided by the common $N$, then clip and take one optimiser step. If $N$ is unknown until the end, accumulate sums and rescale the gradients once before the update. Dividing each mean loss by $K$ works only for equal effective weights. Count valid labels, not the number of nonempty rows.</p>
+<p>Equality to a larger batch requires that examples have the same losses at the same parameters. In-batch contrastive negatives and batch normalisation statistics change when the batch is split. Independent dropout can give the same distribution without a bitwise match. Changing the number of updates changes Adam’s moment clock and any per-step schedule. Increasing the effective batch may improve throughput but reduce the gain from each extra example. Compare time and tokens to a fixed quality, not just time per update. <a class="cite" href="#ref-17">[17]</a></p>
+
+<h2 id="sharing-the-data">Sharing the data</h2>
+<h3 data-covers="Synchronous data parallelism and gradient averaging">The ten examples that disagreed</h3>
+<p>In synchronous data parallelism each rank begins an update at the same parameters, evaluates different examples, combines gradients and performs the same optimiser update. If the parameters, optimiser states, inputs to the update and update rules agree, the replicas can stay aligned without sending all their new weights to one another after every step. The sampler must actually give them the intended data. A wrapper synchronising gradients cannot know whether two workers read the same files. <a class="cite" href="#ref-18">[18]</a> <a class="cite" href="#ref-19">[19]</a></p>
+<p>Here is the opening experiment. The input is always one, the scalar weight $w$ is initially zero and a token with target $y$ contributes $\tfrac12(w-y)^2$. The gradient is $w-y$. Rank zero sees two tokens. Rank one sees eight.</p>
+<div class="table"><table>
+  <thead><tr><th>Rank</th><th>Microbatch</th><th>Target values</th><th>Gradient sum</th><th>Mean</th></tr></thead>
+  <tbody>
+    <tr><td>0</td><td>1</td><td>1</td><td>−1</td><td>−1</td></tr>
+    <tr><td>0</td><td>2</td><td>2</td><td>−2</td><td>−2</td></tr>
+    <tr><td>1</td><td>1</td><td>3, 3, 3</td><td>−9</td><td>−3</td></tr>
+    <tr><td>1</td><td>2</td><td>4, 4, 4, 4, 4</td><td>−20</td><td>−4</td></tr>
+  </tbody>
+</table></div>
+<p>Average the four means and obtain $-2.5$. Average each worker’s mean and obtain $\tfrac12(-3/2-29/8)=-2.5625$. Sum the ten derivatives and divide by ten to obtain $-3.2$. The first calculation gives equal importance to microbatches. The second gives equal importance to workers. We asked for equal importance per valid token.</p>
+
+<figure class="fig" data-figure="tokenmean">
+  <div class="fig-controls"><label class="slider"><span>Rank 0 first</span> <input type="range" min="1" max="16" step="1" value="1"> <output></output></label><label class="slider"><span>Rank 0 next</span> <input type="range" min="1" max="16" step="1" value="1"> <output></output></label><label class="slider"><span>Rank 1 first</span> <input type="range" min="1" max="16" step="1" value="3"> <output></output></label><label class="slider"><span>Rank 1 next</span> <input type="range" min="1" max="16" step="1" value="5"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Gradients obtained by averaging local microbatch means, averaging worker means, and correctly weighting every token."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> All tokens in the four microbatches have targets one, two, three and four respectively. At a scalar prediction of zero the half squared error gradient is the negative target. Vary the valid token counts.</figcaption>
+</figure>
+
+<div class="statement">
+  <p><b>Make the reduction fit the loss.</b> Suppose a distributed wrapper returns the arithmetic mean of the gradients on $D$ ranks. Let $L_r$ be the sum of losses over valid targets on rank $r$ across its local microbatches, and $N$ the corresponding global count. Backpropagate $DL_r/N$ on each rank.</p>
+  <details>
+    <summary>Account for the last division</summary>
+    $$\frac1D\sum_{r=1}^{D}\nabla_\theta\frac{D L_r}{N}
+      =\frac{\sum_r\nabla_\theta L_r}{N}.$$
+    <p>Compute $N$ by a sum reduction of valid counts, treating masks as given. If the collective returns the sum and no division is applied, use $1/N$ locally instead. If all labels are masked, the global mean is undefined. All ranks must take a consistent skip path. A single rank with no valid labels still needs to participate when others have work. Use a connected zero from the model output if the backward schedule requires it. <span class="end"></span></p>
+  </details>
+</div>
+<p>The following is the core of the two-process CPU test. Here <code>ddp</code> uses the default averaging behaviour of PyTorch DistributedDataParallel. All ranks have two pieces and agree on when to communicate. The final backward synchronises the earlier accumulated gradients as well. The forward call belongs inside the <code>no_sync</code> context. <a class="cite" href="#ref-19">[19]</a></p>
+<pre class="code"><code>from contextlib import nullcontext
+
+size = torch.tensor(sum(n for _, n in batches))
+dist.all_reduce(size)  # sum across the data group
+ddp.zero_grad(set_to_none=True)
+for i, (y, n) in enumerate(batches):
+    wait = i + 1 &lt; len(batches)
+    with (ddp.no_sync() if wait else nullcontext()):
+        x = torch.ones(n, 1, dtype=torch.float64)
+        loss_sum = (ddp(x)-y).square().sum()/2
+        (loss_sum * dist.get_world_size() / size).backward()</code></pre>
+<p>We ran all four variants on two Gloo processes. Averaging the four means gave $-2.5$. Averaging rank means gave $-2.5625$. With global token normalisation, communicating after each backward gave $-3.2$ and communicating only on the last gave $-3.2$. Compare each with the reference before attributing a discrepancy to floating-point order. A different data group or a custom reduction hook can change the scaling.</p>
+
+<h3 data-covers="All-reduce, all-gather and reduce-scatter collectives">What does each worker own at the end?</h3>
+<p>A <b>collective</b> is an operation entered by members of a group with compatible arguments. Start two ranks with vectors $[1,2]$ and $[3,4]$. The second half of our CPU experiment produced the following outputs. <a class="cite" href="#ref-20">[20]</a></p>
+<div class="table"><table>
+  <thead><tr><th>Operation</th><th>Rank 0 gets</th><th>Rank 1 gets</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">All-reduce, sum</th><td>$[4,6]$</td><td>$[4,6]$</td><td>Every rank receives the full sum.</td></tr>
+    <tr><th scope="row">Reduce-scatter, sum</th><td>$[4]$</td><td>$[6]$</td><td>Each owns a different slice of the sum.</td></tr>
+    <tr><th scope="row">All-gather of those slices</th><td>$[4,6]$</td><td>$[4,6]$</td><td>Concatenate in rank order without more arithmetic.</td></tr>
+  </tbody>
+</table></div>
+<p>An all-gather on the <em>original</em> inputs would instead yield $[1,2,3,4]$ on both ranks. Reduce-scatter followed by all-gather implements the mathematical effect of a sum all-reduce with a compatible partition. Different reduction orders can give slightly different rounded numbers. A library may choose another algorithm for the direct call.</p>
+<p>Every rank needs to participate in a compatible collective sequence. If a conditional branch on one rank skips a reduction, the others may wait indefinitely or receive an error. Record group identifiers, sequence numbers, shapes and dtypes at the point of launch. The worker reporting a timeout may simply be the one that arrived correctly and had to wait.</p>
+
+<h3 data-covers="Ring all-reduce and communication volume">Count what crosses one link</h3>
+<p>Start with a tensor of $S$ bytes on each of $D$ ranks. Divide it into $D$ equal chunks. Arrange ranks in a directed ring. In one round each sends one chunk to its successor and receives one from its predecessor. During reduce-scatter the receiver adds its contribution to the arriving partial sum. During all-gather the receiver copies an already completed sum. <a class="cite" href="#ref-21">[21]</a></p>
+
+<figure class="fig" data-figure="shardring">
+  <div class="fig-controls"><label class="slider"><span>Round</span> <input type="range" min="0" max="6" step="1" value="3"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four ranks and four chunks of an all-reduce, with the partial or completed sums at each worker."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Each original row belongs to one rank. The first three rounds sum chunks as they travel clockwise. Bold colour shows the most recent receipt. The next three rounds copy the completed sums. A faded entry may be stale.</figcaption>
+</figure>
+
+<p>The inputs in the figure are the numbers one to sixteen in four rows. In round one rank zero sends its first entry, one, to rank one. Rank one adds five and holds six in the first column. Next it sends six to rank two, which adds nine. Rank three finally receives fifteen, adds thirteen and owns the complete first sum, 28. Other columns travel at the same time. After three rounds each rank owns one complete sum. After three further rounds all ranks have all four sums. The particular owner order here is a cyclic permutation. An implementation can rotate the initial chunk indices to match a specified rank ordering.</p>
+
+<div class="statement">
+  <p><b>Cost of an ideal ring.</b> In each half, $D-1$ rounds of $S/D$ bytes move through each rank’s outgoing link. For simultaneous sends and receives, startup time $\alpha$ per round and sustained one-way bandwidth $B$,</p>
+  $$\text{sent per rank}=2\frac{D-1}{D}S,\qquad
+  T_{\rm ring}\simeq 2(D-1)\alpha+2\frac{D-1}{D}\frac S B.$$
+  <details>
+    <summary>Which volume was requested?</summary>
+    <p>At each rank the received volume equals the sent volume. To count both endpoint operations, double the sent volume. To count all bytes injected by all ranks, multiply the per-rank sends by $D$, giving $2(D-1)S$. Adding receivers again would count each logical transmission twice. Physical network hops can add still more link traffic.</p>
+    <p>The elapsed-time expression assumes bidirectional progress and no other bottleneck. It leaves out reduction arithmetic, packing, topology and contention. As $D$ grows the byte term approaches $2S/B$ while the startup term grows linearly. Small transfers can favour algorithms with fewer rounds, such as tree-based reductions. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="wirebill">
+  <div class="fig-controls"><label class="slider"><span>Ranks</span> <input type="range" min="0" max="8" step="1" value="3"> <output></output></label><label class="slider"><span>Buffer MiB</span> <input type="range" min="0" max="14" step="1" value="10"> <output></output></label><label class="slider"><span>Link GB/s</span> <input type="range" min="10" max="400" step="10" value="100"> <output></output></label><label class="slider"><span>Latency µs</span> <input type="range" min="1" max="40" step="1" value="5"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Startup and transfer terms for a ring all-reduce in a simple latency and bandwidth model."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> Each rank starts with the entire buffer. Count bytes sent per rank. Full-duplex receives are concurrent. Every step pays one startup. The model leaves out contention, topology, packing and software overhead.</figcaption>
+</figure>
+
+<p>For eight ranks, $S=1$ GiB, $B=100$ GB/s and $\alpha=5$ microseconds, a rank sends 1.75 GiB. The byte term takes 18.7905 ms. Fourteen startups add 0.0700 ms. Confusing GiB with GB or a reported aggregate duplex bandwidth with a one-way rate changes the number substantially. Looking up a peak link speed without knowing which ranks share it can do worse.</p>
+
+<h3 data-covers="Gradient bucketing and overlapping communication">Who is left waiting at the end?</h3>
+<p>Backpropagation produces gradients in roughly reverse layer order. A data-parallel reducer can collect them into <b>buckets</b>. When the last required gradient in a bucket is ready, its reduction can start while earlier layers are still computing. Waiting for the whole model gives one efficient message and no overlap. Sending every tiny tensor separately can turn startup into the dominant cost. <a class="cite" href="#ref-18">[18]</a></p>
+<p>Assume one communication stream. Let $r_j$ be the time all ranks are ready for bucket $j$ and $c_j$ its communication duration. With $f_0=0$,</p>
+$$f_j=\max(r_j,f_{j-1})+c_j,\qquad
+T_{\rm exposed}=\max(0,f_K-T_{\rm backward}).$$
+<p>The last bucket’s delay is determined by earlier queued collectives as well as its own readiness. In practice device work may slow when communication competes for memory bandwidth. Use this recurrence as a first prediction and compare with a trace.</p>
+
+<figure class="fig" data-figure="bucketline">
+  <div class="fig-controls"><label class="slider"><span>Buckets</span> <input type="range" min="1" max="32" step="1" value="4"> <output></output></label><label class="slider"><span>Startup µs</span> <input type="range" min="10" max="1000" step="10" value="200"> <output></output></label><label class="slider"><span>Wire ms</span> <input type="range" min="1" max="24" step="1" value="8"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Backpropagation and the serial communication queue for gradient buckets."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> Gradients become ready uniformly over twelve milliseconds. Each blue section releases one bucket to the amber communication stream. The dotted line is the end of backward computation. Minimise the exposed tail.</figcaption>
+</figure>
+
+<p>Let backward last 12 ms, total transfer time be 8 ms and startup cost 0.2 ms per bucket. With four equal buckets a new one becomes ready every three milliseconds and takes 2.2 ms to communicate. The first three finish before their successors arrive. The exposed tail is 2.2 ms. At twenty buckets the arrival and service intervals both equal 0.6 ms. At 32 the stream falls behind, and the tail rises to 2.775 ms. An uneven ready order can undo the gain. Inspect what actually enters each bucket.</p>
+
+<h3 data-covers="Sharding optimiser states, gradients and parameters">Own one slice, borrow a layer</h3>
+<p>Return to the 16 bytes per parameter. Under the layout at the start, the master weight and two moments take twelve, the reduced gradient two and the working parameter two. Sharding in the style of ZeRO changes which arrays remain replicated. The table counts persistent storage averaged across evenly balanced ranks. <a class="cite" href="#ref-3">[3]</a> <a class="cite" href="#ref-22">[22]</a></p>
+<div class="table"><table>
+  <thead><tr><th>Placement</th><th>Bytes per rank</th><th>7B, eight ranks</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Replicated</th><td>$16P$</td><td>112 GB</td></tr>
+    <tr><th scope="row">Stage 1, optimiser sharded</th><td>$(4+12/D)P$</td><td>38.5 GB</td></tr>
+    <tr><th scope="row">Stage 2, also gradients</th><td>$(2+14/D)P$</td><td>26.25 GB</td></tr>
+    <tr><th scope="row">Stage 3, also parameters</th><td>$16P/D$</td><td>14 GB</td></tr>
+  </tbody>
+</table></div>
+<p>One economical schedule for the first two sharded cases sends reduced gradients to their owners with a reduce-scatter. Each owner updates its parameter slice. An all-gather of new working weights restores the complete replicas. With two-byte gradients and weights the two halves move the same ideal per-rank bytes as a two-byte all-reduce. Implementations can keep different transient gradient buffers or reduce in higher precision.</p>
+<p>With fully sharded parameters, gather the weights for one unit before computing it, then release the unsharded copy if memory is tight. Gather again for backward when necessary, reduce-scatter its gradients to their owners and update local state. The extra gather accounts for the third transfer term in Figure 4. Keeping full weights until backward avoids that gather but consumes memory. Prefetching the next unit hides latency at the cost of simultaneous residency. <a class="cite" href="#ref-23">[23]</a></p>
+<p>Choose sharding units with both constraints in mind. One giant group can materialise much of the model at once. One group per tiny operation can cause a storm of small collectives. When accumulating across microbatches, deferring synchronisation can retain full gradients, defeating the expected memory savings. Verify the actual buffer lifetime, reduction precision and resharding policy of the implementation.</p>
+
+<h2 id="splitting-the-model">Splitting the model</h2>
+<h3 data-covers="Tensor parallelism by row and column partitioning">Split one multiplication, then the next</h3>
+<p>Fully sharded data parallelism can gather a complete weight for a local multiplication. What if even that single matrix is too big, or we want several devices to cooperate on the same examples? In <b>tensor parallelism</b> each participant computes part of one layer. Keep token rows on the left and write the mathematical weight as input width by output width. Some libraries store its transpose. <a class="cite" href="#ref-24">[24]</a></p>
+<p>Let $X\in\mathbb R^{N\times d}$, $W_1\in\mathbb R^{d\times 4d}$ and $W_2\in\mathbb R^{4d\times d}$. We want $Y=\phi(XW_1)W_2$ for elementwise $\phi$. Split $W_1$ by columns and $W_2$ by matching rows over $p$ ranks, assuming even divisibility.</p>
+$$W_1=[A_1\ \cdots\ A_p],\qquad
+W_2=\begin{bmatrix}B_1\\ \vdots\\ B_p\end{bmatrix},\qquad
+H_j=\phi(XA_j),\qquad
+Y=\sum_{j=1}^p H_jB_j.$$
+<p>Each rank starts with the same input, computes its $N\times(4d/p)$ activation and consumes exactly those features in the next product. The only forward sum in this arrangement is over partial outputs of shape $N\times d$. An all-reduce gives every rank that result. If the next operation accepts a sharded output, a reduce-scatter may suffice.</p>
+
+<figure class="fig" data-figure="tensorcuts">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Second matrix"><button type="button" data-value="row">Row split</button><button type="button" data-value="column">Column split</button></div><label class="slider"><span>Ranks</span> <input type="range" min="1" max="3" step="1" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two-layer feed-forward computation split across ranks with either a compatible or incompatible second partition."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> Columns of the first weight split the hidden features. Rows of the second consume matching slices. Splitting its columns instead needs the full hidden vector for each output partition. The comparison states what each rank must have before the second product.</figcaption>
+</figure>
+
+<p>Splitting the second matrix by columns instead gives independent output slices but each needs all $4d$ intermediate features. An all-gather would move a larger intermediate. The compatible pairing saved that materialisation. If the nonlinearity coupled every hidden coordinate, even the first pairing could require communication. Applying a full-width output bias to every partial product before summation would also add the bias $p$ times.</p>
+<div class="statement">
+  <details>
+    <summary>What comes back in backward?</summary>
+    <p>Suppose $G=\partial\mathcal L/\partial Y$ is available on each rank as the derivative of the same logical result. Differentiate the partial product. With $Z_j=XA_j$,</p>
+    $$\nabla B_j=H_j^\top G,\qquad
+      D_j=(GB_j^\top)\odot\phi'(Z_j),\qquad
+      \nabla A_j=X^\top D_j.$$
+    <p>All these are local. The shared input affected every partial output, so $\nabla X=\sum_jD_jA_j^\top$ requires a sum for a replicated input gradient. This gives one forward and one backward reduction in the simplified pair. A tensor-parallel group is computing a single logical loss. Treating every copy as a fresh training example can introduce an extra factor of $p$. <span class="end"></span></p>
+  </details>
+</div>
+<p>At $N=8192$, $d=1024$ a two-byte partial output occupies 16 MiB. With four tensor ranks a ring all-reduce sends 24 MiB per rank. This can happen twice per block for each such pair, once in each direction of differentiation. Tensor collectives recur inside layers, making fast local links especially useful. Multi-head attention can split whole heads across ranks until head counts, shared key/value groups or load balance complicate that partition.</p>
+
+<h3 data-covers="Pipeline parallelism, microbatches and pipeline bubbles">When a stage is idle</h3>
+<p>Put the first group of layers on stage zero, the next on stage one and so on. A microbatch sends its boundary activation forwards and eventually a boundary gradient backwards. With one large batch, later stages first wait for input while earlier stages eventually wait for gradients. Cutting the batch into pieces lets one stage work on the next piece while its neighbour processes the previous one. <a class="cite" href="#ref-25">[25]</a></p>
+
+<figure class="fig" data-figure="stageclock">
+  <div class="fig-controls"><label class="slider"><span>Stages</span> <input type="range" min="2" max="8" step="1" value="4"> <output></output></label><label class="slider"><span>Pieces</span> <input type="range" min="1" max="24" step="1" value="8"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Forward and backward slots of a balanced fill-and-drain pipeline for one update."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> One lane per stage. Blue moves forwards and amber backwards. Blank slots are idle. The schedule completes all forwards before backward and runs backward in reverse microbatch order. Both passes take one slot per stage in this example.</figcaption>
+</figure>
+
+<p>In a balanced <b>fill-and-drain</b> schedule with $p$ stages and $m$ microbatches, the first forward reaches the last stage in $p$ slots. The remaining $m-1$ completions use one slot each. Backward needs the same count in reverse. Each stage works for $2m$ of $2(m+p-1)$ slots. Therefore</p>
+$$U=\frac m{m+p-1},\qquad
+\text{idle fraction}=\frac{p-1}{m+p-1},\qquad
+\text{extra time relative to ideal}=\frac{p-1}{m}.$$
+<p>At four stages and eight pieces, six of 22 slots are idle per stage. The bubble occupies 27.27 per cent of elapsed time. The run takes 37.5 per cent longer than the perfectly busy 16 slots. Those percentages refer to different denominators.</p>
+<p>Fill-and-drain can retain activations for all microbatches before backward begins. After warm-up, a <b>one-forward one-backward</b> schedule alternates ready forward and backward work where possible, freeing earlier activations sooner. A synchronous version still waits for the whole update before changing parameters. Interleaving several virtual stages per device can shorten bubbles at the expense of more communication. With different forward or backward costs and uneven layers, simulate the actual dependencies. A stage with a large embedding or vocabulary head can dominate. <a class="cite" href="#ref-26">[26]</a></p>
+<p>Increasing $m$ at fixed global batch reduces local matrix sizes. It can improve pipeline occupancy while reducing actual arithmetic throughput. If $B$ is local sequences per microbatch and the only parallel axes are $D$ data, $p$ pipeline and $t$ tensor, total devices are $Dpt$ and the global batch is $DBm$. With 64 devices arranged as $4\times4\times4$, $B=2$ and $m=8$, the update uses 64 sequences. Neither the four layer groups nor the four pieces of each matrix introduce new data.</p>
+
+<h2 id="keeping-it-running">Keeping it running</h2>
+<h3 data-covers="Gradient compression and error feedback">Where did the missing fraction go?</h3>
+<p>Suppose communication dominates. We could quantise gradients, sending a small integer per entry and shared scales, or send only selected coordinates and their indices. A nominal fourfold reduction in data width does not automatically reduce elapsed time fourfold. A sparse update needs indices. Different ranks can choose different top coordinates. A compressed representation might need gathering or unpacking before summation. Measure encoding, communication, accumulation and decoding along with the effect on the number of steps needed to learn. <a class="cite" href="#ref-27">[27]</a></p>
+<p>Take a scalar gradient of 0.3 every step. A unit-spaced nearest-integer compressor sends zero forever. After twenty steps the intended sum is six. With <b>error feedback</b>, carry whatever was not sent. For compressor $C$, define <a class="cite" href="#ref-28">[28]</a></p>
+$$u_t=g_t+e_t,\qquad c_t=C(u_t),\qquad e_{t+1}=u_t-c_t.$$
+
+<figure class="fig" data-figure="lostbits">
+  <div class="fig-controls"><label class="slider"><span>Gradient</span> <input type="range" min="1" max="99" step="1" value="30"> <output></output></label><label class="slider"><span>Steps</span> <input type="range" min="1" max="60" step="1" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Sent cumulative update under unit rounding, with and without carrying the unsent residual."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> A constant scalar gradient reaches a unit-spaced quantiser. Amber discards rounding error, blue carries it to the next step, and the dashed reference is the exact sum.</figcaption>
+</figure>
+
+<div class="statement">
+  <details>
+    <summary>Sum what was transmitted</summary>
+    <p>Rearrange to $c_t=g_t+e_t-e_{t+1}$ and sum from zero to $T-1$. All intermediate errors cancel.</p>
+    $$\sum_{t=0}^{T-1}c_t=\sum_{t=0}^{T-1}g_t+e_0-e_T.$$
+    <p>For nearest-integer rounding without saturation, $|e_T|\le1/2$. With $e_0=0$ the discrepancy in the average is at most $1/(2T)$ on this scalar stream. This does not imply identical optimiser trajectories. Gradients depend on previous updates. With varying learning rates the weighted sum also contains differences between adjacent rates. <span class="end"></span></p>
+  </details>
+</div>
+<p>Randomised rounding instead chooses neighbouring levels with probabilities giving the original value in expectation, when it lies between them. For 0.3 send one with probability 0.3 and zero otherwise. Bias vanishes for this fixed input but the variance is $0.3(0.7)=0.21$. Error feedback is a stateful mechanism. Its unsent buffer belongs in a restart if the training algorithm depends on it.</p>
+
+<h3 data-covers="Strong scaling, weak scaling and parallel efficiency">Will twice the hardware finish sooner?</h3>
+<p><b>Strong scaling</b> fixes the total problem. If $T_1$ is time on one worker and $T_D$ the same work on $D$, speedup is $T_1/T_D$ and efficiency $T_1/(DT_D)$. With serial fraction $s$, ideal parallel division of the rest and extra overhead $h(D)$ measured as a fraction of $T_1$,</p>
+$$\frac{T_D}{T_1}=s+\frac{1-s}D+h(D).$$
+<p>With zero overhead, speedup cannot exceed $1/s$ for positive $s$. This is Amdahl’s argument. With increasing overhead a larger job allocation can even run slower. <a class="cite" href="#ref-29">[29]</a></p>
+<p><b>Weak scaling</b> keeps work per worker approximately constant while the total parallel work grows. Ideal step time stays constant. One time-based efficiency is $T_1/T_D^{\rm weak}$, comparing the small job with the enlarged one. The figure keeps the original serial work fixed and lets the divisible portion grow with $D$.</p>
+
+<figure class="fig" data-figure="scalelaw">
+  <div class="fig-controls"><label class="slider"><span>Ranks</span> <input type="range" min="0" max="8" step="1" value="4"> <output></output></label><label class="slider"><span>Serial %</span> <input type="range" min="0" max="30" step="1" value="4"> <output></output></label><label class="slider"><span>Link %</span> <input type="range" min="0" max="10" step="1" value="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Strong and weak scaling efficiencies using a fixed serial term and logarithmic communication cost."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 20.</b> The serial fraction refers to one worker. Communication costs the displayed fraction of the original time per doubling. In weak scaling the parallel work grows with worker count while serial work stays fixed.</figcaption>
+</figure>
+
+<p>For $s=0.04$, $D=16$ and $h(D)=0.01\log_2D$, fixed work takes $0.14T_1$. Speedup is about 7.14 and strong efficiency about 44.64 per cent. The enlarged job takes $1.04T_1$, giving weak efficiency about 96.15 per cent. In training, increasing the global batch can change the number of updates or the learning rate needed to reach a given loss. Report throughput, time to quality and total device-hours. A run twice as fast using four times as many devices costs twice as many device-hours.</p>
+
+<h3 data-covers="Fault recovery with distributed checkpoints">Where exactly were we?</h3>
+<p>An optimiser step changes more than the parameters. Imagine saving the model after the fourth update and the data cursor after the third. A restart repeats one batch. Nothing crashes. The learning curve may even look smooth. We tested this with a small CPU network containing dropout. We ran four AdamW updates, captured the state, then ran four more and compared with several restarts.</p>
+<div class="table"><table>
+  <thead><tr><th>Restart after update four</th><th>Largest absolute final parameter difference</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Model, optimiser, cursor and random state restored</th><td>0</td></tr>
+    <tr><th scope="row">Fresh optimiser on the restored model</th><td>0.040131</td></tr>
+    <tr><th scope="row">Consume 17 random draws before resuming</th><td>0.031677</td></tr>
+    <tr><th scope="row">Repeat one batch and then finish the file</th><td>0.041848</td></tr>
+  </tbody>
+</table></div>
+<p>The full restart matched each remaining loss exactly here. The fresh optimiser reset both moments and its step counter. The repeated-batch variant also performed an extra update. These are demonstrations of consequences in one seeded CPU program. Bitwise agreement across new kernels, world sizes, hardware or nondeterministic reductions is a separate claim.</p>
+<p>For a distributed checkpoint choose a coherent logical boundary. A simple one is after a completed update, before consuming the next logical batch. If saving midway through accumulation, also capture the partial gradients, counts, scale and progress within the update. Distinguish a prefetched data position from a consumed one.</p>
+<ol>
+  <li>Capture sharded parameters, optimiser state, global update and token counts, scheduler, loss scaler, any moving-average model and residuals. Save sampler order or enough information to rebuild it, the committed cursor, per-rank random streams and the model and data configuration.</li>
+  <li>Write all pieces for a fresh checkpoint identity. With asynchronous writes, stage a consistent copy or prevent mutation until staging is safe. A background write still needs bandwidth and often host memory.</li>
+  <li>Verify the expected shards and metadata. Publish a completion record only after all required pieces succeed, using the storage system’s actual durability and visibility semantics. A partially written newer directory must not displace the previous valid checkpoint.</li>
+  <li>On restore, allocate the intended model layout, load the correct shards and verify step and sampler agreement across ranks. Distributed checkpoint tools can reshard supported state during loading. A new world size also changes the assignment of examples and random streams, which the tensor loader alone cannot settle. <a class="cite" href="#ref-30">[30]</a></li>
+</ol>
+<p>A restore test belongs beside a save test. Interrupt a small run, reload and compare the next batch identities, losses, gradient norms and parameter updates with an uninterrupted reference. Also test a missing shard and the previous complete checkpoint. A file that can be opened is weak evidence of a correct restart.</p>
+
+<div class="statement">
+  <p><b>How often to save?</b> Let a synchronous save cost $c$ minutes, take one every $I$ minutes of useful work and let $M$ be mean time between interruptions of the <em>whole job</em>. In the rare-failure approximation the overhead per unit of useful work is <a class="cite" href="#ref-31">[31]</a></p>
+  $$w(I)\simeq\frac cI+\frac I{2M}.$$
+  <details>
+    <summary>Price the two losses</summary>
+    <p>Over a long useful interval $T$ the run saves about $T/I$ times. To first order there are about $T/M$ failures. A failure approximately uniform within a save interval loses on average $I/2$ minutes. Add both costs and divide by $T$. Differentiate to get $-c/I^2+1/(2M)=0$, giving $I_*=\sqrt{2cM}$.</p>
+    <p>Long writes, nonstationary interruption risk, failures during saves, queues, restart overhead and overlapping writes need a richer model. With independent exponential worker failures, any one fatal to the job, the rates add. The job’s mean time can be far shorter than a single worker’s. Shared failures can violate independence. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="saveoften">
+  <div class="fig-controls"><label class="slider"><span>Save seconds</span> <input type="range" min="1" max="180" step="1" value="30"> <output></output></label><label class="slider"><span>Run hours</span> <input type="range" min="1" max="48" step="1" value="8"> <output></output></label><label class="slider"><span>Interval min</span> <input type="range" min="1" max="180" step="1" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Approximate fraction of training time lost to checkpoint writes and replay after failures."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 21.</b> Run hours is mean time between interruptions of the whole job. Blue is save overhead, amber expected lost progress, green their sum. The approximation is useful for infrequent failures and relatively cheap saves.</figcaption>
+</figure>
+
+<p>A 30-second write every $\sqrt{2(0.5)(480)}\simeq21.91$ useful minutes minimises this approximation for a job interrupted every eight hours on average. That estimate uses the marginal time a save really adds to the critical path. Verify it against measured stalls and failures.</p>
+<p><b>Repeat the CPU experiments.</b> With PyTorch installed, run <code>python tools/scale/workshop.py</code> for the <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/scale/workshop.py">storage, layout and restart tests</a>. Run <code>python tools/scale/gradients.py</code> for the <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/scale/gradients.py">two local Gloo processes</a>. We used Python 3.11.7, CPU PyTorch 2.8.0, one computation thread per process and synthetic inputs. Operator names and storage choices can vary across implementations.</p>
+<p>Return to the ten original examples. More bandwidth could have delivered $-2.5625$ sooner. A different division of the work gave the correct $-3.2$ without changing a single example. When a run grows, keep a small reference update close at hand. Then measure the price of producing that update, the cost of recovering it, and how many such updates the problem actually needs.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>Give each answer before opening it. The <a href="../../progress/">progress page</a> will bring these questions back.</p>
+<div class="recall">
+<details data-about="counting-the-cost">
+  <summary>Where does the factor six in dense training come from?</summary>
+  <p>The forward matrix product and the input and weight gradients each take one multiply–accumulate per matrix weight per token. Count each pair as two FLOPs.</p>
+</details>
+<details data-about="counting-the-cost">
+  <summary>How often is a tied word table counted?</summary>
+  <p>Once in storage. The output projection is a dense product. Input lookup uses the same storage through a different operation.</p>
+</details>
+<details data-about="counting-the-cost">
+  <summary>Which training product grows quadratically with sequence length?</summary>
+  <p>Both attention score formation and the multiplication of attention probabilities by values grow quadratically per sequence under dense attention.</p>
+</details>
+<details data-about="counting-the-cost">
+  <summary>What persistent arrays made sixteen bytes in the explicit master-weight layout?</summary>
+  <p>Two bytes each for working weights and gradients, four for the master and eight for the two Adam moments.</p>
+</details>
+<details data-about="counting-the-cost">
+  <summary>Why can a sum of individual memory peaks be wrong?</summary>
+  <p>The arrays may reach their maxima at different times or share storage. Measure the largest simultaneous footprint.</p>
+</details>
+<details data-about="counting-the-cost">
+  <summary>Which devices add independent tokens to global throughput?</summary>
+  <p>Devices processing distinct examples contribute new tokens. Devices sharing one tensor or pipeline cooperate on those same examples.</p>
+</details>
+<details data-about="counting-the-cost">
+  <summary>What does useful model FLOP utilisation leave out?</summary>
+  <p>Extra work such as recomputing saved activations. State the model convention and the hardware peak used.</p>
+</details>
+<details data-about="finding-the-bottleneck">
+  <summary>Why can a transpose be free and its consumer expensive?</summary>
+  <p>Strides can change without a copy. The next operation may need packing or suffer poor locality.</p>
+</details>
+<details data-about="finding-the-bottleneck">
+  <summary>What is the difference between self time and total time?</summary>
+  <p>Self time excludes child operations. Summing parent totals and child times counts work twice.</p>
+</details>
+<details data-about="finding-the-bottleneck">
+  <summary>What determines the steady interval of a two-resource input pipeline?</summary>
+  <p>In the ideal overlap model the slower stage sets the interval, with separate fill and drain costs.</p>
+</details>
+<details data-about="finding-the-bottleneck">
+  <summary>Where does fusion save traffic?</summary>
+  <p>An intermediate can stay in registers instead of being written out and read by the next kernel.</p>
+</details>
+<details data-about="finding-the-bottleneck">
+  <summary>How is a graph break different from a recompile?</summary>
+  <p>A break interrupts capture. A failed guard can cause an existing region to be compiled for another set of assumptions.</p>
+</details>
+<details data-about="finding-the-bottleneck">
+  <summary>When is a tuned kernel worth its setup cost?</summary>
+  <p>When cumulative time saved on the shapes that reuse it exceeds tuning, compilation and any added padding cost.</p>
+</details>
+<details data-about="precision">
+  <summary>Which has finer spacing near one, FP16 or BF16?</summary>
+  <p>FP16 has ten fraction bits against seven. BF16 instead carries a wider exponent range.</p>
+</details>
+<details data-about="precision">
+  <summary>Why should a TF32 multiplication not change the budget for an FP32 weight array?</summary>
+  <p>It can reduce the precision used for product inputs while leaving storage in FP32.</p>
+</details>
+<details data-about="precision">
+  <summary>Why keep an FP32 master?</summary>
+  <p>Small optimiser changes can accumulate even while the rounded working copy remains constant.</p>
+</details>
+<details data-about="precision">
+  <summary>Why unscale before clipping?</summary>
+  <p>The clipping threshold is defined in the original gradient units. Clipping a scaled norm changes the effective threshold.</p>
+</details>
+<details data-about="trading-time-for-memory">
+  <summary>What must be reproducible inside a recomputed segment?</summary>
+  <p>The intermediates needed for its derivative, including stochastic choices and relevant mutable state.</p>
+</details>
+<details data-about="trading-time-for-memory">
+  <summary>Why can one large checkpointed segment have a large backward peak?</summary>
+  <p>Rebuilding the segment can temporarily require many internal activations at once.</p>
+</details>
+<details data-about="trading-time-for-memory">
+  <summary>When does dividing each microbatch mean by the microbatch count work?</summary>
+  <p>When each microbatch carries equal weight in the intended objective and the operation is additive across examples.</p>
+</details>
+<details data-about="sharing-the-data">
+  <summary>What should a local loss sum be multiplied by under rank averaging?</summary>
+  <p>The data-group size divided by the global number of valid targets for that update.</p>
+</details>
+<details data-about="sharing-the-data">
+  <summary>Which two collectives compose a sum all-reduce?</summary>
+  <p>A sum reduce-scatter followed by an all-gather with compatible ownership.</p>
+</details>
+<details data-about="sharing-the-data">
+  <summary>How many bytes does one rank send in an ideal ring?</summary>
+  <p>For a full buffer of $S$ bytes and $D$ ranks it sends $2(D-1)S/D$ bytes.</p>
+</details>
+<details data-about="sharing-the-data">
+  <summary>Why can small gradient buckets eventually slow the run?</summary>
+  <p>Earlier launches allow overlap, but each bucket adds startup and can queue behind the previous reductions.</p>
+</details>
+<details data-about="sharing-the-data">
+  <summary>Which arrays does fully sharded training distribute?</summary>
+  <p>Optimiser state, gradients and parameters. Complete weights may still be materialised for individual layers.</p>
+</details>
+<details data-about="splitting-the-model">
+  <summary>Why pair first-layer columns with second-layer rows?</summary>
+  <p>A rank can consume its own hidden feature slice before summing the partial outputs.</p>
+</details>
+<details data-about="splitting-the-model">
+  <summary>What is the idle fraction of a balanced fill-and-drain pipeline?</summary>
+  <p>With $p$ stages and $m$ pieces it is $(p-1)/(m+p-1)$.</p>
+</details>
+<details data-about="keeping-it-running">
+  <summary>What does error feedback carry?</summary>
+  <p>The difference between the proposed and transmitted update, to be added to the next proposal.</p>
+</details>
+<details data-about="keeping-it-running">
+  <summary>What stays fixed in strong and weak scaling?</summary>
+  <p>Strong scaling fixes total work. Weak scaling keeps the work per worker approximately fixed.</p>
+</details>
+<details data-about="keeping-it-running">
+  <summary>Why is a data cursor part of training state?</summary>
+  <p>It determines which example comes next. A prefetched position can be ahead of committed work.</p>
+</details>
+<details data-about="keeping-it-running">
+  <summary>Which failure time belongs in the simple checkpoint interval formula?</summary>
+  <p>The mean time to interruption of the entire job, using the same time units as checkpoint cost.</p>
+</details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>State your units and what lives on one device. Unless stated otherwise, one multiply followed by an add counts as two FLOPs. The problems marked “in practice” ask about a training run.</p>
+
+<h3>Easy</h3>
+<p>A piece of paper and a calculator will do for these.</p>
+
+<div class="problem">
+  <h4>1. A forgotten classifier</h4>
+  <p>A decoder has width 1,024 and vocabulary 32,768. Untie its input and output embeddings without adding a bias. How many new parameters and how much new persistent state at 16 bytes each? Does the dense output projection double in cost?</p>
+  <details><summary>Solution</summary>
+    <p>The extra table has $32{,}768(1{,}024)=33{,}554{,}432$ entries. Sixteen bytes each give $536{,}870{,}912$ bytes, or 512 MiB.</p>
+    <p>The forward path already used a lookup and a projection. It still uses one of each. The dense output projection cost is unchanged. Storage and optimiser work increase because the two tables now update separately.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. A rectangular backward pass</h4>
+  <p>Let $X$ be $256\times512$ and $W$ be $512\times128$. Count dense forward and training FLOPs. Repeat if the weight is frozen but the input gradient is still required.</p>
+  <details><summary>Solution</summary>
+    <p>One product uses $256(512)(128)=16{,}777{,}216$ multiply–accumulates, giving $33{,}554{,}432$ FLOPs. Training with both derivatives takes $100{,}663{,}296$ FLOPs.</p>
+    <p>Freezing the weight removes the $X^\top G$ product. We still need $GW^\top$ to pass a gradient to earlier layers. The remaining count is $67{,}108{,}864$ FLOPs.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. A sequence twice as long</h4>
+  <p>Double sequence length while halving the number of local sequences. Keep width, heads and depth fixed. What happens to the linear-product cost, the square attention cost and the memory for one residual per layer? Assume full batches without padding.</p>
+  <details><summary>Solution</summary>
+    <p>The token count $BT$ stays fixed. Projection and feed-forward costs and the residual memory stay fixed to leading order. Square attention depends on $BT^2$, so its cost doubles.</p>
+    <p>An explicitly stored attention matrix doubles in size as well. The exact triangular count scales by $(2T+1)/(T+1)$, approaching two for long sequences.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. A suspicious speed report <span>in practice</span></h4>
+  <p>Four tensor ranks and two data replicas process two sequences of 1,024 tokens per replica in 0.1 seconds. A report counts eight copies of the local tokens. Find its throughput and the correct one.</p>
+  <details><summary>Solution</summary>
+    <p>The report gives $8(2)(1024)/0.1=163{,}840$ tokens/s. There are only two independent local batches. The correct throughput is $2(2)(1024)/0.1=40{,}960$ tokens/s.</p>
+    <p>The error is the tensor group size. The denominator of an MFU calculation still includes all eight devices because all contribute compute.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. Storage arithmetic</h4>
+  <p>A contiguous array has shape $(3,4,5)$, zero storage offset and two-byte elements. Transpose the first two dimensions. What are the new element strides? Where is new index $(2,1,4)$ relative to the base address?</p>
+  <details><summary>Solution</summary>
+    <p>The original strides are $(20,5,1)$. The new shape is $(4,3,5)$ and strides $(5,20,1)$. The position is $2(5)+1(20)+4=34$ elements, or 68 bytes.</p>
+    <p>The same location was originally indexed by $(1,2,4)$. The transposition itself can use exactly the same allocation.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. The first half-step</h4>
+  <p>Round $1+2^{-11}$ and $1-2^{-11}$ to FP16 with ties to even. Why are the answers asymmetric? Repeat for BF16.</p>
+  <details><summary>Solution</summary>
+    <p>Above one, FP16 spacing is $2^{-10}$. The positive example is a midpoint, and one has the even low bit. It rounds to one. Immediately below one the spacing is $2^{-11}$, so the negative example is represented exactly.</p>
+    <p>In BF16 the spacings above and below one are $2^{-7}$ and $2^{-8}$. Both changes are below half the corresponding gap, so both round to one.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. A two-rank reduction</h4>
+  <p>Rank zero holds $[1,3,5,7]$ and rank one holds $[2,4,6,8]$. With contiguous equal partitions and normal rank order, show the outputs of a sum reduce-scatter, the following all-gather and a mean all-reduce on the original arrays.</p>
+  <details><summary>Solution</summary>
+    <p>The elementwise sum is $[3,7,11,15]$. The reduce-scatter gives $[3,7]$ to rank zero and $[11,15]$ to rank one. Gathering these returns the full sum everywhere.</p>
+    <p>The mean all-reduce gives $[1.5,3.5,5.5,7.5]$ on both workers. The all-gather alone does no division.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. One missing checkpoint file <span>in practice</span></h4>
+  <p>Eight ranks save a checkpoint at update 900. Seven finish. The newest complete previous checkpoint is update 850. The training job fails before the last file appears. Which state should be resumed and how much useful work is at risk?</p>
+  <details><summary>Solution</summary>
+    <p>Resume 850 after checking that checkpoint’s manifest and required state. Seven shards from update 900 and one from 850 need not describe any common optimiser step.</p>
+    <p>At least the fifty completed updates from 851 to 900 must be replayed if they were committed in memory. Any later useful work that overlapped the incomplete save must also be repeated. Directory modification times alone do not establish completeness.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>Work out at least one limiting case before opening the solution.</p>
+
+<div class="problem">
+  <h4>9. Pay for the slow tail <span>in practice</span></h4>
+  <p>Two data workers each appear to process 10,000 tokens per step. Their local forwards and backwards take 120 and 180 ms. A final non-overlapped collective following both takes 20 ms. What global throughput should be reported? A faster loader saves 40 ms on the quicker rank. How much does that save on the step?</p>
+  <details><summary>Solution</summary>
+    <p>The joint update finishes in $\max(120,180)+20=200$ ms. With 20,000 distinct valid tokens this gives 100,000 tokens/s. Dividing by the mean local time would be optimistic.</p>
+    <p>Shortening 120 to 80 leaves the maximum at 180, so the step is unchanged under this dependency graph. Moving 40 ms off the slower worker would instead give $140+20=160$ ms, or 125,000 tokens/s.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. A three-stage loader</h4>
+  <p>Preparing, transferring and computing a batch take 4, 7 and 5 ms on independent resources. There are enough buffers and ten batches. Find the best completion time with this ordering. What if transfer and computation must use one shared resource serially?</p>
+  <details><summary>Solution</summary>
+    <p>The first completed batch takes $4+7+5=16$ ms. With three resources the longest stage takes seven, so the remaining nine add 63 ms. A schedule starting the transfer of each new prepared batch every seven milliseconds attains 79 ms.</p>
+    <p>With the final two stages sharing a resource they need twelve milliseconds per batch on that resource. Prepare the first in four and keep the shared resource occupied for ten groups of twelve. The total is 124 ms. Additional host prefetch cannot reduce this bottleneck.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. Bucket or specialise? <span>in practice</span></h4>
+  <p>A trace contains 80 calls of length 256 and 20 of length 512. A specialised kernel costs 1 and 3 ms respectively after a setup of 40 ms per distinct shape. One padded 512 kernel costs 3 ms per call after one setup of 40 ms. Which wins? How many shorter calls would cover the extra setup if the number of long calls stayed fixed?</p>
+  <details><summary>Solution</summary>
+    <p>Specialisation costs $2(40)+80(1)+20(3)=220$ ms. Padding all calls costs $40+100(3)=340$ ms. Specialisation wins despite two setups.</p>
+    <p>Every short call saves two milliseconds, so twenty pay the extra 40 ms exactly. At least 21 give a strict saving. If shapes are evicted and recompiled, the number of paid setups can exceed the number of distinct shapes.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. A narrow scaling window</h4>
+  <p>A backward pass in gradual-underflow FP16 encounters $2^{-34}$ and $2^6$. Which nonnegative integral loss-scale exponents $k$ make both $2^k$-scaled values finite and nonzero? Repeat if the larger value becomes $2^4$.</p>
+  <details><summary>Solution</summary>
+    <p>The smaller value must have exponent at least $-24$ because $2^{-25}$ is the tie that rounds to zero. Thus $k\ge10$. The original large value requires $k+6\le15$, so $k\le9$. There is no common scale.</p>
+    <p>With the largest value $2^4$ we can take ten or eleven. If subnormals were flushed to zero, needing $k\ge20$ for the tiny value would again make both choices fail. Check the precision of the vulnerable intermediate.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Choose a checkpoint group</h4>
+  <p>A model has 72 blocks. Each saved segment boundary takes 16 MiB and each replayed block needs 32 MiB of temporary activation memory. Under the chapter’s approximation, give an optimal integer number of blocks per segment. How does the choice compare to checkpointing every block?</p>
+  <details><summary>Solution</summary>
+    <p>Ignoring the ceiling gives $\sqrt{16(72)/32}=6$. This divides 72, so the ceiling adds no penalty at the continuous optimum. It is therefore also an integer optimum.</p>
+    <p>Twelve saved boundaries and six rebuilt blocks give $12(16)+6(32)=384$ MiB. A checkpoint per block gives $72(16)+32=1184$ MiB. These numbers exclude parameters, optimiser state and all other live arrays.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. A compressed wire with a slower step <span>in practice</span></h4>
+  <p>A 400 MB buffer is all-reduced on eight ranks over 50 GB/s links. Ignore startup. Compression reduces the payload to 100 MB with the same collective schedule but adds 6 ms each for encoding and decoding. Compare elapsed times if all three phases are exposed. What if 10 ms of the original transfer were hidden?</p>
+  <details><summary>Solution</summary>
+    <p>The original rank sends $(14/8)400=700$ MB, taking 14 ms. The compressed rank sends 175 MB, taking 3.5 ms. With encoding and decoding the total becomes $6+3.5+6=15.5$ ms, already slower than the original isolated operation.</p>
+    <p>If the original exposed tail was only four milliseconds and the new sequence is fully exposed, the update gets 11.5 ms slower. Payload reduction alone supplies neither the new dependency graph nor the new step time.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. A bias on every tensor rank</h4>
+  <p>Split $Y=XW+b$ by the input dimension into $p$ row shards of $W$ with corresponding slices of $X$. Each rank adds the full bias to its partial product before the sum. Derive the resulting output and give two valid fixes. What changes for an output-column split?</p>
+  <details><summary>Solution</summary>
+    <p>Summing gives $\sum_j(X_jW_j+b)=XW+pb$, an excess $(p-1)b$. Add the full bias once after the reduction or assign the bias to one rank before summing. Splitting it evenly into $b/p$ is algebraically possible subject to the intended gradient and parameter ownership.</p>
+    <p>An output-column split produces disjoint output coordinates. Add the matching slice of the bias locally. Concatenation then gives each output coordinate exactly one copy.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. Fill a pipeline</h4>
+  <p>Eight stages have equal forward and backward slot length. How many microbatches are needed for at least 90 per cent utilisation under fill-and-drain? If the global batch is 512 sequences on eight data replicas with equal integral sequences per microbatch, what is the largest usable local microbatch at this utilisation?</p>
+  <details><summary>Solution</summary>
+    <p>Solve $m/(m+7)\ge0.9$, giving $m\ge63$. Each data replica must process $512/8=64$ sequences per update. Equal integral pieces require $m$ to divide 64.</p>
+    <p>Only $m=64$ works, giving one sequence per microbatch. Its utilisation is $64/71\simeq90.14$ per cent. Such small pieces may make local products inefficient. Occupancy of the schedule is only one part of throughput.</p>
+  </details>
+</div>
+
+<h3>Tough</h3>
+<p>Here the fastest-looking change can alter the training objective or the recovery guarantee. Check both.</p>
+
+<div class="problem">
+  <h4>17. Where does attention overtake the projections?</h4>
+  <p>For the chapter’s decoder, derive the sequence length at which the square attention training count equals the combined projection, feed-forward and classifier count per token. Repeat using ideal causal attention. Evaluate both for $d=1024$, $V=32768$, $L=16$. Does this predict the runtime crossover?</p>
+  <details><summary>Solution</summary>
+    <p>Set $12LTd=6(12Ld^2+Vd)$. Cancel $6Ld$ to obtain $T=6d+V/(2L)=7168$. For causal attention the equation is $6L(T+1)d=6(12Ld^2+Vd)$, giving $T=12d+V/L-1=14335$.</p>
+    <p>The two operation families can have different arithmetic intensities, tile utilisation, intermediate storage costs and communication. Equal arithmetic is not necessarily equal elapsed time. The answer also assumes the classifier is evaluated at every token.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. A masked update over two data groups <span>in practice</span></h4>
+  <p>A machine has two tensor ranks within each of three data replicas. The three replicas hold 4, 0 and 8 valid tokens with loss sums $L_1,L_2,L_3$. Both tensor ranks within a replica have the same token mask. Matching tensor shards use a data-parallel wrapper that averages gradients over three replicas. What scalar should multiply each local sum? What errors can arise from using the entire six-rank group?</p>
+  <details><summary>Solution</summary>
+    <p>There are twelve distinct tokens. Each logical summand is already being differentiated jointly by a tensor group. To compensate a three-way data average multiply by $3/12=1/4$. Reduce counts along a data group at fixed tensor index. The empty replica takes part through a connected zero. Every shard then receives the matching sum divided by twelve.</p>
+    <p>Summing the identical counts over the full group gives 24. Keeping numerator three would halve the gradient. Accidentally replacing the numerator too by six happens to cancel that particular counting error, but all-reducing gradients over six ranks can add unrelated parameter shards. Equal shapes need not mean equal coordinates.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. Clipping before and after averaging</h4>
+  <p>Two workers obtain scalar gradients $100$ and $-2$. Clip norms at one. Compare clipping the averaged gradient with averaging clipped local gradients. For a gradient vector sharded by parameter across devices, give a procedure to clip the global norm without gathering the entire vector.</p>
+  <details><summary>Solution</summary>
+    <p>The average is 49, which clips to one. The clipped local gradients are one and minus one, averaging to zero. The different order changes even whether a step occurs.</p>
+    <p>For disjoint shards $g_j$ sum the local squared norms with a scalar sum reduction, compute $s=\sqrt{\sum_j\|g_j\|^2}$, then apply the common multiplier $\min(1,1/s)$ for $s&gt;0$ and leave zero unchanged. First unscale and combine contributions to the same coordinate. Duplicate replicas must not enter the norm more than once.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. The best number of buckets</h4>
+  <p>Backward lasts $b$ milliseconds. $k$ equal buckets become ready at intervals $b/k$. A communication stream needs $\alpha+c/k$ per bucket. Derive a closed expression for the end time, find the optimal integer count for $b=12,c=8,\alpha=0.2$ and give a case where still smaller buckets would hurt.</p>
+  <details><summary>Solution</summary>
+    <p>Let $r=b/k$ and $s=\alpha+c/k$. With $s\le r$ every message begins on arrival. Completion is $kr+s=b+\alpha+c/k$. Otherwise a queue forms after the first message, and completion is $r+ks=b/k+k\alpha+c$. At equality both descriptions agree.</p>
+    <p>The no-queue regime has $k\le20$ and improves as $k$ grows. In the queued regime the relaxed derivative is $-12/k^2+0.2$, positive throughout $k&gt;20$. Thus 20 is optimal with 12.6 ms. At 32 the end time is $12/32+32(0.2)+8=14.775$ ms. The fixed startup dominates the gain from an earlier first release.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. When full sharding runs out of memory <span>in practice</span></h4>
+  <p>Each worker has 40 GB. A seven-billion-parameter model on eight ranks uses the fully sharded persistent state in this chapter. Activations and other allocations peak at 18 GB during backward. An unsharded unit needs 5 GB of additional working storage. Can we prefetch one more equally large unit at that instant? How much weight traffic per rank does releasing all unsharded weights after forward add compared with retaining them for backward?</p>
+  <details><summary>Solution</summary>
+    <p>The persistent allocation is 14 GB. One working unit gives $14+18+5=37$ GB. Prefetching the next at this instant would require 42 GB, exceeding capacity by two before any additional allowance. Possible changes are finer units, less overlap, or reducing the simultaneous activation footprint.</p>
+    <p>Regathering the 14 GB of two-byte weights costs $(7/8)14=12.25$ GB sent per rank over a complete sweep in the ideal ring. Keeping full weights until backward would require a separate lifetime calculation. It may be a hypothetical comparison that cannot fit in the stated budget.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. A pipeline with unequal stages</h4>
+  <p>Three stages take 2, 5 and 3 ms per forward microbatch respectively and the same per backward. Transfers are free and there are eight microbatches. Complete all forwards before starting any backward. Find the makespan. What is the busiest stage’s utilisation? Compare with perfectly rebalancing the same total compute across the three stages.</p>
+  <details><summary>Solution</summary>
+    <p>The first piece needs ten milliseconds. With a ready queue before each stage, successive pieces finish every five milliseconds, determined by the slow stage. Eight forwards finish in $10+7(5)=45$ ms. Backwards in reverse order have the same bottleneck and fill cost. Total time is 90 ms.</p>
+    <p>The middle stage works $2(8)(5)=80$ ms for utilisation $8/9$. With equal stages each requires $10/3$ ms per slot, so total time is $2(8+3-1)(10/3)=200/3$ ms. Useful arithmetic is unchanged. The speedup is $90/(200/3)=1.35$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. What if the learning rate changes?</h4>
+  <p>For an error-feedback compressor $c_t=g_t+e_t-e_{t+1}$, derive the discrepancy in total updates when step $t$ uses rate $\eta_t$. Suppose $e_0=0$, all residual norms are bounded by $E$ and the rates decrease monotonically to a nonnegative value. Give a norm bound.</p>
+  <details><summary>Solution</summary>
+    <p>Shift the second residual sum by one index. Over $t=0,\ldots,T-1$,</p>
+    $$\sum_t\eta_t(c_t-g_t)=\eta_0e_0-\eta_{T-1}e_T+\sum_{t=1}^{T-1}(\eta_t-\eta_{t-1})e_t.$$
+    <p>The norm is bounded by $E[\eta_{T-1}+\sum_{t=1}^{T-1}(\eta_{t-1}-\eta_t)]=E\eta_0$. A constant schedule leaves only the final residual when starting at zero.</p>
+    <p>This compares two sums on the same prescribed gradient stream. In a neural optimiser different iterates can generate different gradients. Momentum, clipping and adaptive denominators add further dependencies.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. A checkpoint clock for an expanding job <span>in practice</span></h4>
+  <p>Each device has an independent exponential time to interruption of 2,000 hours. Any interruption stops the entire job. A durable save adds 45 seconds to the critical path. Estimate the optimal useful interval and minimum first-order overhead for 100 and 400 devices. What should you measure before trusting the comparison?</p>
+  <details><summary>Solution</summary>
+    <p>The probability every device survives $t$ hours is $\exp(-Dt/2000)$, so the mean time for the job is $2000/D$ hours. The save costs $0.75$ minutes. At 100 devices $M=1200$ minutes and $I_*=\sqrt{2(0.75)(1200)}\simeq42.43$ minutes. At 400, $M=300$ and $I_*\simeq21.21$ minutes.</p>
+    <p>At the optimum the two terms are equal, giving total overhead $\sqrt{2c/M}$. This is about 3.54 per cent and 7.07 per cent respectively. Verify actual job interruption logs, correlated failures, shared storage contention, marginal save duration and recovery time. A larger cluster may change the checkpoint cost itself.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<ol class="references">
+  <li id="ref-1">A. Chowdhery and others. <a href="https://arxiv.org/abs/2204.02311">PaLM: Scaling Language Modeling with Pathways</a>. 2022.</li>
+  <li id="ref-2">T. Dao and others. <a href="https://arxiv.org/abs/2205.14135">FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness</a>. 2022.</li>
+  <li id="ref-3">S. Rajbhandari and others. <a href="https://arxiv.org/abs/1910.02054">ZeRO: Memory Optimizations Toward Training Trillion Parameter Models</a>. 2020.</li>
+  <li id="ref-4">PyTorch 2.8. <a href="https://docs.pytorch.org/docs/2.8/tensor_view.html">Tensor Views</a>.</li>
+  <li id="ref-5">PyTorch 2.8. <a href="https://docs.pytorch.org/docs/2.8/profiler.html">The PyTorch Profiler</a>.</li>
+  <li id="ref-6">PyTorch. <a href="https://docs.pytorch.org/tutorials/intermediate/pinmem_nonblock.html">A guide on good usage of non_blocking and pin_memory()</a>.</li>
+  <li id="ref-7">PyTorch 2.8. <a href="https://docs.pytorch.org/docs/2.8/torch.compiler_troubleshooting.html">torch.compile Troubleshooting</a>.</li>
+  <li id="ref-8">Triton. <a href="https://triton-lang.org/main/python-api/generated/triton.autotune.html">triton.autotune</a>.</li>
+  <li id="ref-9">P. Micikevicius and others. <a href="https://arxiv.org/abs/1710.03740">Mixed Precision Training</a>. 2018.</li>
+  <li id="ref-10">D. Kalamkar and others. <a href="https://arxiv.org/abs/1905.12322">A Study of BFLOAT16 for Deep Learning Training</a>. 2019.</li>
+  <li id="ref-11">NVIDIA. <a href="https://docs.nvidia.com/cuda/ampere-tuning-guide/index.html">Ampere GPU Architecture Tuning Guide</a>.</li>
+  <li id="ref-12">PyTorch 2.8. <a href="https://docs.pytorch.org/docs/2.8/notes/cuda.html">CUDA semantics</a>.</li>
+  <li id="ref-13">PyTorch 2.8. <a href="https://docs.pytorch.org/docs/2.8/amp.html">Automatic Mixed Precision package</a>.</li>
+  <li id="ref-14">PyTorch 2.8. <a href="https://docs.pytorch.org/docs/2.8/notes/amp_examples.html">Automatic Mixed Precision examples</a>.</li>
+  <li id="ref-15">T. Chen, B. Xu, C. Zhang and C. Guestrin. <a href="https://arxiv.org/abs/1604.06174">Training Deep Nets with Sublinear Memory Cost</a>. 2016.</li>
+  <li id="ref-16">PyTorch 2.8. <a href="https://docs.pytorch.org/docs/2.8/checkpoint.html">torch.utils.checkpoint</a>.</li>
+  <li id="ref-17">S. McCandlish and others. <a href="https://arxiv.org/abs/1812.06162">An Empirical Model of Large-Batch Training</a>. 2018.</li>
+  <li id="ref-18">S. Li and others. <a href="https://arxiv.org/abs/2006.15704">PyTorch Distributed: Experiences on Accelerating Data Parallel Training</a>. 2020.</li>
+  <li id="ref-19">PyTorch 2.8. <a href="https://docs.pytorch.org/docs/2.8/generated/torch.nn.parallel.DistributedDataParallel.html">DistributedDataParallel</a>.</li>
+  <li id="ref-20">NVIDIA. <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/collectives.html">NCCL Collective Operations</a>.</li>
+  <li id="ref-21">P. Patarasuk and X. Yuan. <a href="https://www.cs.fsu.edu/~xyuan/paper/09jpdc.pdf">Bandwidth Optimal All-reduce Algorithms</a>. 2009.</li>
+  <li id="ref-22">Y. Zhao and others. <a href="https://arxiv.org/abs/2304.11277">PyTorch FSDP: Experiences on Scaling Fully Sharded Data Parallel</a>. 2023.</li>
+  <li id="ref-23">PyTorch 2.8. <a href="https://docs.pytorch.org/docs/2.8/distributed.fsdp.fully_shard.html">fully_shard</a>.</li>
+  <li id="ref-24">M. Shoeybi and others. <a href="https://arxiv.org/abs/1909.08053">Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism</a>. 2019.</li>
+  <li id="ref-25">Y. Huang and others. <a href="https://arxiv.org/abs/1811.06965">GPipe: Efficient Training of Giant Neural Networks using Pipeline Parallelism</a>. 2019.</li>
+  <li id="ref-26">D. Narayanan and others. <a href="https://arxiv.org/abs/2104.04473">Efficient Large-Scale Language Model Training on GPU Clusters Using Megatron-LM</a>. 2021.</li>
+  <li id="ref-27">D. Alistarh and others. <a href="https://arxiv.org/abs/1610.02132">QSGD: Communication-Efficient SGD via Gradient Quantization and Encoding</a>. 2017.</li>
+  <li id="ref-28">S. P. Karimireddy and others. <a href="https://arxiv.org/abs/1901.09847">Error Feedback Fixes SignSGD and other Gradient Compression Schemes</a>. 2019.</li>
+  <li id="ref-29">G. Amdahl. <a href="https://www-inst.eecs.berkeley.edu/~n252/paper/Amdahl.pdf">Validity of the Single Processor Approach to Achieving Large Scale Computing Capabilities</a>. 1967.</li>
+  <li id="ref-30">PyTorch 2.8. <a href="https://docs.pytorch.org/docs/2.8/distributed.checkpoint.html">Distributed Checkpoint</a>.</li>
+  <li id="ref-31">J. Young. <a href="https://doi.org/10.1145/361147.361115">A First Order Approximation to the Optimum Checkpoint Interval</a>. 1974.</li>
+</ol>
