@@ -1,0 +1,839 @@
+<p class="lede"><strong>In short</strong> <b>What may you forget?</b> A road sign points left. To find your way you may forget the colour. To order another tin of paint you may forget the direction. Before calling a representation good, finish the sentence. Good for what? <b>What do the two pictures have in common?</b> This question lets us teach a network without telling it the answer to either of the first two. Sometimes it learns to read the sign. Sometimes it learns to read the number the factory put in the corner.</p>
+<p>We’ll make both things happen. Five small networks run on this page. They all see the same kind of sign and none is told what the words “left” and “right” mean. Changing how we print twelve faint marks during training takes the reader of the final code from a coin toss to getting every direction right. Why should that work?</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../../learning/unsupervised-learning/">Unsupervised learning</a>, the principal directions of a cloud. From <a href="../../foundations/eigenvalues-and-svd/">Eigenvalues and the SVD</a>, orthogonal projection and rank.</li>
+      <li>From <a href="../../modelling/convolution-and-vision/">Convolution and vision</a>, how to read a picture with a network. From <a href="../sequence-models-and-attention/">Sequence models and attention</a>, keys, queries, patches and the softmax.</li>
+      <li>From <a href="../../uncertainty/expectation-and-limits/">Expectation, limits and measure</a>, the conditional mean. From <a href="../../uncertainty/information-theory/">Information theory</a>, entropy and relative entropy. We’ll derive the two bounds that we need.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="autoencoders">Autoencoders</h2>
+<h3 data-covers="Autoencoders and dimensionality reduction">One bit down a wire</h3>
+<p>Four signs stand on a desk. Each is blue or amber, and points left or right. A friend chooses one at random. You see it, can send one bit down a wire, then the light goes out. At the other end nobody has yet decided what to ask you.</p>
+<p>Write $D=1$ for right and $-1$ for left, $C=1$ for blue and $-1$ for amber. You can send the sign of $D$, the sign of $C$, or the sign of their product. The last bit answers a peculiar question. Is this a blue right arrow or an amber left arrow?</p>
+
+<figure class="fig" data-figure="onebit">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="What the bit records"><button type="button" data-value="direction">Direction</button><button type="button" data-value="ink">Ink</button><button type="button" data-value="product">Product</button><button type="button" data-value="constant">Always 1</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four signs sorted into two boxes by one bit. Change the rule to see which facts remain recoverable."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> You see the four signs equally often. Choose the bit that travels down the wire. Below each bit are all the signs that could have sent it. Try to keep both the direction and the ink.</figcaption>
+</figure>
+
+<p>For any of these three messages, two possibilities remain. Each message tells exactly one bit about the sign. Yet the product is independent of each of the two things you might most naturally ask. Given that the product is positive, the arrow is just as likely to point left as right. Knowing how much has come down the wire tells you very little about what it was.</p>
+<p>In a network the wire is a layer. Up to that layer the network is an <b>encoder</b> $f$ and what crosses it is the <b>representation</b> $Z=f(X)$. A <b>readout</b> $g$ tries to give an answer using $Z$ alone. The box of signs in the picture is what mathematicians call a <i>fibre</i> of $f$, the inputs that give one particular code.</p>
+<div class="statement">
+  <p><b>Theorem (what survives).</b> A question with a definite answer $a(x)$ can be answered without error from $f(x)$ precisely when $a$ is constant on every fibre.</p>
+</div>
+<p><b>Proof.</b> Two equal codes give the same $g(f(x))$. Conversely, give each occupied box the answer of any one of its members. All the others agree. This defines $g$ on the image of $f$.<span class="end"></span></p>
+<p>This says nothing about how difficult $g$ is. You could give every book in a library its own number. From that number and a copy of the library you can answer every question about the book. Can a single weighted sum of the digits tell you which books are about whales?</p>
+<p>Here is a version for questions with uncertain answers. Take a label $Y$ with finitely many values. Give the reader log loss, $-\ln q(Y\mid Z)$. Which part of the price of using a code is inescapable, and which part is the fault of the reader?</p>
+<div class="statement">
+  <p><b>Theorem (two prices).</b> For $Z=f(X)$ the excess log loss over the best reader of $X$ is</p>
+  $$\E[-\ln q(Y\mid Z)]-H(Y\mid X)$$
+  $$= I(Y;X\mid Z)+\E_Z D_{\rm KL}\big(p(Y\mid Z)\,\|\,q(Y\mid Z)\big).$$
+</div>
+<p><b>Proof.</b> Add and subtract $H(Y\mid Z)$. The difference of the entropies is $I(Y;X\mid Z)$ since giving $Z$ as well as $X$ tells us nothing extra. In the other difference, first fix $Z=z$. What remains is the mean under $p$ of $\ln(p/q)$, the relative entropy. Average over $z$.<span class="end"></span></p>
+<p>The first term vanishes if the whole law of the answer given the input can be read off the code. Such a code is <b>sufficient</b> for this task. The second vanishes if our particular reader has learnt that law. If a straight line fails to separate the two classes in a picture of a code, we don’t yet know which price we paid.</p>
+
+<h3>Send it back</h3>
+<p>Suppose you have ten million pictures and still no question. There is one label that comes with every picture, the picture itself. Ask the person at the far end of the wire to draw what you saw. Their part is a <b>decoder</b> $g$. Train both ends together.</p>
+$$x \ \xrightarrow{\ f\ }\ z\in\R^k\ \xrightarrow{\ g\ }\ \hat x,\qquad
+L=\frac1n\sum_{i=1}^n\norm{x_i-g(f(x_i))}^2.$$
+<p>This is an <b>autoencoder</b>. The narrow layer is the bottleneck. Once training is over one may keep just the encoder. For instance, to find similar images, one could store 64 numbers for each instead of three million.</p>
+<p>What stops the two parts from agreeing on a dictionary of the training pictures? Surprisingly little. Even a wire carrying one real number will do.</p>
+<div class="statement">
+  <p><b>Theorem (a very thin wire).</b> For any finite set of distinct points in $\R^d$ there is a linear encoder into $\R$ and a continuous piecewise linear decoder that reconstruct every point exactly.</p>
+  <details><summary>Proof</summary>
+    <p>Choose $w$ away from all the planes $w\T(x_i-x_j)=0$ for $i\ne j$. There are only finitely many. A vector with independent normal coordinates misses all of them with probability one. Order the points so that $t_i=w\T x_i$ increase. Draw a straight line in $\R^d$ from $x_i$ to $x_{i+1}$ as the input runs from $t_i$ to $t_{i+1}$. This gives $g(t_i)=x_i$.</p>
+    <p>It is even a network. Start with the first straight line, of slope $m_1$. At every interior knot $t_i$ add $(m_i-m_{i-1})\max(0,t-t_i)$, where $m_i=(x_{i+1}-x_i)/(t_{i+1}-t_i)$. To the left nothing changes. To the right the slope changes by just the amount needed. A single point needs only a constant.<span class="end"></span></p>
+  </details>
+</div>
+<p>There are two bills hidden in this construction. The decoder grows with the sample. And two very different pictures may have almost the same $t$. A small rounding error can then change one into the other. Dimensionality, the number of bits we spend, and the stability of the answer are three different things. Problem 17 puts numbers to this.</p>
+<p>A useful restriction could be a fixed number of bits, a decoder too small to store a library, a penalty on sensitivity, or a demand that we reconstruct a picture after parts of it have been lost. The simplest restriction leads back to a familiar calculation.</p>
+
+<h3 data-covers="Linear autoencoders and their connection to PCA">A straight wire gives the principal plane</h3>
+<p>Subtract the mean picture and put the pictures in the columns of $X\in\R^{d\times n}$. Take $f(x)=Ex$ and $g(z)=Dz$ with $E$ of size $k\times d$ and $D$ of size $d\times k$. Here the letter $D$ denotes the decoder. Put $S=XX\T/n$ and write its eigenvalues as $\lambda_1\ge\dots\ge\lambda_d$. Try to fit a line to the four points $(\pm a,\pm1)$.</p>
+
+<figure class="fig" data-figure="rankline">
+  <div class="fig-controls"><label class="slider"><span>Half-width</span> <input type="range" min="3" max="30" step="1" value="24"> <output></output></label><button type="button" class="button">Horizontal</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four corners and their projections onto a line through the centre. Drag the ring to turn the line."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> The squared lengths of the four dotted lines, averaged, give the loss. Drag the ring. The height stays the same. At which width does the best line suddenly turn through a right angle?</figcaption>
+</figure>
+
+<p>For an angle $\theta$ the perpendicular coordinate is $-x_1\sin\theta+x_2\cos\theta$. On squaring and averaging, the cross term cancels. The error is $a^2\sin^2\theta+\cos^2\theta$. When $a$ crosses 1, the winning direction changes. At 1 all directions are equally good. In a square there is no most important axis to discover.</p>
+<div class="statement">
+  <p><b>Theorem (linear autoencoder).</b> The least value of $\norm{X-DEX}_F^2/n$ is $\sum_{j>k}\lambda_j$. It is attained by projecting onto the first $k$ principal directions. If $1\le k<d$ and $\lambda_k>\lambda_{k+1}$, every optimum reconstructs the training points by that projection.<a class="cite" href="#ref-1">[1]</a></p>
+  <details><summary>Proof</summary>
+    <p>All reconstructed points lie in the column space $V$ of $D$, of dimension at most $k$. Let $P$ be the orthogonal projection onto $V$. For each point the right angle gives</p>
+    $$\norm{x-DEx}^2=\norm{x-Px}^2+\norm{Px-DEx}^2.$$
+    <p>So even the best encoder can save at most $\tr(PS)$ out of $\tr(S)$. In an orthonormal eigenbasis $u_j$ of $S$,</p>
+    $$\tr(PS)=\sum_j\lambda_j w_j,\qquad w_j=\norm{Pu_j}^2\in[0,1],\qquad\sum_jw_j=\tr P\le k.$$
+    <p>Spend these $k$ units on the largest eigenvalues first. Moving weight from a smaller one to a larger one can only help. At a strict gap equality forces the first $k$ weights to be 1. Thus $V$ contains the first $k$ eigenvectors and has no room for others. The last term of the right angle must vanish on every training point.</p>
+    <p>Write $U$ for the matrix of these $k$ columns. Taking $E=U\T$ and $D=U$ attains both equalities. Subtracting the saved variance gives the claim.<span class="end"></span></p>
+  </details>
+</div>
+<p>Notice the last words, “the training points”. If all your points lie in a plane, you haven’t tested what the encoder does on a vector perpendicular to that plane. With an affine decoder one can put the mean back at the end. Without centring or a bias the best plane must pass through the origin, and a bright background can take the first direction all to itself.</p>
+<p>So are the hidden numbers the principal components? Take any invertible $k\times k$ matrix $A$ and replace the two maps by</p>
+$$E'=AE,\qquad D'=DA^{-1}.$$
+<p>The product stays the same everywhere. $A$ can make a coordinate a thousand times as long or add it to another one. The reconstruction loss has no vote in the matter. We say the coordinates are <i>unidentifiable</i>.</p>
+
+<figure class="fig" data-figure="nearestink">
+  <div class="fig-controls"><label class="slider"><span>Stretch</span> <input type="range" min="5" max="30" step="1" value="14"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The input triangle, the stretched code and the decoded triangle. The shorter of the two legs is thick."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> The encoder stretches horizontally, the decoder undoes it. Watch which of A and B is the nearer neighbour of O. Even a perfect reconstruction can leave this undecided.</figcaption>
+</figure>
+
+<p>There is a fortunate exception. If you already have a linear reader $w\T z$, you can use $A^{-\mathsf T}w$ on the new code. Every answer will be the same. A fixed penalty on the length of the reader changes the bargain. A direction made ten times longer now needs only a tenth of the weight. This matters when we compare encoders by fitting small classifiers.</p>
+<pre class="code"><code>import numpy as np
+
+# Rows are examples here. Centre with the training mean even at test time.
+X = np.array([[-2., -1.], [-2., 1.], [2., -1.], [2., 1.]])
+mu = X.mean(0)
+_, _, vt = np.linalg.svd(X - mu, full_matrices=False)
+U = vt[:1].T
+z = (X - mu) @ U
+back = z @ U.T + mu
+print(np.mean(np.sum((X - back)**2, axis=1)))    # 1.0
+assert np.allclose((z * 17) @ (U.T / 17) + mu, back)</code></pre>
+
+<h3 data-covers="Denoising autoencoders and corruption distributions">An answer that was never seen</h3>
+<p>Now take the signs out into the rain. Each clean picture $X$ gives a spoilt picture $Y$ according to a rule $q(y\mid x)$ that we choose. Show the spoilt picture to the encoder. Ask the decoder for the clean one. This is a <b>denoising autoencoder</b>.<a class="cite" href="#ref-2">[2]</a> We know the clean target because we supplied the rain.</p>
+<p>Take one pixel that is equally likely to be $-1$ or $1$. The camera reads zero. By symmetry both inks are equally likely. If you have to name the ink you must choose one. If you have to minimise squared error you should answer zero, a colour the factory never used. Why?</p>
+<div class="statement">
+  <p><b>Theorem (the cleanest possible picture).</b> If $\E\norm X^2$ is finite, put $m(Y)=\E[X\mid Y]$. For every square integrable reconstruction $r$ we have</p>
+  $$\E\norm{X-r(Y)}^2=\E\norm{X-m(Y)}^2+\E\norm{m(Y)-r(Y)}^2.$$
+</div>
+<p><b>Proof.</b> Open the square after adding and subtracting $m(Y)$. Given $Y$, the vector $m(Y)-r(Y)$ is fixed and the mean of $X-m(Y)$ is zero. The cross term has mean zero.<span class="end"></span></p>
+<p>The price on the left can never fall below the first term on the right. A bottleneck may add to the second. In fact, if $Z=f(Y)$ is fixed, the best possible decoder is $\E[m(Y)\mid Z]$. Once again we can ask which distinctions have to survive. Two readings may share a code if they ask for the same conditional mean.</p>
+<p>Take independent Gaussian noise of standard deviation $\sigma$. Given $Y=y$, the log odds of $+1$ against $-1$ are</p>
+$$\ln\frac{p(y\mid 1)}{p(y\mid -1)}
+=\frac{(y+1)^2-(y-1)^2}{2\sigma^2}
+=\frac{2y}{\sigma^2}.$$
+<p>So the mean, the difference of the two posterior probabilities, is $\tanh(y/\sigma^2)$. Its slope at zero is $1/\sigma^2$. With little noise even a faint hint of blue is convincing. With much noise, even a deep blue may have come from either sign.</p>
+
+<figure class="fig" data-figure="truemean">
+  <div class="fig-controls"><label class="slider"><span>Reading</span> <input type="range" min="-220" max="220" step="5" value="35"> <output></output></label><label class="slider"><span>Noise</span> <input type="range" min="25" max="200" step="5" value="75"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The conditional mean for a bit read with Gaussian noise, above a bar showing the two posterior probabilities."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> Two clean values, $-1$ and $1$. Move the reading and change the standard deviation of the noise. The broken line copies the reading. Where does the blue curve pull it towards zero? Where does it push it away?</figcaption>
+</figure>
+
+<p>The word “Gaussian” did work here. Suppose the noise is instead equally likely to be $-1$ and $1$. It has the same variance as a standard Gaussian. A reading of 2 now settles the matter with certainty. A reading of zero does not. Even unlimited data cannot repair the choice of a corruption law that describes the wrong camera.</p>
+<div class="statement">
+  <p><b>Theorem (a denoiser knows a slope).</b> Let $Y=X+\sigma G$, with $G$ a standard normal vector independent of $X$ and $\sigma>0$. Write $p_\sigma$ for the density of $Y$. Then</p>
+  $$m(y)-y=\sigma^2\nabla_y\log p_\sigma(y).$$
+  <details><summary>Proof</summary>
+    <p>Write $\phi_\sigma$ for the density of $\sigma G$. Even for a table of finitely many possible $X$, $p_\sigma(y)=\E[\phi_\sigma(y-X)]$ is smooth and positive. The gradient of the bell is $(X-y)\phi_\sigma(y-X)/\sigma^2$. It is bounded for fixed $\sigma$, so we may differentiate under the expectation. Divide by the density.</p>
+    $$\frac{\nabla p_\sigma(y)}{p_\sigma(y)}
+    =\frac1{\sigma^2}\left(\frac{\E[X\phi_\sigma(y-X)]}{\E[\phi_\sigma(y-X)]}-y\right).$$
+    <p>The ratio inside the brackets is the posterior mean by Bayes’ rule.<span class="end"></span></p>
+  </details>
+</div>
+<p>This vector field is called the <b>score</b> of the noisy pictures. It points uphill in their log density. The identity is exact at every positive noise level for the optimal squared-error denoiser. It says nothing about the clean density, which may not even exist. The distinction will matter in <a href="../energy-and-diffusion/">Energy-based models and diffusion</a>.<a class="cite" href="#ref-3">[3]</a></p>
+<p>A last caution. Starting at $y=0$ in our two-ink example, the best denoiser gives 0. Apply it a hundred more times and the answer stays 0. Getting a good estimate and drawing a plausible new sample are different jobs.</p>
+
+<h3 data-covers="Masked autoencoders and patch reconstruction">The piece under the thumb</h3>
+<p>What does the end of an arrow tell you about its middle? We can solve this question in full before training a network. Choose one of four signs and move it independently by $-1,0$ or $1$ pixel in each direction. There are 36 equiprobable drawings. Cover some patches, independently of the drawing. Cross off every drawing that disagrees with even one visible pixel. The ones left are equally likely. Average them.</p>
+
+<figure class="fig" data-figure="maskposter">
+  <div class="fig-controls"><button type="button" class="button">Another sign</button><button type="button" class="button">Hide twelve</button><button type="button" class="button">Show all</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A grid of sixteen patches. Choose patches in the first picture to hide or reveal them. The second picture averages every compatible sign."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> Each patch is three pixels across. Press a patch on the left to cover or uncover it. The right picture is the exact answer for squared loss. Cover the whole arrow, then let a single coloured pixel through. Which part can you now infer?</figcaption>
+</figure>
+
+<p>An empty patch can settle the answer. It excludes every sign whose tip would have landed there. The missing patch and a patch that is known to be empty must therefore look different to the reader. A mask tells the reader which measurements were made.</p>
+<p>In a <b>masked autoencoder</b> (MAE), split the picture into $N$ patches, choose a random hidden set $M$ and let $V$ be the rest. Embed each visible patch together with its original position. Only those tokens go through the large encoder. A smaller decoder scatters them back into their places, inserts a learned mask token in each hole and adds position information. It predicts the missing pixels.<a class="cite" href="#ref-4">[4]</a></p>
+$$L=\E_{X,M}\left[\frac1{|M|}\sum_{j\in M}
+\norm{X_j-g_j(f(X_V,V),M)}^2\right].$$
+<p>The loss here is per hidden patch. Divide by the patch dimension for a loss per pixel. With a target normalised separately within each patch you are predicting a different variable. In particular a normalised target can throw away the overall brightness of a patch. Statistics computed from the hidden target belong on the target side. Passing them to the encoder leaks the answer.</p>
+<p>A $224\times224$ picture with patches of side 16 has $14^2=196$ patches. Hide three quarters, as in a standard MAE setting. Just 49 remain. The encoder’s table of attention scores shrinks by a factor of sixteen, its work on each token taken together by a factor of four. The decoder still sees all 196 positions. These counts leave out special tokens. They are not measurements of elapsed time.</p>
+<p>Why hide so much? A missing pixel often has a neighbour of nearly the same colour. A missing bow of a boat may require finding the stern. But hide the entire boat and the best squared-error answer might be open water. The interesting regime is where something useful is predictable and copying a neighbour is inadequate.</p>
+<p>Even then, who did the reasoning? A rich decoder can do nearly all of it. To decide what the encoder itself learnt, take the decoder away. Another idea, used in I-JEPA, changes the target. Predict a feature vector of a hidden region produced by a slowly updated target encoder, using the visible region and the position of the missing one.<a class="cite" href="#ref-5">[5]</a> This spares us some unpredictable detail, but it opens a new loophole. What if every feature vector is the same?</p>
+
+<h2 id="contrastive-learning">Contrastive learning</h2>
+<h3 data-covers="Positive pairs, negative samples and augmentation invariance">How to give a lesson without a label</h3>
+<p>Photograph the same road sign on Monday and on Tuesday. The sky changes, a van drives by, the camera moves a little. You never wrote down where the arrow points. But you do know that the two photographs belong together. That fact is supervision.</p>
+<p>More often there is just one picture. Make two <b>views</b> by drawing two changes, called <b>augmentations</b>, and applying them to the picture. This gives a <b>positive pair</b>. A view of another picture can serve as a <b>negative</b>, an alternative that competes for the match. We know the source of each view because we made it. This is one way to do <b>self-supervised learning</b>.<a class="cite" href="#ref-6">[6]</a></p>
+<p>Which changes are sensible? A change of brightness may be harmless when counting boats. Turning the sea upside down may preserve the count as well, but it removes a useful clue to where the horizon is. Reflection is disastrous if the word to be read is “left”. To predict a position, we might want the position to <i>move</i> when we shift the picture.</p>
+<div class="statement">
+  <p><b>Definition.</b> For a transformation $T$, an invariant code obeys $f(Tx)=f(x)$. An equivariant code obeys $f(Tx)=\rho(T)f(x)$, where $\rho(T)$ is the corresponding change to the code. If the transformations form a group we require $\rho(ST)=\rho(S)\rho(T)$ and the identity acts as the identity.</p>
+</div>
+<p>For the sign take $f(x)=(D,C)$. Reflection changes the first coordinate’s sign and leaves the second alone. $C$ is invariant, $D$ changes in a known way, and the pair is equivariant. A network that keeps both lets the eventual reader decide which to discard. Making a representation invariant is an irreversible choice if two different answers are identified.</p>
+<p>Suppose a crop excludes the sign entirely with probability $p$, independently for each view. The chance that <i>both</i> still show the sign is $(1-p)^2$. With $p=0.3$ that’s 49%. In the other 51% of pairs, what could a good match be based on? A house, a tree, a scratch on the lens. Before turning a knob in the optimiser, inspect a sheet of positive pairs.</p>
+
+<h3 data-covers="Siamese networks and representation collapse">A very obedient network</h3>
+<p>Apply a network twice with the very same weights. This is called a <b>Siamese</b> network. There is a single set of weights to update. In ordinary backpropagation it receives a contribution from each use. Call the two views $A,B$ and try to minimise $\E\norm{f(A)-f(B)}^2$.</p>
+<p>The best possible loss is zero. A network that always returns the same vector achieves it. This is <b>collapse</b>. Requiring length one still permits collapse to the same unit vector. With certain choices of pairs, even an infinitely clever network has no other way to reach zero.</p>
+<div class="statement">
+  <p><b>Theorem (what the pairs join).</b> On a finite set of views draw an undirected edge wherever a pair in either order has positive probability. Pair loss is zero exactly when the code is constant on each connected component.</p>
+</div>
+<p><b>Proof.</b> A weighted sum of non-negative terms can vanish only if each positive-weight edge has equal endpoints. Carry equality along a path. Conversely a constant on each component satisfies every edge.<span class="end"></span></p>
+
+<figure class="fig" data-figure="samesign">
+  <div class="fig-controls"><button type="button" class="button">Repaint</button><button type="button" class="button">Reflect</button><button type="button" class="button">Both</button><button type="button" class="button">Clear</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four signs connected by positive pairs. Toggle the four links to merge and split components."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Choose pairs with the buttons or add and remove individual links in the drawing. Two signs with the same letter are forced to agree. Start with all four links. How many must you remove before a second code is possible?</figcaption>
+</figure>
+
+<p>There is a second way to get at the same idea. Suppose the views are independent draws from one camera law given the original picture $X$. Write $\mu_X=\E[f(A)\mid X]$.</p>
+$$\E[\norm{f(A)-f(B)}^2\mid X]
+=2\E[\norm{f(A)-\mu_X}^2\mid X].$$
+<p>Indeed, after subtracting the conditional mean on both sides of the difference, the cross term vanishes by conditional independence. We have asked the network to make the variation <i>within</i> each source small. There is no reward for variation <i>between</i> sources. Compare this with the two terms in the law of total variance.</p>
+<p>A small loss needn’t make all members of a component close. A long chain of tiny steps can cross the room. A rare bridge can carry a large jump cheaply. Problem 18 asks how cheaply. The zero-loss theorem is exact, and its approximate version needs the geometry of the graph.</p>
+
+<h3 data-covers="Contrastive representation learning and the InfoNCE loss">Find your partner</h3>
+<p>Give the network a harder question. Lay out $N$ pictures. Which one is the other view of the sign in your hand? A constant code now earns one chance in $N$.</p>
+<p>Often the encoder gives a vector $h$. A second small network, the <b>projection head</b>, produces $v=g(h)$. Put $z=v/\norm v$ for nonzero $v$. With unit query $z$ and candidate codes $u_j$, let $s_j=z\T u_j$ and choose a positive <b>temperature</b> $\tau$. If candidate $i$ is the partner, the <b>InfoNCE</b> loss on this question is<a class="cite" href="#ref-7">[7]</a></p>
+$$p_j=\frac{\exp(s_j/\tau)}{\sum_{k=1}^N\exp(s_k/\tau)},\qquad
+\ell_i=-\ln p_i=\ln\!\left(1+\sum_{j\ne i} e^{(s_j-s_i)/\tau}\right).$$
+<p>The last form tells you what matters. Adding the same number to every score does nothing. One very good impostor may matter more than a thousand poor ones. With $m$ impostors tied with the partner we pay at least $\ln(m+1)$, however cold we make the softmax.</p>
+<div class="statement">
+  <p><b>Calculation (what moves).</b> Holding the candidates fixed,</p>
+  $$\frac{\partial\ell_i}{\partial s_j}=\frac{p_j-\mathbf 1_{j=i}}{\tau},
+  \qquad \nabla_z\ell_i=\frac{\sum_j p_j u_j-u_i}{\tau}.$$
+  $$\nabla_v\ell_i=\frac{1}{\norm v}(I-zz\T)\nabla_z\ell_i.$$
+  <details><summary>Derivation</summary>
+    <p>Write the loss as the log of the sum of exponentials minus $s_i/\tau$. Differentiate the first term and get $p_j/\tau$. The second contributes only at the partner. Each $s_j$ has gradient $u_j$ with respect to $z$. Finally $d\norm v=z\T dv$ and the quotient rule gives $dz=(dv-z(z\T dv))/\norm v$. The projection is symmetric, so the same matrix acts on the gradient on the way back.<span class="end"></span></p>
+  </details>
+</div>
+<p>Descent pulls towards the partner and pushes away from the weighted average candidate. On the sphere only the tangent part can turn the query. If every code equals the same unit vector, these two forces cancel. The collapsed solution can therefore be stationary even though its loss is $\ln N$ and a better solution exists. A reason for a solution to be worse and a force to leave it are different things.</p>
+
+<figure class="fig" data-figure="fewscores">
+  <div class="fig-controls"><label class="slider"><span>Angle</span> <input type="range" min="0" max="180" step="1" value="25"> <output></output></label><label class="slider"><span>Temperature</span> <input type="range" min="3" max="150" step="1" value="20"> <output></output></label><label class="slider"><span>Extra ties</span> <input type="range" min="0" max="7" step="1" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A query on a circle, eight keys and their probabilities under the contrastive loss."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Blue is the partner. Move it past the closest distractor, at 52 degrees. Then cool the softmax. What happens to the loss on either side? An extra tie puts a distractor at the same angle on the opposite side of the horizontal axis.</figcaption>
+</figure>
+
+<p>With scores $0.7$ and $0.6$, the first being correct, cooling from $1$ to $0.1$ changes the correct probability from $0.525$ to $0.731$. The gradient magnitude on the correct similarity grows from $0.475$ to $2.69$. Cool again to $0.01$ and it falls to $0.00454$. With the scores reversed, that last gradient has magnitude nearly 100. Cold training pays extraordinary attention to the few examples it gets wrong. This can be just where the wrong labels are.</p>
+<p>There are several ways to fill the tray. With $B$ originals, SimCLR makes $2B$ views and uses each in turn as the query. Exclude the query’s own copy in the score matrix, leaving its partner and $2B-2$ alternatives. A different design compares the first views only with the second views, then does the reverse. It has $B$ candidates each way. In that design the diagonal <i>is</i> the partner. Masking the diagonal out of habit ruins the task.</p>
+<pre class="code"><code>import torch
+import torch.nn.functional as F
+
+def paired(a, b, tau):
+    # Row i of a and row i of b belong together.
+    a, b = F.normalize(a, dim=1), F.normalize(b, dim=1)
+    scores = a @ b.T / tau
+    target = torch.arange(len(a), device=a.device)
+    return (F.cross_entropy(scores, target) +
+            F.cross_entropy(scores.T, target)) / 2
+
+a = torch.eye(4, dtype=torch.float64)
+print(round(paired(a, a, 0.5).item(), 4))             # 0.3408
+print(round(paired(a, a.roll(1, 0), 0.5).item(), 4))  # 2.3408</code></pre>
+<p>Check by hand. In a correct row the logits are 2 once and 0 three times. The price of putting the 2 in the wrong place is exactly 2 nats. A useful test for a training program is to shift just one batch by one row on purpose. If the loss on these four vectors stays low, check the construction of the targets.</p>
+
+<h3>What the best possible score is</h3>
+<p>Forget neural networks for a moment. You run a lost property office. A traveller describes a suitcase, $x$. You are shown a row of suitcases, $y_1,\dots,y_N$. One was drawn according to the description. The others were drawn at random from the entire store. A black case is likely even without a description. A purple case with a yellow handle is another matter.</p>
+<div class="statement">
+  <p><b>Theorem (likelihood ratio).</b> First draw $X\sim p(x)$ and an independent uniform slot $J$. Draw $Y_J$ from $p(y\mid X)$ and all others independently from $p(y)$. With densities or masses on a common support put $r(x,y)=p(y\mid x)/p(y)$. Then</p>
+  $$P(J=j\mid x,y_1,\ldots,y_N)=\frac{r(x,y_j)}{\sum_k r(x,y_k)}.$$
+  <details><summary>Proof</summary>
+    <p>The joint density for slot $j$ and this observation is</p>
+    $$\frac1N p(x)\,p(y_j\mid x)\prod_{k\ne j}p(y_k)
+    =\frac1N p(x)\prod_kp(y_k)\,r(x,y_j).$$
+    <p>Everything but the ratio is shared. Sum over $j$ to get the marginal and divide. Events where the denominator vanishes have probability zero in this experiment.<span class="end"></span></p>
+  </details>
+</div>
+<p>Log loss is smallest at the posterior. Thus an unrestricted optimal <i>logit</i> is $\ln r(x,y)$ plus any offset shared by the row, allowing $-\infty$ for an impossible pair. The score rewards evidence beyond the base rate. If a request gives “black” probability $0.6$ and its base rate is $0.5$, the ratio is $1.2$. For “purple” it might give $0.1$ against $0.001$, a ratio of 100. Purple is rarer under the request, yet is much stronger evidence of a match.</p>
+<p>Change the store and the problem changes. With independent alternatives from $q(y)$ the denominator becomes $q(y)$. If all the wrong answers come from the same patient, author or video, they can even depend on the query. A new sampler can make a more useful exercise, but an argument that assumes independent draws from the population has to be made again.</p>
+
+<h3>How many bits can a tray measure?</h3>
+<p>When the negatives really are independent draws from the marginal, the classification game gives a lower bound on mutual information. There is a useful way of proving it that shows exactly where the bound loses information.<a class="cite" href="#ref-8">[8]</a></p>
+<div class="statement">
+  <p><b>Theorem (InfoNCE).</b> In the slot experiment, let $O=(X,Y_1,\ldots,Y_N)$, and $Q$ be the law of a tray with every candidate independent of $X$ and of the others, with the same marginals. For a reader $q(j\mid O)$ with mean loss $L$ in nats,</p>
+  $$\ln N-L\ \le\ I(X;Y),\qquad \ln N-L\ \le\ \ln N.$$
+  <details><summary>Proof and the exact gap</summary>
+    <p>Fix the true slot $j$ and call the resulting law of $O$ by $P_j$. Its density relative to $Q$ is $r(X,Y_j)$ by the last calculation. Thus $D_{\rm KL}(P_j\|Q)=\E_{p(x,y)}\ln r(X,Y)=I(X;Y)$. Put $P=\frac1N\sum_jP_j$, the law when the slot is hidden. Split the log ratio at $P$ and average over $j$.</p>
+    $$I(X;Y)=\frac1N\sum_j D_{\rm KL}(P_j\|P)+D_{\rm KL}(P\|Q).$$
+    <p>The sum with its factor is $I(J;O)=\ln N-H(J\mid O)$. Meanwhile $L=H(J\mid O)+\E_O D_{\rm KL}(p(J\mid O)\|q(J\mid O))$. Substitution gives</p>
+    $$I(X;Y)-(\ln N-L)=D_{\rm KL}(P\|Q)+\E_O D_{\rm KL}(p\|q).$$
+    <p>The first term measures how easily we could detect that a matching object was planted, even without naming its slot. The second is what our reader lost. Both are non-negative. Finally $L\ge0$. The derivation assumes finite information and the indicated densities. The stated upper bound by infinite information is automatic.<span class="end"></span></p>
+  </details>
+</div>
+<p>Try the perfect copying machine. Choose a symbol uniformly from $m$ and return it intact. It transmits $\log_2m$ bits. Among $N-1$ independent alternatives, the number $K$ of accidental copies has the binomial law with parameters $N-1$ and $1/m$. The true slot is equally likely to be any of the $K+1$ matches. Even a perfect reader loses $\E\log_2(K+1)$ bits. Thus the best lower bound is $\log_2N-\E\log_2(K+1)$.</p>
+
+<figure class="fig" data-figure="lostink">
+  <div class="fig-controls"><label class="slider"><span>Symbols</span> <input type="range" min="1" max="8" step="1" value="5"> <output></output></label><label class="slider"><span>Candidates</span> <input type="range" min="0" max="8" step="1" value="4"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The information bound as the candidate set doubles in size. True information and the logarithm of the number of candidates are drawn for comparison."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> An ideal score on a copying task. Amber is the true information, grey the ceiling from the number of choices. The blue points come from the binomial sum, joined by lines to guide the eye. Even with as many candidates as symbols, copies get in the way.</figcaption>
+</figure>
+
+<p>With 256 candidates no such bound can certify more than eight bits. A unique image number can carry far more. Worse, the shared information between photographs may be almost entirely about the camera. Increasing agreement between views only helps your task to the extent that the views share what you care about.<a class="cite" href="#ref-9">[9]</a></p>
+
+<h3>Keeping a cloud alive</h3>
+<p>On the unit sphere $\norm{z-u}^2=2-2z\T u$. Raising the score of the true pair therefore brings two points closer. Low scores for the other pairs favour a spread of points. This is the picture behind <i>alignment and uniformity</i>.<a class="cite" href="#ref-10">[10]</a> These two tendencies can disagree. Two photographs of different blue right arrows can be negatives in a batch and identical for a traffic question. Such a negative is false only relative to the question we plan to ask.</p>
+<p>Can we keep the spread without choosing negative pairs? Here are three attempts. It helps to keep separate which computations produce the number on the screen and which receive derivatives.</p>
+<ul>
+  <li><b>SimSiam.</b> Put a predictor on one side. Make its output point towards the other side’s code. Stop the gradient on the target, then exchange the two sides and average. A stopped vector has its usual value but contributes no derivative through that path. The shared encoder still learns through the predicting side. The importance of stopping was established experimentally for that design.<a class="cite" href="#ref-11">[11]</a></li>
+  <li><b>BYOL.</b> Give the target its own weights $\xi$. After a step on the online weights $\theta$, replace $\xi$ by $\alpha\xi+(1-\alpha)\theta$. Along this path the target is updated by averaging, without a gradient step. If $\alpha$ is constant, the coefficient on a past online network $j$ steps old is $(1-\alpha)\alpha^j$, apart from the initial value.<a class="cite" href="#ref-12">[12]</a></li>
+  <li><b>VICReg.</b> Ask for agreement of the views, for a minimum spread in each coordinate and for small off-diagonal covariances within each view. There is a direct cost for making all the examples alike.<a class="cite" href="#ref-13">[13]</a></li>
+</ul>
+<p>Neither stopping a derivative nor averaging weights is by itself a proof against collapse. A constant predictor and a constant target that point in the same direction still agree. These changes affect the dynamics of learning. One must check what the dynamics do.</p>
+<p>Let $Z$ be the matrix of $B$ centred codes in $d$ columns, $C=Z\T Z/B$. A simple form of the last two penalties is</p>
+$$V=\frac1d\sum_j(1-\sqrt{C_{jj}})_+,\qquad
+R=\frac1d\sum_{j\ne k}C_{jk}^2.$$
+<p>We have left out the small stabilising constant and use the population divisor here. Make $d$ copies of the same standardised number. $V$ is zero and the whole cloud still fits on a line. This is a loss of dimensions without total collapse.</p>
+
+<figure class="fig" data-figure="narrowcloud">
+  <div class="fig-controls"><label class="slider"><span>Correlation</span> <input type="range" min="0" max="100" step="1" value="94"> <output></output></label><label class="slider"><span>Spread</span> <input type="range" min="0" max="150" step="5" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A circle of 56 points squeezed to a line at fixed marginal standard deviations, with covariance eigenvalues."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Turn the correlation up to one. Each coordinate still varies. How many directions are left? The calculation divides by 56 and uses no stabilising constant.</figcaption>
+</figure>
+
+<div class="statement">
+  <p><b>Theorem (the batch has too few directions).</b> If all sample variances in $C$ equal one and $B>1$, then</p>
+  $$R\ \ge\ \max\left(0,\frac{d}{B-1}-1\right).$$
+</div>
+<p><b>Proof.</b> Centring makes the rows sum to zero. Hence $C$ has rank at most $B-1$. Its eigenvalues sum to $d$. By Cauchy–Schwarz their squared sum is at least $d^2/(B-1)$. This is $\norm C_F^2$. Take away the $d$ diagonal squares, divide by $d$ and remember that $R$ is non-negative.<span class="end"></span></p>
+<p>With 32 examples and 128 coordinates this particular penalty is at least $128/31-1\approx3.13$ under the unit-variance condition. Before deciding that a nonzero penalty means failure, write down the shape of the matrix. This is a statement about a batch, not about the rank of the population covariance.</p>
+
+<h3 data-covers="Linear probing and evaluation of learned representations">Put a reader at the wire</h3>
+<p>We can finally test the idea of the road signs. First settle what the test will mean. A <b>linear probe</b> freezes the encoder and fits a new affine map from its features to the labels of a task. In a binary problem we take the sign of $w\T h+b$. We count how often it is right on examples that were set aside. We may train the reader with logistic loss or with squared error. These choices needn’t give the same boundary.</p>
+<p>Here we use squared error. Put the features in the rows of $H$, and the two labels, direction and ink, in the columns of $Y$. Give them values $-1,1$. Subtract the corresponding column means, getting $H_c,Y_c$. The problem and its solution for $\lambda>0$ are</p>
+$$\min_{W,b}\norm{HW+\mathbf 1 b\T-Y}_F^2+\lambda\norm W_F^2,$$
+$$(H_c\T H_c+\lambda I)W=H_c\T Y_c,\qquad b\T=\bar y\T-\bar h\T W.$$
+<p>To see it, differentiate with respect to $b$. The residuals must have column means zero. Substitute the resulting $b$ and differentiate with respect to $W$. The coefficient matrix is positive definite because its quadratic form on a nonzero $u$ is $\norm{H_cu}^2+\lambda\norm u^2>0$. Solve the system once with two right hand sides.</p>
+<p>Here is a small trap. Put the four points $(D,C)$ in the plane and label them by $DC$. The mean label and its correlations with both coordinates are zero. The fit above returns zero everywhere. Yet the answer is a single multiplication away. In fact no line separates the two classes. The line segments joining the two members of each class meet at the origin. A strictly separating line would have to put the origin on both sides. Add $DC$ as a third feature and one plane works perfectly.</p>
+<p>So we shall report <i>which reader</i> found the information. A nearest-neighbour test asks whether nearby codes tend to share a label. A linear probe asks whether weighted sums suffice. Fine-tuning asks how good a starting point the weights are when the whole network may change. For a fair comparison use the same labelled examples and the same tuning budget. Select the layer and regularisation on validation data, or specify them in advance and report them all. Opening the test set after every trial quietly turns it into a training set.</p>
+
+<h3>What the factory gave away</h3>
+<p>Our factory prints an arrow on $12\times12$ pixels, in blue ($+1$) or amber ($-1$) on unprinted paper (0). A strip of twelve small marks at the very top gives each original a number, one bit per pixel at $\pm0.45$. Each photograph shifts the arrow by up to one pixel along each axis and adds independent normal noise of standard deviation $0.08$ to every pixel. The strip stays at the top. To make a pair, photograph one original twice.</p>
+<p>Suppose you want the network to pay attention to the direction. A natural idea is to repaint the arrow independently before each photograph. Now the two views agree on the direction but may disagree on the ink. Before you read on, guess which question a linear reader of the final code will get right.</p>
+<div class="statement">
+  <details><summary>Exactly what was trained</summary>
+    <p>We used an MLP with widths $144,48,32,4$, biases and ReLUs after 48 and 32. The 32 numbers are $h$, and the four outputs divided by their length are $z$. Each of 600 Adam steps at learning rate $0.003$ used 96 distinct originals and two independent views of each. We used the symmetric loss in the code above with $\tau=0.16$. There were no direction or ink labels in that loss.</p>
+    <p>Each run permuted the 4,096 possible numbers, giving 2,048 originals for learning the encoder, 512 new signs for fitting the probes and 1,024 more for testing. The last 512 numbers were unused as original identities. Direction and ink were independent fair choices. A property marked “new” was drawn afresh in <i>each</i> view while learning the encoder. A new number was drawn uniformly from all 4,096 strings, so a string used at test time could appear as independent noise. No test image was a training original.</p>
+    <p>We ran seeds 0 to 4. Within each seed the initial weights, original indices, views’ shifts, pixel noise, probe data and tests were matched across rules. Redrawing numbers used a separate random stream. “Untrained” kept the initial weights. We used $\lambda=0.01$ on the sum of squares without rescaling the features, and fit each probe once. The table gives percentages averaged over the five runs. It describes this small experiment. It gives no estimate of performance on photographs of real traffic.</p>
+    <p>The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/representation/signs.py">complete training and evaluation program</a> needs no downloaded data. Run <code>python tools/representation/signs.py</code> from the repository root. We used CPU PyTorch 2.8.0. The optional <code>--export</code> writes the five sets of weights for the page from seed 0 and the scores for all seeds.</p>
+  </details>
+</div>
+<div class="table"><table>
+  <thead><tr><th scope="col">Change to a pair</th><th scope="col">Direction from $h$</th><th scope="col">Direction from $z$</th><th scope="col">Ink from $h$</th><th scope="col">Ink from $z$</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Untrained</th><td>69.0</td><td>53.6</td><td>99.0</td><td>75.9</td></tr>
+    <tr><th scope="row">Keep both</th><td>82.9</td><td>56.4</td><td>100.0</td><td>99.4</td></tr>
+    <tr><th scope="row">New ink</th><td>56.0</td><td>51.1</td><td>77.4</td><td>49.7</td></tr>
+    <tr><th scope="row">New direction</th><td>52.5</td><td>50.2</td><td>100.0</td><td>99.0</td></tr>
+    <tr><th scope="row">New ink and number</th><td>100.0</td><td>100.0</td><td>99.8</td><td>71.8</td></tr>
+  </tbody>
+</table></div>
+<p>Three things are odd. First, the untrained hidden layer already reads remarkably well. On the raw pixels our same reader gets 51.3% for direction and 100% for ink. Reversing the ink reverses the sign of every arrow pixel. In the population their linear correlations with direction cancel. A rectified unit can respond to a line of blue pixels and let a separate unit respond to amber. A comparison against 50% alone would have given the training credit for much of the work of this random map.</p>
+<p>Second, the layer we train most directly can be the worse one to take away. With both properties kept, the direction scores are 82.9 and 56.4. The head is paid to solve a particular matching problem. It is free to drop distinctions that another reader could have used. Here the head is also narrower, and the penalty has a different effect on unit vectors. These numbers alone don’t tell us which of those changes was responsible.</p>
+<p>Third, when we gave the network every reason to ignore the ink, it almost stopped reading the direction as well. Was it simply unable to learn? Try a new test. Take 32 fresh signs, <i>all pointing right</i>. Photograph each twice with independent ink and noise. For every first photograph find the second with the greatest dot product of the final codes. Only the serial number can reliably tell two signs apart.</p>
+<p>Chance gives $1/32$, about 3.1%. The models trained with fresh ink find <b>85.6%</b> of the right partners, averaged over 32 trays per run and five runs. The test identities were not seen in training. A split by identity cannot prevent a model learning the <i>rule</i> “compare the marks”.</p>
+
+<figure class="fig" data-figure="postmarks">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Question"><button type="button" data-value="0">Direction</button><button type="button" data-value="1">Ink</button><button type="button" data-value="tag">Serial number</button></div><div class="seg" role="radiogroup" aria-label="Read from"><button type="button" data-value="4">Final code</button><button type="button" data-value="2">Hidden layer</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Five test scores per training rule, with a vertical mark for their mean. Choose a task and a layer."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Each blue point is a run, in seed order from top to bottom. Amber marks the mean. Runs in the same position use the same split. The vertical dotted line marks chance. The serial number test always uses the final code.</figcaption>
+</figure>
+
+<p>Now intervene. During training, redraw the serial number as well as the ink in both views. The network still sees a strip of little marks. We have taken away their value as a link. Serial matching falls to 4.2%. For direction the final code goes from $51.1\pm3.3$ to $100.0\pm0.0$ per cent. The spreads are sample standard deviations over the five runs. Every one of those finite tests was perfect in the last condition. An error on the next example is still possible.</p>
+<p>There’s a reason to expect such a large difference. A visible number can distinguish thousands of originals. One direction distinguishes two groups. If direction is the only shared property, roughly half of the 96 candidates look equally good even to an ideal reader. A representation can be excellent for driving and still have a large contrastive loss. Problem 21 works out how large.</p>
+
+<figure class="fig" data-figure="signboard">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Training rule"><button type="button" data-value="both">Keep both</button><button type="button" data-value="direction">New ink</button><button type="button" data-value="ink">New direction</button><button type="button" data-value="noTag">New ink &amp; tag</button><button type="button" data-value="random">Untrained</button></div><button type="button" class="button">Turn</button><button type="button" class="button">Repaint</button><button type="button" class="button">New number</button><button type="button" class="button">New photo</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A sign at the left, its hidden and final activations and two signed probe outputs at each layer."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> These are the actual weights from the first run. Repaint the same arrow or change only the marks along the top. “New photo” moves it and adds fresh noise. The hidden bars share a scale within a picture. Each signed code bar has a fixed scale from $-1$ to $1$.</figcaption>
+</figure>
+
+<p>Does the last code forget the ink altogether? Look again. The final linear reader still gets 71.8% for ink. Bringing two codes close can leave information in a tiny difference between them. And a task with only two classes of directions leaves many ways to arrange the codes. Independence of the two inks in the data is not a constraint that makes the encoder’s output independent of ink.</p>
+<p>If this were a medical study, the strip might be the name of the hospital or the scanner. In a speech study it might be the microphone. The useful sequence was to name a possible shortcut, build a test on which only that shortcut helped, then break the link while leaving the input present. Erasing the whole top of every test photograph would also have changed what the network was used to seeing.</p>
+
+<h2 id="images-and-language">Images and language</h2>
+<h3 data-covers="CLIP and contrastive image–text learning">The other photograph is a sentence</h3>
+<p>Replace the second camera with a person writing a caption. “A blue sign points right.” The person will probably omit the serial number. They may also omit the colour. Of all the details in the photograph, which ones can help pick out this sentence from the others?</p>
+<p>CLIP trains two encoders, one for pictures and one for text.<a class="cite" href="#ref-14">[14]</a> They needn’t have the same architecture or input size. Each gets a learned projection into the same number of dimensions. Divide each projected row by its length. Call the unit rows $u_i$ and $v_j$. With a learned log scale $a$ and $B$ paired examples, form the table</p>
+$$S_{ij}=e^a u_i\T v_j,\qquad \tau=e^{-a}.$$
+<p>Row $i$ is a contest between captions for picture $i$. Column $j$ is a contest between pictures for caption $j$. Both are trained to pick the diagonal.</p>
+$$L=\frac{1}{2B}\sum_i\left(\ln\sum_j e^{S_{ij}}+\ln\sum_j e^{S_{ji}}-2S_{ii}\right).$$
+<p>It is the function <code>paired</code> again, now with different networks making its two arguments. There are $B^2$ comparisons for $2B$ calls on individual examples. This separation pays off at search time. We can encode every picture in a gallery today and answer a new text query tomorrow with just one new embedding and a search for large dot products.</p>
+<div class="statement">
+  <p><b>Calculation (one bad caption is felt twice).</b> Let $R_{ij}$ be the row softmax and $C_{ij}$ the column softmax. Then</p>
+  $$\frac{\partial L}{\partial S_{ij}}=\frac{R_{ij}+C_{ij}-2\mathbf1_{i=j}}{2B}.$$
+</div>
+<p><b>Proof.</b> The entry occurs in just one row sum and one column sum. The derivative of each log sum of exponentials is its softmax. A diagonal entry occurs twice more with a minus sign.<span class="end"></span></p>
+<p>Try it by hand on the four road signs. Write each picture and its caption as $(D,C)/\sqrt2$. A correct pair has dot product 1, a pair agreeing on one attribute 0, and a pair with neither $-1$. For each row the probability of a correct match is therefore $(1+e^{-1/\tau})^{-2}$. What if the captions mention only the ink?</p>
+
+<figure class="fig" data-figure="twoways">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Normalise over"><button type="button" data-value="row">Choose text</button><button type="button" data-value="col">Choose image</button></div><div class="seg" role="radiogroup" aria-label="Captions"><button type="button" data-value="full">Full</button><button type="button" data-value="ink">Ink only</button><button type="button" data-value="swap">Swap two</button></div><label class="slider"><span>Temperature</span> <input type="range" min="5" max="150" step="5" value="35"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A four by four matrix of match probabilities. The outlined diagonal marks the supplied pairs."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> Each picture and caption gets a unit vector made from direction and ink. Omit direction from all captions, or deliberately mix up the first two. The diagonal is what the loss rewards, even when the captions are wrong.</figcaption>
+</figure>
+
+<p>Two identical captions give identical columns. Even if a reader knows the ink perfectly it cannot choose between the two copies. The loss per example is at least $\ln 2$ in this balanced example. Decreasing the temperature cannot help. In a real batch, two different captions might both be correct. If we know the set $P_i$ of valid answers we can reward the total probability assigned to it, $-\ln\sum_{j\in P_i}R_{ij}$. This permits the reader to neglect all but the easiest correct caption. Asking it to find <i>each</i> correct caption gives a different loss (Problem 15).</p>
+<p>There is no necessity to hold a contest. SigLIP asks a yes or no question of each pair.<a class="cite" href="#ref-15">[15]</a> With $y_{ij}=1$ for a match and $-1$ otherwise, a pair contributes $\ln(1+\exp(-y_{ij}(S_{ij}+b)))$. There is no normalising sum over the other pairs. The individual pair losses add up, so one can process the table in blocks. The number of negative pairs matters all the same. If there is no useful signal, one in $B$ pairs matches, and the best constant logit is $\ln(1/(B-1))$ for $B>1$.</p>
+
+<h3>Teach a classifier in words</h3>
+<p>Suppose you have never fitted a classifier on labelled road signs. Make two sentences, “a photograph of a sign pointing left” and “a photograph of a sign pointing right”. Encode and normalise them once. The resulting vectors are the rows of the weight matrix of a linear classifier on image codes. This is <b>zero-shot classification</b> for the new label set. A great deal of supervision may have gone into pretraining. Zero counts the labelled examples supplied for this transfer.</p>
+<div class="statement">
+  <p><b>Theorem (the boundary between two names).</b> Given unit text vectors $v_1,v_2$, the first name wins for a nonzero image feature $x$ just when $x\T(v_1-v_2)>0$. The log odds are $x\T(v_1-v_2)/(\tau\norm x)$.</p>
+</div>
+<p><b>Proof.</b> Take the ratio of the two softmax probabilities. Their denominators cancel. Take the logarithm and use $\tau>0$. On the unit sphere the boundary is a great circle in three dimensions, provided the names differ.<span class="end"></span></p>
+<p>The temperature changes the probabilities without moving the decision boundary. A new candidate can change the probabilities again, without changing either old score. A probability of 99% among the supplied names needn’t mean a 99% chance of being right on the street. What if the picture is a traffic light?</p>
+
+<figure class="fig" data-figure="manynames">
+  <div class="fig-controls"><label class="slider"><span>Margin</span> <input type="range" min="0" max="100" step="2" value="18"> <output></output></label><label class="slider"><span>Copies</span> <input type="range" min="1" max="6" step="1" value="3"> <output></output></label><label class="slider"><span>Temperature</span> <input type="range" min="5" max="100" step="5" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A softmax over two classes with one of the two names repeated several times."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> The best individual match is “right” for any positive margin. Add more names with exactly the same vector for “left”. Can the combined vote for left win?</figcaption>
+</figure>
+
+<p>A practical choice is to write several templates for each class, embed and normalise each sentence, average within the class and normalise the mean when it is nonzero. Then every class competes once. Record the templates. Choosing a prompt on test accuracy spends labels just as surely as choosing a learning rate on it. Compare a fixed prompt, an ensemble fixed in advance and a linear probe with a stated label budget.</p>
+
+<h3>Which arrow is blue?</h3>
+<p>Put the signs side by side. The left-hand board is blue and points right. The other is amber and points left. Someone swaps the directions. The inventory of colours and the inventory of directions have both stayed the same. To decide whether the sentence still fits, the representation has to remember <i>which belongs to which</i>. This is called binding. Tests with swapped attributes and relations expose mistakes missed by ordinary retrieval.<a class="cite" href="#ref-16">[16]</a></p>
+<div class="statement">
+  <p><b>Example (a missing product).</b> A reader sees only the sums $\sum_i D_i$ and $\sum_i C_i$. It is asked for the direction of the blue arrow. There is exactly one blue arrow. In our two scenes both sums are zero. No function of those sums can answer both questions correctly. One further number suffices.</p>
+</div>
+$$D_{\rm blue}=\sum_i\frac{1+C_i}{2}D_i
+=\frac12\left(\sum_iD_i+\sum_i C_iD_i\right).$$
+<p>The product from the first picture has come back. There it told us nothing about direction alone. Here it supplies exactly the term missing from the inventory. A sum of <i>joint</i> features can remember the binding. It would be wrong to blame the addition alone.</p>
+<p>There is an attention head that does nearly the same thing. Give each sign a key $C_i$ and a value $D_i$. For a question about blue use query $\beta$, and for amber $-\beta$. On our pair the weight on blue for the blue question is $(1+e^{-2\beta})^{-1}$. If the directions are opposite, the answer is $D_{\rm blue}\tanh\beta$. Its sign is correct for any positive $\beta$.</p>
+
+<figure class="fig" data-figure="wordorder">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Which sign?"><button type="button" data-value="blue">Blue</button><button type="button" data-value="amber">Amber</button></div><label class="slider"><span>Strength</span> <input type="range" min="0" max="30" step="1" value="12"> <output></output></label><button type="button" class="button">Swap directions</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two signs joined to a weighted answer. The question selects the ink and the values give directions."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> A toy attention head. Keep the question and swap the directions. All the individual colours and directions are still there. Only the pairing has changed.</figcaption>
+</figure>
+
+<h3 data-covers="Vision–language models">When the answer is a sentence</h3>
+<p>A pair of encoders can rank a million existing captions. How would it write a new one? Take the patch features of a vision encoder <i>before</i> the single vector used for retrieval. Call these $V\in\R^{m\times d_v}$. A connector must give a language model access to them. Below are three actual designs.</p>
+<ul>
+  <li><b>A prefix.</b> Project each row into the language model’s width. Prepend the projected rows to the embeddings of the question. A text position may attend to the visual rows as well as earlier words. The first LLaVA used a learned linear map between its vision encoder and language model.<a class="cite" href="#ref-17">[17]</a></li>
+  <li><b>A fixed number of questions.</b> Use learned query vectors to read the patches by cross-attention. BLIP-2 uses a Querying Transformer between a frozen image encoder and a frozen language model.<a class="cite" href="#ref-18">[18]</a> The output can have a fixed length even when the image has many patches.</li>
+  <li><b>A separate memory.</b> In Flamingo, a resampler gives a fixed number of visual features per image or video. New gated cross-attention blocks let text states read them at several depths.<a class="cite" href="#ref-19">[19]</a> The visual rows do not all have to join the ordinary text self-attention table.</li>
+</ul>
+<p>For a single cross-attention head with $r$ query rows and width $d_k$, the shapes tell us what it costs.</p>
+$$Q\in\R^{r\times d_k},\qquad K\in\R^{m\times d_k},\qquad U\in\R^{m\times d_u},$$
+$$H=\operatorname{softmax}_{\rm row}(QK\T/\sqrt{d_k})U\in\R^{r\times d_u}.$$
+<p>Computing the two products takes $rm(d_k+d_u)$ multiply-adds, before counting projections and the softmax. A prefix with $m$ image tokens and $t$ text tokens has $(m+t)(m+t+1)/2$ allowed pairs under a fully causal mask. Each of the $t$ text queries can see all $m$ image keys. In a model with unrestricted attention inside the image prefix the count changes (Problem 16).</p>
+
+<figure class="fig" data-figure="sightline">
+  <div class="fig-controls"><label class="slider"><span>Image side</span> <input type="range" min="1" max="4" step="1" value="2"> <output></output></label><label class="slider"><span>Text tokens</span> <input type="range" min="16" max="512" step="16" value="128"> <output></output></label><div class="seg" role="radiogroup" aria-label="Image tokens"><button type="button" data-value="0">All patches</button><button type="button" data-value="64">64 queries</button><button type="button" data-value="16">16 queries</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Blue image tokens followed by amber text tokens. Change the resolution and the number of visual queries."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> One dot per token. Each patch is 16 pixels across. Double the image side, first keeping all patches, then keeping a fixed number of summaries. Here every token in the language model has a causal mask.</figcaption>
+</figure>
+
+<p>Put the projected picture, the question $q$ and the beginning of the answer into a decoder. Train the next word on the answer positions. For the answer $y_1,\ldots,y_T$ including an end marker the loss is</p>
+$$-\sum_{j=1}^T\ln p_\theta(y_j\mid V,q,y_1,\ldots,y_{j-1}).$$
+<p>Masking a question token out of the <i>loss</i> spares the model the job of generating the question. Removing it from <i>attention</i> would deprive the model of the question itself. Freezing the language model means its weights take no update. We still need derivatives through its layers to train a connector at its input.</p>
+<p>Is the reader using the image? Imagine a collection where a blue sign points right nine times out of ten. “Right” is a formidable baseline. Take every example and make its twin by changing just the direction. Ask exactly the same question on each. Report both ordinary accuracy and the fraction of pairs on which <i>both</i> answers are right. A deterministic reader of the question alone can never pass a pair whose two answers differ. Shuffling images is useful as well, but can accidentally leave the right answer in place.</p>
+<p>Finally, if two pictures give identical connector outputs for the same question, no language model after that wire can separate them. Its first word has the same law in both cases. Given the same first word, its second word has the same law too. Continue by induction. The limitation holds for the whole distribution of answers. This is the first theorem of the chapter, now with a very expensive reader.</p>
+<p>So where would you put the wire? After a direction bit for the driver, after an ink bit for the painter, before pooling the two boards for a reader who must tell them apart. For the next chapter the request will be different again. Given a short code, draw a <i>possible</i> sign. When there are two good answers, we shall have to stop taking their average.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>Close the figures. Start with the four signs and see how far you can get with just those. These questions will return on the <a href="../../progress/">progress page</a>.</p>
+<div class="recall">
+  <details data-about="autoencoders">
+    <summary>When can a question be answered from a code with no error?</summary>
+    <p>When every two inputs that share a code have the same answer. This gives a reader, perhaps an expensive one. For uncertain labels and log loss, preserving the conditional distribution is enough to keep the best possible risk.</p>
+  </details>
+  <details data-about="autoencoders">
+    <summary>Give three one-bit messages about a sign that are equally informative but useful for different jobs.</summary>
+    <p>Direction, ink and their product. For independent fair attributes the product alone tells nothing about either one. With the ink given as well, it settles the direction.</p>
+  </details>
+  <details data-about="autoencoders">
+    <summary>Why can one real number carry a whole training set?</summary>
+    <p>A generic linear projection separates finitely many distinct points. A piecewise linear decoder interpolates the inverse on those points. It can require great precision and many parameters.</p>
+  </details>
+  <details data-about="autoencoders">
+    <summary>What does PCA determine in a linear autoencoder? What remains free?</summary>
+    <p>At a gap, the optimal rank-$k$ reconstruction on centred training data is the principal projection. An invertible change of coordinates in the code and its inverse in the decoder preserve the product. Distances can change.</p>
+  </details>
+  <details data-about="autoencoders">
+    <summary>Why might an excellent reconstruction of a missing tip be blurry?</summary>
+    <p>The squared-error optimum is the average conditional on all visible patches and the mask. Opposite tips can both be plausible. The average may never occur in the clean data.</p>
+  </details>
+  <details data-about="autoencoders">
+    <summary>How do you get a score from a denoiser? Whose score is it?</summary>
+    <p>Subtract the noisy reading from its conditional clean mean and divide by the noise variance. For independent isotropic Gaussian noise this gives the log-density gradient of the noisy distribution at that reading.</p>
+  </details>
+  <details data-about="autoencoders">
+    <summary>Why might hiding three quarters of the patches save far less than sixteen times the work?</summary>
+    <p>Only the encoder’s pair table shrinks by sixteen. Tokenwise operations shrink by four, and the decoder may still process every position.</p>
+  </details>
+  <details data-about="contrastive-learning">
+    <summary>How can a reflection be useful for one task and harmful for another?</summary>
+    <p>The colour of an arrow survives reflection. Its direction reverses. An invariant must discard the latter distinction, whereas an equivariant can keep the signed direction.</p>
+  </details>
+  <details data-about="contrastive-learning">
+    <summary>When does exact agreement alone force a single code?</summary>
+    <p>When the graph of possible positive pairs is connected. Equality on edges propagates along paths. A constant is always allowed with agreement alone.</p>
+  </details>
+  <details data-about="contrastive-learning">
+    <summary>Which part of the gradient turns a normalised query?</summary>
+    <p>The component tangent to the sphere. Project the difference between the softmax average and the partner perpendicular to the query, then divide by the temperature and the original length.</p>
+  </details>
+  <details data-about="contrastive-learning">
+    <summary>Why might a rare candidate beat one that is more likely given the query?</summary>
+    <p>Against independent marginal negatives the ideal score compares conditional probability to base rate. A rare item whose probability rose a hundredfold beats a common one whose probability barely changed.</p>
+  </details>
+  <details data-about="contrastive-learning">
+    <summary>What are the two gaps in the information bound?</summary>
+    <p>In nats, $I(X;Y)-(\ln N-L)$ is the divergence of a planted tray from an independent tray, plus the mean divergence from the true slot posterior to the classifier. The bound cannot exceed $\ln N$.</p>
+  </details>
+  <details data-about="contrastive-learning">
+    <summary>How can every coordinate have variance one and the representation have rank one?</summary>
+    <p>Copy the same standardised variable everywhere. The covariance matrix has just one nonzero eigenvalue. Normalising each coordinate separately won’t fix it.</p>
+  </details>
+  <details data-about="contrastive-learning">
+    <summary>Why fit the same probe before training the encoder?</summary>
+    <p>To see what the architecture, input and labelled examples already supply. For our signs, random hidden units let a linear reader recognise ink almost perfectly.</p>
+  </details>
+  <details data-about="contrastive-learning">
+    <summary>Why didn’t new signs rule out a shortcut? What test exposed it?</summary>
+    <p>An encoder can learn to compare numbers it never saw before. Ask it to match two photographs among signs all pointing the same way, with ink chosen independently. Then redraw the number in each view during training and repeat.</p>
+  </details>
+  <details data-about="images-and-language">
+    <summary>What are the two questions in the CLIP loss?</summary>
+    <p>For each image, which caption goes with it? For each caption, which image goes with it? Use a row softmax and a column softmax over the same table, and reward the given pairs.</p>
+  </details>
+  <details data-about="images-and-language">
+    <summary>Where are the weights of a zero-shot linear classifier kept?</summary>
+    <p>The text encoder produces them from the names and templates. The normalised text features are the rows of the classifier on unit image features, up to a scale.</p>
+  </details>
+  <details data-about="images-and-language">
+    <summary>How can a sum remember which arrow was blue?</summary>
+    <p>Compute the products of ink and direction before summing. For one blue arrow its direction is half the sum of the directions plus half the sum of the products.</p>
+  </details>
+  <details data-about="images-and-language">
+    <summary>How can the number of patches grow while the language model sees the same number of visual tokens?</summary>
+    <p>A fixed set of learned queries attends to all patches. The resampler and the vision encoder still have more work to do.</p>
+  </details>
+  <details data-about="images-and-language">
+    <summary>Why does a frozen language model still take part in backpropagation?</summary>
+    <p>The route from answer loss to the trainable visual connector goes through the language model. Its input derivatives are needed even when its weight derivatives are not.</p>
+  </details>
+  <details data-about="images-and-language">
+    <summary>How do you check whether an answer depends on the picture?</summary>
+    <p>Make a controlled change that reverses the correct answer and leaves the question unchanged. Measure how often both answers are right. Also compare with text alone and shuffled pictures.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Try a drawing or a pair of examples before you open a solution. For a claim about an encoder, ask what the decoder is allowed to know. The problems marked “in practice” are things you can test on a model.</p>
+
+<h3>Easy</h3>
+<p>A sheet of paper is enough for the first eight.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>Every invertible change to a representation preserves the best linear probe.</li>
+    <li>An autoencoder with zero training error has learnt an injective map on the distinct training inputs.</li>
+    <li>Unit length rules out a constant representation.</li>
+    <li>Two independently chosen crops of one image are always independent.</li>
+    <li>Changing a positive temperature can change which of two fixed scores wins.</li>
+    <li>A perfect classifier of ink and a perfect classifier of direction must together suffice to describe the four signs.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>False. The invertible map $(d,c)\mapsto(dc,c)$ on the four signs changes reading $d$ into the problem of separating opposite corners. Invertible <i>linear</i> changes preserve the family of unrestricted affine readers.</li>
+      <li>True for a deterministic decoder given only the code. One code cannot lead back to two different inputs.</li>
+      <li>False. Pick a fixed point on the unit sphere.</li>
+      <li>False. They can be independent given the source but reveal the same source. Imagine that each original is a solid colour.</li>
+      <li>False. Dividing both by a positive number preserves their order. It also preserves ties.</li>
+      <li>True for the four signs on the desk. Two answers specify one of the four. They would not specify its serial number or the dust on the lens.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. The fourth bit</h4>
+  <p>Send 1 only for a blue right arrow and 0 otherwise. With the four signs equally likely, what is the best accuracy for each of direction and ink? Can you do better on average over the two questions with any deterministic one-bit code?</p>
+  <details><summary>Solution</summary>
+    <p>Answer “right, blue” on 1 and “left, amber” on 0. Each answer is right three times in four. To see optimality, fix the two answer pairs the receiver uses. At most two signs get both answers right. The others get at most one each. That makes at most $2+2+1+1=6$ right out of eight. A direction bit attains the same average, with a very different division of the errors.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. The last component <span>in practice</span></h4>
+  <p>A centred vector has independent coordinates taking the values $\pm10,\pm3,\pm0.1$ with equal chances for each sign. The label is the sign of the last coordinate. A linear autoencoder keeps two principal components. How much variance does it keep? How accurate can any reader of those two components be?</p>
+  <details><summary>Solution</summary>
+    <p>The covariance is diagonal with entries $100,9,0.01$. The first two retain $109/109.01$, about 99.991%. The label is independent of both, so 50% is best. A single number, the third component, gets 100% and retains only about 0.009% of the variance.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. A camera with a prior</h4>
+  <p>Blue occurs three times as often as amber. The camera adds standard normal noise to a single pixel at $+1$ or $-1$. At a reading of zero, give the posterior probability of blue, the best reconstruction for squared error and the best hard decision. At what reading are the colours tied?</p>
+  <details><summary>Solution</summary>
+    <p>The log odds are $\ln3+2y$. At zero the likelihoods agree, so the probability is $3/4$, the mean is $1/2$, and the decision is blue. The tie is at $-(\ln3)/2\approx-0.549$. A camera reading slightly on the amber side can still favour blue.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. A loss of zero on the first step <span>in practice</span></h4>
+  <p>You use the two-tray function with a batch of one. The views have very different codes. What loss and gradient do you get? A colleague accumulates gradients over 128 such steps. Has that made the batch equivalent to one with 128 pairs?</p>
+  <details><summary>Solution</summary>
+    <p>The softmax of a single number is 1. The loss is 0 and every logit derivative is 0. Adding 128 zeros gives zero. In the large batch every row competes against 127 alternatives. One can store the embeddings and compute the joint loss, retaining or recomputing the needed derivatives. Adding the separately computed gradients skips the competition.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Somebody else’s dog <span>in practice</span></h4>
+  <p>One picture in twenty is of a dog. Given a dog as query, draw 63 independent negatives from the whole collection. What is the expected number of other dogs? How likely is there to be at least one? For which of two tasks, recognising the species or finding the same individual, is that most clearly a problem?</p>
+  <details><summary>Solution</summary>
+    <p>The mean is $63/20=3.15$, the chance $1-0.95^{63}\approx96.05\%$. For the species question another dog is a correct answer. For the individual question another dog may be exactly the difficult alternative we want. A second picture of the same individual would be a different matter.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. An expensive square <span>in practice</span></h4>
+  <p>Each of 4,096 images and 4,096 captions has 512 coordinates. How many MiB do the two sets of embeddings occupy at two bytes per number? And one full square of scores at four bytes per number? Must the column loss use a second square?</p>
+  <details><summary>Solution</summary>
+    <p>Each set takes $2^{12+9+1}=2^{22}$ bytes, hence 8 MiB together. The scores take $2^{24+2}=2^{26}$ bytes, or 64 MiB. A transpose can be a view with the two strides exchanged. A particular implementation may still make a contiguous copy or save more arrays for backpropagation. The arithmetic counts the data, not peak device memory.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. The double name <span>in practice</span></h4>
+  <p>For one picture, the unnormalised weights for “right” and “left” are 3 and 2. Now enter “left” a second time. Give the probabilities before and after, and the decision if you add up the probabilities of matching names. How do you remove the dependence on exact copies?</p>
+  <details><summary>Solution</summary>
+    <p>At first right wins $3/5$ to $2/5$. Afterwards the three entries have probabilities $3/7,2/7,2/7$. Left wins the combined vote with $4/7$. Deduplicate, use one prototype per class, or average the unnormalised weights of the templates within each class before normalising over classes. These choices needn’t agree on distinct templates.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>Most of these are short derivations. In each one, find the assumption that makes the last step possible.</p>
+
+<div class="problem">
+  <h4>9. An innocent change of units <span>in practice</span></h4>
+  <p>Replace every feature $h$ by $ah$ for $a>0$. Show that fitting a ridge probe with penalty $\lambda$ on the scaled features is equivalent, in its predictions, to fitting one on the old features with another penalty. What if test features alone are scaled?</p>
+  <details><summary>Solution</summary>
+    <p>Call the new weights $V$. Put $W=aV$. The residuals use $HW$, and the penalty is $\lambda\norm W_F^2/a^2$. The free intercept stays put. So the old penalty is $\lambda/a^2$. To keep a chosen effective penalty when scaling up, multiply the numerical penalty by $a^2$.</p>
+    <p>Scaling test features alone makes a different score, $a w\T h+b$. If $b=0$ the sign is unchanged but a logistic probability generally changes. With a bias even the decision can change. Take $w\T h=1$, $b=-2$ and $a=3$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. Which directions should one clean?</h4>
+  <p>Let $X$ be centred with covariance $S$ and add independent centred noise with covariance $\sigma^2 I$, $\sigma>0$, giving $Y$. Among all matrices $A$ find the best $AY$ in mean squared error. Which principal directions shrink most? When is this also optimal among all measurable maps?</p>
+  <details><summary>Solution</summary>
+    <p>Orthogonality to every linear prediction means $\E[(X-AY)Y\T]=0$. Expanding gives $A=S(S+\sigma^2 I)^{-1}$. To see sufficiency, write the error of $(A+B)Y$ as the error of $AY$ plus $\E\norm{BY}^2$ using that orthogonality. In the eigenbasis of $S$ the multiplier is $\lambda_j/(\lambda_j+\sigma^2)$. The lowest-variance directions are suppressed most.</p>
+    <p>It is globally optimal exactly when the conditional mean agrees with this linear map almost surely. Joint Gaussianity is sufficient. For a fair bit in Gaussian noise the true mean is a hyperbolic tangent, a counterexample to relying on covariances alone.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. Did the mask give it away? <span>in practice</span></h4>
+  <p>A sign has one bright and one dark patch. Their order is a fair coin. A training program hides the bright patch with probability $0.9$ and the dark one otherwise. A decoder sees only the index of the hole. Can it infer the order? What does it predict for the missing brightness under squared loss, with dark 0 and bright 1? Now use a fair independent mask at test time.</p>
+  <details><summary>Solution</summary>
+    <p>Given the index, the probability that the hole contains the bright patch is $0.9$. Bayes’ rule makes the posterior odds $9:1$. Guess the hole was bright and get the order right 90% of the time. The best real-valued prediction is $0.9$ with error $0.09$. Under an independent test mask it gets the order right half the time. Its squared loss becomes $(0.1^2+0.9^2)/2=0.41$ against $0.25$ for the new conditional mean. A decoder that reads the other patch could have predicted the missing one exactly in either regime.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Two photographs and a queue <span>in practice</span></h4>
+  <p>A query has similarity $s_+$ to its partner and similarity $s_-$ to each of $K$ alternatives. Find the margin needed for a probability of at least $p$. For $K=1,023$, $p=0.9$ and $\tau=0.1$, can unit vectors achieve it? What if $\tau=0.3$?</p>
+  <details><summary>Solution</summary>
+    <p>With $\Delta=s_+-s_-$ we need $1/(1+K e^{-\Delta/\tau})\ge p$, or $\Delta\ge\tau\ln(Kp/(1-p))$. The two thresholds are about 0.913 and 2.738. Unit vectors permit a difference of at most 2. For a single query the first is possible, for example by putting all alternatives opposite the query and the partner on it. The second is impossible. Achievability for every query at once is a harder geometric problem.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. The head can hide everything</h4>
+  <p>Suppose $h=(a,b)$, and two views share $a$ while $b$ is drawn afresh. Give a projection head that is perfectly invariant to $b$ and say what this implies about the ability to read $b$ from $h$. Conversely, suppose a linear head $G$ has smallest singular value at least $\delta>0$ on its whole input space. How far apart can two hidden vectors be if their <i>unnormalised</i> outputs differ by at most $\varepsilon$? Does the argument survive normalisation?</p>
+  <details><summary>Solution</summary>
+    <p>Take $G=[I\ 0]$. The head never sees $b$ while a linear reader of $h$ can recover it exactly. In the second case $\delta\norm{h_1-h_2}\le\norm{G(h_1-h_2)}\le\varepsilon$, so the distance is at most $\varepsilon/\delta$. This requires no null direction, impossible for a linear map from 32 dimensions to four. After normalisation even the identity loses scale. $h$ and $100h$ give identical unit vectors.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. A gradient test that can catch a transpose <span>in practice</span></h4>
+  <p>At $S=0$ derive the gradient of the symmetric contrastive loss on a square batch of size $B$. A colleague tests the implementation only there. Show why a function that computes the row loss twice can pass. Give a two by two matrix on which a numerical test separates the implementations.</p>
+  <details><summary>Solution</summary>
+    <p>Every entry of either softmax is $1/B$. The gradient is $(1/B-\mathbf1_{i=j})/B$ entry by entry, the same for rows alone. Take $S$ with two identical rows $(2,0)$. A column contest is uniform, whereas each row prefers its first element. Their mean losses are $\ln2$ and $\ln(1+e^2)-1$ respectively. Check the gradients away from symmetry.</p>
+    <pre class="code"><code>import torch
+
+s = torch.tensor([[2., 0.], [2., 0.]], requires_grad=True)
+row, col = [-s.log_softmax(dim).diagonal().mean() for dim in (1, 0)]
+loss = (row + col) / 2
+loss.backward()
+print(round(loss.item(), 4))                 # 0.91
+print(round(s.grad[0, 0].item(), 4))         # -0.1548</code></pre>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. Many good captions <span>in practice</span></h4>
+  <p>A softmax gives distribution $p$ and there are $m$ acceptable answers in $P$. Compare the losses $A=-\ln\sum_{j\in P}p_j$ and $B=-\frac1m\sum_{j\in P}\ln p_j$. Express the difference as an entropy and a divergence. With two correct captions receiving probabilities 0.89 and 0.01, how large is the difference from splitting the same total equally?</p>
+  <details><summary>Solution</summary>
+    <p>Put $s=\sum_{j\in P}p_j$ and $r_j=p_j/s$ on $P$. Substitute $p_j=sr_j$. Then $B=A+\ln m+D_{\rm KL}(U_P\|r)$ with $U_P$ uniform on the acceptable answers. Holding $s$ fixed, $A$ doesn’t care how the probability is split. $B$ is minimised at equality. The excess for the unequal pair is $\frac12\ln(0.45^2/(0.89\cdot0.01))\approx1.56$ nats. A search engine that needs one good result and one meant to retrieve every relevant document may want different losses.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. A prefix that can look both ways <span>in practice</span></h4>
+  <p>Take $m$ image tokens followed by $t$ text tokens. Each image token can see every image token and no text. Text sees the image and its own past including itself. Count the allowed scores per head and compare with a fully causal mask. For $m=128,t=64$ give both counts. Does this mask cost future text tokens their privacy?</p>
+  <details><summary>Solution</summary>
+    <p>There are $m^2+mt+t(t+1)/2$ allowed scores. A fully causal mask has $(m+t)(m+t+1)/2$, smaller by $m(m-1)/2$. The counts are 26,656 and 18,528. No path from future text reaches an earlier position. At every layer image positions depend only on image positions, and by induction text position $j$ depends only on the image and text through $j$. Letting image tokens read the entire answer even in one early layer could destroy this property in the next layer.</p>
+  </details>
+</div>
+
+<h3>Tough</h3>
+<p>In the last eight, a solution should also tell you what would change the answer.</p>
+
+<div class="problem">
+  <h4>17. How thin can the wire be?</h4>
+  <p>There are $M$ inputs in Euclidean space, any two at least $\Delta$ apart. They are encoded in a ball of radius $R$ in $\R^k$. A decoder with Lipschitz constant $L>0$ reconstructs each to within $\varepsilon<\Delta/2$.</p>
+  <ol>
+    <li>Bound the separation of any two codes from below.</li>
+    <li>By packing balls, bound $M$ from above and $k$ from below. Apply this to a million inputs with $R=L=\Delta=1$ and $\varepsilon=0$.</li>
+    <li>What changes if instead the wire has room for exactly $b$ bits?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p>Write $z_i=f(x_i)$. By the triangle inequality,</p>
+    $$\Delta\le\norm{x_i-x_j}\le 2\varepsilon+\norm{g(z_i)-g(z_j)}
+    \le 2\varepsilon+L\norm{z_i-z_j}.$$
+    <p>So the separation is at least $s=(\Delta-2\varepsilon)/L$. Open balls of radius $s/2$ about the codes are disjoint. All fit into a ball of radius $R+s/2$. The volume of a ball scales as the $k$th power of its radius. Consequently</p>
+    $$M\le (1+2R/s)^k,\qquad k\ge\frac{\ln M}{\ln(1+2R/s)}$$
+    <p>for $R>0$. In the example $3^{12}=531\,441$ and $3^{13}=1\,594\,323$. At least thirteen coordinates are needed. This is a necessary condition. It gives no construction in thirteen dimensions.</p>
+    <p>With $b$ bits, one code cannot serve two points by the same triangle inequality. Thus $2^b\ge M$, or at least twenty bits for a million. With an unrestricted lookup table that many bits suffice. The table itself has a cost. The thin-wire construction at the start lets the decoder’s Lipschitz constant grow and assumes arbitrary precision.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. A bridge between two islands</h4>
+  <p>On a connected undirected graph give edge $\{i,j\}$ weight $w_{ij}>0$. The code of vertex $i$ is $z_i$. Let $E=\sum_{\{i,j\}}w_{ij}\norm{z_i-z_j}^2$, counting an edge once. Write $\bar z$ for the ordinary mean over vertices.</p>
+  <ol>
+    <li>Prove $\sum_i\norm{z_i-\bar z}^2\le E/\lambda_2$, with $\lambda_2$ the second smallest eigenvalue of the unnormalised graph Laplacian.</li>
+    <li>Join two complete graphs of $m$ vertices each with a single edge of weight $\eta$. Show $\lambda_2\le2\eta/m$.</li>
+    <li>How can almost perfect pair agreement coexist with useful labels?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p>Let $A=(w_{ij})$ with zeros off the edges, $D$ the diagonal of row sums and $L=D-A$. Expand $v\T Lv$. The diagonal supplies the endpoint squares and the off-diagonal supplies $-2v_i v_j$ on each edge, all with the edge weights. Thus $v\T Lv=\sum_{\{i,j\}}w_{ij}(v_i-v_j)^2$. This is non-negative, and vanishes exactly for constants because the graph is connected.</p>
+    <p>Subtract the mean from one coordinate column of the codes. The result $v$ is orthogonal to the constant vector. Expand it in the remaining orthonormal eigenvectors. Each squared coefficient is multiplied by at least $\lambda_2$ in $v\T Lv$. Add the inequality over all columns. Along an eigenvector for $\lambda_2$ we have equality.</p>
+    <p>Put $+1$ on the first island and $-1$ on the second. The vector has zero mean, squared length $2m$ and energy $4\eta$. The least quotient on the zero-mean subspace is therefore at most $2\eta/m$. The same code predicts the island perfectly while its energy tends to zero. A single rare augmentation can join the classes in theory and yet have very little effect at finite loss.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. The uncertainty hidden in a slope</h4>
+  <p>Return to $Y=X+\sigma G$ with independent standard Gaussian $G$. Suppose $X$ has a finite second moment. Show that the Jacobian of the optimal denoiser is $\Cov(X\mid Y=y)/\sigma^2$. Is it symmetric? Can its operator norm exceed 1? What lower bound does this give on the eigenvalues of the Hessian of $\ln p_\sigma$?</p>
+  <details><summary>Solution</summary>
+    <p>For an arbitrary coordinate $i$ put $n_i(y)=\E[X_i\phi_\sigma(y-X)]$ and $p=p_\sigma$. The bounded Gaussian derivatives and the moment assumption allow differentiation inside the integrals. Then</p>
+    $$\partial_j n_i=\frac{p(y)}{\sigma^2}
+    \big(\E[X_iX_j\mid y]-y_j m_i(y)\big),\qquad
+    \partial_j p=\frac{p(y)}{\sigma^2}(m_j(y)-y_j).$$
+    <p>Differentiate $m_i=n_i/p$. The two terms containing $y_j$ cancel, leaving $\big(\E[X_iX_j\mid y]-m_i m_j\big)/\sigma^2$. A covariance matrix is symmetric and positive semidefinite. The slope in any unit direction is the remaining variance in that direction divided by the noise variance.</p>
+    <p>For a fair bit and $y=0$, both values still have probability one half. The derivative is $1/\sigma^2$, as large as we like. Thus even an ideal denoiser may amplify small changes. From $m(y)=y+\sigma^2\nabla\ln p_\sigma(y)$, we get $I+\sigma^2\nabla^2\ln p_\sigma(y)\succeq0$. Every eigenvalue of the Hessian is at least $-1/\sigma^2$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. The best tray in the world</h4>
+  <p>Take $B\ge2$ unit vectors $u_i$ in $\R^d$. Each is its own positive, and every other vector is a negative. For fixed temperature $\tau>0$ show that the average row loss satisfies</p>
+  $$L\ge \ln\left(1+(B-1)\exp\left(-\frac{B}{(B-1)\tau}\right)\right).$$
+  <p>Find the equality cases. In which dimensions can you meet the bound? Explain why this needn’t be the best arrangement if the downstream question is to recognise groups of objects.</p>
+  <details><summary>Solution</summary>
+    <p>Let $a_i$ be the mean off-diagonal dot product in row $i$. By convexity of the exponential the row loss is at least $F(a_i)$ with $F(t)=\ln(1+(B-1)e^{(t-1)/\tau})$. Equality requires equal off-diagonal scores within that row. The function $F$ is increasing and strictly convex. Its second derivative is $p(1-p)/\tau^2$ where $p=(B-1)e^{(t-1)/\tau}/(1+(B-1)e^{(t-1)/\tau})$. So $L\ge F(\bar a)$.</p>
+    $$\bar a=\frac{\norm{\sum_i u_i}^2-B}{B(B-1)}
+    \ge-\frac1{B-1}.$$
+    <p>Substitution proves the inequality. Equality requires a zero sum and all distinct pairs to have dot product $-1/(B-1)$. Start with the $B$ coordinate vectors, subtract their mean and normalise them. They lie in the $(B-1)$-dimensional plane of vectors with coordinate sum zero. Their Gram matrix is $\frac{B}{B-1}(I-\mathbf1\mathbf1\T/B)$, of rank $B-1$. This proves both sufficiency and necessity of $d\ge B-1$.</p>
+    <p>These are the vertices of a regular simplex. Every other object is equally far away. There is no nearest-neighbour preference for members of your group. In this construction one can nevertheless fit arbitrary binary labels by a suitable affine reader on the training vertices. Generalising to new vertices is another question.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. How well can the new factory do? <span>in practice</span></h4>
+  <p>Idealise the last row of the sign experiment. Imagine perfect direction readings, independently fair directions across originals and no other shared information. There are 96 candidates including the partner.</p>
+  <ol>
+    <li>Compute the optimal expected log loss and the InfoNCE bound in bits. Why is it slightly below one bit?</li>
+    <li>With a tie broken uniformly, what is the probability of identifying the true partner?</li>
+    <li>Which assumptions would you check before applying the result to the actual program?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p>Let $K$ be the number of other candidates pointing the same way. Then $K\sim\operatorname{Binomial}(95,1/2)$. Conditional on the tray, all $K+1$ matches are equally likely. The optimal loss is $\E\ln(K+1)$ and the hit rate is $\E[1/(K+1)]$.</p>
+    <pre class="code"><code>from math import comb, log, log2
+
+n = 96
+p = [comb(n - 1, k) / 2**(n - 1) for k in range(n)]
+loss = sum(w * log(k + 1) for k, w in enumerate(p))
+hit = sum(w / (k + 1) for k, w in enumerate(p))
+print(round(loss, 4), round(log2(n) - loss / log(2), 4))
+print(round(100 * hit, 3))
+# 3.8764 0.9924
+# 2.083</code></pre>
+    <p>The bound misses a little because a tray with one planted match has a different distribution from a tray of independent directions. For instance, an independent tray could contain no match. For the hit rate use $\binom{n-1}k/(k+1)=\binom n{k+1}/n$ and sum to obtain $2(1-2^{-n})/n$.</p>
+    <p>The actual program draws distinct originals without replacement from a finite, once-labelled population. Its inputs are noisy and it uses a bounded dot product at fixed temperature. Test whether any nuisance is shared through the generator. The ideal calculation is a benchmark for the thought experiment, not a reported training loss. The separate serial-number test has 32 candidates, all pointing right.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. A signal too weak for a neighbour <span>in practice</span></h4>
+  <p>Let $S$ be a fair sign independent of a random unit vector $U$. Put $Z=(U,\varepsilon S)/\sqrt{1+\varepsilon^2}$ with $\varepsilon>0$. Compare a pair with the same $U$ and opposite signs. Can you read $S$ perfectly while making their cosine as close to 1 as you please? Now allow an adversary to move $Z$ by a Euclidean distance of at most $\delta$ before the reader sees it.</p>
+  <details><summary>Solution</summary>
+    <p>The cosine is $(1-\varepsilon^2)/(1+\varepsilon^2)$ and tends to 1. A linear reader taking the last coordinate gets every sign right. Its distance to the decision boundary is $a=\varepsilon/\sqrt{1+\varepsilon^2}$. For $\delta<a$ the sign cannot change. For $\delta\ge a$ the adversary can take either member of this pair to the same midpoint. No reader can then be right on both for every perturbation.</p>
+    <p>This suggests measuring three separate things after an augmentation. How far do the codes move? How well can a simple classifier still read the property? How well does that reader survive the actual quantisation or noise level of deployment? High cosine similarity settles only the first.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. Two cameras, one direction</h4>
+  <p>Two different sensors give centred vectors $X,Y$. Their individual covariance matrices $S_x,S_y$ are positive definite and their cross-covariance is $C=\E[XY\T]$. Find scalar linear readings $a\T X,b\T Y$ of unit variance with the smallest mean squared disagreement. Compare the result with PCA. Try two cameras with one shared signal of variance 1 and separate independent noise features of variance 100.</p>
+  <details><summary>Solution</summary>
+    <p>The disagreement is $2-2a\T Cb$. Put $u=S_x^{1/2}a$, $v=S_y^{1/2}b$. These have length one. We must maximise</p>
+    $$u\T Mv,\qquad M=S_x^{-1/2}CS_y^{-1/2}.$$
+    <p>For fixed $v$ the best value is $\norm{Mv}$ by Cauchy–Schwarz, with $u$ along $Mv$ if it is nonzero. The maximum over $v$ is the largest singular value $\sigma_1$. Take a leading pair of singular vectors and undo the two square roots. The least disagreement is $2-2\sigma_1$. For $M=0$ any pair of unit vectors in the whitened spaces works.</p>
+    <p>This is <b>canonical correlation analysis</b>. The first pair of canonical variables has correlation $\sigma_1$. For $X=(S,N_1)$ and $Y=(S,N_2)$ with the three variables independent, $M=\diag(1,0)$. PCA on each camera chooses its private noise. The two-view calculation chooses the common signal with zero disagreement. If the cameras share a watermark instead, the same reasoning works just as well for the watermark.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. Does the model know which way to turn? <span>in practice</span></h4>
+  <p>A research group claims that a visual language model understands direction. On 1,000 pairs of pictures differing only in the direction of one arrow, it answers correctly on both pictures 610 times, only on the first 270 times, only on the second 90 times, and on neither 30 times. The first picture always points right. Each prediction is either left or right.</p>
+  <ol>
+    <li>Find the accuracy per picture, the pair accuracy and the fraction of pairs on which the answer changes. What systematic bias is hidden by ordinary accuracy?</li>
+    <li>Give a standard error for the difference in accuracy between right and left when the pairs are independent. Which unit must you resample?</li>
+    <li>Design a follow-up that separates an image shortcut, loss of information in the connector and failure of the language model to use information it receives. State what a negative probe result would establish.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p>There are $2\cdot610+270+90=1\,580$ correct answers out of 2,000, or 79%. Both are correct on 61%. Both wrong also requires a change, since the two correct binary answers are opposite. Thus the answer changes on 64%. The 270 first-only pairs get “right” twice, the 90 second-only pairs get “left” twice. Accuracy is 88% on right arrows and 70% on left arrows. A change by itself can be a change in the wrong direction.</p>
+    <p>Let $D_i$ be the first success indicator minus the second. Its mean is 0.18 and its mean square is 0.36. The estimated standard error is $\sqrt{(0.36-0.18^2)/999}\approx0.0181$. Under a normal approximation a 95% interval for the difference is roughly 14.5 to 21.5 percentage points. Resample whole pairs. If many pairs come from one scene, split and resample by scene instead.</p>
+    <p>Now balance the ink, the location and the serial number independently of direction. Hold out entire scenes, randomise the order and ask the two questions in separate contexts. Include text alone, shuffled pictures and a paint-only intervention that should preserve the answer. Try a second renderer so that a seam from the editing operation cannot stand in for direction.</p>
+    <p>Freeze both stages. Compare identical probe protocols on patch features and connector outputs with their spatial order preserved. If only the first probe succeeds, test whether pooling or a width restriction hid the distinction from the second reader. Failure of one probe bounds the success of that particular trained reader. It does not prove erasure.</p>
+    <p>Finally exchange the full connector outputs between the two members while keeping the text fixed. Under a deterministic decoder with that connector as its only image input, the answers must follow the exchanged outputs. For a more selective test exchange just the arrow positions and compare with an equally large exchange of background positions. Changed predictions give evidence of use, subject to the risk that a hybrid input is unnatural. Report failures as well as successes. A reader who can find direction in a feature and a model that actually uses it make two separate claims.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<ol class="references">
+  <li id="ref-1">D. Kunin, J. M. Bloom, A. Goeva and C. Seed. <a href="https://arxiv.org/abs/1901.08168">Loss Landscapes of Regularized Linear Autoencoders</a>. 2019.</li>
+  <li id="ref-2">P. Vincent and others. <a href="https://www.jmlr.org/papers/v11/vincent10a.html">Stacked Denoising Autoencoders</a>. 2010.</li>
+  <li id="ref-3">G. Alain and Y. Bengio. <a href="https://arxiv.org/abs/1211.4246">What Regularized Auto-Encoders Learn from the Data Generating Distribution</a>. 2014.</li>
+  <li id="ref-4">K. He and others. <a href="https://arxiv.org/abs/2111.06377">Masked Autoencoders Are Scalable Vision Learners</a>. 2022.</li>
+  <li id="ref-5">M. Assran and others. <a href="https://arxiv.org/abs/2301.08243">Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture</a>. 2023.</li>
+  <li id="ref-6">T. Chen, S. Kornblith, M. Norouzi and G. Hinton. <a href="https://arxiv.org/abs/2002.05709">A Simple Framework for Contrastive Learning of Visual Representations</a>. 2020.</li>
+  <li id="ref-7">A. van den Oord, Y. Li and O. Vinyals. <a href="https://arxiv.org/abs/1807.03748">Representation Learning with Contrastive Predictive Coding</a>. 2018.</li>
+  <li id="ref-8">B. Poole and others. <a href="https://arxiv.org/abs/1905.06922">On Variational Bounds of Mutual Information</a>. 2019.</li>
+  <li id="ref-9">Y. Tian, D. Krishnan and P. Isola. <a href="https://arxiv.org/abs/1906.00910">Learning Representations by Maximizing Mutual Information Across Views</a>. 2020.</li>
+  <li id="ref-10">T. Wang and P. Isola. <a href="https://arxiv.org/abs/2005.10242">Understanding Contrastive Representation Learning through Alignment and Uniformity on the Hypersphere</a>. 2020.</li>
+  <li id="ref-11">X. Chen and K. He. <a href="https://arxiv.org/abs/2011.10566">Exploring Simple Siamese Representation Learning</a>. 2021.</li>
+  <li id="ref-12">J.-B. Grill and others. <a href="https://arxiv.org/abs/2006.07733">Bootstrap Your Own Latent</a>. 2020.</li>
+  <li id="ref-13">A. Bardes, J. Ponce and Y. LeCun. <a href="https://arxiv.org/abs/2105.04906">VICReg</a>. 2022.</li>
+  <li id="ref-14">A. Radford and others. <a href="https://arxiv.org/abs/2103.00020">Learning Transferable Visual Models From Natural Language Supervision</a>. 2021.</li>
+  <li id="ref-15">X. Zhai, B. Mustafa, A. Kolesnikov and L. Beyer. <a href="https://arxiv.org/abs/2303.15343">Sigmoid Loss for Language Image Pre-Training</a>. 2023.</li>
+  <li id="ref-16">M. Yuksekgonul and others. <a href="https://arxiv.org/abs/2210.01936">When and Why Vision-Language Models Behave Like Bags-of-Words, and What to Do About It?</a> 2023.</li>
+  <li id="ref-17">H. Liu, C. Li, Q. Wu and Y. J. Lee. <a href="https://arxiv.org/abs/2304.08485">Visual Instruction Tuning</a>. 2023.</li>
+  <li id="ref-18">J. Li, D. Li, S. Savarese and S. Hoi. <a href="https://arxiv.org/abs/2301.12597">BLIP-2</a>. 2023.</li>
+  <li id="ref-19">J.-B. Alayrac and others. <a href="https://arxiv.org/abs/2204.14198">Flamingo</a>. 2022.</li>
+</ol>
