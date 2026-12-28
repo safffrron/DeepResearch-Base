@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>World models, planning and games, DeepResearch Base</title>
-<meta name="description" content="Imagining what happens next, alone or against someone else. Coming to DeepResearch Base.">
+<meta name="description" content="Imagining what happens next, alone or against someone else.">
 <meta name="author" content="Kislay Aditya Oj">
 <link rel="canonical" href="https://safffrron.github.io/DeepResearch-Base/decisions/world-models-and-games/">
 <meta property="og:type" content="article">
 <meta property="og:title" content="World models, planning and games, DeepResearch Base">
-<meta property="og:description" content="Imagining what happens next, alone or against someone else. Coming to DeepResearch Base.">
+<meta property="og:description" content="Imagining what happens next, alone or against someone else.">
 <meta property="og:url" content="https://safffrron.github.io/DeepResearch-Base/decisions/world-models-and-games/">
 <meta property="og:image" content="https://safffrron.github.io/DeepResearch-Base/assets/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -27,6 +27,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@400..600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="../../assets/css/site.css">
 <script type="module" src="../../assets/js/site.js"></script>
 </head>
@@ -43,12 +45,799 @@
     <p class="subtitle">Imagining what happens next, alone or against someone else.</p>
     <p class="needs">Builds on: <a href="../../decisions/reinforcement-learning/" data-needs="decisions/reinforcement-learning">Reinforcement learning</a>, <a href="../../modelling/representation-learning/" data-needs="modelling/representation-learning">Representation learning</a></p>
   </header>
+<p class="lede"><strong>In short</strong> <b>Give the clerk eight rehearsals and the shop usually takes the better contract. Give the same clerk 8,192 and it takes the worse one every time in our experiment.</b> The planner has become very good at running a slightly different shop.</p>
+<p>We’ve learnt to repeat actions that worked. Today the clerk gets to try a hundred alternatives before signing anything. That means building something that can answer a question about an action we have yet to take. We’ll see how to learn that model, spend a limited number of queries wisely, pay for information when we cannot see the state, and recognise the moment the other side of the counter starts planning too.</p>
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../bandits-and-mdps/">Bandits and Markov decision processes</a>, action values, Bellman backups and an upper confidence bound.</li>
+      <li>From <a href="../reinforcement-learning/">Reinforcement learning</a>, a transition, bootstrapping and a comparison across seeds.</li>
+      <li>From <a href="../../modelling/representation-learning/">Representation learning</a>, an encoder and what its training objective encourages it to keep. From <a href="../../uncertainty/bayesian-inference/">Bayesian inference</a>, conditioning on an observation.</li>
+    </ul>
+    <p>In the contract and inspection problems all payments are in the same units and the horizon is finite. We use no discount there. In the continuing examples we’ll state the discount explicitly.</p>
+  </details>
+</div>
+
+<nav class="contents" aria-label="Contents"><ol>
+  <li><a href="#world-models">World models</a><ol><li><a href="#world-models-five-chances-to-spoil-an-order">Five chances to spoil an order</a></li><li><a href="#world-models-what-must-survive-compression">What must survive compression?</a></li></ol></li>
+  <li><a href="#search-and-hidden-state">Search and hidden state</a><ol><li><a href="#search-and-hidden-state-where-should-the-next-rehearsal-go">Where should the next rehearsal go?</a></li><li><a href="#search-and-hidden-state-when-a-test-changes-only-what-we-know">When a test changes only what we know</a></li></ol></li>
+  <li><a href="#games">Games</a><ol><li><a href="#games-what-if-the-customer-is-choosing-too">What if the customer is choosing too?</a></li><li><a href="#games-a-clerk-who-beats-yesterdays-clerk">A clerk who beats yesterday’s clerk</a></li></ol></li>
+  <li><a href="#by-heart">By heart</a></li>
+  <li><a href="#problems">Problems</a><ol><li><a href="#problems-easy">Easy</a></li><li><a href="#problems-medium">Medium</a></li><li><a href="#problems-tough">Tough</a></li></ol></li>
+  <li><a href="#references">References</a></li>
+</ol></nav>
+<h2 id="world-models">World models</h2>
+<h3 id="world-models-five-chances-to-spoil-an-order">Five chances to spoil an order</h3>
+<p>An ordinary printing order earns a fee of 0.60 for certain. A rush order pays one if it passes five quality tests and zero if any test fails. No partial credit. After accepting Rush the shop must choose Blue or Amber ink. For a fixed ink assume the tests pass independently with the same probability <span class="nb"><span class="m">p</span>.</span> The presses have enough capacity for exactly one order.</p>
+<p>Write <span class="m">v_j</span> for the expected fee with <span class="m">j</span> tests left, provided that all the tests so far have passed. The finished job pays <span class="nb"><span class="m">v_0=1</span>.</span> The next test leaves <span class="m">j-1</span> tests with probability <span class="m">p</span> and ruins the job otherwise. A one-line dynamic programme gives</p>
+<div class="eq">v_j=pv_{j-1}+(1-p)0=p^j,\qquad V_{\rm start}=\max\{0.60,p_B^5,p_A^5\}.</div>
+<p>The subscripts <span class="m">B,A</span> stand for Blue and Amber. Suppose Blue passes 89 per cent of the time and Amber 84 per cent. The expected fees are <span class="m">0.5584</span> and <span class="nb"><span class="m">0.4182</span>.</span> Take Ordinary. Now suppose the clerk’s simulator uses <span class="m">0.93</span> for Blue. A simulated rush job is worth <span class="nb"><span class="m">0.6957</span>.</span> Every step of the dynamic programme is correct and the conclusion has reversed.</p>
+
+<figure class="fig" data-figure="printfive">
+  <div class="fig-controls"><label class="slider"><span>Pass chance</span> <input type="range" min="50" max="100" step="1" value="93"> <output></output></label><label class="slider"><span>Tests needed</span> <input type="range" min="1" max="12" step="1" value="5"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Survival probability of a rush order as the number of required passes increases, with the guaranteed payment as a horizontal line."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Every test must pass. Blue uses the model on the slider. Amber uses the actual probability of 0.89. The dashed line is the ordinary fee of 0.60. The highlighted test is where the contract pays.</figcaption>
+</figure>
+
+<p>At what point would you switch contracts? Solve <span class="m">p^5=0.60</span> to obtain <span class="nb"><span class="m">p_0=0.60^{1/5}\simeq0.90288</span>.</span> Under the real rate one additional percentage point would still leave Blue below the boundary. Two would take it over. The decision depends on a margin. The size of the prediction error, taken by itself, does not tell us the cost of acting on it.</p>
+
+<h4>Learn a machine we can ask questions of</h4>
+<p>A <b>world model</b> predicts consequences conditional on what we know and what we do. It may return probabilities, generate a sample, or predict only quantities useful for a decision. A model-based learner uses such predictions to evaluate or improve behaviour. A model-free Q-learner also predicts something about the future. It can have a perfectly good estimate of the fee for a job without being able to simulate what happens on the third test.</p>
+<p>Take the simplest fully observed version. For each state and action keep a count <span class="nb"><span class="m">N(s,a)</span>,</span> next-state counts <span class="m">N(s,a,s')</span> and the sum of observed rewards. With positive counts, maximum likelihood for a categorical transition and the sample reward mean give</p>
+<div class="eq">\widehat P(s'\mid s,a)=\frac{N(s,a,s')}{N(s,a)},\qquad
+\widehat r(s,a)=\frac{\sum_{i:(s_i,a_i)=(s,a)}r_i}{N(s,a)}.</div>
+<p>Indeed the row log likelihood is <span class="nb"><span class="m">\sum_j n_j\log p_j</span>.</span> Setting the constrained derivative to zero on observed outcomes gives <span class="nb"><span class="m">p_j=n_j/\sum_k n_k</span>.</span> At an unvisited pair the data tell us nothing about the row. Returning all zeros gives a vector that fails to be a probability distribution. Assign a prior, collect evidence, share information through a stated assumption, or mark the choice uncertain.</p>
+<p>Here is the simplest planning loop. Collect a real transition, update the model, then choose several previously encountered state–action pairs and do a backup for each. For a risk-neutral discounted objective one exact model backup is</p>
+<div class="eq">\widehat Q(s,a)\leftarrow \widehat r(s,a)+\gamma\sum_{s'}\widehat P(s'\mid s,a)\max_b\widehat Q(s',b).</div>
+<p>A simulator can instead sample a joint reward and successor and move part way towards <span class="nb"><span class="m">r+\gamma\max_b\widehat Q(s',b)</span>.</span> In <b>Dyna</b> the value learner can take steps from both real and model-generated experience. A real failure can thus affect decisions several states earlier before the next real customer arrives. Ten thousand updates with the same mistaken transition law give no new evidence about that law. <a class="cite" href="#ref-1">[1]</a></p>
+<p>The data source matters. Suppose the senior printer chooses Blue only for exceptionally good paper, and paper quality is missing from our log. The observed pass frequency for Blue can be a poor prediction of what would happen if we chose Blue on every order. Random assignment in calibration trials, or observing and adjusting for the relevant common causes with sufficient coverage, changes the interpretation. This is the distinction in <a href="../../uncertainty/experiments-and-causality/">Experiments and causality</a> between seeing an action and intervening to set it.</p>
+
+<h4>The unknown rate belongs to the whole order</h4>
+<p>Run 20 independent calibration tests of Blue. Suppose 18 pass. At the empirical rate the expected fee for five more passes is <span class="nb"><span class="m">0.9^5=0.59049</span>.</span> There is another question we can ask. Under a uniform prior for the unknown rate, what probability should we assign to five future passes given those observations?</p>
+<p>With <span class="m">k</span> successes in <span class="m">n</span> trials the posterior is <span class="m">\operatorname{Beta}(a,b)</span> with <span class="m">a=k+1</span> and <span class="nb"><span class="m">b=n-k+1</span>.</span> Given <span class="nb"><span class="m">p</span>,</span> the future probability is <span class="nb"><span class="m">p^5</span>.</span> Integrating the uncertain but common <span class="m">p</span> gives</p>
+<div class="eq">\Pr(\text{all }h\text{ pass}\mid k,n)
+=\mathbb E[p^h\mid k,n]
+=\frac{B(a+h,b)}{B(a,b)}
+=\prod_{j=0}^{h-1}\frac{a+j}{a+b+j}.</div>
+<p>One derivation multiplies the beta density by <span class="m">p^h</span> and reads off its new normalising constant. Another predicts the next success, updates on that hypothetical success and repeats. The second argument helps us write a simulator.</p>
+
+<figure class="fig" data-figure="unknownink">
+  <div class="fig-controls"><label class="slider"><span>Successes</span> <input type="range" min="0" max="20" step="1" value="18"> <output></output></label><label class="slider"><span>Future tests</span> <input type="range" min="1" max="12" step="1" value="5"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three probabilities of passing all future tests calculated from the same twenty observations."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> The first estimate uses the observed fraction. The second raises the posterior mean to a power. The third integrates over a single uncertain rate shared by all future tests. Use a uniform prior.</figcaption>
+</figure>
+
+<p>At 18 successes the posterior mean is <span class="nb"><span class="m">19/22</span>.</span> Its fifth power is <span class="nb"><span class="m">0.48046</span>.</span> The integrated chance is <span class="nb"><span class="m">0.51154</span>.</span> Learning that the first four tests passed would raise our forecast for the fifth. Sampling a fresh independent rate from the original posterior at every step discards precisely that information. Sample a single rate for the imagined order, or update the simulated posterior with each outcome. For <span class="nb"><span class="m">h&gt;1</span>,</span> convexity gives <span class="nb"><span class="m">\mathbb E[p^h]\ge(\mathbb E p)^h</span>.</span> The empirical estimate uses no prior, so this inequality does not compare it with either posterior calculation.</p>
+<p>We assumed independent trials given a fixed rate. A hidden batch defect could make all five tests fail together. A beta posterior for one common rate and a process with a different quality on every new batch are different physical hypotheses. What counts as an independent observation is part of the model.</p>
+
+<div class="statement">
+  <p><b>How far can one-step errors travel?</b> Consider two finite discounted MDPs with the same states and actions. Suppose expected rewards lie in <span class="nb"><span class="m">[0,1]</span>,</span> reward means differ by at most <span class="nb"><span class="m">\epsilon_r</span>,</span> and every matching pair of transition rows is within <span class="m">\epsilon_P</span> in total variation. For any shared stationary policy and <span class="m">0\le\gamma&lt;1</span> a simulation bound is <a class="cite" href="#ref-2">[2]</a></p>
+  <div class="eq">\|V^\pi-\widehat V^\pi\|_\infty\le
+  \term{immediate}{\frac{\epsilon_r}{1-\gamma}}+
+  \term{drift}{\frac{\gamma\epsilon_P}{(1-\gamma)^2}}=:B.</div>
+  <p>The <span class="term" data-term="immediate">payment error</span> can recur every step. A <span class="term" data-term="drift">misplaced transition</span> can change all remaining payments too.</p>
+  <details>
+    <summary>Subtract the two recursions</summary>
+    <p>Mixing rows with the same policy preserves both error bounds. Suppress <span class="m">\pi</span> and subtract the Bellman equations. Add and subtract <span class="nb"><span class="m">\gamma P\widehat V</span>.</span></p>
+    <div class="eq">V-\widehat V=(r-\widehat r)+\gamma P(V-\widehat V)+\gamma(P-\widehat P)\widehat V.</div>
+    <p>For distributions <span class="nb"><span class="m">p,q</span>,</span> total variation is <span class="nb"><span class="m">\tfrac12\sum_j|p_j-q_j|</span>.</span> The positive and negative parts of <span class="m">p-q</span> each have this mass. Thus <span class="nb"><span class="m">|(p-q)f|\le\operatorname{TV}(p,q)(\max f-\min f)</span>.</span> Here <span class="nb"><span class="m">0\le\widehat V\le1/(1-\gamma)</span>.</span> Taking maximum absolute entries,</p>
+    <div class="eq">\Delta\le\epsilon_r+\gamma\Delta+\frac{\gamma\epsilon_P}{1-\gamma}.</div>
+    <p>Move the middle term to the left. The result is uniform over policies because the hypotheses hold on every state and action. A low average error on the old policy’s visits alone is insufficient. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="modelleak">
+  <div class="fig-controls"><label class="slider"><span>Failure risk</span> <input type="range" min="0" max="25" step="1" value="5"> <output></output></label><label class="slider"><span>Discount</span> <input type="range" min="0" max="99" step="1" value="95"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Values of a live machine in two models, one ignoring an absorbing failure and one accounting for it."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> The machine earns one on each live step. Blue assumes it never breaks. Amber includes the displayed chance of breaking after each payment. The bound uses total variation between transition rows.</figcaption>
+</figure>
+
+<p>Earn one on each live step. With probability <span class="m">\epsilon</span> after each payment the machine breaks forever. The true value solves <span class="nb"><span class="m">V=1+\gamma(1-\epsilon)V</span>.</span> A model that misses the failure predicts <span class="nb"><span class="m">1/(1-\gamma)</span>.</span> Its excess is</p>
+<div class="eq">\frac{\gamma\epsilon}{(1-\gamma)(1-\gamma+\gamma\epsilon)}.</div>
+<p>When <span class="m">\gamma\epsilon</span> is small compared with <span class="m">1-\gamma</span> the second power in the bound is real. When it is large the bound may exceed the maximum possible value difference. The trivial cap <span class="m">1/(1-\gamma)</span> is then better.</p>
+<p>Now choose a policy <em>using</em> the model. Let <span class="m">J</span> be expected return from a fixed start distribution. Let <span class="m">\pi_*</span> and <span class="m">\widehat\pi_*</span> optimise the real and fitted models respectively. Suppose a planner returns <span class="m">\tilde\pi</span> within <span class="m">\eta</span> of the model optimum. Add and subtract two model performances.</p>
+<div class="eq">\begin{aligned}
+J(\pi_*)-J(\tilde\pi)
+&amp;=[J(\pi_*)-\widehat J(\pi_*)]\\
+&amp;\quad+[\widehat J(\pi_*)-\widehat J(\tilde\pi)]\\
+&amp;\quad+[\widehat J(\tilde\pi)-J(\tilde\pi)]\\
+&amp;\le B+\eta+B.
+\end{aligned}</div>
+<p>The middle inequality uses <span class="nb"><span class="m">\widehat J(\pi_*)\le\widehat J(\widehat\pi_*)</span>.</span> The two end terms concern different policies. A planner actively searches for attractive predictions. It can find precisely those corners where the model is optimistic. Better search reduces the middle <em>bound</em>. The actual sum need not decrease. We’ll measure all of this in the contract tree.</p>
+
+<h3 id="world-models-what-must-survive-compression">What must survive compression?</h3>
+<p>A photograph shows a sheet of paper and a tiny registration mark indicating the ink required. In a toy image of <span class="m">D</span> binary pixels, the first <span class="m">D-1</span> all equal one fair background bit. The last is an independent fair bit naming the ink. Give an encoder just one bit. For each of two candidate encoders use the best squared-error decoder, the conditional mean of each pixel.</p>
+
+<figure class="fig" data-figure="inkstate">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Retained feature"><button type="button" data-value="mark">Small mark</button><button type="button" data-value="paper">Background</button></div><label class="slider"><span>Pixels</span> <input type="range" min="10" max="1000" step="10" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two printing orders with different backgrounds and a small mark that determines the correct ink."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The last pixel specifies the correct ink. All remaining pixels copy an independent background bit. Compare two one-bit encoders under squared reconstruction loss and under decision loss. The strips show all four possible orders, with the mark enlarged.</figcaption>
+</figure>
+
+<p>Keep the background. The decoder recovers all but one pixel perfectly. It predicts <span class="m">1/2</span> on the mark, giving mean square <span class="nb"><span class="m">1/(4D)</span>.</span> The clerk guesses the ink correctly half the time. Keep the mark instead. Reconstruction error grows to <span class="nb"><span class="m">(D-1)/(4D)</span>,</span> yet the clerk now chooses correctly every time. Increasing resolution makes the wrong representation look still better under the first metric.</p>
+<p>What would make a compression safe? For a fully observed MDP let <span class="nb"><span class="m">z=f(s)</span>.</span> Suppose any two states merged into <span class="m">z</span> have equal expected reward for each action, the same legal actions and the same probability of reaching <em>each aggregate successor</em>. Then for every function <span class="m">v</span> on compressed states,</p>
+<div class="eq">r(s,a)+\gamma\sum_{s'}P(s'\mid s,a)v(f(s'))
+=\bar r(z,a)+\gamma\sum_{z'}\bar P(z'\mid z,a)v(z').</div>
+<p>Group the sum on the left by <span class="m">f(s')</span> to prove it. Begin finite-horizon planning at zero terminal value, or at a terminal value that is itself constant inside each group. If the continuation values agree, the equation gives identical scores for every action, hence identical maxima. Induction proves that every horizon agrees. Discounted convergence gives the same conclusion in the continuing case. Equality of one-step rewards alone misses the next-state condition.</p>
+<p>Those conditions are strong. The idea of <b>value equivalence</b> asks for agreement of Bellman updates on specified classes of policies and functions. Agreement for a small test class can be useful even if the simulator produces quite different pictures. To reuse the identity repeatedly, check that the functions produced by planning are covered too. A model that agrees only when tested with a zero leaf value has demonstrated reward agreement and little else. <a class="cite" href="#ref-3">[3]</a></p>
+
+<h4>What a learned rollout actually contains</h4>
+<p>Let <span class="m">h_t</span> record observations and actions available at decision time. An encoder supplies a starting representation. A dynamics model predicts the next representation from a candidate action. Reward and value heads attach numbers to those representations. For one deterministic imagined path of length <span class="nb"><span class="m">H</span>,</span></p>
+<div class="eq">z_0=e_\theta(h_t),\qquad (\hat r_{j+1},z_{j+1})=g_\theta(z_j,a_j),\qquad
+\hat G=\sum_{j=0}^{H-1}\gamma^j\hat r_{j+1}+\gamma^H v_\theta(z_H).</div>
+<p>With stochastic dynamics average over sampled futures or integrate their law. Substituting the mean successor into a nonlinear value head can fail dramatically. If the successor is equally likely to be <span class="m">-1</span> or <span class="m">+1</span> and <span class="nb"><span class="m">v(z)=z^2</span>,</span> every realised successor is worth one and the mean successor is worth zero.</p>
+<p>A planner can sample candidate action sequences, score each, keep the best few, refit a proposal to those and sample again. With continuous controls this is one form of the <b>cross-entropy method</b>. Execute the first action, observe what actually happened and plan again. This is receding-horizon control. An open-loop plan fixes future actions before future observations arrive. Replanning can react later. The current comparison can still miss the value of a future observation if it scores only fixed sequences.</p>
+<div class="table"><table>
+  <thead><tr><th>Approach</th><th>What imagination is used for</th><th>What anchors the states</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">PlaNet <a class="cite" href="#ref-4">[4]</a></th><td>Optimise candidate action sequences online in a latent dynamics model.</td><td>A recurrent state with deterministic and stochastic components, trained from observations and rewards.</td></tr>
+    <tr><th scope="row">Dreamer <a class="cite" href="#ref-5">[5]</a></th><td>Train a value function and an actor using trajectories imagined from encoded experience.</td><td>A learned world model. The original continuous-control actor receives gradients through imagined outcomes.</td></tr>
+    <tr><th scope="row">MuZero <a class="cite" href="#ref-6">[6]</a></th><td>Expand a tree using predicted rewards, leaf values and prior action probabilities.</td><td>Unroll recorded actions and train on rewards, value targets and search policies. No pixel decoder is required by that objective.</td></tr>
+  </tbody>
+</table></div>
+<p>One way to see the training problem is to distinguish a <b>posterior</b> that may use the next real image from a <b>prior</b> that must predict without it. Write <span class="m">q(z'\mid z,a,o')</span> for the former and <span class="m">p(z'\mid z,a)</span> for the latter, suppressing any recurrent memory. A schematic negative variational objective per step is</p>
+<div class="eq">\mathbb E_q[-\log p(o'\mid z')-\log p(r\mid z')]+\beta D_{\rm KL}(q(z'\mid z,a,o')\Vert p(z'\mid z,a)).</div>
+<p>At unit weight this has the familiar reconstruction and prior-matching terms of a latent-variable bound, under the indicated factorisation. The KL term trains something that will have to run without observations. Testing the posterior at every step can hide a prior that drifts by the third imagined frame. Evaluate free rollouts from held-out starting histories and check rewards, termination and action rankings at the horizons actually used.</p>
+<p>For a decision-trained alternative let <span class="m">\pi_j^{\rm search}</span> be a target distribution derived from search visits, <span class="m">u_j</span> a return target and <span class="m">p_j,v_j</span> the predictions on a model unroll. A schematic loss, omitting masking and the initial state’s missing incoming reward, is</p>
+<div class="eq">\sum_j \big[\ell_r(\hat r_j,r_j)+\ell_v(v_j,u_j)-\sum_a\pi_j^{\rm search}(a)\log p_j(a)\big].</div>
+<p>Recorded actions take the model from one latent state to the next. At search time the planner tries actions that might be rare in the records. Accurate unrolls along recorded actions are useful evidence. To find failures, also test the actions that search has started preferring.</p>
+
+<figure class="fig" data-figure="rollouttail">
+  <div class="fig-controls"><label class="slider"><span>Look ahead</span> <input type="range" min="0" max="30" step="1" value="5"> <output></output></label><label class="slider"><span>Model error</span> <input type="range" min="0" max="100" step="5" value="15"> <output></output></label><label class="slider"><span>Leaf error</span> <input type="range" min="0" max="500" step="10" value="250"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Bound on the error in an imagined return as a rollout replaces the terminal value estimate."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> One recurring state, discount 0.9. Amber bounds cumulative reward error, blue the remaining value error and green their sum. The model’s transition here is exact.</figcaption>
+</figure>
+
+<p>With exact transitions, per-step reward error at most <span class="m">e_r</span> and leaf error at most <span class="nb"><span class="m">e_v</span>,</span> the absolute error of a fixed return estimate in expectation is bounded by <span class="nb"><span class="m">e_r(1-\gamma^H)/(1-\gamma)+\gamma^H e_v</span>.</span> One more step changes this expression by <span class="nb"><span class="m">\gamma^H[e_r-(1-\gamma)e_v]</span>.</span> If learned dynamics also move the rollout off the data distribution, even the per-step errors can grow with depth. Short model rollouts branched from real data are one response to this problem. <a class="cite" href="#ref-7">[7]</a></p>
+
+<h2 id="search-and-hidden-state">Search and hidden state</h2>
+<h3 id="search-and-hidden-state-where-should-the-next-rehearsal-go">Where should the next rehearsal go?</h3>
+<p>In the contract example there are only three complete plans. We already know how to compare them by multiplication. That makes this an unusually good place to test a search algorithm. In a workshop with eight possible actions a day, a fortnight of open-loop alternatives gives <span class="m">8^{14}</span> strings, before accounting for chance outcomes. We would like to spend most of our computation near choices that matter.</p>
+<p>A <b>search tree</b> records alternatives from the present decision. A node might be a state or a history. A decision edge is an action. A chance event is governed by the simulator. At a chance node average according to its probabilities or draw from them. Maximising over the chance outcomes would give the clerk power to decide whether every test passes.</p>
+<p><b>Monte Carlo tree search</b> (MCTS) uses simulated continuations to direct further search. A simulation starts at the current root. A common version does the following.</p>
+<ol>
+  <li><b>Select.</b> Follow actions using statistics collected so far. Sample any random outcomes. Save each traversed edge and its reward.</li>
+  <li><b>Expand.</b> On reaching a new decision point, store it and initialise its outgoing statistics. Initialisation can include probabilities from a learned policy.</li>
+  <li><b>Evaluate.</b> At a true end use the terminal convention for rewards. At an unfinished leaf roll out a default policy, query a value estimate, or combine the two. The resulting number estimates the tail from that leaf.</li>
+  <li><b>Back up.</b> Walk the recorded path in reverse. At each step replace <span class="m">G</span> by <span class="nb"><span class="m">r+\gamma G</span>,</span> increase the edge count <span class="m">N</span> by one and add <span class="m">G</span> to its total <span class="nb"><span class="m">W</span>.</span> Its mean is <span class="nb"><span class="m">Q=W/N</span>.</span> Thus edges near the root include more of the payments than edges near the leaf.</li>
+</ol>
+<p>For the contract we can allocate the entire tiny tree in advance. Each rehearsal takes Ordinary, or takes Rush and chooses one of the two inks. One uniform draw below <span class="m">p^5</span> represents five passes. There is no decision between tests, so this shortcut preserves the payoff law. Every visited edge on this path gets the same terminal payment exactly once. There is no learned leaf estimate here.</p>
+
+<figure class="fig" data-figure="treeticket">
+  <div class="fig-controls"><label class="slider"><span>Simulations</span> <input type="range" min="1" max="256" step="1" value="8"> <output></output></label><label class="slider"><span>Seed</span> <input type="range" min="0" max="63" step="1" value="0"> <output></output></label><label class="slider"><span>Blue rate</span> <input type="range" min="50" max="100" step="1" value="93"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A two-level search tree with the last simulated path highlighted and counts and average returns on every branch."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Each branch shows visits and mean return. Change the budget one simulation at a time. Ordinary pays a known 0.6. Rush gives a second choice of ink. Amber’s per-test rate stays at 0.84. The recommendation follows the more visited branches.</figcaption>
+</figure>
+
+<p>Start at seed zero with the model’s Blue rate at 0.93. Reveal one simulation, then two, then three. The first gives Ordinary 0.6. The second takes Rush, tries Blue and earns one. The third takes Rush again, tries the previously unseen Amber and also earns one. After three simulations the mean under Rush is one, from two <em>different</em> ink choices. No entry says that either ink is guaranteed to work.</p>
+<p>Our selection rule is <b>upper confidence bounds applied to trees</b>, usually called UCT. At a decision node with <span class="m">N</span> visits assign each visited action the score <a class="cite" href="#ref-8">[8]</a></p>
+<div class="eq">\underbrace{\frac{W_a}{N_a}}_{\text{mean return}}+
+\underbrace{c\sqrt{\frac{\log N}{N_a}}}_{\text{search bonus}}.</div>
+<p>Take an unvisited edge first. Otherwise choose the largest score. Use the parent’s own count. In the shop the root has seen every rehearsal, while the ink decision has seen only the rush orders. We use <span class="m">c=\sqrt2</span> for payments in <span class="nb"><span class="m">[0,1]</span>.</span> Scaling the payments without changing <span class="m">c</span> changes the search. There is no universal numerical value appropriate to all games.</p>
+
+<figure class="fig" data-figure="explorebranch">
+  <div class="fig-controls"><label class="slider"><span>Blue visits</span> <input type="range" min="1" max="100" step="1" value="30"> <output></output></label><label class="slider"><span>Amber visits</span> <input type="range" min="1" max="100" step="1" value="5"> <output></output></label><label class="slider"><span>Exploration</span> <input type="range" min="0" max="300" step="5" value="140"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Upper confidence scores for two simulated actions as visit counts and exploration change."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> The empirical means are fixed at 0.7 for Blue and 0.4 for Amber. The pale extension is the exploration bonus. Change the count of the less rewarding action until selection flips. Scores can exceed a payoff of one.</figcaption>
+</figure>
+
+<p>After three rehearsals the ordinary branch scores <span class="nb"><span class="m">0.6+\sqrt{2\log 3}\simeq2.082</span>.</span> Rush scores <span class="nb"><span class="m">1+\sqrt{\log 3}\simeq2.048</span>.</span> Simulation four returns to Ordinary. These numbers guide sampling. No contract pays two units. After the budget is spent our <em>recommendation</em> follows the most visited child at each choice, without the bonus. Ties go left, first to Ordinary at the root and to Blue at the ink choice. Other implementations might use highest mean or a distribution over visits. State the rule when reporting results.</p>
+<p>Compare a root arm with an ordinary bandit. The distribution of an observed rush payoff depends on which ink the search currently tries. The child search is improving as it gathers visits. Its changing behaviour violates the simple fixed-arm sampling argument. UCT has consistency analyses under suitable assumptions, but deep deceptive trees can take a very long time to explore. A favourable asymptotic result says little about the current search budget. <a class="cite" href="#ref-9">[9]</a></p>
+<p>A learned policy prior <span class="m">P_a</span> can replace the uniform optimism of the selection rule. One PUCT-style score is <span class="nb"><span class="m">Q_a+cP_a\sqrt{N}/(1+N_a)</span>.</span> A small prior can starve a useful move of trials. First-play values, root exploration noise, valid actions and the precise normalisation all matter. Neither a policy prior nor a search bonus belongs in the final environmental reward.</p>
+
+<h4>A controlled test of the opening claim</h4>
+<p>Let the true fee of a recommended plan <span class="m">d</span> be <span class="m">J(d)</span> and its model fee <span class="nb"><span class="m">\hat J(d)</span>.</span> Report <b>simple regret</b> after search, the shortfall of the single plan we are about to use. No rehearsal counts as real income.</p>
+<div class="eq">L_{\rm real}=\max_d J(d)-J(\hat d),\qquad
+L_{\rm model}=\max_d\hat J(d)-\hat J(\hat d).</div>
+<p>Measure these with exact probabilities, separate from the rollouts used to choose <span class="nb"><span class="m">\hat d</span>.</span> The second is the search shortfall inside the model. An optimiser that perfectly solves its model has zero second loss even if it deploys the wrong plan every day.</p>
+<ul>
+  <li>Keep the real rates at <span class="m">0.89,0.84</span> throughout. Every simulator knows Amber’s rate. For Blue use the true rate, a fixed optimistic <span class="nb"><span class="m">0.93</span>,</span> or the observed fraction passing in 20 or 200 fresh calibration trials. These last two use maximum likelihood with no smoothing.</li>
+  <li>Use 1,024 seeds in each condition. For a given seed the first 20 calibration trials are the same in both data budgets. Use other random streams for planning. Match uniform draws by ink and by the number of times that ink has been tried. Different models can allocate their searches differently.</li>
+  <li>Run one search for each seed and condition. Save its recommendation at six checkpoints, from eight to 8,192 simulations. Compare checkpoints as paired observations. Freeze the simulator throughout each search. No simulated outcome becomes an additional calibration trial.</li>
+</ul>
+
+<figure class="fig" data-figure="routeloss">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Model"><button type="button" data-value="1">Optimistic</button><button type="button" data-value="0">True</button><button type="button" data-value="2">20 tests</button><button type="button" data-value="3">200 tests</button></div><label class="slider"><span>Budget</span> <input type="range" min="0" max="5" step="1" value="5"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Actual and simulated regret at six search budgets for the same set of training and search seeds."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> Each point averages 1,024 searches. Blue is regret in the simulator, amber regret under the true payment law. Budgets increase fourfold at each tick. The panels change how the model is specified.</figcaption>
+</figure>
+
+<div class="table"><table>
+  <thead><tr><th>Blue model</th><th>Simulations</th><th>Ordinary</th><th>Blue</th><th>Amber</th><th>Model loss</th><th>Real loss</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">True</th><td>8</td><td>954</td><td>70</td><td>0</td><td>0.002843</td><td>0.002843</td></tr>
+    <tr><th scope="row">True</th><td>8,192</td><td>1,024</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+    <tr><th scope="row">Optimistic</th><td>8</td><td>932</td><td>92</td><td>0</td><td>0.087091</td><td>0.003737</td></tr>
+    <tr><th scope="row">Optimistic</th><td>128</td><td>468</td><td>555</td><td>1</td><td>0.044004</td><td>0.022721</td></tr>
+    <tr><th scope="row">Optimistic</th><td>8,192</td><td>0</td><td>1,024</td><td>0</td><td>0</td><td>0.041594</td></tr>
+    <tr><th scope="row">20 tests</th><td>8,192</td><td>672</td><td>352</td><td>0</td><td>0.000019</td><td>0.014298</td></tr>
+    <tr><th scope="row">200 tests</th><td>8,192</td><td>778</td><td>246</td><td>0</td><td>0.000485</td><td>0.009992</td></tr>
+  </tbody>
+</table></div>
+<p>The opening result concerns the fixed optimistic simulator. With more search its mean model loss falls to zero. Its real loss rises by <span class="m">0.037857</span> from the first checkpoint to the last, with paired standard error <span class="nb"><span class="m">0.000372</span>.</span> At eight simulations the visit tie-break often protects Ordinary. Change that tie-break and the early numbers can change. The final loss is exactly <span class="nb"><span class="m">0.60-0.89^5</span>.</span> These data disprove a general guarantee that extra search improves the real decision. They leave the best budget for a new problem open.</p>
+<p>Even the true model has a bump at 32 simulations. At that budget 26 searches recommend Amber. Some child branches have gathered enough visits to overturn an early tie, and too few to be reliable. High precision about the average of a particular finite-budget algorithm says nothing about the best plan until we compare against the exact reference.</p>
+
+<div class="statement">
+  <details>
+    <summary>Remove search error entirely</summary>
+    <p>For an empirical model based on <span class="m">n</span> real trials we can solve every possible fitted tree on paper. Amber always loses to Ordinary. An exact planner chooses Blue precisely when <span class="nb"><span class="m">K/n&gt;p_0</span>,</span> where <span class="m">K</span> is the number of calibration successes. Thus its expected real regret over fresh data sets is</p>
+    <div class="eq">(0.60-0.89^5)\sum_{k=\lfloor np_0\rfloor+1}^n
+    {n\choose k}0.89^k0.11^{n-k}.</div>
+    <p>For <span class="m">n=20</span> we need at least 19 passes, an event of probability <span class="nb"><span class="m">0.337574</span>.</span> For <span class="m">n=200</span> we need 181, of probability <span class="nb"><span class="m">0.293044</span>.</span> The regrets are <span class="m">0.014041</span> and <span class="nb"><span class="m">0.012189</span>.</span> Neither is zero. A tenfold increase in data still leaves many estimates just across the boundary.</p>
+    <p>These are expectations over calibration samples. In the actual 1,024 fitted models, 350 and 309 respectively put Blue above the boundary. The finite searches choose it 352 and 246 times. In particular, the finite search with 200 tests makes fewer costly choices than an exact solver of these fitted models. Accidentally failing to exploit a small model advantage can be helpful. It is a fragile form of protection. <span class="end"></span></p>
+  </details>
+</div>
+<p><b>Reproduce it.</b> Run <code>node tools/games/orders.mjs</code> from the repository root. The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/games/orders.mjs">experiment</a> prints every row and the paired differences. The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/src/js/dispatch.js">search used on this page</a> also runs in that script. Add <code>--export</code> to rebuild the plotted results. No extra packages are required.</p>
+<h3 id="search-and-hidden-state-when-a-test-changes-only-what-we-know">When a test changes only what we know</h3>
+<p>Take a different order. Exactly one ink will work on the sheet. It stays the same until the job ends. We receive one for choosing correctly and zero otherwise. There is no ordinary alternative. Before committing we can pay 0.06 to ask a sensor which ink works. Its report is correct with probability 0.8 for either ink. Reports are independent <em>conditional on the working ink</em>. A report does not change the sheet.</p>
+<p>The hidden state is <span class="nb"><span class="m">S\in\{B,A\}</span>.</span> The sensor report is an observation <span class="nb"><span class="m">O</span>,</span> a random variable related to that state. Let <span class="nb"><span class="m">b=\Pr(S=B\mid\text{history})</span>.</span> Starting at <span class="nb"><span class="m">b=0.6</span>,</span> the chance of a Blue report is <span class="nb"><span class="m">0.6(0.8)+0.4(0.2)=0.56</span>.</span> Bayes’ rule gives</p>
+<div class="eq">b^+=\frac{0.6(0.8)}{0.56}=\frac67,\qquad
+b^-=\frac{0.6(0.2)}{0.44}=\frac3{11}.</div>
+
+<figure class="fig" data-figure="inspectlog">
+  <div class="fig-controls"><label class="slider"><span>Prior Blue</span> <input type="range" min="1" max="99" step="1" value="60"> <output></output></label><label class="slider"><span>Accuracy</span> <input type="range" min="50" max="99" step="1" value="80"> <output></output></label><button type="button" class="button">Blue report</button><button type="button" class="button">Amber report</button><button type="button" class="button">Reset</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Successive posterior probabilities of Blue from noisy reports chosen by the reader."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Add reports in either order. The sensor has the same accuracy for both inks. The first point is the prior. Change the prior or accuracy to reprocess the same evidence. Up to twelve reports are shown.</figcaption>
+</figure>
+
+<p>A Blue report multiplies the odds by four. An Amber report divides them by four. A Blue report followed by Amber returns us to the prior. It does not leave us with the same knowledge as Amber alone. A controller that sees just the last report can therefore make the wrong choice. The order independence here relies on a static state and identical sensor law.</p>
+<p>Now allow an action to change the hidden state before it is observed. A <b>partially observable Markov decision process</b> (POMDP) adds an observation law <span class="m">O(o\mid s',a)</span> to the transition and reward model. The <b>belief</b> is a distribution <span class="m">b(s)</span> over the current hidden state, conditional on everything available so far. Predict through the transition, then condition on the new evidence. <a class="cite" href="#ref-10">[10]</a></p>
+<div class="eq">\bar b(s')=\sum_s P(s'\mid s,a)b(s),\qquad
+Z(o\mid b,a)=\sum_{s'}O(o\mid s',a)\bar b(s'),</div>
+<div class="eq">\tau(b,a,o)(s')=\frac{O(o\mid s',a)\bar b(s')}{Z(o\mid b,a)}.</div>
+<p>The normaliser <span class="m">Z</span> is the probability of that observation. A zero normaliser means the model declared the observation impossible. There is no unique Bayesian update in that case. Check sensor support and model misspecification before inserting a numerical floor. If an observed reward is informative too, include it in the evidence, using the joint law over successor, reward and observation where needed.</p>
+<div class="statement">
+  <p><b>Why keep a distribution?</b> Under a known model, histories with the same belief, the same remaining time and the same available actions have the same optimal continuation value for expected additive reward.</p>
+  <details>
+    <summary>Plan on the belief itself</summary>
+    <p>The expected immediate reward for any action is <span class="nb"><span class="m">\bar r(b,a)=\sum_s b(s)r(s,a)</span>.</span> Both the chance of each next observation and the belief it induces depend on history only through <span class="nb"><span class="m">b,a</span>.</span> Therefore for <span class="m">h</span> actions remaining we have the recursion</p>
+    <div class="eq">V_h(b)=\max_a\left[\bar r(b,a)+\gamma\sum_o Z(o\mid b,a)V_{h-1}(\tau(b,a,o))\right].</div>
+    <p>Start at the same terminal function and apply induction. Omit zero-probability branches. Even with only two physical states there is an entire interval of possible beliefs. We have restored the Markov property at the price of a continuous planning problem. <span class="end"></span></p>
+  </details>
+</div>
+<p>In the inspection problem committing ends the episode. Count remaining <em>tests</em> instead of actions and let <span class="nb"><span class="m">D(b)=\max(b,1-b)</span>.</span> For accuracy <span class="m">s</span> put <span class="nb"><span class="m">u=bs+(1-b)(1-s)</span>.</span> The two possible posterior beliefs are <span class="m">b^+=bs/u</span> and <span class="nb"><span class="m">b^-=b(1-s)/(1-u)</span>.</span> With test cost <span class="nb"><span class="m">c</span>,</span></p>
+<div class="eq">V_0(b)=D(b),\qquad
+V_h(b)=\max\{D(b),-c+uV_{h-1}(b^+)+(1-u)V_{h-1}(b^-)\}.</div>
+
+<figure class="fig" data-figure="branchpay">
+  <div class="fig-controls"><label class="slider"><span>Prior Blue</span> <input type="range" min="1" max="99" step="1" value="60"> <output></output></label><label class="slider"><span>Accuracy</span> <input type="range" min="50" max="99" step="1" value="80"> <output></output></label><label class="slider"><span>Test cost</span> <input type="range" min="0" max="50" step="1" value="6"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two report branches with their probabilities and the optimal ink after one test."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Choose now or buy one report and choose afterwards. The upper numbers are the probabilities of the reports. At the leaves, read which ink to use and its conditional chance of success.</figcaption>
+</figure>
+
+<p>At the starting belief we can earn 0.60 by committing immediately. If we pay once we choose Blue after Blue and Amber after Amber. Our expected payment is <span class="nb"><span class="m">0.56(6/7)+0.44(8/11)=0.80</span>.</span> After cost we have 0.74. The report has bought a net improvement of 0.14 even though nothing in the physical world is better.</p>
+<p>With two tests available, take one. After Blue, stop and collect expected value <span class="nb"><span class="m">6/7</span>.</span> Even a contrary report would leave Blue preferable. After Amber, our current best success probability is <span class="nb"><span class="m">8/11\simeq0.7273</span>.</span> One more test is worth <span class="m">0.74</span> net from there, so test again. Work backwards to get</p>
+<div class="eq">V_2(0.6)=-0.06+0.56(6/7)+0.44(0.74)=0.7456.</div>
+<p>That extra <span class="m">0.0056</span> depends on being able to condition the second decision on the first observation. A plan to test twice whatever the first signal says throws away the option to stop early. A plan that has to choose the ink in advance gains nothing at all by paying for information.</p>
+
+<figure class="fig" data-figure="beliefroof">
+  <div class="fig-controls"><label class="slider"><span>Prior Blue</span> <input type="range" min="1" max="99" step="1" value="60"> <output></output></label><label class="slider"><span>Tests left</span> <input type="range" min="0" max="5" step="1" value="2"> <output></output></label><label class="slider"><span>Test cost</span> <input type="range" min="0" max="30" step="1" value="6"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Value of the optimal sensing policy as a function of the starting belief."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> Amber is the value of acting immediately. Blue allows up to the displayed number of tests at accuracy 0.8. The green dot shows the current belief. Each straight segment comes from a contingent plan.</figcaption>
+</figure>
+
+<div class="statement">
+  <p><b>Why the roof has straight pieces.</b> With finite states, actions, observations and horizon, the optimal expected reward is a convex piecewise-linear function of the belief, for the usual linear terminal rewards.</p>
+  <details>
+    <summary>Price a whole decision tree</summary>
+    <p>Fix one contingent plan. It prescribes a first action and a subplan for every possible observation. Let <span class="m">\alpha(s)</span> be the expected return of this fixed tree if the initial hidden state is <span class="nb"><span class="m">s</span>.</span> Its value at <span class="m">b</span> is exactly <span class="nb"><span class="m">b^\top\alpha</span>.</span> The tree is held fixed as <span class="m">b</span> changes.</p>
+    <p>If each observation <span class="m">o</span> selects a subtree with vector <span class="nb"><span class="m">\alpha_o</span>,</span> the vector for the parent is</p>
+    <div class="eq">\alpha(s)=r(s,a)+\gamma\sum_{s',o}P(s'\mid s,a)O(o\mid s',a)\alpha_o(s').</div>
+    <p>There are finitely many such trees at finite depth. Maximise their linear functions to obtain a convex upper envelope. Posterior normalisation has disappeared because each branch’s conditional return is multiplied by its probability. Vectors dominated everywhere may be discarded. The number of possible assignments of subtrees to observations is the source of much of the computational difficulty. <span class="end"></span></p>
+  </details>
+</div>
+<p>For a free report in the static problem, the posterior has mean <span class="nb"><span class="m">b</span>.</span> Convexity gives <span class="nb"><span class="m">\mathbb E[D(b')]\ge D(b)</span>.</span> Equality can hold even though the sensor is informative. It occurs when every reachable posterior still recommends the same ink. Information acquires decision value when it changes something we can usefully do.</p>
+<p>There is a subtle way for a simulator to cheat. Draw a hidden ink, hand it to the planner and let the planner choose the correct ink without testing. Average those payments and we get one. This computes <span class="nb"><span class="m">\mathbb E_S[\max_a r(S,a)]</span>.</span> A real clerk with no observation can achieve only <span class="nb"><span class="m">\max_a\mathbb E_S[r(S,a)]</span>,</span> here 0.60. Optimising inside the expectation gave advance knowledge of the hidden state.</p>
+<p><b>Partially observable Monte Carlo planning</b> (POMCP) can sample a possible hidden state at the root of a simulation and use it inside a generative model. The search statistics are attached to histories of actions and visible observations. Simulations that are indistinguishable to the acting clerk share a decision. A collection of sampled states, or particles, can approximate the belief. A rare observation can leave very few compatible particles. A planner still needs a credible way to update or replenish its state samples. <a class="cite" href="#ref-11">[11]</a></p>
+
+<h2 id="games">Games</h2>
+<h3 id="games-what-if-the-customer-is-choosing-too">What if the customer is choosing too?</h3>
+<p>The ink is no longer fixed by a sheet of paper. A shop must stock Blue or Amber. A buyer must request Blue or Amber. They choose privately and simultaneously. If both say Blue the buyer pays the shop two units. If both say Amber the buyer pays one. Otherwise nothing changes hands. The shop maximises payment and the buyer minimises it. Each knows the rules and can anticipate the other’s strategy. Neither sees the other’s realised choice when deciding.</p>
+<p>We have made the interaction deliberately competitive to isolate the reasoning. Write <span class="m">M</span> for the shop’s payoff matrix. The buyer gets <span class="nb"><span class="m">-M</span>.</span> This is a <b>two-player zero-sum game</b>.</p>
+<div class="eq">M=\begin{pmatrix}2&amp;0\\0&amp;1\end{pmatrix}.</div>
+<p>A pure strategy chooses a single action here. A <b>mixed strategy</b> assigns probabilities to the actions. Let row stock Blue with chance <span class="m">x</span> and column request Blue with chance <span class="nb"><span class="m">y</span>.</span> With independent private draws the expected payment is</p>
+<div class="eq">u(x,y)=2xy+(1-x)(1-y)=1-x-y+3xy.</div>
+
+<figure class="fig" data-figure="inkmatrix">
+  <div class="fig-controls"><label class="slider"><span>Row Blue</span> <input type="range" min="0" max="100" step="1" value="50"> <output></output></label><label class="slider"><span>Column Blue</span> <input type="range" min="0" max="100" step="1" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Payoff table and probabilities of the four cells under independent mixed strategies."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> Row names the ink to stock and column the ink to request. The number is the payment to row, the shaded area under it shows the cell probability. Each player maximises their own return. Column pays what row receives.</figcaption>
+</figure>
+
+<p>If the buyer always requests Blue, the shop stocks Blue. If the shop always stocks Blue, the buyer switches to Amber. Now the shop wants Amber, and the buyer wants Blue. Every pure pair leaves someone a profitable change. This isn’t uncertainty about a fixed coin that we can resolve by collecting more samples.</p>
+<p>A <b>best response</b> maximises one player’s expected payoff holding the other strategies fixed. A <b>Nash equilibrium</b> is a profile in which every player is already best responding. For two players with payoffs <span class="m">u_1,u_2</span> the pair <span class="m">x_*,y_*</span> must satisfy <a class="cite" href="#ref-12">[12]</a></p>
+<div class="eq">u_1(x_*,y_*)\ge u_1(x,y_*),\qquad
+u_2(x_*,y_*)\ge u_2(x_*,y)\quad\text{for every }x,y.</div>
+<p>The finite-game existence theorem allows mixed strategies. It says nothing about uniqueness, social efficiency or whether two particular learning algorithms will find an equilibrium. In a general-sum game, changing one player’s payoff need not change the other’s by the opposite amount.</p>
+<p>Against <span class="nb"><span class="m">y</span>,</span> the shop can earn <span class="m">2y</span> by stocking Blue or <span class="m">1-y</span> by stocking Amber. Any mixture gives a weighted average of those two numbers. For the shop to put positive probability on both, the buyer must set <span class="nb"><span class="m">2y=1-y</span>,</span> giving <span class="nb"><span class="m">y=1/3</span>.</span> Against <span class="nb"><span class="m">x</span>,</span> the buyer can pay <span class="m">2x</span> or <span class="nb"><span class="m">1-x</span>.</span> The buyer mixes only if <span class="nb"><span class="m">x=1/3</span>.</span> At that pair both actions return <span class="m">2/3</span> against the opposing mixture. Check both inequalities directly. The probabilities we solve for make the <em>other</em> player indifferent.</p>
+<p>Indifference only applies to actions in the support. An unused action must do no better. In larger games, guessing a support and solving equalities without checking the omitted inequalities can produce a convincing set of probabilities that is immediately exploitable.</p>
+
+<figure class="fig" data-figure="guaranteeline">
+  <div class="fig-controls"><label class="slider"><span>Row Blue</span> <input type="range" min="0" max="100" step="1" value="33"> <output></output></label><label class="slider"><span>Column Blue</span> <input type="range" min="0" max="100" step="1" value="33"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Lower and upper guarantees against best responses in the two-ink game."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> Blue is what row can secure against the best reply from column. Amber is what column risks against a best-responding row. The two sliders move separate points on a common probability axis.</figcaption>
+</figure>
+
+<p>Row can secure <span class="m">\ell(x)=\min(2x,1-x)</span> regardless of column’s reply. Column can cap the payment at <span class="m">u(y)=\max(2y,1-y)</span> regardless of row’s reply. The best lower guarantee and the best upper guarantee meet at <span class="nb"><span class="m">2/3</span>.</span> This argument certifies the value without any assumptions about how the opponent learns.</p>
+<div class="statement">
+  <p><b>Minimax and the gap.</b> For a finite zero-sum matrix game, now writing <span class="m">x,y</span> as probability vectors,</p>
+  <div class="eq">\max_{x\in\Delta_m}\min_{y\in\Delta_n}x^\top My
+  =\min_{y\in\Delta_n}\max_{x\in\Delta_m}x^\top My=v_*.</div>
+  <p>For any proposed pair,</p>
+  <div class="eq">\underbrace{\min_j(x^\top M)_j}_{\ell(x)}\le v_*
+  \le\underbrace{\max_i(My)_i}_{u(y)}.</div>
+  <details>
+    <summary>Two linear programmes</summary>
+    <p>Row asks for the highest fee <span class="m">v</span> it can guarantee against every pure column. The constraints are <span class="nb"><span class="m">M^\top x\ge v\mathbf1</span>,</span> <span class="nb"><span class="m">x\ge0</span>,</span> <span class="nb"><span class="m">\mathbf1^\top x=1</span>.</span> If they hold for every pure column they also hold for every mixture.</p>
+    <p>Put nonnegative multipliers <span class="m">y</span> on <span class="m">M^\top x-v\mathbf1</span> and an unrestricted multiplier <span class="m">w</span> on <span class="nb"><span class="m">1-\mathbf1^\top x</span>.</span> For the maximisation problem an upper bound comes from the supremum over <span class="m">x\ge0</span> and free <span class="m">v</span> of</p>
+    <div class="eq">w+x^\top(My-w\mathbf1)+v(1-\mathbf1^\top y).</div>
+    <p>This supremum is finite exactly when <span class="m">My\le w\mathbf1</span> and <span class="nb"><span class="m">\mathbf1^\top y=1</span>.</span> Minimise <span class="m">w</span> over those constraints to get column’s problem. The finite programmes are feasible with bounded optima. Strong linear programming duality gives equality, as in <a href="../../foundations/optimisation/#duality">Optimisation</a>. <span class="end"></span></p>
+  </details>
+</div>
+<p>The <b>duality gap</b> <span class="m">u(y)-\ell(x)</span> equals the sum of the two possible unilateral gains. Insert the actual payment <span class="m">x^\top My</span> between the endpoints to see each one. A gap of at most <span class="m">\epsilon</span> makes each deviation worth at most <span class="nb"><span class="m">\epsilon</span>.</span> Some authors call half this sum exploitability. We report the full gap throughout.</p>
+<p>Knowing only the observed payoff is dangerous. Suppose row always stocks Blue and column uses its equilibrium mixture. The expected payment is exactly <span class="nb"><span class="m">2/3</span>,</span> the game value. Yet column can reduce that payment to zero by switching to Amber. One player’s equilibrium strategy has made the other look competent against this particular opponent.</p>
+
+<h4>Move order changes the game</h4>
+<p>Let column see the actual stocked ink before requesting. It can always request the opposite and pay zero. Let row see the actual request before stocking instead. Row can always match, and column can keep the payment down to one by requesting Amber. The simultaneous value <span class="m">2/3</span> is between those two values. Announcing a mixing probability and revealing its realised draw are different information structures.</p>
+<p>In a finite sequential game with visible moves and perfect information, backwards induction takes a maximum at a row decision, a minimum at a column decision and an expectation at chance. A simultaneous subgame instead needs the value of its payoff matrix. Treating it as a sequence of observable moves silently gives someone extra information. A hidden hand in a card game creates the same issue across many histories. Decisions sharing an information set must use a common rule.</p>
+
+<h3 id="games-a-clerk-who-beats-yesterdays-clerk">A clerk who beats yesterday’s clerk</h3>
+<p>Train two players by <b>self-play</b>. The opponents may be present or previous versions of a learning system. In our two-ink game we can give both players an exact best-response oracle. It takes two multiplications. Will stronger responses settle the game sooner?</p>
+<p>Start at Blue against Blue. After each round let both simultaneously best respond to the pair they just saw. Row stays and column switches. Next row switches and column stays. Continuing gives</p>
+<div class="eq">(B,B)\to(B,A)\to(A,A)\to(A,B)\to(B,B).</div>
+<p>The latest pair cycles. Even the empirical frequencies put half on Blue instead of one third. Matching a strong response to a stale opponent is a different objective from being hard to exploit.</p>
+
+<figure class="fig" data-figure="replyorbit">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Rule"><button type="button" data-value="last">Last play</button><button type="button" data-value="average">History</button><button type="button" data-value="weights">Weights</button></div><label class="slider"><span>Round</span> <input type="range" min="1" max="500" step="1" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Trajectory of the players’ mixing probabilities and the average over past rounds in the two-ink game."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Horizontal is the row probability of Blue. Vertical is column’s. Amber tracks the policies in use and blue the running averages. Green marks equilibrium. Best replies use the last action or empirical history. Exponential weights uses rate 0.5.</figcaption>
+</figure>
+
+<p>Change the target. In <b>fictitious play</b> each player best responds to the other’s empirical frequencies up to the previous round. Both update simultaneously here and choose Blue at ties. If the last opponent move was Blue but that opponent has chosen Blue only a tenth of the time, row still prefers Amber. For finite two-player zero-sum games classical fictitious play has convergence results for empirical play. The last actions can keep changing. Do not extend that conclusion to arbitrary general-sum games or neural learning systems. <a class="cite" href="#ref-13">[13]</a></p>
+<p>A third method keeps a weight on each move. Start at equal weights. After round <span class="m">t</span> use the expected payoffs of <em>all</em> actions against the observed opposing mixture. Reward better row actions and reduce the weights of expensive column actions.</p>
+<div class="eq">x_{t+1,i}\propto x_{t,i}\exp(\eta(My_t)_i),\qquad
+y_{t+1,j}\propto y_{t,j}\exp(-\eta(x_t^\top M)_j).</div>
+<p>Divide by the sum in each case. In two dimensions we need only the log odds. For the row player add <span class="m">\eta(3y_t-1)</span> to its Blue log odds. For column subtract <span class="nb"><span class="m">\eta(3x_t-1)</span>.</span> Both updates use the old pair. This is full-information exponential weighting. If we observe only the sampled payment, the other actions’ payoffs require an estimator or a model. <a class="cite" href="#ref-14">[14]</a></p>
+
+<h4>What averaging can guarantee</h4>
+<p>Regret here has a different comparator from search regret. After <span class="m">T</span> rounds ask how much better row could have done by using the single best fixed strategy in hindsight against the recorded opponents. Then ask the same of column. Let <span class="nb"><span class="m">s_t=x_t^\top My_t</span>.</span></p>
+<div class="eq">R_r=\max_x\sum_{t=1}^T x^\top My_t-\sum_t s_t,\qquad
+R_c=\sum_t s_t-\min_y\sum_{t=1}^T x_t^\top My.</div>
+<p>This is <b>external regret</b>. It scores a counterfactual against a fixed record of opponents. It does not simulate how the opponents might have adapted if we had really changed strategy at round one. One player can have negative realised regret if switching among actions beats every fixed action on the record.</p>
+
+<div class="statement">
+  <p><b>Two regrets buy a certificate.</b> Let <span class="m">\bar x,\bar y</span> be the averages of the mixed strategies over the same <span class="m">T</span> rounds. In a fixed zero-sum matrix game,</p>
+  <div class="eq">u(\bar y)-\ell(\bar x)=\frac{R_r+R_c}{T}.</div>
+  <details>
+    <summary>Cancel what actually happened</summary>
+    <p>Add the two definitions. The entire sequence of realised expected payments cancels. For any fixed <span class="nb"><span class="m">x</span>,</span> <span class="nb"><span class="m">\sum_t x^\top My_t=T x^\top M\bar y</span>.</span> The maximiser may use a pure best reply. Similarly <span class="nb"><span class="m">\min_y\sum_t x_t^\top My=T\ell(\bar x)</span>.</span> Divide by <span class="nb"><span class="m">T</span>.</span> <span class="end"></span></p>
+  </details>
+  <details>
+    <summary>Bound a player’s regret</summary>
+    <p>Suppose there are <span class="m">m</span> actions with full-information gains <span class="nb"><span class="m">g_{t,i}\in[0,L]</span>.</span> Initialise <span class="nb"><span class="m">w_{1,i}=1</span>,</span> play <span class="m">x_{t,i}=w_{t,i}/W_t</span> where <span class="m">W_t=\sum_i w_{t,i}</span> and multiply by <span class="nb"><span class="m">\exp(\eta g_{t,i})</span>.</span> For the best single action,</p>
+    <div class="eq">\log(W_{T+1}/W_1)\ge\eta\max_i\sum_t g_{t,i}-\log m.</div>
+    <p>For the upper bound let <span class="nb"><span class="m">f(s)=\log\sum_i x_{t,i}\exp(sg_{t,i})</span>.</span> At zero its value is zero and its slope is the current expected gain. Its second derivative is the variance of gains under the exponentially tilted distribution. Any distribution supported on this interval has variance at most <span class="nb"><span class="m">L^2/4</span>,</span> by measuring squared distance to the midpoint. Taylor’s formula gives</p>
+    <div class="eq">\log(W_{t+1}/W_t)=f(\eta)\le\eta x_t^\top g_t+\frac{\eta^2L^2}{8}.</div>
+    <p>Sum, compare and divide by <span class="m">\eta&gt;0</span> to get <span class="nb"><span class="m">R_r\le\log(m)/\eta+\eta TL^2/8</span>.</span> For column use negated payments shifted by a constant into the same interval. With known <span class="nb"><span class="m">T</span>,</span> the choice <span class="m">\eta=\sqrt{8\log(m)/(TL^2)}</span> yields average regret at most <span class="m">L\sqrt{\log(m)/(2T)}</span> for <span class="nb"><span class="m">m&gt;1</span>.</span> A fixed positive rate in the figure does not give a vanishing upper bound from this argument. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="regretbook">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Rule"><button type="button" data-value="weights">Weights</button><button type="button" data-value="average">History</button><button type="button" data-value="last">Last play</button></div><label class="slider"><span>Round</span> <input type="range" min="1" max="500" step="1" value="200"> <output></output></label><label class="slider"><span>Rate</span> <input type="range" min="1" max="100" step="1" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Duality gaps for the current pair of policies and the pair of running averages over self-play."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> Amber is the current gap and blue the average-strategy gap. The rate applies only to exponential weights. The readout separates each player’s average external regret from the gap of the final policies.</figcaption>
+</figure>
+
+<p>At round 500 the most recent exponential-weight pair at rate 0.5 has gap about <span class="nb"><span class="m">1.9413</span>.</span> The mean pair has gap only <span class="nb"><span class="m">0.0397</span>.</span> Announcing that training has converged needs an answer to a very practical question. Which pair are we about to deploy?</p>
+<p>Even “play an average” needs care. A player can draw a historical policy uniformly at the start of a game. If both players draw their indices independently in a one-step game the expected payoff is <span class="nb"><span class="m">\bar x^\top M\bar y</span>.</span> If they use the same historical index the expected payoff is <span class="nb"><span class="m">\frac1T\sum_t x_t^\top My_t</span>.</span> In the four-step cycle these are <span class="m">0.75</span> and <span class="m">0.75</span> by coincidence. Consider instead alternating only between <span class="m">(B,B)</span> and <span class="nb"><span class="m">(A,A)</span>.</span> Independent draws still give <span class="nb"><span class="m">0.75</span>,</span> while synchronised draws give <span class="nb"><span class="m">1.5</span>.</span> A shared clock can leak correlation.</p>
+<p>In a sequential game, sampling a policy once per match also preserves its cross-time commitments. Flipping independently between two historical policies on each move can generate a trajectory that neither of them would ever produce. Averaging neural network parameters has still fewer reasons to reproduce a mixture of strategies.</p>
+
+<h4>When the opponent is a program</h4>
+<p>In an AlphaZero-style system a network supplies a policy prior and a value. Tree search uses those predictions and the game rules. Actions chosen from search generate a game. The resulting search visit distribution and final outcome provide supervision for a new policy and value. The opponent changes as the system changes. In a two-player alternating game take care with whose payoff the value predicts. A value from the next player’s perspective changes sign when backed up to the previous player in a zero-sum game. A second move by the same player requires no such sign change. <a class="cite" href="#ref-15">[15]</a></p>
+<p>To evaluate progress, freeze a panel of opponents and estimate a cross-play matrix, including both sides and matched starting positions. A new checkpoint can beat its predecessor and lose to an older one. In a population method such as policy-space response oracles, solve a restricted game over existing policies, train a response to an opponent mixture, add the response and evaluate the enlarged game. A tiny gap inside the restricted matrix leaves open how well an unrepresented strategy could do. A successful approximate best response supplies evidence of exploitability. A failed optimiser cannot certify safety against every response. <a class="cite" href="#ref-16">[16]</a></p>
+<p>With imperfect information, regret can be decomposed by information set. <b>Counterfactual regret minimisation</b> compares alternative actions at such a set, weighting histories by the reach contributed by chance and the other players. Even a decision rarely reached because of our own present strategy needs a sensible continuation. In finite two-player zero-sum games with perfect recall, controlling these local counterfactual regrets yields guarantees for a suitable average strategy. The average at an information set uses the player’s own reach weights. The full-history strategy of an omniscient simulator is inadmissible. <a class="cite" href="#ref-17">[17]</a></p>
+<p>We have now met three kinds of uncertainty at the same counter. A test with a known pass rate calls for an expectation. A working ink hidden behind a noisy report calls for a belief and a plan that can react to evidence. A buyer who anticipates the shop’s strategy calls for reasoning about replies. Before paying for the next thousand simulations, check which of those decisions the simulator is actually letting the clerk make.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>Give each answer before opening it. The <a href="../../progress/">progress page</a> will bring these questions back.</p>
+<div class="recall">
+<details data-about="world-models">
+  <summary>Which probability decides whether the five-test contract beats 0.60?</summary>
+  <p>The chance of passing all five tests. Under independent tests at a fixed rate the break-even rate is <span class="nb"><span class="m">0.60^{1/5}</span>.</span></p>
+</details>
+<details data-about="world-models">
+  <summary>What can a new simulated transition teach us about the physical pass rate?</summary>
+  <p>By itself nothing. It samples the model already fitted. It can help us compute that model’s consequences.</p>
+</details>
+<details data-about="world-models">
+  <summary>How does Dyna propagate one real observation?</summary>
+  <p>Update the model and use it to generate additional value updates, including at earlier states.</p>
+</details>
+<details data-about="world-models">
+  <summary>When could the pass rate observed under Blue be misleading?</summary>
+  <p>When the choices in the log depend on unobserved factors that also affect success, such as paper quality.</p>
+</details>
+<details data-about="world-models">
+  <summary>Why integrate the fifth power of the unknown pass rate?</summary>
+  <p>The same rate governs all five future tests. Averaging the rate first and then taking its power loses that shared uncertainty.</p>
+</details>
+<details data-about="world-models">
+  <summary>Why can transition error cost two powers of the effective horizon?</summary>
+  <p>It can occur at many steps, and a wrong destination can affect all remaining rewards.</p>
+</details>
+<details data-about="world-models">
+  <summary>Why can policy selection cost twice a uniform evaluation error?</summary>
+  <p>One error can undervalue the real optimum while another overvalues the selected policy.</p>
+</details>
+<details data-about="world-models">
+  <summary>What must agree when two states are merged for exact planning?</summary>
+  <p>One sufficient condition is identical actions, rewards in expectation and transition mass into each aggregate successor for every action, with compatible terminal values.</p>
+</details>
+<details data-about="world-models">
+  <summary>Why might a decoder reconstruct well and choose badly?</summary>
+  <p>An important cue can occupy very few pixels and contribute very little to reconstruction loss.</p>
+</details>
+<details data-about="world-models">
+  <summary>What can the posterior encoder see that a rollout prior cannot?</summary>
+  <p>The actual new observation. During an imagined rollout that observation has yet to arrive.</p>
+</details>
+<details data-about="world-models">
+  <summary>When can a deeper rollout make the return estimate worse?</summary>
+  <p>When the additional model errors outweigh the improvement from discounting the remaining leaf error.</p>
+</details>
+<details data-about="search-and-hidden-state">
+  <summary>Which count goes inside the logarithm in UCT?</summary>
+  <p>Visits to the current parent. The denominator counts selections of the particular action at that parent.</p>
+</details>
+<details data-about="search-and-hidden-state">
+  <summary>How should a chance node be handled?</summary>
+  <p>Average according to its probabilities or sample an outcome from them.</p>
+</details>
+<details data-about="search-and-hidden-state">
+  <summary>Where does a search bonus enter the backed-up reward?</summary>
+  <p>Nowhere in the ordinary return. It directs which simulated action to try.</p>
+</details>
+<details data-about="search-and-hidden-state">
+  <summary>What distinguishes search regret from real regret?</summary>
+  <p>Search regret compares to the best plan in the simulator. Real regret scores the chosen plan and its alternatives under the real law.</p>
+</details>
+<details data-about="search-and-hidden-state">
+  <summary>What two operations update a belief after an action?</summary>
+  <p>Predict through the transition law, then condition on the observation and normalise.</p>
+</details>
+<details data-about="search-and-hidden-state">
+  <summary>Why keep a history or a belief instead of just the latest signal?</summary>
+  <p>The same signal can give different posterior distributions after different histories.</p>
+</details>
+<details data-about="search-and-hidden-state">
+  <summary>What gives a free observation no immediate decision value?</summary>
+  <p>One action remains optimal after every report that can occur. The report may still alter the belief.</p>
+</details>
+<details data-about="search-and-hidden-state">
+  <summary>Why is the finite-horizon belief value piecewise linear?</summary>
+  <p>Each fixed contingent tree is linear in the initial belief. The optimum is the upper envelope of finitely many such trees.</p>
+</details>
+<details data-about="search-and-hidden-state">
+  <summary>Where is a sampled hidden state allowed in POMCP?</summary>
+  <p>Inside the simulator. Search decisions must respect the information in the observable history.</p>
+</details>
+<details data-about="games">
+  <summary>Whom does a player’s equilibrium mixture make indifferent?</summary>
+  <p>The other player, between the actions that the other player uses with positive probability.</p>
+</details>
+<details data-about="games">
+  <summary>What is missing from solving only the support equalities?</summary>
+  <p>Check feasibility and that no omitted action offers a profitable deviation.</p>
+</details>
+<details data-about="games">
+  <summary>Why does the order of observation matter?</summary>
+  <p>Seeing the realised move permits a response to it. Knowing the distribution alone leaves the draw private.</p>
+</details>
+<details data-about="games">
+  <summary>How can the payoff equal the value while the pair is exploitable?</summary>
+  <p>An equilibrium mixture on one side can conceal a poor response on the other, leaving a profitable unilateral change.</p>
+</details>
+<details data-about="games">
+  <summary>What opponent does fictitious play target?</summary>
+  <p>The empirical distribution of earlier opposing play.</p>
+</details>
+<details data-about="games">
+  <summary>What quantity equals the sum of the two average external regrets?</summary>
+  <p>The full duality gap of the average strategies in a fixed zero-sum matrix game.</p>
+</details>
+<details data-about="games">
+  <summary>When should a backed-up game value change sign?</summary>
+  <p>When converting a zero-sum value from the opponent’s perspective to ours. Check whose turn follows.</p>
+</details>
+<details data-about="games">
+  <summary>Why is a small gap in a cross-play table insufficient?</summary>
+  <p>A best response outside the evaluated population may be far stronger than any strategy in it.</p>
+</details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Before solving each problem, write down who knows what and who gets to choose. The ones marked “in practice” concern modelling or evaluation decisions.</p>
+
+<h3 id="problems-easy">Easy</h3>
+<p>A piece of paper and a calculator will do for these.</p>
+
+<div class="problem">
+  <h4>1. The price of a sixth test</h4>
+  <p>A customer offers 0.60 for the ordinary order or one for a rush order that must pass six independent tests. At per-test pass rate 0.93, which order is better? Repeat for seven tests. Give the largest number of tests for which Rush is at least as good.</p>
+  <details><summary>Solution</summary>
+    <p>The six-test chance is <span class="nb"><span class="m">0.93^6\simeq0.64699</span>.</span> Seven gives <span class="nb"><span class="m">0.60170</span>.</span> Both still favour Rush, though the latter advantage is small.</p>
+    <p>Solve <span class="nb"><span class="m">h\log(0.93)\ge\log(0.60)</span>.</span> Division by the negative logarithm reverses the inequality. The largest allowable integer is <span class="nb"><span class="m">\lfloor\log(0.60)/\log(0.93)\rfloor=7</span>.</span> Eight tests give about <span class="nb"><span class="m">0.55958</span>.</span></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. An unseen transition <span>in practice</span></h4>
+  <p>For one state and action the observed next states have counts <span class="m">(7,3,0)</span> and the sum of rewards is 16. Estimate the transition row and expected reward. Repeat the transition estimate with a uniform Dirichlet prior using its posterior mean. What if this action was never tried?</p>
+  <details><summary>Solution</summary>
+    <p>The maximum-likelihood row is <span class="m">(0.7,0.3,0)</span> and the mean observed reward is <span class="nb"><span class="m">1.6</span>.</span> Adding one prior count per outcome and normalising gives <span class="nb"><span class="m">(8,4,1)/13</span>.</span> A previously unseen but possible outcome gets positive mass.</p>
+    <p>With no trials every probability row has the same likelihood. The specified prior gives the mean <span class="nb"><span class="m">(1,1,1)/3</span>.</span> It supplies no reward estimate unless we give a reward model too. A structurally impossible transition should be excluded from the support before smoothing.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. A rate borrowed twice</h4>
+  <p>The unknown pass rate is uniform on <span class="nb"><span class="m">[0,1]</span>.</span> Without any observations what is the chance that the next two tests both pass? Compare with a simulation using a new independent rate for the second test.</p>
+  <details><summary>Solution</summary>
+    <p>For one shared rate, integrate <span class="m">p^2</span> to get <span class="nb"><span class="m">1/3</span>.</span> Equivalently the first test passes with probability <span class="nb"><span class="m">1/2</span>,</span> and that success changes the posterior to <span class="nb"><span class="m">\operatorname{Beta}(2,1)</span>,</span> with mean <span class="nb"><span class="m">2/3</span>.</span></p>
+    <p>With independent rates the probability is <span class="nb"><span class="m">(1/2)^2=1/4</span>.</span> Each individual test still passes half the time marginally. The discrepancy is in the dependence.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. A good-looking image</h4>
+  <p>There are 400 binary pixels in the background-and-mark example, including the mark. Compute the two reconstruction errors and the two decision errors. How much larger is the reconstruction error of the useful encoder?</p>
+  <details><summary>Solution</summary>
+    <p>An unobserved fair bit has conditional mean <span class="m">1/2</span> and mean square error <span class="nb"><span class="m">1/4</span>.</span> Keeping the background loses one pixel, giving <span class="nb"><span class="m">1/1600</span>.</span> Keeping the mark loses 399 pixels, giving <span class="nb"><span class="m">399/1600</span>.</span></p>
+    <p>The mark encoder has 399 times the squared reconstruction error. Its probability of an incorrect ink is zero. The background encoder makes a mistake with probability <span class="nb"><span class="m">1/2</span>.</span></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. A changed exploration scale <span>in practice</span></h4>
+  <p>At a node visited 16 times, Blue has 12 visits with mean 0.7 and Amber four with mean 0.5. Use bonus <span class="m">c\sqrt{\log N/N_a}</span> with <span class="nb"><span class="m">c=1</span>.</span> Which is selected? Now express all fees in cents by multiplying by 100. How should <span class="m">c</span> change?</p>
+  <details><summary>Solution</summary>
+    <p>The bonuses are approximately <span class="m">0.481</span> and <span class="nb"><span class="m">0.833</span>.</span> The scores are <span class="m">1.181</span> and <span class="nb"><span class="m">1.333</span>,</span> so Amber is explored.</p>
+    <p>After scaling fees, keeping <span class="m">c=1</span> gives scores about <span class="m">70.481</span> and <span class="m">50.833</span> and reverses selection. Use <span class="m">c=100</span> so both entire scores scale together. A change of units need not change the allocation of search.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Two edges and a leaf</h4>
+  <p>A simulation collects rewards two and three along two successive edges and stops at a nonterminal leaf worth four. Take <span class="nb"><span class="m">\gamma=0.5</span>.</span> Which returns are backed up? The root edge previously had three visits with total 12. What is its new mean?</p>
+  <details><summary>Solution</summary>
+    <p>The later edge gets <span class="nb"><span class="m">3+0.5(4)=5</span>.</span> The first gets <span class="nb"><span class="m">2+0.5(5)=4.5</span>.</span> Their values are measured at different times.</p>
+    <p>The root edge now has four visits and total <span class="nb"><span class="m">16.5</span>,</span> giving mean <span class="nb"><span class="m">4.125</span>.</span> If three had been the final reward at a true end we would initialise the tail to zero and the first edge would receive only <span class="nb"><span class="m">3.5</span>.</span></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. What did the last report say?</h4>
+  <p>Start with <span class="m">b=0.6</span> and use the 80 per cent sensor. Compute the belief after Blue, Blue, Amber. Compare with just Amber. Does a decision rule based on the last report suffice?</p>
+  <details><summary>Solution</summary>
+    <p>The initial odds are <span class="nb"><span class="m">3/2</span>.</span> Each Blue multiplies by four, each Amber by <span class="nb"><span class="m">1/4</span>.</span> The three reports leave odds six, giving belief <span class="nb"><span class="m">6/7</span>.</span> Amber alone leaves odds <span class="nb"><span class="m">3/8</span>,</span> giving belief <span class="nb"><span class="m">3/11</span>.</span></p>
+    <p>With no further tests, choose Blue in the first case and Amber in the second. Both have the same last observation.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. A one-sided equilibrium</h4>
+  <p>The shop always stocks Blue. The buyer requests Blue a third of the time. Find the expected payment, each player’s best unilateral improvement and the full gap.</p>
+  <details><summary>Solution</summary>
+    <p>The payment is <span class="nb"><span class="m">2(1/3)=2/3</span>.</span> Switching the shop to Amber would also earn <span class="nb"><span class="m">2/3</span>,</span> so it has no profitable change. The buyer can request Amber every time and pay zero, saving <span class="nb"><span class="m">2/3</span>.</span></p>
+    <p>The gap is <span class="nb"><span class="m">0+2/3=2/3</span>.</span> The observed payment alone was exactly the value of the game.</p>
+  </details>
+</div>
+
+<h3 id="problems-medium">Medium</h3>
+<p>Work out at least one limiting case before opening the solution.</p>
+
+<div class="problem">
+  <h4>9. When does a ranking survive?</h4>
+  <p>Every estimated action value at a fixed state is within <span class="m">\epsilon</span> of its true value. Prove that a unique best action whose margin exceeds <span class="m">2\epsilon</span> remains best. For the ordinary contract versus Blue at rate <span class="nb"><span class="m">0.89</span>,</span> how large can this uniform error be? What if Ordinary is known exactly?</p>
+  <details><summary>Solution</summary>
+    <p>Write <span class="m">a_*</span> for the true best. For any competitor <span class="nb"><span class="m">a</span>,</span> the estimated difference is at least <span class="nb"><span class="m">Q(a_*)-Q(a)-2\epsilon</span>,</span> which is positive under the stated condition. A tie can occur at equality by shifting the two estimates in opposite directions.</p>
+    <p>Here the margin is <span class="nb"><span class="m">0.60-0.89^5\simeq0.041594</span>.</span> Uniform errors strictly below <span class="m">0.020797</span> suffice. If Ordinary has no error, only Blue can move. Its permissible error can be almost the entire margin. These are errors in expected fee, measured after all five tests.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. A missing flag in a latent model <span>in practice</span></h4>
+  <p>Two states show identical screens and give immediate reward zero under either button. In state one the left button takes us to a prize state paying one on the next step, while the right takes us to a state paying zero. State two swaps the destinations. The two initial states are equally likely. At discount <span class="m">0.9</span> what is lost by merging them? Suppose a previous signal revealed the state.</p>
+  <details><summary>Solution</summary>
+    <p>With the state available, choose the appropriate button and obtain <span class="nb"><span class="m">0.9</span>.</span> After merging, a policy depending only on the current code must use the same left probability <span class="m">p</span> in both states. Its expected return is <span class="nb"><span class="m">0.9[p+(1-p)]/2=0.45</span>.</span></p>
+    <p>Every immediate reward prediction at the merged state can be perfect. The failure is in transition mass to the prize. A recurrent encoder remembering the earlier signal can restore the full return. If no information ever distinguished the states, the fully informed value would be an unattainable benchmark.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. A common error across depths</h4>
+  <p>In a deterministic one-state process with discount <span class="nb"><span class="m">0.9</span>,</span> the model overpredicts every reward by <span class="m">0.15</span> and the leaf estimate overpredicts value by <span class="nb"><span class="m">2.50</span>.</span> Compute the exact bias at horizon five. What if the leaf underpredicts by the same amount? When can the second bias vanish?</p>
+  <details><summary>Solution</summary>
+    <p>The accumulated reward error is <span class="nb"><span class="m">1.5(1-0.9^H)</span>.</span> With a positive leaf error the bias is <span class="nb"><span class="m">1.5+0.9^H</span>,</span> giving <span class="m">2.09049</span> at five. With a negative leaf error it is <span class="nb"><span class="m">1.5-4(0.9^H)</span>,</span> giving <span class="nb"><span class="m">-0.86196</span>.</span></p>
+    <p>The second expression is zero at the real-valued horizon <span class="nb"><span class="m">\log(0.375)/\log(0.9)\simeq9.31</span>.</span> Integer horizons nine and ten straddle the sign change. Cancellation at one horizon supplies little evidence that either component is accurate.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. A rollout or a transition? <span>in practice</span></h4>
+  <p>A model reports only whether a rush job passes all five tests. If the success fraction among 100 complete jobs is 0.59, estimate the common test rate assuming independent identical tests. Why might a planner using that estimate be wrong about a new two-test contract?</p>
+  <details><summary>Solution</summary>
+    <p>For a job the likelihood depends on <span class="nb"><span class="m">q=p^5</span>.</span> The binomial likelihood is maximised by <span class="nb"><span class="m">\hat q=0.59</span>.</span> The one-to-one transformation gives <span class="nb"><span class="m">\hat p=0.59^{1/5}</span>,</span> about 0.900. The predicted two-test probability is <span class="nb"><span class="m">0.59^{2/5}</span>,</span> about 0.810.</p>
+    <p>Consider a second law in which 59 per cent of sheets are flawless and pass every test, and the rest fail the first one. It agrees exactly on the five-test endpoint probability and gives only 0.59 on two tests. Intermediate outcomes or controlled changes in contract length would distinguish the laws.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Predict before observing</h4>
+  <p>The probability of the hidden state being Blue is 0.8. A preparation step changes Blue to Amber with probability 0.25 and Amber to Blue with probability 0.5. After preparation a sensor reports Blue with probability 0.9 under Blue and 0.2 under Amber. Find the posterior after a Blue report. What does skipping the transition give?</p>
+  <details><summary>Solution</summary>
+    <p>Predict the new state first. Its Blue mass is <span class="nb"><span class="m">0.8(0.75)+0.2(0.5)=0.7</span>.</span> The likelihood of the report is <span class="nb"><span class="m">0.7(0.9)+0.3(0.2)=0.69</span>.</span> The posterior is <span class="nb"><span class="m">0.63/0.69=21/23</span>.</span></p>
+    <p>Updating the old belief would give <span class="nb"><span class="m">0.72/(0.72+0.04)=18/19</span>.</span> This calculation attaches the report to the state before preparation. A filter can be algebraically correct for the wrong timestamp.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. A test nobody should buy</h4>
+  <p>One report costs <span class="m">c\ge0</span> and has symmetric accuracy <span class="nb"><span class="m">s\ge1/2</span>.</span> Derive the optimal expected payment before cost when buying this report. Find the exact belief interval on which testing is strictly preferable.</p>
+  <details><summary>Solution</summary>
+    <p>The four deterministic ways to act on the report are always Blue, always Amber, follow the report and reverse it. Their gross payments are <span class="nb"><span class="m">b,1-b,s,1-s</span>.</span> Randomising among the four cannot beat the largest. The gross value is <span class="nb"><span class="m">\max\{b,1-b,s\}</span>.</span></p>
+    <p>Testing is strictly better when <span class="nb"><span class="m">s-c&gt;\max(b,1-b)</span>,</span> or <span class="nb"><span class="m">1-s+c&lt;b&lt;s-c</span>.</span> The interval is empty if <span class="nb"><span class="m">s-c\le1/2</span>.</span> At <span class="m">s=0.8,c=0.06</span> it is <span class="nb"><span class="m">(0.26,0.74)</span>.</span> A strict inequality matters at the endpoints because acting immediately is then equally good.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. A different colour premium</h4>
+  <p>Replace the diagonal payments two and one by positive values <span class="m">a</span> and <span class="m">b</span> respectively. Solve the simultaneous game. Now calculate the value if the buyer observes the actual stocked ink. What if the buyer sees only the shop’s announced distribution?</p>
+  <details><summary>Solution</summary>
+    <p>For the shop to mix, <span class="nb"><span class="m">ay=b(1-y)</span>.</span> For the buyer to mix, <span class="nb"><span class="m">ax=b(1-x)</span>.</span> The unique equilibrium has <span class="m">x=y=b/(a+b)</span> and value <span class="nb"><span class="m">ab/(a+b)</span>.</span> Each pure outcome has a profitable deviation for one player, so none is another equilibrium.</p>
+    <p>After seeing the actual ink the buyer can mismatch and pay zero. After seeing only <span class="nb"><span class="m">x</span>,</span> the buyer can achieve <span class="nb"><span class="m">\min(ax,b(1-x))</span>.</span> The shop maximises this at the same intersection, retaining the simultaneous value.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. A restricted opponent panel <span>in practice</span></h4>
+  <p>A player’s known payoff matrix is the two-ink game. It commits to its equilibrium row mixture. We discover a third column paying zero against both rows. What happens to the security guarantee, the value and the old pair’s gap in the enlarged game?</p>
+  <details><summary>Solution</summary>
+    <p>The original row mixture secured <span class="m">2/3</span> against the two evaluated columns. The new column reduces its guarantee to zero. Every row mixture faces the same threat. Since all entries are nonnegative, the enlarged game has value zero.</p>
+    <p>Against the old column mixture padded with zero on the new column, row’s best return remains <span class="nb"><span class="m">2/3</span>.</span> The new gap of the old profile is therefore <span class="nb"><span class="m">2/3-0=2/3</span>.</span> The smaller matrix was solved exactly. An omitted response removed the entire guarantee.</p>
+  </details>
+</div>
+
+<h3 id="problems-tough">Tough</h3>
+<p>The final eight ask what can be guaranteed as a model, a belief or an opponent changes.</p>
+
+<div class="problem">
+  <h4>17. Can the factor of two be improved?</h4>
+  <p>For all policies suppose <span class="nb"><span class="m">|J(\pi)-\widehat J(\pi)|\le B</span>.</span> An exact optimiser acts in the fitted model. Construct a one-decision problem with bounded rewards where the real loss is arbitrarily close to <span class="m">2B</span> and the model has a strict preference. Take <span class="nb"><span class="m">0&lt;B&lt;1/2</span>.</span></p>
+  <details><summary>Solution</summary>
+    <p>Let true payments be <span class="m">1/2+B-\delta</span> and <span class="m">1/2-B</span> for <span class="nb"><span class="m">0&lt;\delta&lt;B</span>.</span> Subtract <span class="m">B</span> from the first and add <span class="m">B</span> to the second in the model. Fitted payments are <span class="m">1/2-\delta</span> and <span class="nb"><span class="m">1/2</span>.</span> Every mixture also has error at most <span class="m">B</span> because its error is a convex combination of the two signed errors.</p>
+    <p>The planner strictly chooses the second action, losing <span class="m">2B-\delta</span> in the true world. Send <span class="m">\delta</span> to zero. No smaller universal coefficient works under just this hypothesis. Correlated errors of the same sign or a known exact alternative impose additional structure.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. A less pessimistic simulation bound</h4>
+  <p>Two discounted models have identical mean rewards in <span class="m">[0,1]</span> and transition rows within total variation <span class="nb"><span class="m">\epsilon</span>.</span> Starting together and following one fixed stationary policy, couple them to derive an error bound no larger than <span class="nb"><span class="m">\gamma\epsilon/[(1-\gamma)(1-\gamma+\gamma\epsilon)]</span>.</span> Give a case of equality.</p>
+  <details><summary>Solution</summary>
+    <p>When states agree, use the same action. Two transition rows <span class="m">p,q</span> share mass <span class="nb"><span class="m">\sum_j\min(p_j,q_j)=1-\operatorname{TV}(p,q)</span>.</span> Sample a common destination from that overlapping mass with its total probability, then use the respective residuals otherwise. Conditional on no previous split, the chance of another matched transition is at least <span class="nb"><span class="m">1-\epsilon</span>.</span></p>
+    <p>At time <span class="m">t</span> the probability of having split is at most <span class="nb"><span class="m">1-(1-\epsilon)^t</span>.</span> For expectations we can compare the deterministic reward means. Until a split the rewards agree. After one their difference is bounded by one. Sum the discounted probabilities,</p>
+    <div class="eq">\sum_{t\ge0}\gamma^t[1-(1-\epsilon)^t]
+    &lt;p&gt;=\frac1{1-\gamma}-\frac1{1-\gamma(1-\epsilon)}.</div></p>
+    <p>Subtract the fractions to obtain the claim. One model of the live machine never breaks and the other breaks irreversibly with probability <span class="m">\epsilon</span> after each payment. There the first split loses the whole remaining stream, so equality holds.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. A model that passes every one-step test</h4>
+  <p>Two models have the same deterministic reward function for every state and action. They agree on all one-step Bellman backups with the zero continuation. Show by construction that they can choose opposite actions two steps from the end. Then give a sufficient family of test functions to identify every transition row at positive discount in a finite state space.</p>
+  <details><summary>Solution</summary>
+    <p>At the start both actions pay zero. Successor states H and L pay one and zero on the last step. Let one model send left to H and right to L. Reverse those transitions in the other model. Every zero-leaf backup returns the shared immediate reward. With two steps left the preferred action reverses because of the terminal opportunity.</p>
+    <p>For each state <span class="m">j</span> also test the indicator <span class="nb"><span class="m">f_j(s')=\mathbf1\{s'=j\}</span>.</span> Subtract the action backup with zero continuation from that with <span class="m">f_j</span> and divide by <span class="nb"><span class="m">\gamma</span>.</span> This gives <span class="nb"><span class="m">P(j\mid s,a)</span>.</span> The argument needs action-specific comparisons. A maximum over actions can hide a wrong losing action. One indicator can be omitted if the rows are known to sum to one.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Calibrating the limit of planning <span>in practice</span></h4>
+  <p>For a general true pass rate <span class="m">p&lt;p_0=0.60^{1/5}</span> derive the real regret of an exact optimiser using a Blue estimate from <span class="m">n</span> independent calibration trials and known Amber rate <span class="nb"><span class="m">0.84</span>.</span> Bound it using Hoeffding’s inequality. Must the exact regret decrease at every integer <span class="nb"><span class="m">n</span>?</span></p>
+  <details><summary>Solution</summary>
+    <p>If <span class="m">K</span> tests pass, the model accepts Blue exactly when <span class="nb"><span class="m">K&gt;np_0</span>,</span> using Ordinary for ties. Conditional regret is <span class="m">0.60-p^5</span> on that event and zero otherwise. Thus</p>
+    <div class="eq">\mathbb E L=(0.60-p^5)\Pr\{\operatorname{Bin}(n,p)\ge\lfloor np_0\rfloor+1\}
+    &lt;p&gt;\le(0.60-p^5)e^{-2n(p_0-p)^2}.</div></p>
+    <p>The exponential bound decreases with <span class="nb"><span class="m">n</span>.</span> The exact probability can jump. At <span class="m">n=10</span> all ten must pass. At <span class="m">n=11</span> ten of eleven suffice. The latter probability is <span class="nb"><span class="m">p^{11}+11p^{10}(1-p)=p^{10}(11-10p)</span>,</span> strictly larger for <span class="nb"><span class="m">0&lt;p&lt;1</span>.</span></p>
+    <p>The decision boundary moves in discrete counts. A single learning curve that worsens after another trial can be consistent with an estimator that is converging to the truth.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. A plan is a vector</h4>
+  <p>At accuracy <span class="m">0.8</span> and cost <span class="nb"><span class="m">0.06</span>,</span> enumerate the undominated value vectors with at most one test, in state order Blue, Amber. Construct the two-test plan optimal at <span class="m">b=0.6</span> from these vectors. What is its average number of tests?</p>
+  <details><summary>Solution</summary>
+    <p>Immediately choosing Blue and Amber has vectors <span class="m">(1,0)</span> and <span class="nb"><span class="m">(0,1)</span>.</span> Following a purchased report gives <span class="nb"><span class="m">(0.74,0.74)</span>.</span> Reversing it gives <span class="nb"><span class="m">(0.14,0.14)</span>.</span> Testing and then always choosing the same ink wastes the fee. Only the first three vectors can be optimal.</p>
+    <p>After a Blue report select <span class="nb"><span class="m">(1,0)</span>.</span> After Amber select <span class="nb"><span class="m">(0.74,0.74)</span>.</span> For a truly Blue sheet the initial test costs <span class="m">0.06</span> and yields <span class="m">0.8(1)+0.2(0.74)</span> in subsequent value. For Amber it yields <span class="nb"><span class="m">0.2(0)+0.8(0.74)</span>.</span> The full vector is <span class="nb"><span class="m">(0.888,0.532)</span>.</span></p>
+    <p>At <span class="m">b=0.6</span> this gives <span class="nb"><span class="m">0.6(0.888)+0.4(0.532)=0.7456</span>.</span> The probability of an Amber report is <span class="nb"><span class="m">0.44</span>,</span> so the plan buys <span class="m">1+0.44=1.44</span> tests on average. The continuation choices maximise the one-test values at the two posterior beliefs, and the resulting plan beats immediate commitment. That proves optimality at this belief.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Identical observations, impossible score <span>in practice</span></h4>
+  <p>An investigator evaluates a policy in an equal mixture of two hidden worlds. A single action, Left or Right, earns one if it matches the world and zero otherwise. Before acting, the policy sees an observation with laws <span class="m">P</span> and <span class="m">Q</span> respectively. Show that the best achievable success rate is <span class="m">(1+\operatorname{TV}(P,Q))/2</span> for finite observations. How would you audit a result of 95 per cent when the total variation is 0.4?</p>
+  <details><summary>Solution</summary>
+    <p>At observation <span class="nb"><span class="m">o</span>,</span> choosing Left contributes <span class="m">P(o)/2</span> to the unconditional success rate. Right contributes <span class="nb"><span class="m">Q(o)/2</span>.</span> Randomisation cannot improve on the maximum at that observation. Summing and using <span class="m">\max(p,q)=(p+q+|p-q|)/2</span> gives the stated formula.</p>
+    <p>The ceiling here is 70 per cent. Check whether the measured laws include everything visible to the policy, including earlier reports, reset metadata, random seeds and timing. Confirm balanced worlds and independent evaluation. Audit whether search used hidden simulator state to choose the action before aggregating. A finite test can exceed the population ceiling by noise, so the sample size and sampling unit also matter.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. A certificate using imperfect responses</h4>
+  <p>We estimate the best-response payoff for row by training a candidate that earns <span class="m">U'</span> against column. Likewise a candidate for column holds row to <span class="m">L'</span> against the current row strategy. Does <span class="m">U'-L'</span> upper-bound exploitability? Suppose certified optimisation errors are <span class="nb"><span class="m">\delta_r,\delta_c</span>.</span> Derive an interval for the full gap and explain what changes with sampled payoffs.</p>
+  <details><summary>Solution</summary>
+    <p>The row candidate can earn at most <span class="m">u(y)</span> and the column candidate can do no better than the infimum <span class="nb"><span class="m">\ell(x)</span>,</span> so <span class="m">U'\le u(y)</span> and <span class="nb"><span class="m">L'\ge\ell(x)</span>.</span> Even a negative candidate difference is possible. With exact evaluations the lower bound is <span class="nb"><span class="m">\max(0,U'-L')</span>.</span></p>
+    <p>Certified errors give <span class="m">u(y)\le U'+\delta_r</span> and <span class="nb"><span class="m">\ell(x)\ge L'-\delta_c</span>.</span> Consequently</p>
+    <div class="eq">\max(0,U'-L')\le u(y)-\ell(x)\le U'-L'+\delta_r+\delta_c.</div>
+    <p>With joint confidence intervals for the two candidate payments, use the lower endpoint for row and upper for column on the left. Reverse the choices on the right. Fresh evaluation after candidate selection helps avoid selection bias. Reward uncertainty alone says nothing about the distance from the true best response.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. Averaging at the wrong place</h4>
+  <p>Policy one always enters a room and then takes Left. Policy two always exits before the room but would take Right if there. Draw one policy fairly at the start and keep it. Compare the probabilities of Exit, Enter–Left and Enter–Right with those from averaging behaviour uniformly at each decision. Derive the correct general mixing weights at an information set under perfect recall.</p>
+  <details><summary>Solution</summary>
+    <p>The episode mixture gives <span class="nb"><span class="m">(1/2,1/2,0)</span>.</span> Averaging separately at each decision gives <span class="nb"><span class="m">(1/2,1/4,1/4)</span>.</span> It creates an Enter–Right path that neither policy ever produces. Reaching the room already tells us which member of the episode mixture was drawn.</p>
+    <p>Let mixture weight be <span class="m">\lambda_k</span> and the probability of the player’s own past actions leading to information set <span class="m">I</span> under policy <span class="m">k</span> be <span class="nb"><span class="m">\rho_k(I)</span>.</span> Under perfect recall this own sequence is common to histories in the set. For fixed opponents and chance, their reach contributions for a given history are common across <span class="m">k</span> and cancel in the conditional probability. Hence</p>
+    <div class="eq">\bar\pi(a\mid I)=
+    &lt;p&gt;\frac{\sum_k\lambda_k\rho_k(I)\pi_k(a\mid I)}&lt;/p&gt;
+    &lt;p&gt;{\sum_k\lambda_k\rho_k(I)}.</div></p>
+    <p>Here the reach probabilities are one and zero at the room. The formula chooses Left with certainty. If the denominator is zero no policy in the mixture can reach the set through its own choices. The local rule there may be specified arbitrarily for this equivalence.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<ol class="references">
+  <li id="ref-1">R. Sutton. <a href="https://www.derongliu.org/adp/adp-cdrom/refs/sutton19900216.pdf">Integrated Architectures for Learning, Planning, and Reacting Based on Approximating Dynamic Programming</a>. 1990.</li>
+  <li id="ref-2">M. Kearns and S. Singh. <a href="https://people.eecs.berkeley.edu/~pabbeel/cs287-fa09/readings/KearnsSingh_E3_2002.pdf">Near-Optimal Reinforcement Learning in Polynomial Time</a>. 2002.</li>
+  <li id="ref-3">C. Grimm, A. Barreto, S. Singh and D. Silver. <a href="https://arxiv.org/abs/2011.03506">The Value Equivalence Principle for Model-Based Reinforcement Learning</a>. 2020.</li>
+  <li id="ref-4">D. Hafner and others. <a href="https://arxiv.org/abs/1811.04551">Learning Latent Dynamics for Planning from Pixels</a>. 2019.</li>
+  <li id="ref-5">D. Hafner and others. <a href="https://arxiv.org/abs/1912.01603">Dream to Control: Learning Behaviors by Latent Imagination</a>. 2020.</li>
+  <li id="ref-6">J. Schrittwieser and others. <a href="https://arxiv.org/abs/1911.08265">Mastering Atari, Go, Chess and Shogi by Planning with a Learned Model</a>. 2020.</li>
+  <li id="ref-7">M. Janner, J. Fu, M. Zhang and S. Levine. <a href="https://arxiv.org/abs/1906.08253">When to Trust Your Model: Model-Based Policy Optimization</a>. 2019.</li>
+  <li id="ref-8">L. Kocsis and C. Szepesvári. <a href="https://aima.eecs.berkeley.edu/~russell/classes/cs294/s11/readings/Kocsis%2BSzepesvari%3A2006.pdf">Bandit Based Monte-Carlo Planning</a>. 2006.</li>
+  <li id="ref-9">P.-A. Coquelin and R. Munos. <a href="https://arxiv.org/abs/cs/0703062">Bandit Algorithms for Tree Search</a>. 2007.</li>
+  <li id="ref-10">L. Kaelbling, M. Littman and A. Cassandra. <a href="https://www.cassandra.org/arc/papers/aij98.pdf">Planning and Acting in Partially Observable Stochastic Domains</a>. 1998.</li>
+  <li id="ref-11">D. Silver and J. Veness. <a href="https://papers.neurips.cc/paper_files/paper/2010/file/edfbe1afcf9246bb0d40eb4d8027d90f-Paper.pdf">Monte-Carlo Planning in Large POMDPs</a>. 2010.</li>
+  <li id="ref-12">J. Nash. <a href="https://pubmed.ncbi.nlm.nih.gov/16588946/">Equilibrium Points in N-Person Games</a>. 1950.</li>
+  <li id="ref-13">J. Robinson. <a href="https://cs.brown.edu/courses/csci1440/labs/2023/lab01/robinson.pdf">An Iterative Method of Solving a Game</a>. 1951.</li>
+  <li id="ref-14">Y. Freund and R. Schapire. <a href="https://www.sciencedirect.com/science/article/pii/S0899825699907388">Adaptive Game Playing Using Multiplicative Weights</a>. 1999.</li>
+  <li id="ref-15">D. Silver and others. <a href="https://arxiv.org/abs/1712.01815">Mastering Chess and Shogi by Self-Play with a General Reinforcement Learning Algorithm</a>. 2017.</li>
+  <li id="ref-16">M. Lanctot and others. <a href="https://arxiv.org/abs/1711.00832">A Unified Game-Theoretic Approach to Multiagent Reinforcement Learning</a>. 2017.</li>
+  <li id="ref-17">M. Zinkevich and others. <a href="https://papers.nips.cc/paper/3306-regret-minimization-in-games-with-incomplete-information.pdf">Regret Minimization in Games with Incomplete Information</a>. 2007.</li>
+</ol>
 <section class="known" data-chapter="decisions/world-models-and-games">
-<p class="unwritten">This chapter isn’t written yet. It will cover the sections below. Tick the ones you already know by heart.</p>
+<h2>What do you know by heart?</h2>
 <ul class="outline">
-  <li id="world-models"><input type="checkbox" class="tick" id="known-1" data-part="decisions/world-models-and-games/world-models"><div><label for="known-1">World models.</label> Model-based RL and planning with estimated transitions; World models and planning in latent space</div></li>
-  <li id="search-and-hidden-state"><input type="checkbox" class="tick" id="known-2" data-part="decisions/world-models-and-games/search-and-hidden-state"><div><label for="known-2">Search and hidden state.</label> Monte Carlo tree search and UCT; Partial observability and belief-state updates in POMDPs</div></li>
-  <li id="games"><input type="checkbox" class="tick" id="known-3" data-part="decisions/world-models-and-games/games"><div><label for="known-3">Games.</label> Nash equilibria and mixed strategies; Self-play and best responses in two-player games</div></li>
+  <li><input type="checkbox" class="tick" id="known-1" data-part="decisions/world-models-and-games/world-models"><div><label for="known-1">World models.</label> Model-based RL and planning with estimated transitions; World models and planning in latent space</div></li>
+  <li><input type="checkbox" class="tick" id="known-2" data-part="decisions/world-models-and-games/search-and-hidden-state"><div><label for="known-2">Search and hidden state.</label> Monte Carlo tree search and UCT; Partial observability and belief-state updates in POMDPs</div></li>
+  <li><input type="checkbox" class="tick" id="known-3" data-part="decisions/world-models-and-games/games"><div><label for="known-3">Games.</label> Nash equilibria and mixed strategies; Self-play and best responses in two-player games</div></li>
 </ul>
 <p class="tally" aria-live="polite"></p>
 </section>
@@ -79,7 +868,7 @@
       <li><a href="https://scholar.google.com/citations?hl=en&user=58uDMx8AAAAJ">Google Scholar</a></li>
       <li><a href="https://x.com/blindlamp">X</a></li>
     </ul>
-    <p class="foot-state"><span>46 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
+    <p class="foot-state"><span>47 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
   </div>
 </footer>
 </body>
