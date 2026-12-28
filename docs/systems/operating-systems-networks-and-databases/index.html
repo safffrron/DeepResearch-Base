@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Operating systems, networks and databases, DeepResearch Base</title>
-<meta name="description" content="Everything between your code and the rest of the world. Coming to DeepResearch Base.">
+<meta name="description" content="Everything between your code and the rest of the world.">
 <meta name="author" content="Kislay Aditya Oj">
 <link rel="canonical" href="https://safffrron.github.io/DeepResearch-Base/systems/operating-systems-networks-and-databases/">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Operating systems, networks and databases, DeepResearch Base">
-<meta property="og:description" content="Everything between your code and the rest of the world. Coming to DeepResearch Base.">
+<meta property="og:description" content="Everything between your code and the rest of the world.">
 <meta property="og:url" content="https://safffrron.github.io/DeepResearch-Base/systems/operating-systems-networks-and-databases/">
 <meta property="og:image" content="https://safffrron.github.io/DeepResearch-Base/assets/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -27,6 +27,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@400..600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="../../assets/css/site.css">
 <script type="module" src="../../assets/js/site.js"></script>
 </head>
@@ -43,15 +45,1509 @@
     <p class="subtitle">Everything between your code and the rest of the world.</p>
     <p class="needs">Builds on: <a href="../../systems/algorithms/" data-needs="systems/algorithms">Algorithms and data structures</a>, <a href="../../systems/computer-architecture/" data-needs="systems/computer-architecture">Computer architecture</a></p>
   </header>
+<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>Keep up the illusion.</b> Each program believes that it has the computer to itself. It believes in connections that lose nothing, and in a database that nobody else is using. None of this is true. This chapter shows who keeps up these illusions, what they cost, and where they break. <b>Write it down first.</b> Every machine can stop at any moment, and every message can get lost. But what has a number and stands in a list can be repeated. Files, connections, databases and groups of servers are all saved by this one trick.</p>
+<p>You press a button, and a model on the other side of the ocean answers. In between, dozens of programs on dozens of machines have talked to each other, and any of them could have failed. Mostly you notice nothing. This chapter follows such a request from the core of a processor into the network, through a database, across many machines, and back. It’s also about things that you meet every day in research: data loaders, checkpoints, the lock inside Python, containers, SQL, and models that get worse in silence. All times without a source were measured on one laptop with an Apple M1. There are 18 figures and 24 problems.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../computer-architecture/">Computer architecture</a>: caches, pages, and Little’s law: things under way are latency times throughput.</li>
+      <li>From <a href="../algorithms/">Algorithms and data structures</a>: hash tables, trees, and Bloom filters. From <a href="../cpp/">C++</a>: threads and locks.</li>
+      <li>From the puzzles: two generals can never be sure (<a href="../../quant-puzzles/hats-and-liars/">Hats, liars and common knowledge</a>), and two majorities always share a member (<a href="../../quant-puzzles/invariants-and-pigeonholes/">Invariants, colourings and pigeonholes</a>).</li>
+    </ul>
+  </details>
+</div>
+
+<nav class="contents" aria-label="Contents"><ol>
+  <li><a href="#processes-and-files">Processes and files</a><ol><li><a href="#processes-and-files-a-computer-for-each-program">A computer for each program</a></li><li><a href="#processes-and-files-whose-turn-is-it">Whose turn is it?</a></li><li><a href="#processes-and-files-everything-is-a-number">Everything is a number</a></li><li><a href="#processes-and-files-waiting-for-each-other">Waiting for each other</a></li></ol></li>
+  <li><a href="#running-code">Running code</a><ol><li><a href="#running-code-a-box-around-every-number">A box around every number</a></li><li><a href="#running-code-somebody-has-to-translate">Somebody has to translate</a></li><li><a href="#running-code-the-loss-falls-and-its-still-wrong">The loss falls, and it’s still wrong</a></li><li><a href="#running-code-it-works-on-this-computer">It works on this computer</a></li></ol></li>
+  <li><a href="#networks">Networks</a><ol><li><a href="#networks-numbered-bytes">Numbered bytes</a></li><li><a href="#networks-locks-without-a-meeting">Locks without a meeting</a></li><li><a href="#networks-the-life-of-a-request">The life of a request</a></li><li><a href="#networks-calling-a-function-far-away">Calling a function far away</a></li></ol></li>
+  <li><a href="#databases">Databases</a><ol><li><a href="#databases-one-fact-in-one-place">One fact in one place</a></li><li><a href="#databases-questions-about-neighbours">Questions about neighbours</a></li><li><a href="#databases-shallow-trees-and-tidy-piles">Shallow trees and tidy piles</a></li><li><a href="#databases-as-if-nobody-else-were-there">As if nobody else were there</a></li></ol></li>
+  <li><a href="#many-machines">Many machines</a><ol><li><a href="#many-machines-old-copies">Old copies</a></li><li><a href="#many-machines-copies-and-pieces">Copies and pieces</a></li><li><a href="#many-machines-one-leader-at-a-time">One leader at a time</a></li><li><a href="#many-machines-when-too-much-comes-in">When too much comes in</a></li></ol></li>
+  <li><a href="#models-in-production">Models in production</a><ol><li><a href="#models-in-production-it-used-to-work">It used to work</a></li></ol></li>
+  <li><a href="#by-heart">By heart</a></li>
+  <li><a href="#problems">Problems</a><ol><li><a href="#problems-easy">Easy</a></li><li><a href="#problems-medium">Medium</a></li><li><a href="#problems-tough">Tough</a></li></ol></li>
+  <li><a href="#references">References</a></li>
+</ol></nav>
+<h2 id="processes-and-files">Processes and files</h2>
+<p>An operating system is the program that runs all the others. It gives out the cores, the memory and the disk, and it lets nobody touch them directly. This section is about what it promises, and what these promises cost.</p>
+
+<h3 id="processes-and-files-a-computer-for-each-program">A computer for each program</h3>
+<p>A <b>process</b> is a program at work. It has a memory of its own, because its addresses are only nicknames that lead nowhere else (<a href="../computer-architecture/">Computer architecture</a>). It also has its open files, and at least one <b>thread</b>. A thread is a place in the program where work is going on, with a stack and a few registers. All threads of a process share its memory. So they can talk to each other easily, and they can spoil each other’s data. Processes can do neither.</p>
+<p>A laptop has eight cores and several hundred processes. How can each of them believe that it has a core to itself? The system lets them take turns. Many times in a second a clock interrupts the program. The system writes down the registers of this thread, loads those of another one, and lets it go on. That’s a <b>context switch</b>. The thread notices nothing, except that time has made a jump.</p>
+<p>Here’s what the illusion costs.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">On the M1</th><th scope="col">Nanoseconds</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">call a function</th><td>1</td></tr>
+    <tr><th scope="row">take a lock that nobody else wants, and give it back</th><td>8.5</td></tr>
+    <tr><th scope="row">ask the system something</th><td>112</td></tr>
+    <tr><th scope="row">wake another thread, and be woken by it</th><td>2,700</td></tr>
+    <tr><th scope="row">the same with another process, through a pipe</th><td>3,200</td></tr>
+    <tr><th scope="row">start a thread that does nothing</th><td>13,000</td></tr>
+    <tr><th scope="row">start a process that does nothing</th><td>300,000</td></tr>
+    <tr><th scope="row">start a Python that does nothing</th><td>16,000,000</td></tr>
+    <tr><th scope="row">start a Python that imports PyTorch</th><td>840,000,000</td></tr>
+  </tbody>
+</table></div>
+<p>So a server doesn’t start a new process for each request. It keeps a few of them ready, in a <b>pool</b>. And the time to wake another thread tells you how long the turns should be.</p>
+<div class="statement">
+  <p><b>Rule (price of the illusion).</b> <span class="m">n</span> programs share a core. Each turn lasts for the time <span class="nb"><span class="m">q</span>,</span> and each switch takes the time <span class="nb"><span class="m">s</span>.</span> Then the share <span class="m">\frac{s}{q + s}</span> of the time is lost, and everybody gets a turn once in the time <span class="nb"><span class="m">n(q + s)</span>.</span></p>
+</div>
+<p>There and back are two switches, so one of them takes about 1.4 microseconds. With turns of 5 milliseconds, only 0.03% is lost. But with 100 programs, each one only gets a turn every half second. With turns of 0.1 milliseconds it’s every 10 milliseconds, and 1.4% is lost. The true price is higher. The newcomer finds the caches full of other people’s data, and to fill 12 MB again takes 0.2 milliseconds.</p>
+
+<h3 id="processes-and-files-whose-turn-is-it">Whose turn is it?</h3>
+<p>Four programs want the same core. In which order should they run? Let’s look at the mean time until a program is done. That’s what the people who wait for them would measure.</p>
+<div class="statement">
+  <p><b>Theorem (shortest first).</b> Some programs with known lengths are all there from the beginning. The mean time until a program is done is smallest if they run one after the other, the shortest first.</p>
+</div>
+<p><b>Proof.</b> Let the programs be done in the order <span class="nb"><span class="m">1, 2, \dots, n</span>.</span> Program <span class="m">i</span> can’t be done before <span class="m">p_1 + \dots + p_i</span> has been worked off. So the sum of all times is at least <span class="nb"><span class="m">S = np_1 + (n - 1)p_2 + \dots + p_n</span>,</span> and one gets there by running them one after the other in this order. It remains to choose the order. If <span class="m">p_i &gt; p_{i+1}</span> for two neighbours, then swapping them makes <span class="m">S</span> smaller by <span class="nb"><span class="m">p_i - p_{i+1}</span>.</span> So the best order has no such neighbours, and that’s the sorted one.<span class="end"></span></p>
+<p>But who knows the lengths beforehand? A server doesn’t, and a language model doesn’t know how long its answer will be. The way out is to give everybody a thin slice, round and round.</p>
+<div class="statement">
+  <p><b>Theorem (without knowing anything).</b> If all programs get thin slices in turn, and switches cost nothing, the mean time until a program is done is less than twice the best possible one.</p>
+</div>
+<p><b>Proof.</b> Let <span class="nb"><span class="m">p_1 \le \dots \le p_n</span>.</span> When program <span class="m">i</span> is done, each shorter one has got all that it needs. Each longer one has got as much as program <span class="m">i</span> itself, namely <span class="nb"><span class="m">p_i</span>.</span> So program <span class="m">i</span> is done at the time <span class="nb"><span class="m">(p_1 + \dots + p_i) + (n - i)p_i</span>.</span> The first parts add up to the best possible sum <span class="nb"><span class="m">S</span>.</span> The second parts add up to <span class="nb"><span class="m">(n - 1)p_1 + (n - 2)p_2 + \dots = S - \sum p_i</span>.</span> Together that’s <span class="nb"><span class="m">2S - \sum p_i &lt; 2S</span>.</span><span class="end"></span></p>
+<p>So ignorance costs at most a factor of two. And no fixed rule that doesn’t know the lengths can promise anything better, if there are many programs.<a class="cite" href="#ref-1">[1]</a></p>
+<figure class="fig" data-figure="fairslices">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The order"><button type="button" data-value="first">First come, first served</button><button type="button" data-value="short">Shortest first</button><button type="button" data-value="slices">In slices</button></div><label class="slider"><span>Slice</span> <input type="range" min="1" max="6" value="1"> <output></output></label><label class="slider"><span>Price of a change</span> <input type="range" min="0" max="10" value="0"> <output></output></label><button type="button" class="button">Other programs</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four programs as rows, and coloured bars for the times in which each one has the core. The number behind each row says when the program is done."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Four programs on one core. The number behind each row is the beat in which the program is done.</figcaption>
+</figure>
+<p>Most programs hardly calculate at all. They wait for the disk, for the network, or for a person. While a thread waits, the system takes it off the core and gives the core to somebody else. A call that waits like this is called <b>blocking</b>.</p>
+<p>Suppose that a server calculates for the time <span class="m">c</span> for each request, and waits for the time <span class="m">w</span> in between. With one thread, the core is busy for the share <span class="m">\frac{c}{c + w}</span> of the time. To keep it busy, <span class="m">\frac{c + w}{c}</span> requests have to be under way. That’s Little’s law once more. With 1 millisecond of calculation and 49 of waiting, one needs 50 threads for each core.</p>
+<p>There’s another way. A single thread looks after all requests. It asks the system “which of my 10,000 connections has news?”, works on these until they have to wait again, and then asks once more. This is called an <b>event loop</b>. In Python it’s <code>asyncio</code>, and <code>await</code> means: here I have to wait, so let the others go on.</p>
+<pre class="code"><code>import asyncio, time
+
+async def ask(i):
+    await asyncio.sleep(0.05)           # stands for a question over the network
+    return i
+
+async def main():
+    start = time.perf_counter()
+    answers = await asyncio.gather(*(ask(i) for i in range(1000)))
+    return len(answers), time.perf_counter() - start &lt; 1
+
+asyncio.run(main())                     # (1000, True)</code></pre>
+<p>A thousand waits of 50 milliseconds took 59 milliseconds, in place of 50 seconds. With 100,000 at once it took a second, and 1.6 KB of memory for each. Threads can do this, too, but each one needs about ten times as much memory, and most systems don’t allow more than some thousands.</p>
+<p>But nobody interrupts an event loop. If one request calculates for a second, all the others stand still for a second. Try it in the figure.</p>
+<figure class="fig" data-figure="manywaits">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="How the requests are handled"><button type="button" data-value="one">One after the other</button><button type="button" data-value="three">Three threads</button><button type="button" data-value="loop">An event loop</button></div><label class="slider"><span>Waiting</span> <input type="range" min="1" max="12" value="6"> <output></output></label><button type="button" class="button">Make one of them long</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Eight requests as rows. Coloured bars show when each one calculates, when it waits for data, and when it waits for the core."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> Eight requests and one core. Grey ones haven’t been let in yet.</figcaption>
+</figure>
+
+<h3 id="processes-and-files-everything-is-a-number">Everything is a number</h3>
+<p>A program can’t touch the disk, the screen or the network. It has to ask the system, with a <b>system call</b>. If it opens a file, it gets back a small whole number, a <b>file descriptor</b>. From then on it only says: read from number 3, write to number 3, close number 3. The same words also work for a pipe to another program, for the keyboard, and for a connection to a computer far away.</p>
+<pre class="code"><code>import os
+
+fd = os.open("note.txt", os.O_RDWR | os.O_CREAT | os.O_TRUNC)
+os.write(fd, b"hello")                  # 5
+os.lseek(fd, 1, os.SEEK_SET)            # 1
+os.read(fd, 3)                          # b'ell'
+os.close(fd)
+
+r, w = os.pipe()                        # what goes into w comes out of r
+os.write(w, b"hi"), os.read(r, 100)     # (2, b'hi')</code></pre>
+<p>The numbers 0, 1 and 2 are there from the beginning, for input, output and error messages. If you type <code>sort names.txt | head</code>, the shell only connects numbers, and neither of the two programs knows about it.</p>
+<p>Each call costs 112 nanoseconds. Whoever reads byte by byte gets at most 9 MB in a second. So all languages read and write larger pieces, and keep them in a <b>buffer</b>. That’s also why the last lines are often missing from a log when a program has crashed. They were still in the buffer.</p>
+<p>The disk is slow, so the system uses the same trick as the processor. It keeps everything that was read in the part of the memory that nobody needs just now. This is the <b>page cache</b>.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Reading</th><th scope="col">From the disk</th><th scope="col">From the page cache</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">1 GB in one go</th><td>0.36 s</td><td>0.07 s</td></tr>
+    <tr><th scope="row">16 KB somewhere</th><td>76 µs</td><td>1.4 µs</td></tr>
+  </tbody>
+</table></div>
+<p>So never judge a data loader by its second run. And if ten processes read the same file, they share one copy in the page cache. That’s how ten workers can use a file with 100 GB of data on a computer with much less memory: they <b>map</b> it into their memory, and the system fetches the pages that somebody touches.</p>
+<p>With writing it’s the other way round. The call returns as soon as the data are in the page cache. For 4 KB that took 3.6 microseconds. The disk gets them some seconds later. If the plug is pulled in between, they’re gone. Whoever has to be sure calls <code>fsync</code>, which waits for the disk. On a Mac not even that is enough, because the disk has a cache of its own, and only a special call named <code>F_FULLFSYNC</code> empties this one as well.<a class="cite" href="#ref-2">[2]</a> We measured 30 microseconds for the first, and 4,000 for the second. To be sure costs a thousand times as much as to hope.</p>
+<p>How should one save a checkpoint, then? The worst way is to write over the old one. If the plug is pulled halfway, both are lost.</p>
+<div class="statement">
+  <p><b>Rule (first the file, then the name).</b> Write the new version into a new file. Call <code>fsync</code>. Then give it the name of the old file, in one step. If the computer stops at any moment, the name leads to the complete old version or to the complete new one.</p>
+</div>
+<p><b>Proof.</b> A name is a single entry in a folder, and the system changes it in one piece. If this change hasn’t reached the disk yet, the name still leads to the old file, which nobody has touched. If it has, the name leads to the new file. And that one was complete on the disk before, because <code>fsync</code> had come back.<span class="end"></span></p>
+<figure class="fig" data-figure="pullplug">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="How it’s saved"><button type="button" data-value="over">Write over it</button><button type="button" data-value="rename">New file, then the name</button><button type="button" data-value="sure">With fsync in between</button></div><label class="slider"><span>Pull the plug after</span> <input type="range" min="0" max="3" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The steps of saving a file in two halves, and below them all states that may be on the disk if the plug is pulled after some of the steps."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Each card is a possible state of the file with its two halves. Without <code>fsync</code>, the system may bring the changes to the disk in any order.</figcaption>
+</figure>
+<p>In the second way, the new name may reach the disk before the data. Then a file with the right name is empty. A study of eleven well-known programs, among them databases, found sixty mistakes of this kind.<a class="cite" href="#ref-3">[3]</a></p>
+
+<h3 id="processes-and-files-waiting-for-each-other">Waiting for each other</h3>
+<p>One thread loads pictures from the disk, and another one trains a network with them. The first one is a <b>producer</b>, the second one is a <b>consumer</b>, and between them is a queue. Think of a shelf with a few places. If it’s full, the producer has to wait. If it’s empty, the consumer has to.</p>
+<p>How does a thread wait? If it looked again and again, it would keep a core busy for nothing. A <b>condition variable</b> is a bed with a bell. A thread that can’t go on gives back the lock and lies down, both in one step. Whoever changes something rings the bell, which wakes one of the sleepers.</p>
+<pre class="code"><code>import threading
+from collections import deque
+
+class Shelf:
+    def __init__(self, places):
+        self.items, self.places, lock = deque(), places, threading.Lock()
+        self.not_full = threading.Condition(lock)     # two beds, but one lock
+        self.not_empty = threading.Condition(lock)
+
+    def put(self, x):
+        with self.not_full:
+            while len(self.items) == self.places:
+                self.not_full.wait()
+            self.items.append(x)
+            self.not_empty.notify()
+
+    def get(self):
+        with self.not_empty:
+            while not self.items:
+                self.not_empty.wait()
+            x = self.items.popleft()
+            self.not_full.notify()
+            return x
+
+shelf, found = Shelf(3), []
+
+def bring(name):
+    for i in range(1000): shelf.put((name, i))
+
+def take():
+    for _ in range(1000): found.append(shelf.get())
+
+team = [threading.Thread(target=bring, args=(name,)) for name in "AB"]
+team += [threading.Thread(target=take) for _ in range(2)]
+for t in team: t.start()
+for t in team: t.join()
+len(found), len(set(found))             # (2000, 2000)</code></pre>
+<p>Why <code>while</code> and not <code>if</code>? Between the bell and the moment when the sleeper has the lock again, a third thread may have come and taken the thing away.</p>
+<div class="statement">
+  <p><b>Theorem (nobody sleeps for nothing).</b> Let the shelf have at least one place. Then it can’t happen that all threads are asleep, if there are producers and consumers among them.</p>
+</div>
+<p><b>Proof.</b> We claim: as long as any consumer sleeps, there are at most as many things on the shelf as consumers who are awake and want to take one. When the first consumer lies down, the shelf is empty, so it’s true. From then on, each thing that comes wakes a sleeper, so both numbers grow by one. A consumer who takes a thing lowers both by one. And one who wakes up too late lies down again, but only if the shelf is empty. In the same way, as long as any producer sleeps, there are at most as many free places as producers who are awake. Now suppose that all are asleep. Then there are no things on the shelf, and no free places either. But the shelf has a place, and it’s free or it isn’t.<span class="end"></span></p>
+<p>A state in which everybody waits for somebody else is a <b>deadlock</b>. For locks there’s a cure in the chapter on <a href="../cpp/">C++</a>: give them numbers, and always ask for the larger one last. But queues can get stuck as well. A program starts another one and writes a megabyte to it, and only then wants to read the answer. The other one answers bit by bit. A pipe has room for some 64 KB. As soon as the answers fill it, the second program waits for a reader and doesn’t read any more. Then the first pipe is full, too, and both wait for ever.</p>
+<p>How large should the shelf be? Smaller than most people think.</p>
+<div class="statement">
+  <p><b>Theorem (a small shelf is enough).</b> Things are brought at the rate <span class="m">\lambda</span> as long as there’s a place, and taken at the rate <span class="m">\mu</span> as long as there’s something to take. All times are exponential. With <span class="m">K</span> places and <span class="nb"><span class="m">r = \frac\lambda\mu</span>,</span> the consumer works for the share</p>
+  <p><div class="eq">\frac{r + r^2 + \dots + r^K}{1 + r + r^2 + \dots + r^K}</div></p>
+  <p>of the time. If both are equally fast, that’s <span class="nb"><span class="m">\frac{K}{K + 1}</span>.</span></p>
+</div>
+<p><b>Proof.</b> Let <span class="m">\pi_i</span> be the share of the time in which <span class="m">i</span> things are there. In the long run, the number goes from <span class="m">i</span> to <span class="m">i + 1</span> as often as back, so <span class="nb"><span class="m">\lambda\pi_i = \mu\pi_{i+1}</span>.</span> So <span class="m">\pi_i</span> is proportional to <span class="nb"><span class="m">r^i</span>.</span> The consumer works whenever the number isn’t 0, and that’s the share <span class="nb"><span class="m">1 - \pi_0</span>.</span><span class="end"></span></p>
+<figure class="fig" data-figure="fullshelf">
+  <div class="fig-controls"><label class="slider"><span>Places</span> <input type="range" min="1" max="16" value="4"> <output></output></label><label class="slider"><span>Speed of the producer</span> <input type="range" min="50" max="200" step="10" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The number of things on the shelf over time, with coloured stretches where one of the two has to wait. Below, the share of the time in which the consumer works, against the number of places."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The speed is measured against the consumer. In the red stretches the producer waits, and in the amber ones the consumer does.</figcaption>
+</figure>
+<p>For equal speeds, one place gives 50%, four give 80%, and sixteen 94%. A shelf smooths out good and bad moments. It can’t do anything if the producer is too slow on average, because the share never gets above <span class="nb"><span class="m">r</span>.</span> So the data loader of PyTorch keeps only two batches ready for each worker. If your card still waits, it needs more workers, and not a longer queue.</p>
+
+<h2 id="running-code">Running code</h2>
+<p>Between the text that you write and the processor that runs it, somebody has to translate. This section is about how that happens, what it costs in Python, and how you find out that the result is wrong.</p>
+
+<h3 id="running-code-a-box-around-every-number">A box around every number</h3>
+<p>In C++ a number is a few bytes, and nothing else. In Python it’s an <b>object</b>: a box with a counter for the names that lead to it, a note that says what’s inside, and only then the number. For a number of 8 bytes the box takes 24. A list holds the addresses of such boxes. So a list with 10 million numbers takes 320 MB, and a NumPy array only 80. Here’s the time to add them up.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Sum of 10 million numbers</th><th scope="col">Time</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">a loop over the array</th><td>417 ms</td></tr>
+    <tr><th scope="row">a loop over the list</th><td>111 ms</td></tr>
+    <tr><th scope="row"><code>sum</code> of the list</th><td>27 ms</td></tr>
+    <tr><th scope="row"><code>sum</code> of the array</th><td>1.8 ms</td></tr>
+  </tbody>
+</table></div>
+<p>The loop over the array is the slowest of all, because each number has to be put into a box first. So hand over whole arrays, and let the loop run in C. Even then each call has its price.</p>
+<div class="statement">
+  <p><b>Rule (price of a call).</b> An operation on <span class="m">n</span> numbers takes about <span class="nb"><span class="m">a + bn</span>.</span> On the M1, NumPy has <span class="m">a = 230</span> nanoseconds and PyTorch <span class="nb"><span class="m">a = 480</span>,</span> and both have <span class="m">b = 0.08</span> to <span class="m">0.13</span> for an addition. So below some thousand numbers, you pay for the call and not for the work.</p>
+</div>
+<p>The counters in the boxes bring a trouble of their own. If two threads change one at the same time, a count can get lost, and then a box is thrown away that’s still in use. Python’s cure is simple. There’s one lock for the whole interpreter, the <b>GIL</b>, and only the thread that holds it may run Python. It’s passed on after 5 milliseconds, or as soon as its holder waits for something. We let four threads do the same work, and then four processes.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Work</th><th scope="col">Once</th><th scope="col">Four threads</th><th scope="col">Four processes</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">a loop in Python</th><td>0.32 s</td><td>1.17 s</td><td>0.34 s</td></tr>
+    <tr><th scope="row">a fingerprint of 200 MB, in C</th><td>0.08 s</td><td>0.09 s</td><td></td></tr>
+  </tbody>
+</table></div>
+<p>So threads don’t help if Python itself does the calculating. They help if threads wait. And they help for long calculations in C, such as those of NumPy and PyTorch, because these give the lock back in the meantime.</p>
+<p>Does the lock also protect your own data? No. <span class="nb"><code>n += 1</code></span> is a whole row of orders: load <code>n</code>, load 1, add, store <code>n</code>. Another thread may come in between. We let four threads count to a million each, all in the same <code>n</code>. In the last column, the 1 comes from a tiny function.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Python</th><th scope="col"><span class="nb"><code>n += 1</code></span></th><th scope="col"><span class="nb"><code>n += one()</code></span></th></tr></thead>
+  <tbody>
+    <tr><th scope="row">3.9</th><td>2,343,778</td><td>1,500,506</td></tr>
+    <tr><th scope="row">3.11</th><td>4,000,000</td><td>2,110,920</td></tr>
+    <tr><th scope="row">3.13</th><td>4,000,000</td><td>1,899,292</td></tr>
+    <tr><th scope="row">3.14</th><td>4,000,000</td><td>2,149,444</td></tr>
+  </tbody>
+</table></div>
+<p>Newer versions only change the thread at certain places, such as a call. So the program in the first column is wrong, and gives the right number by luck. Then somebody makes a harmless change, and half of the counts are gone. For threads, a test that passes proves very little.</p>
+<p>Processes each have their own boxes and their own lock. But what one sends to another has to be packed, copied and unpacked. An array of 100 MB needed 0.4 seconds there and back. So send the names of the files, and not the pictures. There’s also a second build of Python without this lock. Since version 3.14 it’s officially supported, but it isn’t the standard one yet.<a class="cite" href="#ref-4">[4]</a></p>
+
+<h3 id="running-code-somebody-has-to-translate">Somebody has to translate</h3>
+<p>A processor only knows its own simple orders. A <b>compiler</b> translates the whole program before it runs. An <b>interpreter</b> takes one order after the other and does at once what it says. Python does both. First it turns your text into a list of small orders, and then an interpreter works through this list. The orders use a pile of numbers. Some put a number on it, and others take two away and put back the result.</p>
+<figure class="fig" data-figure="stackmachine">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The orders"><button type="button" data-value="plain">As it’s written</button><button type="button" data-value="tidy">Tidied up first</button></div><label class="slider"><span>Step</span> <input type="range" min="0" max="9" value="3"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A list of small orders for the formula, with the present one marked, and beside it the pile of numbers after this step."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> The formula is days · (24 · 60 · 60) + secs. The amber number lies on top of the pile.</figcaption>
+</figure>
+<pre class="code"><code># the numbers that Python keeps
+compile("days * (24 * 60 * 60) + secs", "", "eval").co_consts     # (86400,)</code></pre>
+<p>Python has calculated the seconds of a day beforehand, as in the second list of the figure. But for each order that’s left, the interpreter has to look what it is, open the boxes, find the right function, and make a new box for the result. In the loop above, a round took 11 nanoseconds. The addition itself takes one.</p>
+<p>A compiler sees the whole program, so it can do much more. It takes out of a loop what’s the same in every round. It puts small functions into the places where they’re called. It keeps numbers in registers. It may change everything, as long as nobody can tell from the results.</p>
+<p>Can one have both, the comfort and the speed? A <b>just-in-time compiler</b> begins as an interpreter, and translates while the program is running. We gave Numba a loop in Python that goes over 100,000 numbers. Without a translation it took 15.4 milliseconds. The translation took 487. After that, each call took 0.1 milliseconds. So it was worth it from the 32nd call on.</p>
+<p>But nobody knows beforehand how often a function will be called. It’s the old question about skis: rent or buy?</p>
+<div class="statement">
+  <p><b>Theorem (rent or buy).</b> Without a translation, each call costs 1 more. The translation costs <span class="nb"><span class="m">B</span>,</span> a whole number. Translate right before call number <span class="nb"><span class="m">B</span>.</span> Then you never pay more than <span class="m">2 - \frac1B</span> times as much as somebody who knows the future. No other fixed rule can promise less.</p>
+</div>
+<p><b>Proof.</b> Let there be <span class="m">n</span> calls. Whoever knows it pays <span class="nb"><span class="m">\min(n, B)</span>.</span> For <span class="m">n &lt; B</span> you never translate, and pay <span class="m">n</span> as well. For <span class="m">n \ge B</span> you pay <span class="nb"><span class="m">(B - 1) + B</span>,</span> and the best is <span class="nb"><span class="m">B</span>.</span> That’s the ratio <span class="nb"><span class="m">2 - \frac1B</span>.</span></p>
+<p>Now take any rule that translates right before call <span class="nb"><span class="m">k</span>,</span> and let the program end after this very call. The rule pays <span class="nb"><span class="m">k - 1 + B</span>.</span> For <span class="nb"><span class="m">k \le B</span>,</span> the best is <span class="nb"><span class="m">k</span>,</span> and the ratio is <span class="nb"><span class="m">1 + \frac{B - 1}{k} \ge 1 + \frac{B - 1}{B}</span>.</span> For <span class="nb"><span class="m">k &gt; B</span>,</span> the best is <span class="nb"><span class="m">B</span>,</span> and the ratio is <span class="nb"><span class="m">\frac{k - 1 + B}{B} &gt; 2 - \frac1B</span>.</span> A rule that never translates can lose any factor.<span class="end"></span></p>
+<figure class="fig" data-figure="rentorbuy">
+  <div class="fig-controls"><label class="slider"><span>Translate before call</span> <input type="range" min="1" max="20" value="4"> <output></output></label><label class="slider"><span>The program ends after</span> <input type="range" min="1" max="30" value="16"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The cost of the rule and the cost of the best choice against the number of calls. Beside it, how many times as much as the best each rule may cost at the worst moment."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> A translation costs as much as ten calls without it. The red point is the best rule.</figcaption>
+</figure>
+<p>So translate as soon as you’ve lost as much time as the translation takes. The engines in browsers and in Java work like this. They count the calls. (With a coin one can do even better, see Problem 21.)</p>
+<p>In deep learning, compilers such as <code>jax.jit</code> and <code>torch.compile</code> watch one run of your function, write down the operations on the tensors, and translate this list. The trap is what isn’t on the list. A <code>print</code> only happens while they’re watching. An <code>if</code> that asks for the length of the input is decided once and for all. So PyTorch also notes under which conditions a list is valid, and checks them before each run. If one isn’t met, it translates again.<a class="cite" href="#ref-5">[5]</a> A model whose inputs have a new length every time can spend most of its time on that. The cure is to fill them up to a few fixed lengths.</p>
+
+<h3 id="running-code-the-loss-falls-and-its-still-wrong">The loss falls, and it’s still wrong</h3>
+<p>If an ordinary program has a mistake, it crashes or writes nonsense. A model with a mistake just learns a little worse. We tried it out. A small language model with two layers reads up to 32 letters of <i>Alice’s Adventures in Wonderland</i> and guesses the next one. We trained it for 1,000 steps, and then again with typical mistakes, one at a time. The number is the loss on pages that it has never seen, in bits for each letter. At the beginning it was 5.2 for all of them.</p>
+<div class="table words"><table>
+  <thead><tr><th scope="col">Mistake</th><th scope="col">Bits</th><th scope="col">Which test notices it</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">none</th><td>2.21</td><td></td></tr>
+    <tr><th scope="row">the square root in the attention is missing</th><td>2.21</td><td>none of the five</td></tr>
+    <tr><th scope="row">dropout stays on after the training</th><td>2.37</td><td>the same twice</td></tr>
+    <tr><th scope="row">the heads are cut with <code>view</code>, without <code>transpose</code></th><td>2.41</td><td>early letters</td></tr>
+    <tr><th scope="row">normalised over the batch</th><td>2.67</td><td>other texts</td></tr>
+    <tr><th scope="row">the positions are never added</th><td>2.70</td><td>every weight</td></tr>
+    <tr><th scope="row">the layers are in a list that PyTorch doesn’t know</th><td>3.15</td><td>every weight</td></tr>
+    <tr><th scope="row">the answers are shifted by two letters</th><td>3.16</td><td>none of the five</td></tr>
+    <tr><th scope="row">softmax over the wrong axis</th><td>0.11</td><td>later letters</td></tr>
+    <tr><th scope="row">the mask lets through one letter too many</th><td>0.09</td><td>later letters</td></tr>
+    <tr><th scope="row">the gradients are never set to zero</th><td>6.51</td><td>none, but the loss rises</td></tr>
+  </tbody>
+</table></div>
+<p>In nine of ten cases the loss falls nicely. If you only look at the curve, you find a single mistake. Two versions are far too good, because they can see the letter that they should guess. These are the five tests. None of them has to know the right answer.</p>
+<ul>
+  <li><b>The same twice.</b> Give the same input two times. The outputs must be equal.</li>
+  <li><b>Later letters.</b> Change the letters from the 21st on. Nothing before may change.</li>
+  <li><b>Other texts.</b> Change the other examples in the batch. This one must stay as it is.</li>
+  <li><b>Every weight.</b> After one step of training, each weight must have moved.</li>
+  <li><b>Early letters.</b> Swap some letters at the beginning. The later outputs must change.</li>
+</ul>
+<pre class="code"><code>import torch
+
+torch.manual_seed(0)
+layer = torch.nn.TransformerEncoderLayer(16, 2, 32, dropout=0, batch_first=True)
+mask = torch.nn.Transformer.generate_square_subsequent_mask(12)
+
+def looks_ahead(f, x, cut):
+    y = x.clone()
+    y[:, cut:] += 1                     # change everything from here on
+    return not torch.allclose(f(x)[:, :cut], f(y)[:, :cut], atol=1e-5)
+
+x = torch.randn(4, 12, 16)
+looks_ahead(layer, x, 8)                                      # True
+looks_ahead(lambda z: layer(z, src_mask=mask), x, 8)          # False</code></pre>
+<p>Two mistakes got past all five. For the shifted answers, there’s no better test than to print a few inputs together with their answers, and to read them. For the missing square root one needs a second version, as slow and simple as possible, to compare with. How many comparisons does it take? Often a single one.</p>
+<div class="statement">
+  <p><b>Theorem (one random point is enough).</b> Let <span class="m">f</span> and <span class="m">g</span> be two different polynomials of degree at most <span class="nb"><span class="m">d</span>,</span> in any number of variables. Draw each variable at random from <span class="m">N</span> numbers. Then both give the same value with a probability of at most <span class="nb"><span class="m">\frac dN</span>.</span></p>
+</div>
+<p><b>Proof.</b> <span class="m">h = f - g</span> isn’t the zero polynomial, and we ask how often it gives 0. With one variable it has at most <span class="m">d</span> zeros, so the claim is true. With more variables, sort <span class="m">h</span> by the powers of the first one, <span class="nb"><span class="m">h = \sum_i x^i\,h_i</span>,</span> where the <span class="m">h_i</span> only contain the others. Let <span class="m">k</span> be the largest power whose <span class="m">h_k</span> isn’t the zero polynomial. It has degree at most <span class="nb"><span class="m">d - k</span>.</span> By induction, <span class="m">h_k</span> gives 0 for the drawn numbers with a probability of at most <span class="nb"><span class="m">\frac{d - k}{N}</span>.</span> If it doesn’t, then <span class="m">h</span> is a polynomial of degree <span class="m">k</span> in <span class="m">x</span> alone, and gives 0 with a probability of at most <span class="nb"><span class="m">\frac kN</span>.</span> Together that’s at most <span class="nb"><span class="m">\frac dN</span>.</span><span class="end"></span></p>
+<p>Is <span class="m">C</span> really the product <span class="nb"><span class="m">AB</span>?</span> To calculate it again takes <span class="m">2n^3</span> operations. But one can draw a random vector <span class="m">r</span> and compare <span class="m">Cr</span> with <span class="nb"><span class="m">A(Br)</span>.</span> That takes only <span class="nb"><span class="m">6n^2</span>.</span> Both sides are polynomials of degree 1 in the numbers of <span class="nb"><span class="m">r</span>,</span> so a wrong product passes with a probability of at most <span class="nb"><span class="m">\frac1N</span>.</span></p>
+<pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+A, B = rng.integers(-9, 10, (2, 500, 500))
+C = A @ B
+C[123, 321] += 1                        # one of 250,000 numbers is wrong
+r = rng.integers(0, 2**20, 500)
+np.array_equal(C @ r, A @ (B @ r))      # False</code></pre>
+<p>With floating-point numbers, compare with a tolerance (<a href="../../foundations/numerical-methods/">Numerical methods</a>). And beware of every <code>if</code>. A mistake that only shows for a share <span class="m">p</span> of all inputs is missed by <span class="m">n</span> random tests with the probability <span class="nb"><span class="m">(1 - p)^n \le e^{-pn}</span>.</span> To find it with 95%, one needs about <span class="m">\frac3p</span> tests. So choose the strange cases by hand: an empty text, a batch with one example, equal numbers, enormous ones.</p>
+<p>And if something is wrong, halve. It worked in version 1 and fails in version 1,000? Try number 500. Ten tests are enough, and <span class="nb"><code>git bisect</code></span> does it for you. The loss is <code>nan</code>? Look for the first layer that puts one out. All this only works if a run can be repeated. So write down the version of the code, all settings, and the seed.</p>
+
+<h3 id="running-code-it-works-on-this-computer">It works on this computer</h3>
+<p>What a program does depends on more than its text. It also depends on the versions of all libraries, on the compiler, on the settings of the system. If somebody else should get the same result, all of that has to travel along.</p>
+<p>The first step is a list of exact versions, a <b>lock file</b>. The second step is a <b>container</b>. That’s an ordinary process to which the system tells a few more lies. It sees a different tree of files. It sees no other processes. It has a network address of its own, and it can’t use more than a certain share of the memory and the cores. Nothing is imitated, so it runs at full speed and starts at once. A <b>virtual machine</b> imitates a whole computer, with a system of its own inside. That’s safer and heavier.</p>
+<p>The tree of files is called an <b>image</b>, and it’s built in layers. Each layer contains what one step has changed, and its name is the fingerprint of its contents. So a layer that two images have in common is stored and sent only once. And as long as a step and all steps before it stay the same, the old layer is used again. That’s why the order counts.</p>
+<pre class="code"><code>FROM python:3.13-slim
+COPY requirements.txt .
+# this takes minutes, but the list rarely changes
+RUN pip install -r requirements.txt
+# this takes a second, and the code changes every day
+COPY . /app
+CMD ["python", "/app/train.py"]</code></pre>
+<p>If the code were copied first, each changed letter would install all libraries again.</p>
+<p>A container can’t bring along the processor, the graphics card and its driver. And even on one machine, two runs often differ in the last digits. Threads add up their parts in the order in which they’re ready, and the sum of floating-point numbers depends on the order. During a training, small differences grow. So there are two goals. To find a mistake, you want the same bits. For science, you want the same conclusion with other seeds, and that’s what counts in the end.</p>
+<p>Even to find versions that fit together is hard. Problem 19 shows that there can’t be a quick method for all cases, unless P equals NP.</p>
+
+<h2 id="networks">Networks</h2>
+<p>Between two computers lie dozens of others, and nobody is responsible for the whole way. This section shows how one still gets a line that loses nothing and that nobody can listen to.</p>
+
+<h3 id="networks-numbered-bytes">Numbered bytes</h3>
+<p>The Internet can only do one thing. It takes a packet of up to 1,500 bytes with an address on it, and tries to bring it there. It promises nothing. Packets get lost, come twice, or overtake each other. On top of that, <b>TCP</b> keeps up the illusion of a line: what one side puts in comes out on the other side, complete and in the right order. How? It numbers all bytes. The receiver says up to which number it has everything. What isn’t confirmed after a while is sent again. And what comes twice is thrown away.</p>
+<p>One thing can’t be hidden, and that’s the distance. Light in glass covers 200 kilometres in a millisecond. From Berlin to San Francisco it’s 9,100 kilometres. So there and back takes at least 91 milliseconds, and a line that’s ten times as wide doesn’t change that.</p>
+<p>By Little’s law, bandwidth times latency is always on its way. With a gigabit in a second and 100 milliseconds, that’s 12.5 MB. The amount that a sender dares to have on the way is called its <b>window</b>. But nobody tells it how much the road can carry, so it has to try. It begins with ten packets,<a class="cite" href="#ref-6">[6]</a> and doubles the number with each trip there and back. This is called <b>slow start</b>.</p>
+<div class="statement">
+  <p><b>Rule (small files wait for the light).</b> As long as nothing is lost and the road isn’t full, a file of <span class="m">m</span> packets needs <span class="m">\lceil \log_2(\frac{m}{10} + 1) \rceil</span> trips there and back.</p>
+</div>
+<p><b>Proof.</b> After <span class="m">k</span> trips, <span class="m">10\,(1 + 2 + \dots + 2^{k-1}) = 10\,(2^k - 1)</span> packets have been sent. That’s at least <span class="m">m</span> exactly if <span class="nb"><span class="m">2^k \ge \frac{m}{10} + 1</span>.</span><span class="end"></span></p>
+<p>A packet has room for 1,460 bytes. So 14 KB come with the first trip, 100 KB need three trips, and 1 MB needs seven. On a fast line, nearly all of this time is waiting.</p>
+<p>If more packets come than the road can carry, they wait in a queue in front of the narrowest place. If the queue is full, packets are thrown away. And if everybody then simply sends them again, the road soon carries nothing but repetitions. In October 1986 this happened for the first time. Between two buildings, 400 yards apart, 32,000 bits in a second became 40.<a class="cite" href="#ref-7">[7]</a> Since then, each sender holds back. It sends one packet more in each round, and only half as many as soon as something is lost.</p>
+<p>Why does it add on the way up, but halve on the way down? Because that’s fair, although nobody knows anything about the others.</p>
+<div class="statement">
+  <p><b>Theorem (add and halve).</b> Two senders share a road. In each round both add 1 to their rate. If the road is overfull, both halve it. Then the difference between them never grows, and it’s cut in half again and again. So they approach the same rate. If both took away a fixed amount instead, the difference would stay for ever. If both multiplied on the way up as well, the ratio would stay for ever.</p>
+</div>
+<p><b>Proof.</b> <span class="nb"><span class="m">(x + 1) - (y + 1) = x - y</span>,</span> and <span class="nb"><span class="m">\frac x2 - \frac y2 = \frac12(x - y)</span>.</span> The sum grows by 2 in each round, so the road is overfull again after a finite number of rounds. The other two cases are just as short: <span class="nb"><span class="m">(x - c) - (y - c) = x - y</span>,</span> and <span class="nb"><span class="m">\frac{cx}{cy} = \frac xy</span>.</span><span class="end"></span></p>
+<figure class="fig" data-figure="twostreams">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The rule"><button type="button" data-value="halve">Add 1, or halve</button><button type="button" data-value="less">Add 1, or take 12 away</button><button type="button" data-value="times">Add 4%, or halve</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="The rates of two senders as a path in the plane, with a line where the road is full and a line where both are equal. Beside it, both rates over time."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Drag the amber point, the start. The blue point is where the two are after 300 rounds.</figcaption>
+</figure>
+<p>This is a simple model, because both notice a loss at the same moment.<a class="cite" href="#ref-8">[8]</a> But it shows why the rule has survived. It also shows what a loss costs.</p>
+<div class="statement">
+  <p><b>Theorem (the price of a loss).</b> A sender’s window grows by one packet with each trip, and is halved with each loss. If the share <span class="m">p</span> of all packets is lost, at regular distances, then it gets through <span class="m">\sqrt{\frac{3}{2p}}</span> packets with each trip.<a class="cite" href="#ref-9">[9]</a></p>
+</div>
+<p><b>Proof.</b> Let the window climb from <span class="m">\frac W2</span> to <span class="m">W</span> each time. That takes <span class="m">\frac W2</span> trips with <span class="m">\frac34 W</span> packets on average, so <span class="m">\frac38 W^2</span> packets, and one of them is lost. So <span class="nb"><span class="m">p = \frac{8}{3W^2}</span>,</span> or <span class="nb"><span class="m">W = \sqrt{\frac{8}{3p}}</span>.</span> And <span class="nb"><span class="m">\frac34 W = \sqrt{\frac{9}{16} \cdot \frac{8}{3p}} = \sqrt{\frac{3}{2p}}</span>.</span><span class="end"></span></p>
+<p>If one packet in 10,000 is lost, that’s 122 packets with each trip. With 100 milliseconds there and back, it’s only 14 megabits in a second, however wide the line is. For the long and fast lines of today that’s too timid. Linux uses a rule called CUBIC. There the window depends on the seconds since the last loss, and not on the number of trips.<a class="cite" href="#ref-10">[10]</a> Other rules measure how much gets through, and don’t wait for losses at all.</p>
+
+<h3 id="networks-locks-without-a-meeting">Locks without a meeting</h3>
+<p>Your packets pass through the computers of strangers, who can read them and change them. Mathematics has three tools against that: a fingerprint, a lock, and a signature.</p>
+<p><b>The fingerprint.</b> A function such as SHA-256 turns a file of any size into 256 bits. The same file always gives the same bits. And nobody can find two files that give the same ones. By trying, one would need about <span class="m">2^{128}</span> files, as in the puzzle about birthdays. The M1 gets through 2.5 GB in a second. An older function, SHA-1, didn’t hold. In 2017 two different PDF files with the same fingerprint were shown.<a class="cite" href="#ref-11">[11]</a> So a good fingerprint is a perfect name. Git names every version in this way, containers name their layers, and you should name your data sets and checkpoints like this.</p>
+<p>What if you only have one piece of a huge file, and want to know whether it’s the right one? Take the fingerprints of all pieces. Then take the fingerprint of each pair of neighbours, and so on, until a single one is left, the <b>root</b>.</p>
+<div class="statement">
+  <p><b>Theorem (one fingerprint for many pieces).</b> You know the root. To show that a piece belongs to it, <span class="m">\log_2 n</span> fingerprints are enough, for <span class="m">n</span> pieces. Whoever could pass off a wrong piece would have found two different texts with the same fingerprint.</p>
+</div>
+<p><b>Proof.</b> One sends the fingerprints of the neighbours along the way from the piece to the root. With them you calculate your own way up, and compare its end with the root. Now suppose that a wrong piece passes. Lay its way beside that of the true piece. At the root both have the same fingerprint, and at the bottom the texts are different. So somewhere on the way, two different texts have the same one.<span class="end"></span></p>
+<p>For a model with 100 GB in pieces of 1 MB, that’s 17 fingerprints, or 544 bytes.</p>
+<p><b>The lock.</b> The simplest cipher is also the only perfect one. Write the message as bits, toss a coin for each of them, and add both without a carry: <span class="nb"><span class="m">c = m \oplus k</span>.</span> Whoever knows the coins adds them once more and has the message again.</p>
+<div class="statement">
+  <p><b>Theorem (a perfect secret).</b> The key is a row of fair coins, as long as the message, and it’s used only once. Then the secret text <span class="m">c</span> is independent of the message, so it says nothing about it. And no method with fewer keys than messages can do that.<a class="cite" href="#ref-12">[12]</a></p>
+</div>
+<p><b>Proof.</b> For each message <span class="m">m</span> and each text <span class="m">c</span> there’s exactly one key with <span class="nb"><span class="m">m \oplus k = c</span>.</span> So <span class="m">c</span> comes with the probability <span class="nb"><span class="m">2^{-n}</span>,</span> whatever <span class="m">m</span> was. Now take any other method and any secret text that can occur. Each key turns it back into one message. If there are fewer keys than messages, some message can’t be behind it. So the text does say something: it isn’t this one.<span class="end"></span></p>
+<p>Nobody wants to carry keys that are as long as all messages. So ciphers such as AES and ChaCha20 stretch a short key into an endless row of bits. For everybody without the key it looks like coins. Nobody has proved that, but many people have tried for decades to show the opposite. The M1 encrypts 3.4 GB in a second. One rule is left over from the theorem: never use the same row twice.</p>
+<figure class="fig" data-figure="samekeytwice">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The keys"><button type="button" data-value="same">The same key twice</button><button type="button" data-value="new">A new key each time</button></div><button type="button" class="button">Other keys</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two pictures, the random keys that are added to them, and the two secret pictures, which look like noise. Below, the sum of the two secret pictures."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> Each point is a bit, and a plus is an addition without a carry. The green picture is what a listener can calculate.</figcaption>
+</figure>
+<p>So every message gets a number that goes into the calculation of its row. If a number is used twice, both messages are in danger.</p>
+<p><b>A key without a meeting.</b> How do two people agree on a key if they’ve never met, and everybody is listening? Everybody knows a large prime <span class="m">p</span> and a number <span class="nb"><span class="m">g</span>.</span> The first one draws a secret <span class="nb"><span class="m">a</span>,</span> and says <span class="m">g^a</span> aloud, as a remainder modulo <span class="nb"><span class="m">p</span>.</span> The second one draws a secret <span class="nb"><span class="m">b</span>,</span> and says <span class="nb"><span class="m">g^b</span>.</span> Then the first one calculates <span class="m">(g^b)^a</span> and the second one <span class="nb"><span class="m">(g^a)^b</span>,</span> and that’s the same number.<a class="cite" href="#ref-13">[13]</a></p>
+<pre class="code"><code>p, g = 2**127 - 1, 3                    # real ones are larger
+a, b = 123456789, 987654321             # two secrets
+A, B = pow(g, a, p), pow(g, b, p)       # these two are said aloud
+pow(B, a, p) == pow(A, b, p)            # True</code></pre>
+<p>A listener would have to find <span class="m">a</span> from <span class="nb"><span class="m">g^a</span>.</span> For well-chosen numbers nobody knows a quick way. A large quantum computer would have one. So browsers now also mix in a second method that would stand up to it.<a class="cite" href="#ref-14">[14]</a></p>
+<p><b>The signature.</b> Here it’s the other way round. Only one person can make it, and everybody can check it. The powers of <span class="m">g</span> repeat after <span class="m">q</span> steps, with a prime <span class="nb"><span class="m">q</span>.</span> The secret is a number <span class="nb"><span class="m">x</span>,</span> and <span class="m">y = g^x</span> is known to everybody. To sign a message <span class="nb"><span class="m">m</span>,</span> draw a fresh random number <span class="nb"><span class="m">k</span>,</span> and take</p>
+<p><div class="eq">r = g^k, \qquad e = H(r, m), \qquad s = k + ex \bmod q,</div></p>
+<p>where <span class="m">H</span> is a fingerprint. The signature is <span class="nb"><span class="m">(r, s)</span>.</span> Everybody can check whether <span class="nb"><span class="m">g^s = r\,y^e</span>,</span> because <span class="nb"><span class="m">g^{k + ex} = g^k(g^x)^e</span>.</span> And why can’t anybody else make one? Whoever can answer two different <span class="m">e</span> for the same <span class="m">r</span> knows the secret, because <span class="nb"><span class="m">s - s' = (e - e')\,x</span>.</span> For the same reason, <span class="m">k</span> must never be used twice. (Problem 15.)</p>
+<p>For all of this, use a finished library. Far more locks are opened through mistakes in the details than through mathematics: a number that’s used twice, a check that takes longer for a nearly right answer, a comparison that somebody forgot.</p>
+
+<h3 id="networks-the-life-of-a-request">The life of a request</h3>
+<p>Now we can follow a request on its way. You type an address and press the key.</p>
+<ul>
+  <li><b>The name.</b> Your computer asks a name server which number belongs to this name. Answers are kept for a while.</li>
+  <li><b>The line.</b> TCP says hello and waits for the answer. That’s one trip there and back.</li>
+  <li><b>The keys.</b> Then comes <b>TLS</b>. Your browser sends its half of the key exchange. The server answers with the other half, a certificate, and a signature. The certificate says “this public key belongs to this name”, and it’s signed by somebody whose own key is built into your browser. That’s another trip. From now on, everything is encrypted.</li>
+  <li><b>The question.</b> Only now comes the request itself, in the language <b>HTTP</b>. It takes a third trip, and the time in which the server calculates.</li>
+  <li><b>The rest.</b> A long answer needs more trips, because of the slow start.</li>
+</ul>
+<pre class="code"><code>GET /models/alice HTTP/1.1
+Host: example.org
+Accept: application/json
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 31
+
+{"name": "alice", "version": 3}</code></pre>
+<p><code>GET</code> only reads. <code>PUT</code> replaces something and <code>DELETE</code> removes it, and to do that twice is the same as once. <code>POST</code> makes something new, and done twice it makes two. The number in the answer says who’s to blame. With 200 all is well. With 400 to 499 it was you, for example 404 (that doesn’t exist) or 429 (you ask too often). From 500 on it was the server, for example 503 (too much to do).</p>
+<figure class="fig" data-figure="roundtrips">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The connection"><button type="button" data-value="old">TLS 1.2</button><button type="button" data-value="new">TLS 1.3</button><button type="button" data-value="quic">HTTP/3</button><button type="button" data-value="kept">Already open</button></div><label class="slider"><span>There and back</span> <input type="range" min="5" max="300" step="5" value="100"> <output></output></label><label class="slider"><span>Size of the answer</span> <input type="range" min="0" max="18" value="8"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A timeline with one bar for each part of a request: finding the address, connecting, agreeing on keys, asking, and the rest of the answer in several trips."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> The numbers in the green boxes are packets. The line carries 100 megabits in a second, and the server calculates for 50 milliseconds.</figcaption>
+</figure>
+<p>So with three trips before the first byte, the distance is what counts. There are three cures. Keep the line open: on a single machine, a request over an open line took 67 microseconds, and 165 with a new one each time. Go nearer: large services have machines in many cities that answer whatever they can. And talk less: since 2018 TLS needs one trip and no longer two,<a class="cite" href="#ref-15">[15]</a> and HTTP/3 opens the line and agrees on the keys in one go.<a class="cite" href="#ref-16">[16]</a></p>
+
+<h3 id="networks-calling-a-function-far-away">Calling a function far away</h3>
+<p>It would be nice to write <code>answer = model(question)</code> while the model runs on another machine. That’s a <b>remote procedure call</b>, or RPC. A library packs the question, sends it, waits, and unpacks the answer. It’s a good illusion, but it leaks in three places.</p>
+<p><b>It’s slow.</b> To call a function in Python takes 78 nanoseconds. Over HTTP it’s 67,000 on the same machine, and 100 million across an ocean. So don’t ask in a loop for what you can ask for in one go.</p>
+<p><b>Everything has to become bytes.</b> Here’s an array with a million numbers of 32 bits.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Format</th><th scope="col">Size</th><th scope="col">Pack</th><th scope="col">Unpack</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">JSON, as it comes with Python</th><td>20.6 MB</td><td>314 ms</td><td>170 ms</td></tr>
+    <tr><th scope="row">JSON, with a fast library</th><td>19.6 MB</td><td>30 ms</td><td>28 ms</td></tr>
+    <tr><th scope="row">the bytes as they are</th><td>4.0 MB</td><td>0.2 ms</td><td>0.2 ms</td></tr>
+  </tbody>
+</table></div>
+<p>JSON writes numbers as text, and here with 17 digits. Nine would do.</p>
+<div class="statement">
+  <p><b>Theorem (nine digits are enough).</b> If a number with 32 bits is written with nine decimal digits, rounded to the nearest, one gets back exactly the same number. For a number with <span class="m">p</span> binary digits, <span class="m">n</span> decimal ones are enough if <span class="nb"><span class="m">10^{n-1} &gt; 2^p</span>.</span></p>
+</div>
+<p><b>Proof.</b> Let <span class="m">x</span> be the number, and let <span class="m">d</span> be the nearest one with <span class="m">n</span> decimal digits. For <span class="nb"><span class="m">10^e \le |x| &lt; 10^{e+1}</span>,</span> neighbours with <span class="m">n</span> digits are <span class="m">10^{e-n+1} \le 10^{1-n}|x|</span> apart. So <span class="nb"><span class="m">|x - d| \le \frac12 \cdot 10^{1-n}|x|</span>.</span> Neighbours with <span class="m">p</span> binary digits are at least <span class="m">2^{-p}|x|</span> apart. So <span class="m">d</span> is closer to <span class="m">x</span> than half of that, and no other binary number is as near to <span class="m">d</span> as <span class="nb"><span class="m">x</span>.</span> Numbers with 32 bits have <span class="nb"><span class="m">p = 24</span>,</span> and <span class="nb"><span class="m">2^{24} \approx 1.7 \cdot 10^7 &lt; 10^8</span>.</span> With 64 bits it’s <span class="nb"><span class="m">p = 53</span>,</span> and one needs 17 digits.<span class="end"></span></p>
+<p>With eight digits, 5,343 of a million random numbers came back wrong. For large messages, binary formats are better anyway. In Protocol Buffers, for example, each field has a number, and a message only contains numbers and values. An old program skips the numbers that it doesn’t know. So old and new versions can live side by side, as long as nobody gives an old number a new meaning.</p>
+<p><b>It can fail halfway.</b> No answer has come. Was the question lost, or the answer? Is the server slow, or dead? You can’t know, and no protocol can change that. It’s the puzzle of the two generals. If you ask again, the order may be carried out twice. The way out is to give each order a number, and to write down which numbers have been done.</p>
+<pre class="code"><code>class Bank:
+    def __init__(self):
+        self.money, self.done = 100, {}
+
+    def pay(self, number, amount):
+        if number not in self.done:
+            self.money -= amount
+            self.done[number] = self.money
+        return self.done[number]        # the same answer each time
+
+bank = Bank()
+bank.pay("order 7", 30), bank.pay("order 7", 30), bank.money     # (70, 70, 70)</code></pre>
+<p>Something that may be done twice without harm is called <b>idempotent</b>. Then you can simply try again. But don’t do it at once, and don’t do it together. Wait twice as long each time, plus a random bit, so that a thousand clients don’t knock at the same moment. And only one layer should try again. If three layers each try three times, a single click turns into 27 requests.</p>
+<p>An interface is hard to change later, because others rely on it. These habits help. Offer few things that can be combined. Hand out long lists page by page, each time from a mark onwards. Say in each error whether it makes sense to try again. Add new fields, but never change the meaning of an old one. And set a limit for everything: for sizes, for times, and for the number of requests.</p>
+
+<h2 id="databases">Databases</h2>
+<p>A database keeps facts and answers questions about them. It hides how they’re stored, what happens when the plug is pulled, and that a thousand others are using it at the same time.</p>
+
+<h3 id="databases-one-fact-in-one-place">One fact in one place</h3>
+<p>Ada keeps a table of all training runs. Each row has the number of the run, the model, the person, the city of this person, the step and the loss. Then Ben moves to another city. Now hundreds of rows have to be changed, and one of them is forgotten. From this day on, the table contradicts itself.</p>
+<p>So each fact should stand in one place only. A table speaks of one kind of thing. One column is the <b>key</b>, by which a row is found. And other tables only mention the thing by its key.</p>
+<pre class="code"><code>import sqlite3
+
+db = sqlite3.connect(":memory:")
+db.executescript("""
+    create table runs(run integer primary key, model text, person text);
+    create table scores(run integer, step integer, loss real);
+    create table tags(run integer, tag text);
+    insert into runs values
+        (1, 'small', 'Ada'), (2, 'large', 'Ben'), (3, 'large', 'Ada');
+    insert into scores values
+        (1, 100, 2.4), (1, 200, 2.1), (1, 300, 2.2),
+        (2, 100, 2.0), (2, 200, 1.6);
+    insert into tags values (1, 'baseline'), (1, 'paper'), (2, 'paper');
+""")
+
+def ask(question):
+    return db.execute(question).fetchall()</code></pre>
+<p>When may one cut a table in two without losing anything?</p>
+<div class="statement">
+  <p><b>Theorem (cut without loss).</b> A table <span class="m">R</span> has the columns <span class="nb"><span class="m">A</span>,</span> <span class="m">B</span> and <span class="nb"><span class="m">C</span>,</span> each of which may stand for several. Suppose that <span class="m">A</span> determines <span class="nb"><span class="m">B</span>:</span> rows with the same <span class="m">A</span> also have the same <span class="nb"><span class="m">B</span>.</span> Then one can cut <span class="m">R</span> into a table with <span class="m">A</span> and <span class="m">B</span> and another one with <span class="m">A</span> and <span class="nb"><span class="m">C</span>.</span> If both are put together again over <span class="nb"><span class="m">A</span>,</span> exactly <span class="m">R</span> comes out.</p>
+</div>
+<p><b>Proof.</b> Each row <span class="m">(a, b, c)</span> of <span class="m">R</span> comes back, because <span class="m">(a, b)</span> is in the one table and <span class="m">(a, c)</span> in the other. Now let <span class="m">(a, b, c)</span> be any row that comes out. Then <span class="m">R</span> has a row <span class="m">(a, b, c')</span> and a row <span class="nb"><span class="m">(a, b', c)</span>.</span> Both have the same <span class="nb"><span class="m">a</span>,</span> so <span class="nb"><span class="m">b' = b</span>,</span> and <span class="m">(a, b, c)</span> is in <span class="nb"><span class="m">R</span>.</span><span class="end"></span></p>
+<p>Without the condition, the result contains rows that nobody ever put in. If Ada works on “voice” in Paris and on “image” in Rome, a table of Ada’s cities and a table of Ada’s projects together also give “voice” in Rome.</p>
+<p>To put rows together that belong together is called a <b>join</b>.</p>
+<pre class="code"><code>ask("""
+    select runs.run, person, min(loss)
+    from runs join scores on scores.run = runs.run
+    group by runs.run
+""")                                    # [(1, 'Ada', 2.1), (2, 'Ben', 1.6)]
+
+ask("""
+    select runs.run, min(loss)
+    from runs left join scores on scores.run = runs.run
+    group by runs.run
+""")                                    # [(1, 2.1), (2, 1.6), (3, None)]</code></pre>
+<p>Run 3 has no scores yet. So it’s missing in the first answer, and a <b>left join</b> keeps it. <code>None</code> means “unknown”. A comparison with something unknown is unknown as well, so neither <span class="nb"><code>loss &gt; 2</code></span> nor <span class="nb"><code>loss &lt;= 2</code></span> finds such a row.</p>
+<p>A common mistake in SQL is a number that’s too large. How many scores does each run have, if we also ask for the tags?</p>
+<pre class="code"><code>ask("""
+    select runs.run, count(step)
+    from runs join scores on scores.run = runs.run
+              join tags on tags.run = runs.run
+    group by runs.run
+""")                                    # [(1, 6), (2, 2)]</code></pre>
+<p>Run 1 only has three scores. But it also has two tags, and the join makes all six pairs. So count first, and join afterwards. (Problem 4.)</p>
+<p>And how does the database find the pairs? It could compare each row with each other one, in <span class="m">nm</span> steps. Mostly it puts the smaller table into a hash table and goes through the larger one once. That’s <span class="nb"><span class="m">n + m</span>.</span></p>
+
+<h3 id="databases-questions-about-neighbours">Questions about neighbours</h3>
+<p>With <span class="nb"><code>group by</code></span>, a whole group turns into one row. A <b>window function</b> keeps all rows, and lets each one look at its neighbours. What’s its place in the group? What was there before?</p>
+<pre class="code"><code>ask("""
+    select run, step, loss,
+           row_number() over (partition by run order by loss),
+           round(loss - lag(loss) over (partition by run order by step), 1)
+    from scores where run = 2 order by step
+""")                    # [(2, 100, 2.0, 2, None), (2, 200, 1.6, 1, -0.4)]</code></pre>
+<p>The fourth number is the place of this step within its run, sorted by the loss. The last one is the change since the step before. Whoever keeps only the rows with place 1 gets the best step of each run.</p>
+<p>In machine learning, one question about neighbours is asked wrongly all the time. You want to learn from old clicks, and each click should come with the number of orders that this person has made. Which number? If you take the one from today, the model learns from the future. It looks brilliant until it’s used.</p>
+<figure class="fig" data-figure="pointintime">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Which number"><button type="button" data-value="newest">The newest number</button><button type="button" data-value="then">The number on that day</button><button type="button" data-value="known">What was known on that day</button></div><label class="slider"><span>Until a number is known</span> <input type="range" min="0" max="5" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A bar with the number of orders over thirty days, and below it six examples, each joined by a line to the number that it gets."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Six examples of one person. The green ones get the number that the server saw on that day.</figcaption>
+</figure>
+<pre class="code"><code>db.executescript("""
+    create table orders(person text, day integer);
+    create table clicks(person text, day integer, bought integer);
+    insert into orders values ('Ada', 2), ('Ada', 7), ('Ada', 11);
+    insert into clicks values ('Ada', 4, 1), ('Ada', 8, 0);
+""")
+ask("""
+    select clicks.day, count(orders.day)
+    from clicks left join orders
+         on orders.person = clicks.person and orders.day &lt;= clicks.day
+    group by clicks.person, clicks.day
+""")                                    # [(4, 1), (8, 2)]</code></pre>
+<p>The condition <code>orders.day &lt;= clicks.day</code> is the whole secret. And if a number is only known two days later, that belongs into the condition as well.</p>
+<p>SQL says what you want, and not how to find it. A part of the database, the <b>planner</b>, decides about the way. We asked SQLite how often one person appears in a table with a million visits of 100,000 people.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Way</th><th scope="col">Time</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">look at every row</th><td>32 ms</td></tr>
+    <tr><th scope="row">an index over the people</th><td>13 µs</td></tr>
+    <tr><th scope="row">an index that also holds what was asked for</th><td>3.4 µs</td></tr>
+  </tbody>
+</table></div>
+<p>An <b>index</b> is a second copy of some columns, in sorted order. You can ask for the plan, and see whether an index is used.</p>
+<pre class="code"><code>def plan(question):
+    return ask("explain query plan " + question)[0][3]
+
+question = "select * from scores where run = 2"
+plan(question)                    # 'SCAN scores'
+db.execute("create index by_run on scores(run, step)")
+plan(question)                    # 'SEARCH scores USING INDEX by_run (run=?)'</code></pre>
+<p>With several tables, the order of the joins matters most. How many are there to choose from?</p>
+<div class="statement">
+  <p><b>Theorem (number of plans).</b> There are <span class="m">\frac{(2n - 2)!}{(n - 1)!}</span> ways to join <span class="m">n</span> tables, two at a time.</p>
+</div>
+<p><b>Proof.</b> A plan is a tree with two branches at each join, and the tables are its leaves. There are <span class="m">\frac{1}{n}\binom{2n - 2}{n - 1}</span> shapes with <span class="m">n</span> leaves, the numbers of Catalan (<a href="../../foundations/proofs-and-counting/">Proofs and counting</a>). The tables can be put on the leaves in <span class="m">n!</span> ways. The product is <span class="nb"><span class="m">\frac{n!\,(2n - 2)!}{n\,((n - 1)!)^2} = \frac{(2n - 2)!}{(n - 1)!}</span>.</span><span class="end"></span></p>
+<p>For ten tables that’s 17.6 billion. But the best plan for a set of tables consists of the best plans for its two parts. So the planner can go through all sets, from the small ones to the large ones. It has to look at about <span class="m">3^n</span> pairs of a set and a part of it, and that’s only 59,049.<a class="cite" href="#ref-17">[17]</a> The weak spot is another one. It has to guess how many rows each step leaves over. Say 2% of all people live in Paris, and 10% in France. If it treats both as independent, it expects 0.2%, and there are ten times as many. In a test with real data about films, PostgreSQL was wrong by a factor of 10 or more in 16% of the cases after one join, and in 52% after three.<a class="cite" href="#ref-18">[18]</a> So if a question is suddenly slow, look at its plan first, and compare the guesses with the true numbers.</p>
+
+<h3 id="databases-shallow-trees-and-tidy-piles">Shallow trees and tidy piles</h3>
+<p>An index lies on a disk, and a disk only reads whole pages, of 4 or 16 KB. So each step down a tree costs as much as a page. Then a step should decide as much as possible. In a <b class="nb">B-tree</b>, each node is a page with hundreds of keys, and between any two of them a branch goes down.<a class="cite" href="#ref-19">[19]</a></p>
+<div class="statement">
+  <p><b>Theorem (a B-tree is shallow).</b> Each page holds at most <span class="m">2m</span> keys. Each page except the root holds at least <span class="nb"><span class="m">m</span>.</span> Then a tree with <span class="m">N</span> keys has at most <span class="m">1 + \log_{m+1}\frac{N + 1}{2}</span> levels.</p>
+</div>
+<p><b>Proof.</b> The root has at least one key and two branches. All other pages have at least <span class="m">m + 1</span> branches. So there are at least 2 pages on level 2, at least <span class="m">2(m + 1)</span> on level 3, and at least <span class="m">2(m + 1)^{h-2}</span> on level <span class="nb"><span class="m">h</span>.</span> Each of them has at least <span class="m">m</span> keys. Together,</p>
+<p><div class="eq">N \ge 1 + 2m\left(1 + (m + 1) + \dots + (m + 1)^{h-2}\right) = 2(m + 1)^{h-1} - 1.</div></p>
+<p>Solving this for <span class="m">h</span> gives the claim.<span class="end"></span></p>
+<p>With <span class="nb"><span class="m">m = 200</span>,</span> a billion keys need at most four levels. The upper ones are always in the page cache. So to find a row takes one trip to the disk. How does the tree stay in shape? If a page gets too full, it’s cut in two, and its middle key moves up. So the tree only grows at the root, and all leaves stay on the same level.</p>
+<figure class="fig" data-figure="splitpages">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The order of the keys"><button type="button" data-value="chance">In random order</button><button type="button" data-value="up">In rising order</button></div><label class="slider"><span>Keys</span> <input type="range" min="1" max="26" value="12"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A tree of pages with up to four keys each. The pages that were written for the last key are marked."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> Here a page only has room for four keys. The amber pages were written for the last key, which is red.</figcaption>
+</figure>
+<p>Reading is cheap, but writing isn’t. To change a row of 100 bytes, the database writes a page of 4,096, and each time in another place. If data pour in, such as logs or measurements, another idea is better. An <b>LSM tree</b> collects new entries in the memory.<a class="cite" href="#ref-20">[20]</a> When there are enough of them, it writes them to the disk as one sorted pile. Nothing on the disk is ever changed. But the number of piles grows, and to find a key one may have to search all of them. So from time to time, piles are merged.</p>
+<p>How often should that be? Let each level hold <span class="m">T</span> times as much as the one above. One can keep a single pile on each level, and merge it with everything that comes. Or one lets up to <span class="m">T - 1</span> piles lie side by side, and merges them only when the next one comes.</p>
+<div class="statement">
+  <p><b>Theorem (read or write).</b> After <span class="m">T^L</span> loads, each entry was written <span class="m">\frac{L(T - 1)}{2} + 1</span> times on average if there’s a single pile on each level, and <span class="m">\frac{L(T - 1)}{T} + 1</span> times if up to <span class="m">T - 1</span> may lie side by side. To find a key, one may have to search <span class="m">L</span> piles in the first case, and <span class="m">L(T - 1)</span> in the second.</p>
+</div>
+<p><b>Proof.</b> Look at one level. It gets <span class="m">T</span> portions of the same size, one after the other. With the last one, everything goes on to the next level at once. If there’s a single pile, it grows to <span class="m">1, 2, \dots, T - 1</span> portions, and is written anew each time. That’s <span class="m">\frac{T(T - 1)}{2}</span> portions for <span class="m">T</span> that came, or <span class="m">\frac{T - 1}{2}</span> for each. With several piles, each of the first <span class="m">T - 1</span> portions is written once, which makes <span class="m">\frac{T - 1}{T}</span> for each. This happens on <span class="m">L</span> levels, and then everything is written once more to level <span class="nb"><span class="m">L + 1</span>.</span> The numbers of piles are clear.<span class="end"></span></p>
+<figure class="fig" data-figure="mergeruns">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Piles on each level"><button type="button" data-value="one">One pile on each level</button><button type="button" data-value="many">Several side by side</button></div><label class="slider"><span>Factor T</span> <input type="range" min="2" max="8" value="4"> <output></output></label><label class="slider"><span>Loads</span> <input type="range" min="1" max="100" value="47"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The piles on each level as bars. Their area grows with the number of loads that they hold."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> The numbers beside the piles are loads. A longer bar holds more, but not in proportion.</figcaption>
+</figure>
+<p>For <span class="m">T = 10</span> and three levels, that’s 14.5 writes and 3 piles, or 3.7 writes and 27 piles. You can choose, but you can’t have both. Bloom filters soften it (<a href="../algorithms/">Algorithms and data structures</a>). A small filter for each pile says in 99 of 100 cases that a key isn’t there, so that hardly any pile is searched for nothing. SQLite and PostgreSQL use B-trees, because most tables are read far more often than written. RocksDB and Cassandra use LSM trees.</p>
+
+<h3 id="databases-as-if-nobody-else-were-there">As if nobody else were there</h3>
+<p>To bring money from one account to another takes two changes. If the plug is pulled between them, the money is gone. So databases offer the <b>transaction</b>: a group of steps that happens completely or not at all, and as if nobody else were there.</p>
+<p>How can it be “completely or not at all” if the disk can only write one page after the other? By writing it down first. Besides its tables, the database keeps a <b>log</b>, a file to which it only ever adds something at the end.</p>
+<div class="statement">
+  <p><b>Theorem (write it down first).</b> A database keeps these rules. Before a changed page goes to the disk, the change is in the log on the disk, with the old and the new value. Before it says “done”, the end of the transaction is in the log on the disk. And nobody may change a row that belongs to somebody’s unfinished transaction. After a crash, it repeats all changes in the log, and then undoes those of unfinished transactions, from the last one backwards. Then the tables contain the finished transactions, and nothing else.</p>
+</div>
+<p><b>Proof.</b> By the first rule, the log contains every change that has reached a page. After all of them were repeated in order, each row has the value of its last change in the log, whatever was on the page before. By the third rule, the changes of an unfinished transaction are the last ones of their rows. So going backwards brings back the values from before it began. What’s left are the changes of the finished ones. And by the second rule, all those are among them for which “done” was said.<span class="end"></span></p>
+<p>The price is one <code>fsync</code> for each transaction. If each row is a transaction of its own, SQLite needs 4 milliseconds for a row on the M1. With 200 rows in one transaction it’s 0.025 milliseconds. So do many changes together.</p>
+<p>Now to “as if nobody else were there”. There are 100 in an account. Two people take money out, one of them 30 and the other one 50. Both read 100. The first one writes 70, and the second one 50. So 80 were paid out, and only 50 are missing. In the figure you can try all orders in which the steps can happen.</p>
+<figure class="fig" data-figure="betweenthem">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The two transactions"><button type="button" data-value="cash">Two take money out</button><button type="button" data-value="sum">A payment and a sum</button><button type="button" data-value="duty">Two on duty</button></div><div class="seg" role="radiogroup" aria-label="The level"><button type="button" data-value="none">No rules</button><button type="button" data-value="committed">Read committed</button><button type="button" data-value="snapshot">Snapshot</button><button type="button" data-value="serial">Serialisable</button></div><label class="slider"><span>Order</span> <input type="range" min="1" max="20" value="6"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The steps of two transactions, A and B, from top to bottom in the order in which they happen. Below, one box for each of the 20 orders, green if the result is right and red if it’s wrong."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> Time runs downwards. In “Two on duty”, 1 means on duty. Each may only leave if the other one is there.</figcaption>
+</figure>
+<p>When is an order right? If the same could have come out with one after the other. Such an order is called <b>serialisable</b>, and there’s a simple test. Two steps of different transactions <b>conflict</b> if they touch the same row and at least one of them writes. Then draw an arrow from the transaction whose step came first to the other one.</p>
+<div class="statement">
+  <p><b>Theorem (no circles).</b> If the arrows don’t form a circle, the order has the same effect as the transactions one after the other, in any order that follows the arrows.</p>
+</div>
+<p><b>Proof.</b> Without a circle, the transactions can be sorted in such a way that all arrows point forwards (<a href="../../foundations/proofs-and-counting/">Proofs and counting</a>). Now look at two neighbouring steps in the wrong order: the first belongs to a later transaction than the second. They don’t conflict, or there would be an arrow backwards. So one can swap them, and nobody reads or leaves behind anything else than before. After a finite number of swaps, each transaction stands in one piece.<span class="end"></span></p>
+<p>How does a database make sure that there’s never a circle? The classical way is with locks. A lock for reading can be shared by many, and one for writing belongs to one alone.</p>
+<div class="statement">
+  <p><b>Theorem (two phases).</b> Each transaction takes a lock before it touches a row. And after it has given back a lock, it never takes another one. Then there’s no circle.</p>
+</div>
+<p><b>Proof.</b> Call the moment in which a transaction takes its last lock its peak. If an arrow leads from <span class="m">A</span> to <span class="nb"><span class="m">B</span>,</span> then <span class="m">B</span> took a lock that <span class="m">A</span> had given back before. So <span class="nb"><span class="m">A</span>’</span>s peak was before this moment, and <span class="nb"><span class="m">B</span>’</span>s peak wasn’t. Along each arrow the peak gets later. On a circle it would have to be later than itself.<span class="end"></span></p>
+<p>Locks can end in a deadlock. The database looks for circles in the graph of who waits for whom, and sends one of them back to its beginning. So whoever uses transactions must be ready to start again.</p>
+<p>With locks, readers and writers stand in each other’s way. So most databases today keep several versions of each row. Each transaction sees a <b>snapshot</b>, the state in which everything was at its beginning. If two want to change the same row, the second one has to start again. That prevents nearly everything. But look at “Two on duty”. Both see that the other one is there, and both leave. They’ve changed different rows, so nobody notices. This is called <b>write skew</b>.<a class="cite" href="#ref-21">[21]</a></p>
+<div class="table words"><table>
+  <thead><tr><th scope="col">Level</th><th scope="col">What each step sees</th><th scope="col">What can go wrong</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">read committed</th><td>what’s finished at this moment</td><td>lost changes, sums that don’t add up, write skew</td></tr>
+    <tr><th scope="row">snapshot</th><td>what was finished at the beginning</td><td>write skew</td></tr>
+    <tr><th scope="row">serialisable</th><td>as if one came after the other</td><td>nothing, but one may have to start again</td></tr>
+  </tbody>
+</table></div>
+<p>In many databases, such as PostgreSQL, the first level is what you get if you don’t ask for another one. So ask. Or put reading and writing into a single step: <code>update accounts set money = money - 30 where id = 1 and money &gt;= 30</code>.</p>
+
+<h2 id="many-machines">Many machines</h2>
+<p>One machine isn’t enough, because there’s too much to do, or because it may fail. So one takes several. But then they have to agree on what’s true, and every message between them can get lost. This section is about how much agreement one needs, and what it costs.</p>
+
+<h3 id="many-machines-old-copies">Old copies</h3>
+<p>What was hard to get, one keeps: in the browser, on a machine nearby, in the memory of a server. That pays off because a few things are wanted all the time. Suppose that the <span class="m">k</span>-th most popular of a million items is wanted in proportion to <span class="nb"><span class="m">\frac1k</span>.</span> Then a cache with only the first 10,000 of them answers 68% of all requests.</p>
+<p>The usual way goes like this. Look into the cache. If nothing is there, ask the original, and put the answer into the cache. From this moment on, the copy gets old. How long should it be kept?</p>
+<div class="statement">
+  <p><b>Theorem (a copy with an expiry date).</b> An item is wanted at random moments, <span class="m">\lambda</span> times in a second on average. Its copy is thrown away <span class="m">T</span> seconds after it was fetched. In the long run, copies answer the share <span class="m">\frac{\lambda T}{1 + \lambda T}</span> of all requests. If the original changes at random moments, <span class="m">u</span> times in a second on average, the share <span class="m">1 - \frac{1 - e^{-uT}}{uT}</span> of these answers is old.</p>
+</div>
+<p><b>Proof.</b> Each copy costs one request, and then answers <span class="m">\lambda T</span> others on average. That’s the first part. A request that finds a copy finds it at an age that’s evenly spread between 0 and <span class="nb"><span class="m">T</span>.</span> At the age <span class="nb"><span class="m">s</span>,</span> the original is still the same with the probability <span class="nb"><span class="m">e^{-us}</span>.</span> The mean of this between 0 and <span class="m">T</span> is <span class="nb"><span class="m">\frac{1 - e^{-uT}}{uT}</span>.</span><span class="end"></span></p>
+<figure class="fig" data-figure="stalecopy">
+  <div class="fig-controls"><label class="slider"><span>Requests</span> <input type="range" min="1" max="60" value="20"> <output></output></label><label class="slider"><span>Thrown away after</span> <input type="range" min="2" max="120" step="2" value="30"> <output></output></label><label class="slider"><span>Changes</span> <input type="range" min="0" max="8" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Requests as strokes on a timeline, coloured by whether they went to the original, got a good copy or an old one. Below, the shares against the time for which a copy is kept."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> The green curve is the share of requests that a copy answers. The red one is the share that gets an old answer.</figcaption>
+</figure>
+<p>So what’s popular needs only a short time. With 100 requests in a second, a copy that lives for one second answers 99% of them.</p>
+<p>Or one deletes the copy as soon as the original changes. That sounds safer, but it has a trap. A reader finds no copy, and fetches the value from the original. Before the reader puts it into the cache, somebody writes a new value and deletes the copy, which isn’t there yet. Then the reader puts the old value into the cache, and there it stays for ever. The cure is to give each value a number, and never to replace a newer one by an older one. And an expiry date is a good safety net.</p>
+<p>There are three ways to write. One can write to the original and delete the copy. One can write to both. Or one writes only to the cache, and brings it to the original later. The last way is the fastest, and it loses everything that wasn’t written down when the cache fails.</p>
+
+<h3 id="many-machines-copies-and-pieces">Copies and pieces</h3>
+<p>If data don’t fit on one machine, one cuts them into <b>pieces</b>. If they mustn’t get lost, one keeps <b>copies</b>. Large systems do both. With 1,000 machines that fail once in three years, one of them fails nearly every day.</p>
+<p>Which machine has a certain key? One could take the remainder of its hash value modulo <span class="nb"><span class="m">n</span>.</span> But then, if another machine comes, nearly everything has to move. A key only stays if both remainders agree, and that’s true for one in <span class="nb"><span class="m">n + 1</span>.</span> Here’s a better way. Bend the numbers into a ring. Each machine gets a random point on it, and so does each key. A key belongs to the next machine clockwise. This is called <b>consistent hashing</b>.<a class="cite" href="#ref-22">[22]</a></p>
+<div class="statement">
+  <p><b>Theorem (only a fair share moves).</b> If one more machine comes to <span class="m">n</span> machines on a ring, keys only move to the new one, and to no other. On average that’s the share <span class="m">\frac{1}{n + 1}</span> of all keys.</p>
+</div>
+<p><b>Proof.</b> The new point cuts one piece of the ring in two. The keys right before it now belong to the new machine. For all others, the next point is the same as before. And each of the <span class="m">n + 1</span> random points has a piece before it with the same mean length, and together they make up the ring.<span class="end"></span></p>
+<figure class="fig" data-figure="ringmoves">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The rule"><button type="button" data-value="ring">The ring</button><button type="button" data-value="rest">The remainder</button></div><label class="slider"><span>Machines</span> <input type="range" min="2" max="8" value="5"> <output></output></label><label class="slider"><span>Points for each</span> <input type="range" min="0" max="6" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A ring with coloured pieces for the machines and 240 keys as points inside of it. The keys that had to move are marked. Beside it, the number of keys on each machine."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> The points with a ring around them are keys that had to move when the last machine came. The dashed line is a fair share.</figcaption>
+</figure>
+<p>With a single point for each machine, the pieces are very unequal. It’s the broken stick of the chapter <a href="../../quant-puzzles/geometric-probability/">Geometric probability</a>. The longest of <span class="m">n</span> pieces has the mean length <span class="nb"><span class="m">\frac1n(1 + \frac12 + \dots + \frac1n)</span>,</span> so the fullest of ten machines gets 2.9 times its fair share on average. So one gives each machine many points. With <span class="m">v</span> of them, its share only varies by about one part in <span class="nb"><span class="m">\sqrt v</span>.</span></p>
+<p>Now to the copies. One of them is usually the <b>leader</b>. All changes go there, and it sends its log to the <b>followers</b>. Does it wait for them before it says “done”? If it does, everything gets slower, and one broken follower stops everybody. If it doesn’t, the last changes are lost when the leader fails, and whoever reads from a follower may see something old. The middle way is to wait for some. If a writer waits for <span class="m">w</span> of <span class="m">n</span> copies, and a reader asks <span class="m">r</span> of them, with <span class="nb"><span class="m">w + r &gt; n</span>,</span> then the reader meets at least one that has the newest version (<a href="../../quant-puzzles/invariants-and-pigeonholes/">Invariants, colourings and pigeonholes</a>).</p>
+<p>And what if the network between the copies is cut?</p>
+<div class="statement">
+  <p><b>Theorem (right or reachable).</b> Several machines look after a value together, and the connection between them can be cut. Then it can’t be that every machine always answers, and that every answer is the newest value.<a class="cite" href="#ref-23">[23]</a></p>
+</div>
+<p><b>Proof.</b> Cut them into two groups that can’t reach each other. Somebody writes a new value on one side, and gets the answer “done”. Then somebody reads on the other side. For the machines there, everything has happened exactly as if nobody had written. So they give the old value, or they don’t answer.<span class="end"></span></p>
+<p>So each system has to choose. A bank rather gives no answer. A shop rather takes the order, and says sorry later. Many systems promise less from the beginning: if nobody writes any more, all copies will be equal some day. For some data that’s enough, namely if changes can be put together in any order. (Problem 23.)</p>
+
+<h3 id="many-machines-one-leader-at-a-time">One leader at a time</h3>
+<p>But sometimes all have to agree. Who’s the leader? Has this been paid? Which checkpoint counts? One solution covers all of these: a common list of orders. If all machines begin in the same state, and carry out the same orders one after the other, they stay equal. So only one question is left. What’s the next order on the list? The most popular method for it is called <b>Raft</b>.<a class="cite" href="#ref-24">[24]</a> These are its rules.</p>
+<ul>
+  <li><b>Terms.</b> Time is cut into terms with the numbers 1, 2, 3, and so on. Whoever sees a higher number takes it over, and is a follower from then on.</li>
+  <li><b>Votes.</b> Whoever hasn’t heard from a leader for a while begins a new term, and asks for votes. In each term, each server gives its vote only once. More than half of all votes make a leader.</li>
+  <li><b>No step back.</b> Nobody votes for a server whose list is older than their own. It’s older if its last entry has a smaller term, or if the terms are equal and the list is shorter.</li>
+  <li><b>Entries.</b> Only the leader takes new orders. It adds them to the end of its list, with the number of its term, and sends them to all others. It also says what stands right before them. If that doesn’t fit, the follower refuses, and the leader goes back one step. What contradicts the leader is overwritten.</li>
+  <li><b>Decisions.</b> An entry of the leader’s own term is decided as soon as more than half of all servers have it. With it, everything before it is decided.</li>
+</ul>
+<figure class="fig" data-figure="fiveservers">
+  <div class="fig-controls"><button type="button" class="button">New order</button><button type="button" class="button">Switch off the leader</button><button type="button" class="button">Cut the network</button><button type="button" class="button">Repair everything</button><button type="button" class="button">Stop</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Five servers in a circle with messages travelling between them. The leader is marked in another colour. Beside it, the list of orders on each server, coloured by term."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> The leader is amber. The arc around a follower shows its patience. In the lists, each colour is a term, and strong boxes are decided.</figcaption>
+</figure>
+<p>Switch off the leader, and watch how the next one is found. Then cut the network. The old leader may go on for a while and believe that it leads. But it can’t decide anything any more. Why can nothing go wrong here, in any order of failures? Three theorems say it.</p>
+<div class="statement">
+  <p><b>Theorem (one leader).</b> In each term there’s at most one leader.</p>
+</div>
+<p><b>Proof.</b> Two leaders would both have the votes of more than half. Two majorities share a server, and it would have voted twice in the same term.<span class="end"></span></p>
+<div class="statement">
+  <p><b>Theorem (lists agree).</b> If two lists have an entry with the same term at the same place, they’re equal up to this place.</p>
+</div>
+<p><b>Proof.</b> Both entries come from the only leader of this term. It never puts two different orders at the same place, so they’re equal. When a server took the entry, the message also contained the term of the entry before, and it fitted. The leader’s own list fits anyway. So in both lists the entries before also have the same term at the same place. In this way one gets back to the beginning.<span class="end"></span></p>
+<div class="statement">
+  <p><b>Theorem (nothing decided is lost).</b> If an entry was decided in term <span class="nb"><span class="m">T</span>,</span> then it’s in the lists of all leaders of later terms.</p>
+</div>
+<details>
+  <summary>Proof</summary>
+  <p>Suppose not. Let <span class="m">U</span> be the first later term whose leader doesn’t have the entry. More than half of all servers took the entry in term <span class="nb"><span class="m">T</span>.</span> More than half voted for the leader of term <span class="nb"><span class="m">U</span>.</span> So there’s a server <span class="m">V</span> that did both. It took the entry first, and voted later. For after the vote it would have been in term <span class="nb"><span class="m">U</span>,</span> and would have refused a message of term <span class="nb"><span class="m">T</span>.</span></p>
+  <p>In between, <span class="m">V</span> has kept the entry. Only a leader can make it overwrite something, and only with what stands in the leader’s own list. But all leaders between <span class="m">T</span> and <span class="m">U</span> had the entry, because <span class="m">U</span> is the first term without it. So <span class="m">V</span> had it when it voted, and the last entry of <span class="m">V</span> has a term of at least <span class="nb"><span class="m">T</span>.</span> By the third rule, the list of the new leader wasn’t older than that of <span class="nb"><span class="m">V</span>.</span> There are two cases.</p>
+  <p><b>The last entries of both have the same term <span class="nb"><span class="m">t</span>.</span></b> Then the new leader’s list is at least as long as <span class="nb"><span class="m">V</span>’</span>s. Both last entries were made by the leader of term <span class="nb"><span class="m">t</span>.</span> In its list they stand at their places, and the new leader’s one isn’t before <span class="nb"><span class="m">V</span>’</span>s. By the last theorem, the new leader’s list agrees with this list up to its end. So it contains everything that <span class="m">V</span> has, and also our entry. That’s a contradiction.</p>
+  <p><b>The last entry of the new leader has a larger term <span class="nb"><span class="m">t</span>.</span></b> Then <span class="nb"><span class="m">T &lt; t &lt; U</span>.</span> The leader of term <span class="m">t</span> made this entry. By the choice of <span class="m">U</span> it had our entry, and it stood before, because a leader only adds at the end. By the last theorem, the new leader’s list agrees with that one up to this place. So it contains our entry as well. That’s a contradiction, too.<span class="end"></span></p>
+</details>
+<p>So no two servers can ever carry out different orders at the same place. But does Raft always come to a decision? If two servers ask for votes at the same time again and again, nobody gets enough. That’s why each one has a random patience. More can’t be had. If messages may take any time, and even a single machine may fail, then no fixed method can always be right and always come to an end.<a class="cite" href="#ref-25">[25]</a> In practice it’s enough that messages are much faster than patience.</p>
+<p>With <span class="m">2f + 1</span> servers, <span class="m">f</span> of them may fail. Each decision costs a trip to half of the others and an <code>fsync</code>. So one uses it only for the few things that matter. Kubernetes, for example, keeps the state of whole data centres in such a group of three or five.</p>
+
+<h3 id="many-machines-when-too-much-comes-in">When too much comes in</h3>
+<p>A shop takes an order. Then there must be an invoice, a parcel and an email. If the shop waited for all of them, it would be as slow as all of them together, and it would stop if any of them stopped. So it writes a message into a <b>queue</b>, and it’s done. Others take the messages out when they have time. The queue is itself a log on several machines, so nothing in it gets lost.</p>
+<p>When may a message leave the queue? If it leaves when it’s handed out, it’s lost if the worker crashes. So it only leaves when the worker says “done”. But if the worker crashes after the work and before the word, the message comes again. You can have “at most once” or “at least once”, but never “exactly once”. Luckily it doesn’t matter.</p>
+<div class="statement">
+  <p><b>Theorem (a second time does no harm).</b> Each message has a number, and comes at least once. The worker does the following in one transaction. It looks whether the number is on its list. If not, it does the work in the database and puts the number on the list. Then the database ends up as if each message had come exactly once.</p>
+</div>
+<p><b>Proof.</b> A transaction that doesn’t end leaves no trace. The first one that ends for a message does both, the work and the number. All later ones find the number, and change nothing.<span class="end"></span></p>
+<p>How busy may the machines be? By the theorem on queues in <a href="../../uncertainty/stochastic-processes/">Stochastic processes</a>, at the load <span class="m">\rho</span> everything takes <span class="m">\frac{1}{1 - \rho}</span> times as long as on an empty machine. At 90% that’s 10 times, and at 99% it’s 100 times. Above 100% the queue grows without end. Then something strange happens.</p>
+<div class="statement">
+  <p><b>Theorem (a queue that works for nobody).</b> Requests come in evenly at the rate <span class="nb"><span class="m">\lambda</span>.</span> A server works on them at the lower rate <span class="nb"><span class="m">\mu</span>,</span> in the order in which they came. Everybody leaves after the time <span class="nb"><span class="m">T</span>,</span> but the server doesn’t know it. Then after the time <span class="nb"><span class="m">\frac{T}{1 - \mu/\lambda}</span>,</span> every answer comes too late. If at most <span class="m">\mu T</span> requests may be in the queue, and all others are refused at once, every answer comes in time, and the server is always busy.</p>
+</div>
+<p><b>Proof.</b> By the time <span class="nb"><span class="m">t</span>,</span> the server has worked off <span class="m">\mu t</span> requests. The next one came at the time <span class="nb"><span class="m">\frac{\mu t}{\lambda}</span>,</span> so it has waited for <span class="nb"><span class="m">t(1 - \frac\mu\lambda)</span>.</span> That’s more than <span class="m">T</span> as soon as <span class="nb"><span class="m">t &gt; \frac{T}{1 - \mu/\lambda}</span>.</span> If at most <span class="m">\mu T</span> are in the queue, the last one has to wait for at most <span class="nb"><span class="m">T</span>.</span> And as long as more come than go, the queue isn’t empty.<span class="end"></span></p>
+<figure class="fig" data-figure="latequeue">
+  <div class="fig-controls"><label class="slider"><span>In the rush</span> <input type="range" min="80" max="300" step="10" value="160"> <output></output></label><label class="slider"><span>Places in the queue</span> <input type="range" min="0" max="6" value="6"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="For each second, the number of answers that came in time, that came too late, and of requests that were refused. Below, the length of the queue."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> The server can answer 100 requests in a second, and everybody waits for at most one second. Before and after the rush, 80 come in a second.</figcaption>
+</figure>
+<p>The rush only lasts for ten seconds. But without a limit, the server works in vain for 26 seconds, although it’s never been busier. In real life it’s worse, because whoever gets no answer asks again. So the load grows just when it should fall. Such a state can go on for hours after its cause has gone.<a class="cite" href="#ref-26">[26]</a> At least four of fifteen large outages of Amazon’s cloud in ten years were of this kind.<a class="cite" href="#ref-27">[27]</a></p>
+<p>So a queue needs a limit. And whoever stands before a full one must notice it. This is called <b>backpressure</b>. The shelf in the first section has it, because its producer has to wait. TCP has it with its window. A service has it if it says “too much” at once. To say no early is kinder than to say yes too late.</p>
+
+<h2 id="models-in-production">Models in production</h2>
+<p>A model that’s used every day is a program like any other, with one difference. If it fails, nobody sees an error. It just answers, and the answers get worse. And around the model there’s always far more code than in it.<a class="cite" href="#ref-28">[28]</a></p>
+
+<h3 id="models-in-production-it-used-to-work">It used to work</h3>
+<p>What should one watch? There are four layers, and the first ones give the quickest news.</p>
+<ul>
+  <li><b>Is it alive?</b> The share of errors, the number of requests, and the time for an answer. Don’t look at the mean time, but at the slowest percent.</li>
+  <li><b>Do the inputs look as usual?</b> The share of missing values, the smallest and the largest number, and how often each category comes.</li>
+  <li><b>Do the answers look as usual?</b> If a filter for spam suddenly stops nothing, or everything, something is wrong.</li>
+  <li><b>Are the answers right?</b> Only that really counts. But the truth often comes late, or only for a part of the cases.</li>
+</ul>
+<p>Often the trouble doesn’t come from the world. It comes from the same input being calculated in two ways, once for the training and once for the use. The training takes the mean over all days, and the server only over the last ones, because it doesn’t know the others. The training fills gaps with the mean, and the server fills them with 0. One uses the time in London, and the other one the time in New York. This is called <b>training–serving skew</b>, and the loss never shows it.</p>
+<p>There’s a simple test. Let the server write down what it has given to the model. Later, calculate the same inputs for the same requests with the code of the training. Then compare row by row. They must be equal, and each difference is a mistake. Even better is to train on what the server wrote down. Then there’s only one way.<a class="cite" href="#ref-29">[29]</a></p>
+<p>And if the world does change? Then one compares how often each value comes today with how often it came in the training. A popular measure is the <b>population stability index</b>. Sort the values into <span class="m">B</span> bins. Let <span class="m">p_i</span> and <span class="m">q_i</span> be the shares then and now. Then</p>
+<p><div class="eq">\mathrm{PSI} = \sum_{i=1}^{B} (p_i - q_i) \ln\frac{p_i}{q_i}.</div></p>
+<p>That’s the sum of both relative entropies between <span class="m">p</span> and <span class="m">q</span> (<a href="../../uncertainty/information-theory/">Information theory</a>), so it’s 0 only if both are equal. A widely used rule of thumb says that below 0.1 all is well, and above 0.25 one has to act. Is that a good rule?</p>
+<div class="statement">
+  <p><b>Theorem (what chance alone gives).</b> <span class="m">n</span> and <span class="m">m</span> examples are drawn from the same distribution, with <span class="m">B</span> bins. If both numbers are large, the index is about <span class="m">(B - 1)\left(\frac1n + \frac1m\right)</span> on average, although nothing has changed.</p>
+</div>
+<p><b>Proof.</b> Let <span class="m">\pi_i</span> be the true shares. If <span class="m">p_i</span> and <span class="m">q_i</span> are near <span class="nb"><span class="m">\pi_i</span>,</span> then <span class="nb"><span class="m">\ln\frac{p_i}{q_i} \approx \frac{p_i - q_i}{\pi_i}</span>,</span> so the index is about <span class="nb"><span class="m">\sum_i \frac{(p_i - q_i)^2}{\pi_i}</span>.</span> Now <span class="m">p_i</span> varies around <span class="m">\pi_i</span> with the variance <span class="nb"><span class="m">\frac{\pi_i(1 - \pi_i)}{n}</span>,</span> and <span class="m">q_i</span> with <span class="nb"><span class="m">\frac{\pi_i(1 - \pi_i)}{m}</span>.</span> So <span class="m">(p_i - q_i)^2</span> is <span class="m">\pi_i(1 - \pi_i)\left(\frac1n + \frac1m\right)</span> on average. Divide by <span class="m">\pi_i</span> and add up. Because of <span class="nb"><span class="m">\sum_i (1 - \pi_i) = B - 1</span>,</span> the claim follows.<span class="end"></span></p>
+<p>So the rule of thumb is wrong in both directions. With 100 examples and ten bins, chance alone gives 0.09, so the alarm often rings for nothing. With 100,000 examples, chance gives 0.0001. Then an index of 0.05 is a clear sign that something has changed, and the rule sees nothing. Always compare with what chance gives. A multiple of the index follows the chi-square distribution with <span class="m">B - 1</span> degrees of freedom, so one also knows how far it may go.<a class="cite" href="#ref-30">[30]</a></p>
+<figure class="fig" data-figure="driftmeter">
+  <div class="fig-controls"><label class="slider"><span>Change</span> <input type="range" min="0" max="20" value="0"> <output></output></label><label class="slider"><span>Examples today</span> <input type="range" min="0" max="9" value="0"> <output></output></label><button type="button" class="button">Another day</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The shares of ten bins at training and today, and below them the index on a scale from 0.00001 to 1, with the range that chance alone gives."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> A million examples were used for the training. The change is measured in standard deviations.</figcaption>
+</figure>
+<p>But not each change does harm, and not each harm shows in the inputs. What counts is in the chapter <a href="../../learning/evaluating-models/">Evaluating models</a>. And whoever looks every day will see an alarm by chance some day. Problem 24 builds one that may look as often as it likes.</p>
+<p>A new model shouldn’t get all requests at once. First let it run along in the shadow, and only write down what it would have said. Then give it one percent of the requests, compare, and give it more (<a href="../../uncertainty/experiments-and-causality/">Experiments and causality</a>). And make sure that the old one can come back in a single step. In the end that’s once more the idea of the whole chapter. Everything will fail some day, so write down how it was before.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="processes-and-files">
+    <summary>What’s the difference between a process and a thread?</summary>
+    <p>A process has a memory of its own, its open files, and at least one thread. All threads of a process share its memory. Processes can’t touch each other’s memory.</p>
+  </details>
+  <details data-about="processes-and-files">
+    <summary>How long does it take to ask the system something, to switch threads, to start a thread, and to start a process?</summary>
+    <p>About 0.1, 1.4, 13 and 300 microseconds on an M1. A Python that imports PyTorch needs nearly a second.</p>
+  </details>
+  <details data-about="processes-and-files">
+    <summary>Which order gives the smallest mean time until a program is done? And if nobody knows the lengths?</summary>
+    <p>The shortest first, because swapping two neighbours in the wrong order always helps. With thin slices for everybody, one needs no knowledge, and loses less than a factor of two.</p>
+  </details>
+  <details data-about="processes-and-files">
+    <summary>A request calculates for 1 ms and waits for 49 ms. How many requests should one core look after at the same time?</summary>
+    <p>50, by Little’s law. Either with 50 threads, or with one thread and an event loop.</p>
+  </details>
+  <details data-about="processes-and-files">
+    <summary>What must never happen in an event loop?</summary>
+    <p>A long calculation or a call that blocks. Nobody interrupts it, so all other requests stand still.</p>
+  </details>
+  <details data-about="processes-and-files">
+    <summary>What’s the page cache, and what does <code>fsync</code> do?</summary>
+    <p>The system keeps what was read and written in free memory. So a second reading is fast, and a <code>write</code> returns before anything is on the disk. <code>fsync</code> waits until it is.</p>
+  </details>
+  <details data-about="processes-and-files">
+    <summary>How does one save a checkpoint so that a crash can’t destroy it?</summary>
+    <p>Write a new file, call <code>fsync</code>, and then give it the old name in one step. Then the name leads to the complete old version or to the complete new one.</p>
+  </details>
+  <details data-about="processes-and-files">
+    <summary>Why does one wait for a condition variable in a <code>while</code> loop?</summary>
+    <p>Between the bell and the moment when the sleeper has the lock again, another thread may have changed everything.</p>
+  </details>
+  <details data-about="processes-and-files">
+    <summary>How much do more places in a queue between producer and consumer help?</summary>
+    <p>If both are equally fast, <span class="m">K</span> places keep the consumer busy for <span class="m">\frac{K}{K+1}</span> of the time. If the producer is slower on average, no queue helps.</p>
+  </details>
+  <details data-about="running-code">
+    <summary>Why is a loop over a NumPy array in Python slower than a loop over a list?</summary>
+    <p>Each number has to be put into a new box first. In a list, the boxes are already there.</p>
+  </details>
+  <details data-about="running-code">
+    <summary>What’s the GIL? When do threads help in Python all the same?</summary>
+    <p>One lock for the whole interpreter. Threads help while they wait, and while long calculations in C give the lock back.</p>
+  </details>
+  <details data-about="running-code">
+    <summary>Does the GIL make <span class="nb"><code>n += 1</code></span> safe?</summary>
+    <p>No. It’s a row of orders, and another thread may come in between. In new versions it often goes well by luck.</p>
+  </details>
+  <details data-about="running-code">
+    <summary>When should a just-in-time compiler translate a function?</summary>
+    <p>As soon as the slow calls have cost as much as the translation. Then it never pays more than twice as much as somebody who knows the future, and no fixed rule is better.</p>
+  </details>
+  <details data-about="running-code">
+    <summary>What gets lost when a compiler watches one run and writes down the operations?</summary>
+    <p>Everything that isn’t an operation on tensors: a <code>print</code>, and the other branch of an <code>if</code>. If the shapes change, it has to translate again.</p>
+  </details>
+  <details data-about="running-code">
+    <summary>Name five tests for a language model that don’t need the right answer.</summary>
+    <p>The same input twice gives the same. Later letters don’t change earlier outputs. Other examples in the batch change nothing. After one step every weight has moved. Early letters do change later outputs.</p>
+  </details>
+  <details data-about="running-code">
+    <summary>Two different polynomials of degree <span class="m">d</span> are compared at a random point, with <span class="m">N</span> numbers to choose from. How likely is it that they agree there?</summary>
+    <p>At most <span class="nb"><span class="m">\frac dN</span>.</span> So one can check a product of two matrices with a random vector, in <span class="m">6n^2</span> steps in place of <span class="nb"><span class="m">2n^3</span>.</span></p>
+  </details>
+  <details data-about="running-code">
+    <summary>What’s a container, and what can’t it bring along?</summary>
+    <p>An ordinary process with its own view of files, processes and network, and with a limited share of the machine. It can’t bring the processor, the graphics card and its driver.</p>
+  </details>
+  <details data-about="networks">
+    <summary>How does TCP turn packets that get lost into a line that loses nothing?</summary>
+    <p>It numbers all bytes. What isn’t confirmed is sent again, what comes twice is thrown away, and the receiver sorts by number.</p>
+  </details>
+  <details data-about="networks">
+    <summary>How many trips there and back does a file of <span class="m">m</span> packets need?</summary>
+    <p><span class="nb"><span class="m">\lceil \log_2(\frac{m}{10} + 1) \rceil</span>,</span> because the sender begins with ten packets and doubles. 14 KB come with the first trip.</p>
+  </details>
+  <details data-about="networks">
+    <summary>Why does a sender add 1 on the way up, but halve on the way down?</summary>
+    <p>Adding leaves the difference between two senders as it is, and halving cuts it in half. So they approach equal shares without knowing of each other.</p>
+  </details>
+  <details data-about="networks">
+    <summary>How does the speed of a connection depend on the share <span class="m">p</span> of lost packets?</summary>
+    <p>It’s <span class="m">\sqrt{\frac{3}{2p}}</span> packets for each trip there and back. So a long way and a few losses make even a wide line slow.</p>
+  </details>
+  <details data-about="networks">
+    <summary>Which cipher is perfect, and what’s its price?</summary>
+    <p>Add a row of fair coins to the message. The key must be as long as the message, and may only be used once. With the same key twice, one gets the sum of both messages.</p>
+  </details>
+  <details data-about="networks">
+    <summary>How do two strangers agree on a key while everybody is listening?</summary>
+    <p>One says <span class="nb"><span class="m">g^a</span>,</span> the other one says <span class="nb"><span class="m">g^b</span>,</span> and both can calculate <span class="nb"><span class="m">g^{ab}</span>.</span> A listener would have to find <span class="m">a</span> from <span class="nb"><span class="m">g^a</span>.</span></p>
+  </details>
+  <details data-about="networks">
+    <summary>What happens before the first byte of a page arrives?</summary>
+    <p>Find the address, connect (one trip), agree on keys (one trip with TLS 1.3), and ask (one trip, plus the time of the server).</p>
+  </details>
+  <details data-about="networks">
+    <summary>In which three places does a remote call differ from an ordinary one?</summary>
+    <p>It’s a thousand to a million times slower. Everything has to become bytes. And it can fail halfway, so that nobody knows whether it was done.</p>
+  </details>
+  <details data-about="networks">
+    <summary>What does idempotent mean, and how does one get there?</summary>
+    <p>To do it twice is the same as to do it once. Give each order a number, and write down which numbers have been done.</p>
+  </details>
+  <details data-about="databases">
+    <summary>When may one cut a table into <span class="m">(A, B)</span> and <span class="m">(A, C)</span> without losing anything?</summary>
+    <p>If <span class="m">A</span> determines <span class="nb"><span class="m">B</span>.</span> Then the join gives back exactly the old table. Otherwise it may contain rows that nobody ever put in.</p>
+  </details>
+  <details data-about="databases">
+    <summary>Why is a sum after two joins often too large?</summary>
+    <p>If a row has several partners in both other tables, the join makes all pairs. So add up first, and join afterwards.</p>
+  </details>
+  <details data-about="databases">
+    <summary>What does a window function do that <span class="nb"><code>group by</code></span> can’t?</summary>
+    <p>It keeps all rows, and lets each one see its neighbours: its place in the group, the row before, a sum up to here.</p>
+  </details>
+  <details data-about="databases">
+    <summary>An example for the training needs the number of orders of a person. Which one?</summary>
+    <p>The one that the server knew at the time of the example. Neither today’s number, nor one that only became known later.</p>
+  </details>
+  <details data-about="databases">
+    <summary>How many levels does a B-tree with a billion keys and at least 200 keys on each page have?</summary>
+    <p>At most four, because <span class="nb"><span class="m">1 + \log_{201}(5 \cdot 10^8) = 4.8</span>.</span> The upper ones are in the memory, so a look-up costs one trip to the disk.</p>
+  </details>
+  <details data-about="databases">
+    <summary>What does an LSM tree do, and what’s the deal?</summary>
+    <p>It collects entries in the memory, writes them as sorted piles, and merges the piles from time to time. Few merges mean little writing and many piles to search, and the other way round.</p>
+  </details>
+  <details data-about="databases">
+    <summary>How can a transaction survive a crash completely or not at all?</summary>
+    <p>All changes go to a log on the disk before the pages are written, and the end of the transaction before “done” is said. After a crash, everything in the log is repeated, and what wasn’t finished is undone.</p>
+  </details>
+  <details data-about="databases">
+    <summary>How does one see that an order of steps is as good as one after the other? How does a database make sure of it?</summary>
+    <p>Draw an arrow for each conflict from the earlier step to the later one. If there’s no circle, it’s fine. If each transaction never takes a lock after it has given one back, there can’t be a circle.</p>
+  </details>
+  <details data-about="databases">
+    <summary>What’s write skew?</summary>
+    <p>Two transactions see the same snapshot, and each changes a different row. Each one alone is allowed, but both together break a rule. Two doctors both leave because the other one is there.</p>
+  </details>
+  <details data-about="many-machines">
+    <summary>Which share of the requests does a copy with the lifetime <span class="m">T</span> answer?</summary>
+    <p><span class="nb"><span class="m">\frac{\lambda T}{1 + \lambda T}</span>,</span> for <span class="m">\lambda</span> requests in a second. So popular things only need a short time.</p>
+  </details>
+  <details data-about="many-machines">
+    <summary>What’s consistent hashing good for?</summary>
+    <p>Keys and machines are points on a ring, and each key belongs to the next machine. If a machine comes, only the share <span class="m">\frac{1}{n+1}</span> of the keys moves, and only to the new one.</p>
+  </details>
+  <details data-about="many-machines">
+    <summary>The network between two groups of machines is cut. What can’t they have?</summary>
+    <p>That everybody always answers, and that each answer is the newest value. The side that hasn’t seen the last change can’t know of it.</p>
+  </details>
+  <details data-about="many-machines">
+    <summary>Why can’t there be two leaders in the same term of Raft? Why is nothing decided ever lost?</summary>
+    <p>Two majorities share a server, and it votes only once in a term. That same server has the decided entry, and only votes for lists that aren’t older than its own.</p>
+  </details>
+  <details data-about="many-machines">
+    <summary>“Exactly once” can’t be had. What does one do?</summary>
+    <p>One sends at least once, and makes sure that a second time does no harm. The work and the note that it’s done belong into the same transaction.</p>
+  </details>
+  <details data-about="many-machines">
+    <summary>Why is a very long queue dangerous?</summary>
+    <p>If more comes in than goes out, the server soon only works for people who have already left. A limit of <span class="m">\mu T</span> places keeps every answer in time, and the server is still busy.</p>
+  </details>
+  <details data-about="models-in-production">
+    <summary>What’s training–serving skew, and how does one find it?</summary>
+    <p>The same input is calculated in two ways, once for the training and once for the use. Write down what the server gave to the model, calculate it again with the code of the training, and compare row by row.</p>
+  </details>
+  <details data-about="models-in-production">
+    <summary>The population stability index is 0.08. Is that much?</summary>
+    <p>It depends on the number of examples. With <span class="m">B</span> bins, chance alone gives <span class="m">(B - 1)(\frac1n + \frac1m)</span> on average. For ten bins and 100 examples that’s 0.09, and for 100,000 it’s 0.0001.</p>
+  </details>
+</div>
+
+
+<h2 id="problems">Problems</h2>
+<p>In most of these, something breaks that looked fine. That’s how one learns this subject. Where code is used, <code>db</code> and <code>ask</code> are those from the text.</p>
+<h3 id="problems-easy">Easy</h3>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li>Two threads of the same process can read each other’s variables.</li>
+    <li>As soon as <code>write</code> has returned, the data can’t get lost any more.</li>
+    <li>If a loop in ordinary Python is shared among four threads, it’s done four times as fast.</li>
+    <li>A container is a small virtual machine.</li>
+    <li>A line that’s ten times as wide loads a small page ten times as fast.</li>
+    <li>There are two different files with the same SHA-256 fingerprint.</li>
+    <li>An index makes every question faster.</li>
+    <li>If each transaction sees a snapshot, the result is the same as with one after the other.</li>
+    <li>An entry on the list of a Raft leader can still disappear.</li>
+    <li>A longer queue can make a server give fewer useful answers.</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <ol>
+      <li>True. That’s what makes threads quick, and dangerous.</li>
+      <li>False. They’re only in the page cache. <code>fsync</code> brings them to the disk.</li>
+      <li>False. The lock of the interpreter lets only one of them run at a time.</li>
+      <li>False. It’s an ordinary process that sees its own files, processes and network.</li>
+      <li>False. A small page waits for the trips there and back, and not for the width of the line.</li>
+      <li>True. There are more files than fingerprints. But nobody can find such a pair.</li>
+      <li>False. It only helps if the question begins with its columns. And each new row takes longer.</li>
+      <li>False. Two on duty can both leave. That’s write skew.</li>
+      <li>True, as long as it isn’t decided. If the leader fails, a later one may overwrite it.</li>
+      <li>True. It then works for people who have already left.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. Threads, processes or an event loop? <span>in practice</span></h4>
+  <p>You’re writing in Python. What do you take, and why?</p>
+  <ol>
+    <li>Ask 5,000 web addresses, and keep the answers.</li>
+    <li>Make 10,000 pictures smaller, with a library in C that gives back the lock.</li>
+    <li>Count the words in 200 text files, in pure Python.</li>
+    <li>A server that needs 300 milliseconds of pure Python for each request.</li>
+    <li>Multiply two matrices of size 5,000.</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> An event loop. It’s nearly all waiting. But don’t let more than some hundred be on their way at once, or the other side will refuse you.</p>
+    <p><b>b.</b> Threads. The work happens outside of the lock, and the pictures don’t have to be packed and sent to another process.</p>
+    <p><b>c.</b> Processes, because it’s calculation in Python. Send the names of the files, and send back only the counts.</p>
+    <p><b>d.</b> Several processes, each with its own event loop, or an event loop that hands the calculation to a pool of processes. If it calculated in the loop itself, all others would stand still for 300 milliseconds each time.</p>
+    <p><b>e.</b> Nothing at all. NumPy and PyTorch already use several threads for it.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. How long does the page take? <span>in practice</span></h4>
+  <p>There and back takes 80 milliseconds. A page has 200 KB of text, and the server needs 40 milliseconds to make it. The address is known already. The connection is new, with TLS 1.3. Nothing gets lost, and the line is very wide.</p>
+  <ol>
+    <li>When does the first byte arrive, and when is the text complete?</li>
+    <li>The page needs 30 pictures of 50 KB. How long do they take if they’re fetched one after the other over the same connection? And if all of them are ordered at once?</li>
+    <li>How long does everything take if a machine nearby answers, with 10 milliseconds there and back?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> Connect, agree on keys and ask are three trips, so <span class="m">3 \cdot 80 + 40 = 280</span> milliseconds. The text has 137 packets. With 10, 20, 40 and 80 packets, it takes four trips. The first one is already in the 280, so it’s complete after <span class="m">280 + 3 \cdot 80 = 520</span> milliseconds.</p>
+    <p><b>b.</b> The window is large enough for a picture by now, so each one takes a trip. That’s <span class="m">30 \cdot 80 = 2{,}400</span> milliseconds. All of them together have 1,050 packets. The window goes on with 160, 320 and 640, so three trips are enough, and that’s 240 milliseconds.</p>
+    <p><b>c.</b> <span class="m">3 \cdot 10 + 40 + 3 \cdot 10 + 3 \cdot 10 = 130</span> milliseconds, in place of 760. The width of the line didn’t appear in any of these calculations.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. The doubled sum <span>in practice</span></h4>
+  <p>How much has each person spent on runs with the tag “baseline” or “paper”?</p>
+<pre class="code"><code>db.executescript("""
+    create table costs(run integer, euros real);
+    insert into costs values (1, 40), (1, 25), (2, 90), (3, 10);
+""")
+ask("""
+    select person, sum(euros)
+    from runs join costs on costs.run = runs.run
+              join tags on tags.run = runs.run
+    where tag in ('baseline', 'paper')
+    group by person
+""")                                    # [('Ada', 130.0), ('Ben', 90.0)]</code></pre>
+  <ol>
+    <li>What should the answer for Ada be, and what has gone wrong?</li>
+    <li>Repair the question.</li>
+    <li>Somebody writes <code>sum(distinct euros)</code>, and the number is right. Why is this no repair?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> Ada’s run 1 cost <span class="nb"><span class="m">40 + 25 = 65</span>,</span> and run 3 has no tag. But run 1 has both tags. So each of its costs comes twice, and the sum is 130.</p>
+    <p><b>b.</b> The tags should only decide which runs count. They mustn’t make new rows.</p>
+<pre class="code"><code>ask("""
+    select person, sum(euros)
+    from runs join costs on costs.run = runs.run
+    where runs.run in
+        (select run from tags where tag in ('baseline', 'paper'))
+    group by person
+""")                                    # [('Ada', 65.0), ('Ben', 90.0)]</code></pre>
+    <p><b>c.</b> It throws out equal amounts. If a run has two bills of 40 euros each, only one of them is counted. A good habit is to ask before each sum: which table does a row of my join belong to, and can it appear twice?</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. Save it so that it survives <span>in practice</span></h4>
+  <p>Three people save a checkpoint. <code>data</code> are its bytes.</p>
+<pre class="code"><code>import os
+
+data = b"weights"
+
+with open("model.pt", "wb") as f:       # the first one
+    f.write(data)
+
+with open("model.new", "wb") as f:      # the second one
+    f.write(data)
+os.replace("model.new", "model.pt")
+
+with open("model.new", "wb") as f:      # the third one
+    f.write(data)
+    f.flush()
+    os.fsync(f.fileno())
+os.replace("model.new", "model.pt")</code></pre>
+  <ol>
+    <li>What can be on the disk if the plug is pulled during or shortly after each of them?</li>
+    <li>Why does the third one also call <code>flush</code>?</li>
+    <li>The third one has finished, and then the plug is pulled. Is the new version sure to be there?</li>
+    <li>A checkpoint has 20 GB, and the disk writes 1.7 GB in a second. How much longer does <code>fsync</code> make it?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> The first one empties the old file at once. After a crash there may be nothing, or half of it. With the second one, the new name may reach the disk before the data. Then the file has the right name and is empty or broken. With the third one, there’s the old version or the new one, and it’s whole.</p>
+    <p><b>b.</b> Python keeps its own buffer. <code>flush</code> gives everything to the system, and only then can <code>fsync</code> bring it to the disk.</p>
+    <p><b>c.</b> No. The change of the name is itself a change in a folder, and it may still be in the page cache. Then the old version is there. Whoever needs to be sure also calls <code>fsync</code> for the folder. On a Mac one needs <code>F_FULLFSYNC</code>.</p>
+    <p><b>d.</b> The data have to be written anyway, and that takes 12 seconds. The program just notices it now. The call itself adds a few milliseconds. One can let another thread do all this while the training goes on.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Trying again <span>in practice</span></h4>
+  <p>An app calls a service, which calls a second service, which calls a database. Each of the three callers tries up to three times.</p>
+  <ol>
+    <li>The database is down. How often is it called for each click?</li>
+    <li>Only the last caller tries again. A single call fails with a probability of 10%, by chance. How likely is a failure in the end, and how much more does the database have to do?</li>
+    <li>The database fails because it has too much to do. What do the repetitions do now? Find a limit that prevents the worst.</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> <span class="m">3 \cdot 3 \cdot 3 = 27</span> times.</p>
+    <p><b>b.</b> <span class="nb"><span class="m">0.1^3 = 0.001</span>.</span> The mean number of calls is <span class="nb"><span class="m">1 + 0.1 + 0.01 = 1.11</span>,</span> so it has 11% more to do. That’s a good deal.</p>
+    <p><b>c.</b> If nearly everything fails, each click makes three calls. So the load gets three times as large, just when it’s too large already. A good limit is a budget. A caller may repeat at most as many calls as 10% of all its calls. If single calls fail, that’s plenty. If everything fails, the load only grows by 10%.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. Which index? <span>in practice</span></h4>
+  <p>A table of visits has an index over the person and the time.</p>
+<pre class="code"><code>db.executescript("""
+    create table visits(person integer, at integer, page text);
+    create index by_person_at on visits(person, at);
+""")</code></pre>
+  <p>For which of these conditions can the database use it to jump to the right place?</p>
+  <ol>
+    <li><span class="nb"><code>where person = 5</code></span></li>
+    <li><code>where person = 5 and at &gt; 100</code></li>
+    <li><span class="nb"><code>where at &gt; 100</code></span></li>
+    <li><code>where person = 5 order by at desc limit 10</code></li>
+    <li><code>where person + 1 = 6</code></li>
+    <li><code>where page = 'home'</code></li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p>For a, b and d. Think of a phone book, sorted by surname and then by first name. With a surname you find the page at once, and with both names the line. With a first name alone it’s useless, and that’s case c. In case d, all visits of a person stand in the order of time, so the database reads the last ten and is done. In case e, the index knows <code>person</code>, but not <span class="nb"><code>person + 1</code></span>. So leave the column alone, and move the calculation to the other side.</p>
+<pre class="code"><code>six = ["where person = 5", "where person = 5 and at &gt; 100",
+       "where at &gt; 100", "where person = 5 order by at desc limit 10",
+       "where person + 1 = 6", "where page = 'home'"]
+way = lambda c: plan("select * from visits " + c).split()[0]
+" ".join(way(c) for c in six)           # 'SEARCH SEARCH SCAN SEARCH SCAN SCAN'</code></pre>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. Five copies <span>in practice</span></h4>
+  <p>Five servers keep a common list with Raft. A message there and back takes 1 millisecond from the leader to two of the others, which are in the same city, and 80 and 90 milliseconds to the last two. Each server needs another millisecond to bring an entry to its disk.</p>
+  <ol>
+    <li>How long does a decision take?</li>
+    <li>The city loses its power. What happens?</li>
+    <li>Spread the five over three cities, so that any one of them may fail. What does that cost?</li>
+    <li>Why does nobody take four servers, or six?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> The leader needs three copies, and has one itself. The two near ones answer after 2 milliseconds, and the leader’s own disk is ready by then. So it’s about 2 milliseconds. The two far ones don’t slow anything down.</p>
+    <p><b>b.</b> Two servers are left, and that’s no majority. So nothing can be decided any more. What’s worse, the last decisions may only be on the three servers without power. So one has to wait for them.</p>
+    <p><b>c.</b> Two, two and one. Whichever city fails, at least three servers are left. But now a decision always needs a trip to another city.</p>
+    <p><b>d.</b> Of four servers, three make a majority. So only one may fail, as with three servers. Of six, two may fail, as with five. The additional one makes more work, and doesn’t help.</p>
+  </details>
+</div>
+
+<h3 id="problems-medium">Medium</h3>
+
+<div class="problem">
+  <h4>9. Is the translation worth it? <span>in practice</span></h4>
+  <p>A step of training takes 200 milliseconds, and 150 after a translation with <code>torch.compile</code>. A translation takes 90 seconds, and each new length of the texts needs one of its own. The training has 100,000 steps.</p>
+  <ol>
+    <li>From how many steps on is a translation worth it?</li>
+    <li>All 512 lengths from 1 to 512 come up. What happens?</li>
+    <li>All texts are filled up to the next multiple of 64. All lengths are equally likely, and the time of a step grows in proportion to the length. How much is gained now?</li>
+    <li>Why not fill up to the next power of two?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> Each step saves 0.05 seconds, so <span class="m">90 / 0.05 = 1{,}800</span> steps.</p>
+    <p><b>b.</b> The translations take <span class="m">512 \cdot 90 = 46{,}080</span> seconds, and save only <span class="nb"><span class="m">100{,}000 \cdot 0.05 = 5{,}000</span>.</span> So it gets far slower.</p>
+    <p><b>c.</b> There are 8 lengths left, so 720 seconds for translations. The mean length was 256.5 and is now 288, so a step takes 12.3% longer, 168 milliseconds in place of 150. It still saves 31.6 milliseconds, together 3,160 seconds. After the translations, 2,440 are left.</p>
+    <p><b>d.</b> That would be 10 lengths, and the mean length would be 341. So a step would take 33% longer, 200 milliseconds, and nothing would be saved at all.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. The memory that grows <span>in practice</span></h4>
+  <p>A data loader has a list with the names of 10 million files, with 40 letters each. It starts 8 workers, as copies of the process (<code>fork</code>). At the beginning they hardly need any memory. After some hours the memory is full, although nobody ever changes the list.</p>
+  <ol>
+    <li>Why does it cost nothing at first? What happens later? Hint: think of the boxes.</li>
+    <li>How much memory gets lost? A text with 40 letters takes 89 bytes in Python, and the system rounds up to 96.</li>
+    <li>What’s the cure?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> With <code>fork</code>, only the page tables are copied. All processes share the pages, and a page is only copied when somebody writes to it. Now a worker reads a name. For this, Python raises the counter in its box, and lowers it again. That’s a write! So the page gets copied. After a while, each worker has touched all boxes, and has copies of all of them.</p>
+    <p><b>b.</b> The boxes take 960 MB. The list itself holds 80 MB of addresses, and it’s only read. So there are up to <span class="m">8 \cdot 0.96 = 7.7</span> GB of copies.</p>
+    <p><b>c.</b> Put all names into a single NumPy array, such as one with the type <code>S40</code>. Then there’s one box and one counter for all of them, and the 400 MB of names stay shared. Or keep the names in a file that’s mapped into the memory.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. A look into the future <span>in practice</span></h4>
+  <p>Somebody wants to predict how many stars a person gives to a film. One of the inputs is the mean of all ratings of this film. To test the idea, take ratings that are pure chance, four for each film. No model can predict anything.</p>
+  <ol>
+    <li>Show that the input still has the correlation <span class="m">\frac{1}{\sqrt n}</span> with the rating, for <span class="m">n</span> ratings of each film.</li>
+    <li>Somebody leaves the rating itself out, and takes the mean of the other ones. Then the correlation is 0. Why does a model still find out everything as soon as it also knows which film it is?</li>
+    <li>What’s the right input, and how does one ask for it in SQL?</li>
+  </ol>
+<pre class="code"><code>import numpy as np
+
+rng = np.random.default_rng(0)
+stars = rng.normal(size=(50000, 4))              # 50,000 films, all by chance
+mean = stars.mean(axis=1, keepdims=True)
+others = (4 * mean - stars) / 3                  # without the rating itself
+
+def together(a, b):
+    a, b = np.broadcast_arrays(a, b)
+    return round(float(np.corrcoef(a.ravel(), b.ravel())[0, 1]), 2)
+
+together(mean, stars)                            # 0.5
+together(others, stars)                          # 0.0
+together(others - mean, stars)                   # -0.87</code></pre>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> Let the ratings <span class="m">y_1, \dots, y_n</span> be independent with variance 1, and let <span class="m">\bar y</span> be their mean. Then <span class="nb"><span class="m">\Cov(y_1, \bar y) = \frac1n</span>,</span> and <span class="nb"><span class="m">\Var(\bar y) = \frac1n</span>.</span> So the correlation is <span class="nb"><span class="m">\frac1n / \sqrt{\frac1n} = \frac{1}{\sqrt n}</span>.</span> With four ratings it’s 0.5, out of nothing.</p>
+    <p><b>b.</b> For a film with the sum <span class="nb"><span class="m">S</span>,</span> the mean of the others is <span class="nb"><span class="m">\frac{S - y}{n - 1}</span>.</span> Within a film it goes down exactly as the rating goes up. Whoever knows the film, and so <span class="nb"><span class="m">S</span>,</span> can calculate the rating. The third number in the program shows it. Such a leak is hard to see, because the input looks so harmless.</p>
+    <p><b>c.</b> Only what was known before. In the table of scores, that would be the mean of all earlier steps.</p>
+<pre class="code"><code>ask("""
+    select step, avg(loss) over (order by step
+           rows between unbounded preceding and 1 preceding)
+    from scores where run = 1
+""")                                    # [(100, None), (200, 2.4), (300, 2.25)]</code></pre>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. One hot key <span>in practice</span></h4>
+  <p>A million keys are spread over 100 machines, by a good hash function. The <span class="m">k</span>-th most popular key gets a share of the requests in proportion to <span class="nb"><span class="m">\frac1k</span>.</span> The sum <span class="m">1 + \frac12 + \dots + \frac{1}{1{,}000{,}000}</span> is 14.4.</p>
+  <ol>
+    <li>How many times its fair share does the fullest machine get, at least?</li>
+    <li>So which part of all machines can be used at most, before one of them is overloaded?</li>
+    <li>A small cache in front of all machines keeps the most popular keys. How many are needed so that no other key gets more than a tenth of a machine’s fair share?</li>
+    <li>The hot key is a counter that everybody raises. A cache doesn’t help with writing. What does?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> The most popular key alone gets <span class="m">\frac{1}{14.4} = 6.9\%</span> of all requests. The other 93.1% are spread evenly, about 0.93% for each machine. So the machine with this key gets 7.9%, and a fair share is 1%. That’s 7.9 times as much.</p>
+    <p><b>b.</b> <span class="nb"><span class="m">\frac{1}{7.9}</span>,</span> so about 13%. To hash keys spreads keys, but it doesn’t spread requests.</p>
+    <p><b>c.</b> A tenth of a fair share is 0.1% of all requests. <span class="m">\frac{1}{14.4\,k} \le 0.001</span> is true from <span class="m">k = 70</span> on. So 69 keys in the cache are enough, out of a million.</p>
+    <p><b>d.</b> Cut the counter into ten, on ten machines. Whoever raises it takes one of them at random. Whoever reads it adds up all ten. So writing gets ten times as cheap, and reading ten times as expensive.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. A thousand at once <span>in practice</span></h4>
+  <p>The front page of a site is wanted 500 times in a second. To calculate it takes <span class="m">d = 2</span> seconds. It’s kept in a cache with an expiry date.</p>
+  <ol>
+    <li>How many requests begin to calculate it when the copy has expired?</li>
+    <li>Here’s a trick without any locks.<a class="cite" href="#ref-31">[31]</a> Whoever reads the copy when there are still <span class="m">s</span> seconds left calculates it anew with the probability <span class="nb"><span class="m">e^{-s/d}</span>.</span> When does the first one begin, roughly?</li>
+    <li>Show that <span class="m">e = 2.72</span> requests begin to calculate it on average, however popular the page is.</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> The first one finds nothing and begins. Until it’s done, all others find nothing either. That’s about <span class="nb"><span class="m">500 \cdot 2 = 1{,}000</span>,</span> and all of them do the same work.</p>
+    <p><b>b.</b> Let <span class="m">\lambda</span> be the number of requests in a second. Until <span class="m">s</span> seconds are left, <span class="m">\Lambda(s) = \int_s^\infty \lambda e^{-t/d}\,dt = \lambda d\,e^{-s/d}</span> requests have begun on average. That’s 1 for <span class="m">s = d\ln(\lambda d) = 2\ln 1{,}000 = 13.8</span> seconds.</p>
+    <p><b>c.</b> The requests that begin form a Poisson process with the mean <span class="nb"><span class="m">\Lambda</span>.</span> So at the moment of the first one, <span class="m">\Lambda</span> is an exponential random number with mean 1. The calculation takes <span class="m">d</span> seconds. In this time, <span class="m">\Lambda</span> grows from <span class="m">\Lambda</span> to <span class="nb"><span class="m">e\Lambda</span>,</span> because <span class="nb"><span class="m">e^{-(s - d)/d} = e \cdot e^{-s/d}</span>.</span> So on average <span class="m">(e - 1) \cdot 1</span> others begin. Together with the first one that’s <span class="nb"><span class="m">e</span>.</span> (This is true as long as the copy doesn’t expire before, and for that <span class="m">\lambda d</span> has to be large.) So one pays with 13.8 seconds of freshness, and has 3 calculations in place of 1,000.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. Ten gigabits <span>in practice</span></h4>
+  <p>A line carries 10 gigabits in a second, and there and back takes 100 milliseconds. A packet carries 1,460 bytes. A single TCP connection adds and halves, as in the theorem on the price of a loss.</p>
+  <ol>
+    <li>How many packets have to be on their way to fill the line?</li>
+    <li>How rare must losses be? How much time lies between two of them?</li>
+    <li>Why do programs for large downloads open ten connections at once?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> <span class="m">10^{10} \cdot 0.1 / 8 = 125</span> million bytes, or 85,600 packets.</p>
+    <p><b>b.</b> <span class="nb"><span class="m">p = \frac{3}{2 \cdot 85{,}600^2} = 2 \cdot 10^{-10}</span>.</span> So only one packet in 5 billion may be lost. Between two losses lie 1.6 hours. That’s also the time that it takes to get back to full speed after a single loss, with one packet more each time. That’s why rules such as CUBIC were made.</p>
+    <p><b>c.</b> Each of them only needs a tenth of the window, so losses may be 100 times as frequent. And after a loss, only one of the ten goes down to half, so together they lose 5% and not 50%. It isn’t very polite, though. Ten connections also get ten shares of a road that’s used by others.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. The same secret number twice <span>in practice</span></h4>
+  <p>Signatures as in the text, with small numbers: <span class="nb"><span class="m">p = 2039</span>,</span> <span class="nb"><span class="m">q = 1019</span>,</span> <span class="nb"><span class="m">g = 4</span>.</span> Somebody has the public key <span class="nb"><span class="m">y = 921</span>.</span> You see two signatures of this person. The first one has <span class="nb"><span class="m">r = 1995</span>,</span> <span class="m">e = 100</span> and <span class="nb"><span class="m">s = 532</span>.</span> The second one has <span class="nb"><span class="m">r = 1995</span>,</span> <span class="m">e = 611</span> and <span class="nb"><span class="m">s = 540</span>.</span></p>
+  <ol>
+    <li>Check that both signatures are right.</li>
+    <li>What’s striking? Calculate the secret key.</li>
+    <li>Somebody has learned from this, and takes <span class="nb"><span class="m">k</span>,</span> <span class="nb"><span class="m">k + 1</span>,</span> <span class="m">k + 2</span> and so on. Is that any better?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> One has to check <span class="m">g^s = r\,y^e</span> modulo <span class="nb"><span class="m">p</span>.</span></p>
+<pre class="code"><code>p, q, g, y, r = 2039, 1019, 4, 921, 1995
+def fits(e, s): return pow(g, s, p) == r * pow(y, e, p) % p
+fits(100, 532), fits(611, 540)          # (True, True)
+x = (532 - 540) * pow(100 - 611, -1, q) % q
+x, pow(g, x, p) == y                    # (345, True)</code></pre>
+    <p><b>b.</b> Both have the same <span class="nb"><span class="m">r</span>,</span> so the same <span class="m">k</span> was used. From <span class="m">s = k + ex</span> and <span class="m">s' = k + e'x</span> one gets <span class="nb"><span class="m">s - s' = (e - e')x</span>,</span> so <span class="nb"><span class="m">x = \frac{s - s'}{e - e'} = 345</span>,</span> as a division modulo <span class="nb"><span class="m">q</span>.</span> A well-known maker of game consoles made exactly this mistake. In 2010 the key was calculated, and from then on everybody could sign programs for it.</p>
+    <p><b>c.</b> No. Now <span class="nb"><span class="m">s' - s = 1 + (e' - e)x</span>,</span> and that’s just as easy to solve. <span class="m">k</span> has to be unpredictable. So today’s libraries calculate it with a fingerprint from the secret key and the message. Then it’s different for each message, and nobody has to trust in chance.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. The slowest of a hundred <span>in practice</span></h4>
+  <p>A search asks 100 machines at the same time, and needs all the answers. Each machine answers within 10 milliseconds, but in 1% of all cases it takes a second.<a class="cite" href="#ref-32">[32]</a></p>
+  <ol>
+    <li>How often does the whole search take a second?</li>
+    <li>If a machine hasn’t answered after 15 milliseconds, one asks a second machine with the same data, and takes the first answer. How often is the search slow now? How much more work is it?</li>
+    <li>One simply goes without the slowest answer. How often is it slow then?</li>
+    <li>When does the trick with the second question make everything worse?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> <span class="nb"><span class="m">1 - 0.99^{100} = 63\%</span>.</span> What’s rare for one machine is usual for a hundred.</p>
+    <p><b>b.</b> Now both have to be slow, and that happens in <span class="m">0.01^2 = 0.0001</span> of the cases. So the search is slow with a probability of <span class="nb"><span class="m">1 - 0.9999^{100} = 1\%</span>.</span> Only 1% of the questions are asked twice, so there’s 1% more work.</p>
+    <p><b>c.</b> Then it’s slow if at least two are slow, and that’s <span class="nb"><span class="m">1 - 0.99^{100} - 100 \cdot 0.01 \cdot 0.99^{99} = 26\%</span>.</span></p>
+    <p><b>d.</b> If the machines are slow because they have too much to do. Then each second question makes them slower, and that leads to more second questions. So here one needs a budget, too, as in Problem 6.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>17. Find the skew <span>in practice</span></h4>
+  <p>A model was good in all tests, and is bad in use. The server has written down the inputs that it calculated. Here they’re compared with the training. All requests come between 8 and 18 o’clock.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Input</th><th scope="col">Training</th><th scope="col">Server</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">age, missing</th><td>6%</td><td>0%</td></tr>
+    <tr><th scope="row">age, mean of what’s there</th><td>41.2</td><td>38.7</td></tr>
+    <tr><th scope="row">hour of the day, mean</th><td>14.1</td><td>19.6</td></tr>
+    <tr><th scope="row">price, largest</th><td>990</td><td>99,000</td></tr>
+    <tr><th scope="row">days until the next visit, missing</th><td>3%</td><td>100%</td></tr>
+    <tr><th scope="row">category, unknown</th><td>0.1%</td><td>12%</td></tr>
+  </tbody>
+</table></div>
+  <ol>
+    <li>Find a likely cause for each line.</li>
+    <li>Which of these mistakes would a comparison row by row have found before the start?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> The server writes 0 where an age is missing, and <span class="m">0.94 \cdot 41.2 = 38.7</span> fits exactly. The hours are 5.5 apart, so one side has the time in London and the other one the time in India. The server gets the price in cents. “Days until the next visit” is a look into the future. The training had it, because the visit had already happened, and the server can never have it. The categories were numbered at the time of the training, and new ones have come since then.</p>
+    <p><b>b.</b> The first five. If one calculates the same requests in both ways, they show in the first rows. The last one is different. Here both sides calculate the same, but the world has changed. So one needs both, the comparison and the watch.</p>
+  </details>
+</div>
+
+
+<h3 id="problems-tough">Tough</h3>
+
+<div class="problem">
+  <h4>18. The shelf that falls asleep</h4>
+  <p>Somebody finds two condition variables too complicated, and takes a single one for producers and consumers. Each change of the shelf wakes one sleeper, whoever that is.</p>
+  <ol>
+    <li>There are one producer, two consumers, and one place. Find a course of events after which all three sleep for ever.</li>
+    <li>Show that with <span class="m">K</span> places and at most <span class="m">2K</span> threads, this can’t happen.</li>
+    <li>The program can be repaired by changing a single word. How, and why does it help?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> Both consumers find an empty shelf and lie down. The producer puts something on it and wakes the first consumer. Before this one has the lock, the producer comes again, finds the shelf full, and lies down. Now the first consumer takes the thing and rings. The bell doesn’t wake the producer, but the second consumer. Both consumers find an empty shelf, and lie down.</p>
+    <p><b>b.</b> Suppose that all threads sleep in the end. Let the last one to lie down be a consumer. (For a producer it’s the same with “full” and “empty” swapped.) So the shelf is empty in the end. But there’s also a sleeping producer, who once found it full. Look at the last moment <span class="m">t_0</span> at which the shelf was full. After it, a producer who’s awake would never find a full shelf again, and so would never lie down. So from <span class="m">t_0</span> on, all producers sleep. The shelf gets empty by <span class="m">K</span> consumers taking a thing, and each time the bell rings and wakes a consumer. Nobody lies down in the meantime, because the shelf isn’t empty until the last one. So <span class="m">K</span> different consumers were asleep at the time <span class="nb"><span class="m">t_0</span>.</span></p>
+    <p>These <span class="m">K</span> have lain down at an empty shelf. Let <span class="m">t_1</span> be the last moment before <span class="m">t_0</span> at which it was empty. They sleep from <span class="m">t_1</span> to <span class="nb"><span class="m">t_0</span>,</span> because whoever is woken in between can’t lie down as a consumer again. After <span class="m">t_1</span> the shelf gets full for the first time. Until then nobody lies down. At least <span class="m">K</span> things are put on it, and each time the bell wakes somebody, but never one of these <span class="nb"><span class="m">K</span>.</span> So at the time <span class="m">t_1</span> at least <span class="m">K</span> others were asleep as well. Together that’s <span class="m">2K</span> sleepers, and one more thread that puts the first thing on the shelf. So there are at least <span class="m">2K + 1</span> threads.</p>
+    <p>We also let a program go through all possible courses, for up to three producers, three consumers and three places. It can get stuck in exactly those cases that have more than <span class="m">2K</span> threads.</p>
+    <p><b>c.</b> <code>notify_all</code> in place of <code>notify</code>. Then after the last change everybody is awake. Whoever lies down after that has looked at the shelf as it is in the end. Producers only lie down if it’s full, and consumers only if it’s empty. Both at once can’t be. The price is that many wake up for nothing. With two condition variables, the bell always wakes somebody who can use the change.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. Versions that don’t fit</h4>
+  <p>A package manager has to choose exactly one version of each package that’s needed. Each version of a package says which versions of other packages it accepts.</p>
+  <ol>
+    <li>Somebody hands you a complete choice. How quickly can you check it?</li>
+    <li>Take a formula such as <span class="nb"><span class="m">(x \lor y \lor \lnot z) \land (\lnot x \lor y \lor z)</span>,</span> with three parts in each bracket. Nobody knows a quick method that decides for every formula of this kind whether it can be made true. Translate a formula into packages, so that the package “app” can be installed exactly if the formula can be made true.</li>
+    <li>Some package managers allow several versions of the same package side by side. Why is it easy then, and what’s the price?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> Go through the needs of all chosen versions once, and look each one up. That takes about as many steps as the list is long.</p>
+    <p><b>b.</b> For each variable there’s a package with two versions, 1 and 0. For each bracket there’s a package with three versions, one for each of its parts. The version for the part <span class="m">x</span> only accepts version 1 of the package <span class="nb"><span class="m">x</span>,</span> and the version for the part <span class="m">\lnot x</span> only accepts version 0. The package “app” needs all brackets, in any version.</p>
+    <p>If the formula can be made true, choose for each variable the version with its value, and for each bracket the version of a part that’s true. Then all needs are met. The other way round, take any valid choice. It has one version of each variable, so it gives each variable one value. Each bracket is there in some version, and the part of this version is true. So the whole formula is true.</p>
+    <p>The translation is about as long as the formula. So a quick method for packages would give a quick method for all such formulas, and with it for every problem whose solutions can be checked quickly. (That last step is the theorem of Cook and Levin.) Real package managers therefore use programs that are made for such formulas.<a class="cite" href="#ref-33">[33]</a> These are fast in most cases that come up in practice.</p>
+    <p><b>c.</b> Then go through the needs one after the other, and for each take the newest version that it accepts. Nothing can contradict anything else. The price is space, and a new kind of trouble. If two versions of a library are in the same program, an object that was made by one of them may not be understood by the other.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Triangles</h4>
+  <p>A table has <span class="m">m</span> rows. A row <span class="m">(a, b)</span> says that <span class="m">a</span> follows <span class="nb"><span class="m">b</span>.</span> We want all triangles: <span class="m">a</span> follows <span class="nb"><span class="m">b</span>,</span> <span class="m">b</span> follows <span class="nb"><span class="m">c</span>,</span> and <span class="m">a</span> follows <span class="nb"><span class="m">c</span>.</span></p>
+  <ol>
+    <li>A database first joins the rows <span class="m">(a, b)</span> and <span class="nb"><span class="m">(b, c)</span>,</span> and then looks for <span class="nb"><span class="m">(a, c)</span>.</span> Find a table for which the first join has <span class="m">\frac{m^2}{4}</span> rows, although there isn’t a single triangle.</li>
+    <li>Show that there are never more than <span class="m">m\sqrt m</span> triangles. Hint: let <span class="m">a</span> follow <span class="m">d(a)</span> others. How many triangles can begin with <span class="nb"><span class="m">a</span>?</span></li>
+    <li>Turn your proof into a method that never needs more than about <span class="m">m\sqrt m</span> steps.</li>
+    <li>Can there really be as many as <span class="nb"><span class="m">m\sqrt m</span>?</span></li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> Half of the rows are <span class="nb"><span class="m">(a_i, 0)</span>,</span> and the other half are <span class="nb"><span class="m">(0, c_j)</span>.</span> So everybody in the first group follows a star, and the star follows everybody in the second group. The join has <span class="m">\frac m2 \cdot \frac m2</span> rows. But no <span class="m">a_i</span> follows a <span class="nb"><span class="m">c_j</span>.</span></p>
+    <p><b>b.</b> In a triangle that begins with <span class="nb"><span class="m">a</span>,</span> both <span class="m">b</span> and <span class="m">c</span> are among the <span class="m">d(a)</span> people whom <span class="m">a</span> follows. So there are at most <span class="m">d(a)^2</span> of them. Besides, <span class="m">(b, c)</span> is a row, so there are at most <span class="nb"><span class="m">m</span>.</span> The smaller one of two numbers is at most the root of their product. So it’s at most <span class="nb"><span class="m">\sqrt{d(a)^2 \cdot m} = d(a)\sqrt m</span>.</span> Now add up over all <span class="nb"><span class="m">a</span>.</span> The <span class="m">d(a)</span> add up to <span class="nb"><span class="m">m</span>.</span></p>
+    <p><b>c.</b> Put all rows into a hash table. Then take each <span class="nb"><span class="m">a</span>.</span> If <span class="nb"><span class="m">d(a)^2 \le m</span>,</span> go through all pairs <span class="m">(b, c)</span> of people whom <span class="m">a</span> follows, and look whether <span class="m">(b, c)</span> is a row. Otherwise go through all <span class="m">m</span> rows <span class="nb"><span class="m">(b, c)</span>,</span> and look whether <span class="m">a</span> follows both. That’s <span class="m">\min(d(a)^2, m)</span> steps for each <span class="nb"><span class="m">a</span>,</span> and we’ve just added them up.</p>
+    <p><b>d.</b> Yes. Let <span class="m">n</span> people all follow each other, and themselves. Then <span class="nb"><span class="m">m = n^2</span>,</span> and there are <span class="m">n^3 = m\sqrt m</span> triangles.</p>
+    <p>So a plan that joins two tables at a time can need <span class="m">m^2</span> steps where <span class="m">m\sqrt m</span> are enough. For forty years, databases only had such plans. The general theorem, for any number of tables, was found around 2010.<a class="cite" href="#ref-34">[34]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Rent or buy with a coin</h4>
+  <p>Without a translation, a program costs 1 for each second. The translation costs 1 as well, in a suitable unit, and after it the program costs nothing. Nobody knows when the program will end.</p>
+  <ol>
+    <li>Draw the moment <span class="m">t</span> of the translation at random between 0 and 1, with the density <span class="nb"><span class="m">\frac{e^t}{e - 1}</span>.</span> Show that on average you pay <span class="m">\frac{e}{e - 1} \approx 1.58</span> times as much as the best choice, whenever the program ends.</li>
+    <li>Show that no rule can promise a smaller factor, with or without chance. Hint: let the program end at a random moment with the density <span class="nb"><span class="m">e^{-n}</span>.</span></li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> Let the program end at the time <span class="nb"><span class="m">n \le 1</span>.</span> Then the best choice pays <span class="nb"><span class="m">n</span>.</span> You pay <span class="m">t + 1</span> if <span class="nb"><span class="m">t \le n</span>,</span> and <span class="m">n</span> otherwise. The integral of <span class="m">(t + 1)e^t</span> is <span class="nb"><span class="m">te^t</span>,</span> so the mean is</p>
+    <p><div class="eq">\frac{1}{e - 1}\left(\int_0^n (t + 1)e^t\,dt + n\int_n^1 e^t\,dt\right) = \frac{ne^n + n(e - e^n)}{e - 1} = \frac{e}{e - 1}\,n.</div></p>
+    <p>For <span class="m">n &gt; 1</span> you always translate, and pay <span class="nb"><span class="m">\frac{1}{e - 1}\int_0^1 (t + 1)e^t\,dt = \frac{e}{e - 1}</span>.</span> The best choice pays 1.</p>
+    <p><b>b.</b> Let the end <span class="m">n</span> have the density <span class="nb"><span class="m">e^{-n}</span>.</span> A rule that translates at the time <span class="m">t</span> pays <span class="nb"><span class="m">\min(n, t)</span>,</span> and 1 more if <span class="nb"><span class="m">n \ge t</span>.</span> The mean of <span class="m">\min(n, t)</span> is <span class="nb"><span class="m">\int_0^t e^{-u}\,du = 1 - e^{-t}</span>,</span> and the second part has the mean <span class="nb"><span class="m">e^{-t}</span>.</span> Together that’s exactly 1, whatever <span class="m">t</span> is. So each rule pays 1 on average, and every mixture of rules does, too. The best choice pays <span class="nb"><span class="m">\min(n, 1)</span>,</span> and that’s <span class="m">1 - \frac1e</span> on average. If a rule promises the factor <span class="m">c</span> for every <span class="nb"><span class="m">n</span>,</span> then <span class="nb"><span class="m">1 \le c\,(1 - \frac1e)</span>.</span> So <span class="nb"><span class="m">c \ge \frac{e}{e - 1}</span>.</span><a class="cite" href="#ref-35">[35]</a></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Decided or not?</h4>
+  <p>Raft has a rule that looks odd. If more than half of all servers have an entry, the leader may only call it decided if it comes from the leader’s own term. Let’s see what happens without this rule. Five servers all have the same entry of term 1. In term 2, server 1 leads. It adds the entry <span class="nb"><span class="m">A</span>,</span> sends it to server 2, and fails. In term 3, server 5 is elected by 3, 4 and itself. It adds the entry <span class="m">B</span> to its own list, and fails at once. Then server 1 comes back, leads in term 4, and sends <span class="m">A</span> to server 3 as well.</p>
+  <ol>
+    <li>Now three of five servers have <span class="nb"><span class="m">A</span>.</span> Server 1 fails again. Who can be elected now, and what may happen to <span class="nb"><span class="m">A</span>?</span></li>
+    <li>Where does the proof of “nothing decided is lost” break down if <span class="m">A</span> counts as decided in term 4?</li>
+    <li>How does a new leader still get old entries decided?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> Server 5 comes back. Its last entry has the term 3. On the servers 2 and 3 the last one has the term 2, and on server 4 it has the term 1. So all of them may vote for server 5. It leads in term 5, and overwrites <span class="m">A</span> with <span class="m">B</span> everywhere. If <span class="m">A</span> had been called decided, somebody could already have acted on it.</p>
+    <p><b>b.</b> The proof says that the last entry of <span class="m">V</span> has at least the term <span class="m">T</span> in which the decision was made. Here the decision would be made in term 4, but <span class="m">A</span> has the term 2. So a list that ends with the term 3 gets past <span class="nb"><span class="m">V</span>.</span> With the rule, a decided entry carries the term of its own decision, or it stands before one that does.</p>
+    <p><b>c.</b> It adds an entry of its own term, an empty one if there’s nothing to do. As soon as more than half have this one, it’s decided. And everything before it is decided as well, because whoever has it also has the same list before it.</p>
+    <p>We left out the rule in the program behind Figure 16, and let it run with random failures. In 6 of 300 runs, a decision was changed later. With the rule it happened in none.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. Counting without agreement</h4>
+  <p>Several servers count how often a button is pressed. They can’t always reach each other. Messages get lost, come twice, or overtake each other. Still, each server should always answer at once, and in the end all should agree.</p>
+  <ol>
+    <li>Each server tells the others “three more”, and they add 3. Why is that wrong?</li>
+    <li>Each server keeps a list with one number for each server. It only raises its own number. From time to time it sends its whole list. Whoever gets a list keeps the larger number at each place. The count is the sum of the list. Show that all servers have the same, correct count as soon as the latest number of each server has reached all others, directly or over others, whatever happened to the messages before.</li>
+    <li>How can one also count downwards?</li>
+    <li>There are 100 euros in an account, and it must never get below 0. Why does no such list help? What does?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> A message that comes twice counts twice, and a lost one doesn’t count at all. Nobody can tell the difference.</p>
+    <p><b>b.</b> For a maximum it doesn’t matter in which order, in which groups, or how often the numbers come. <span class="nb"><span class="m">\max(a, b) = \max(b, a)</span>,</span> <span class="nb"><span class="m">\max(a, \max(b, c)) = \max(\max(a, b), c)</span>,</span> and <span class="nb"><span class="m">\max(a, a) = a</span>.</span> So a server always has, at place <span class="nb"><span class="m">i</span>,</span> the largest number that has ever reached it for this place. The number of server <span class="m">i</span> is only raised, and only by server <span class="nb"><span class="m">i</span>.</span> So the latest one is the largest. When it has arrived, everybody has at place <span class="m">i</span> the number of presses at server <span class="nb"><span class="m">i</span>.</span> The sum is the count.</p>
+    <p>Structures of this kind are called CRDTs.<a class="cite" href="#ref-36">[36]</a> All that one needs is an operation for putting two states together that has the three properties above.</p>
+    <p><b>c.</b> With two such lists, one for up and one for down. The count is the difference of the two sums. In a single list, the maximum would bring back the old, larger number.</p>
+    <p><b>d.</b> Let two servers be cut off from each other. On each of them somebody takes out 80 euros. Each server sees 100 euros, so it says yes. By the theorem “right or reachable”, nothing can prevent this if both always answer. What helps is to give out rights beforehand. Each of the two may pay out up to 50 euros on its own. Whoever needs more first has to ask the other one for some of its right.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. An alarm that may look every day <span>in practice</span></h4>
+  <p>A model is wrong in <span class="m">p_0 = 5\%</span> of all cases. The truth comes in case by case, with <span class="m">x = 1</span> for a mistake and <span class="m">x = 0</span> otherwise. You want to be warned if the model gets worse.</p>
+  <ol>
+    <li>Somebody makes a test every day, which rings by mistake in 5% of all cases. How likely is at least one false alarm in 100 days, if the days are independent?</li>
+    <li>Begin with <span class="nb"><span class="m">M = 1</span>,</span> and multiply <span class="m">M</span> by <span class="m">1 + \lambda(x - p_0)</span> after each case, with a fixed <span class="m">\lambda</span> between 0 and <span class="nb"><span class="m">\frac{1}{p_0}</span>.</span> Show: as long as the model isn’t worse than <span class="nb"><span class="m">p_0</span>,</span> the probability that <span class="m">M</span> ever reaches 20 is at most <span class="nb"><span class="m">\frac{1}{20}</span>,</span> however long you go on.</li>
+    <li>Now the model is wrong in <span class="m">p_1 = 8\%</span> of all cases. Which <span class="m">\lambda</span> lets <span class="m">M</span> grow fastest? After how many cases does it ring, roughly?</li>
+    <li>All goes well for a long time, and <span class="m">M</span> becomes tiny. Then a change will hardly be noticed. What can you do?</li>
+  </ol>
+  <details>
+    <summary>Solution</summary>
+    <p><b>a.</b> <span class="nb"><span class="m">1 - 0.95^{100} = 99.4\%</span>.</span> After a while, nobody listens to such an alarm any more.</p>
+    <p><b>b.</b> Whatever has happened before, the next factor has the mean <span class="nb"><span class="m">1 + \lambda(p - p_0) \le 1</span>.</span> So <span class="m">M</span> is like the money in a game that isn’t in your favour. Stop at the first moment at which <span class="nb"><span class="m">M \ge 20</span>,</span> or after <span class="m">n</span> cases at the latest. The mean of <span class="m">M</span> is still at most 1 there. If 20 is reached with the probability <span class="nb"><span class="m">P_n</span>,</span> this mean is at least <span class="nb"><span class="m">20P_n</span>,</span> because <span class="m">M</span> is never negative. So <span class="m">P_n \le \frac{1}{20}</span> for each <span class="nb"><span class="m">n</span>,</span> and then it’s also true for “ever”. (This is the theorem of Ville from <a href="../../uncertainty/experiments-and-causality/">Experiments and causality</a>, for games that aren’t in your favour.)</p>
+    <p><b>c.</b> On average, <span class="m">\ln M</span> grows by <span class="m">p_1\ln(1 + \lambda(1 - p_0)) + (1 - p_1)\ln(1 - \lambda p_0)</span> with each case. The derivative is 0 for <span class="nb"><span class="m">1 + \lambda(1 - p_0) = \frac{p_1}{p_0}</span>.</span> That’s <span class="nb"><span class="m">\lambda = \frac{0.6}{0.95} = 0.63</span>.</span> So a mistake multiplies <span class="m">M</span> by 1.6, and a right answer by 0.968. The growth is then the relative entropy</p>
+    <p><div class="eq">p_1\ln\frac{p_1}{p_0} + (1 - p_1)\ln\frac{1 - p_1}{1 - p_0} = 0.0081</div></p>
+    <p>for each case. To reach <span class="m">\ln 20 = 3.0</span> takes about 370 cases.</p>
+    <p><b>d.</b> Begin a new <span class="m">M</span> every day. Give the one of day <span class="m">j</span> the weight <span class="nb"><span class="m">w_j = \frac{1}{j(j + 1)}</span>.</span> All weights add up to 1. So the weighted sum of all of them still has a mean of at most 1, and the proof in b goes through as before. If the change comes on day 100, the one of this day has to make up for its small weight, and grow by a further <span class="nb"><span class="m">\ln 10{,}100 = 9.2</span>.</span> That’s some 1,100 cases more. It’s the price for not knowing when.</p>
+  </details>
+</div>
+
+
+<h2 id="references">References</h2>
+<p>Two books go well with this chapter. Kleppmann and Riccomini explain databases and groups of machines.<a class="cite" href="#ref-37">[37]</a> Remzi and Andrea Arpaci-Dusseau have written the one on operating systems, and it’s free.<a class="cite" href="#ref-38">[38]</a> The times without a source were measured by us, on an Apple M1 with 8 GB of memory, with Python 3.11 and SQLite 3.41.</p>
+<ol class="references">
+  <li id="ref-1">R. Motwani, S. Phillips and E. Torng. Nonclairvoyant Scheduling. Theoretical Computer Science 130(1), 1994.</li>
+  <li id="ref-2">Apple. fsync(2), from the manual of the system. <a href="https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html">developer.apple.com</a></li>
+  <li id="ref-3">T. S. Pillai, V. Chidambaram, R. Alagappan, et al. All File Systems Are Not Created Equal: On the Complexity of Crafting Crash-Consistent Applications. OSDI 2014.</li>
+  <li id="ref-4">T. Wouters, M. Page and S. Gross. PEP 779: Criteria for Supported Status for Free-Threaded Python. 2025. <a href="https://peps.python.org/pep-0779/">peps.python.org</a></li>
+  <li id="ref-5">J. Ansel, E. Yang, H. He, et al. PyTorch 2: Faster Machine Learning Through Dynamic Python Bytecode Transformation and Graph Compilation. ASPLOS 2024.</li>
+  <li id="ref-6">J. Chu, N. Dukkipati, Y. Cheng and M. Mathis. Increasing TCP’s Initial Window. 2013. <a href="https://www.rfc-editor.org/rfc/rfc6928">RFC 6928</a></li>
+  <li id="ref-7">V. Jacobson. Congestion Avoidance and Control. SIGCOMM 1988.</li>
+  <li id="ref-8">D.-M. Chiu and R. Jain. Analysis of the Increase and Decrease Algorithms for Congestion Avoidance in Computer Networks. Computer Networks and ISDN Systems 17(1), 1989.</li>
+  <li id="ref-9">M. Mathis, J. Semke, J. Mahdavi and T. Ott. The Macroscopic Behavior of the TCP Congestion Avoidance Algorithm. Computer Communication Review 27(3), 1997.</li>
+  <li id="ref-10">L. Xu, S. Ha, I. Rhee, V. Goel and L. Eggert. CUBIC for Fast and Long-Distance Networks. 2023. <a href="https://www.rfc-editor.org/rfc/rfc9438">RFC 9438</a></li>
+  <li id="ref-11">M. Stevens, E. Bursztein, P. Karpman, A. Albertini and Y. Markov. The First Collision for Full SHA-1. CRYPTO 2017.</li>
+  <li id="ref-12">C. E. Shannon. Communication Theory of Secrecy Systems. Bell System Technical Journal 28(4), 1949.</li>
+  <li id="ref-13">W. Diffie and M. E. Hellman. New Directions in Cryptography. IEEE Transactions on Information Theory 22(6), 1976.</li>
+  <li id="ref-14">K. Kwiatkowski, P. Kampanakis, B. E. Westerbaan and D. Stebila. Post-Quantum Traditional (PQ/T) Hybrid Key Agreement Mechanisms for TLS 1.3. 2026. <a href="https://www.rfc-editor.org/rfc/rfc10024">RFC 10024</a></li>
+  <li id="ref-15">E. Rescorla. The Transport Layer Security (TLS) Protocol Version 1.3. 2026, first published in 2018. <a href="https://www.rfc-editor.org/rfc/rfc9846">RFC 9846</a></li>
+  <li id="ref-16">M. Bishop. HTTP/3. 2022. <a href="https://www.rfc-editor.org/rfc/rfc9114">RFC 9114</a></li>
+  <li id="ref-17">P. G. Selinger, M. M. Astrahan, D. D. Chamberlin, R. A. Lorie and T. G. Price. Access Path Selection in a Relational Database Management System. SIGMOD 1979.</li>
+  <li id="ref-18">V. Leis, A. Gubichev, A. Mirchev, P. Boncz, A. Kemper and T. Neumann. How Good Are Query Optimizers, Really? Proceedings of the VLDB Endowment 9(3), 2015.</li>
+  <li id="ref-19">R. Bayer and E. M. McCreight. Organization and Maintenance of Large Ordered Indexes. Acta Informatica 1, 1972.</li>
+  <li id="ref-20">P. O’Neil, E. Cheng, D. Gawlick and E. O’Neil. The Log-Structured Merge-Tree (LSM-Tree). Acta Informatica 33, 1996.</li>
+  <li id="ref-21">H. Berenson, P. Bernstein, J. Gray, J. Melton, E. O’Neil and P. O’Neil. A Critique of ANSI SQL Isolation Levels. SIGMOD 1995. <a href="https://arxiv.org/abs/cs/0701157">arXiv:cs/0701157</a></li>
+  <li id="ref-22">D. Karger, E. Lehman, T. Leighton, R. Panigrahy, M. Levine and D. Lewin. Consistent Hashing and Random Trees. STOC 1997.</li>
+  <li id="ref-23">S. Gilbert and N. Lynch. Brewer’s Conjecture and the Feasibility of Consistent, Available, Partition-Tolerant Web Services. ACM SIGACT News 33(2), 2002.</li>
+  <li id="ref-24">D. Ongaro and J. Ousterhout. In Search of an Understandable Consensus Algorithm. USENIX ATC 2014.</li>
+  <li id="ref-25">M. J. Fischer, N. A. Lynch and M. S. Paterson. Impossibility of Distributed Consensus with One Faulty Process. Journal of the ACM 32(2), 1985.</li>
+  <li id="ref-26">N. Bronson, A. Aghayev, A. Charapko and T. Zhu. Metastable Failures in Distributed Systems. HotOS 2021.</li>
+  <li id="ref-27">L. Huang, M. Magnusson, A. B. Muralikrishna, et al. Metastable Failures in the Wild. OSDI 2022.</li>
+  <li id="ref-28">D. Sculley, G. Holt, D. Golovin, et al. Hidden Technical Debt in Machine Learning Systems. NeurIPS 2015.</li>
+  <li id="ref-29">M. Zinkevich. Rules of Machine Learning: Best Practices for ML Engineering. <a href="https://developers.google.com/machine-learning/guides/rules-of-ml">developers.google.com</a></li>
+  <li id="ref-30">B. Yurdakul and J. Naranjo. Statistical Properties of the Population Stability Index. Journal of Risk Model Validation, 2020.</li>
+  <li id="ref-31">A. Vattani, F. Chierichetti and K. Lowenstein. Optimal Probabilistic Cache Stampede Prevention. Proceedings of the VLDB Endowment 8(8), 2015.</li>
+  <li id="ref-32">J. Dean and L. A. Barroso. The Tail at Scale. Communications of the ACM 56(2), 2013.</li>
+  <li id="ref-33">R. Cox. Version SAT. 2016. <a href="https://research.swtch.com/version-sat">research.swtch.com</a></li>
+  <li id="ref-34">H. Q. Ngo, E. Porat, C. Ré and A. Rudra. Worst-Case Optimal Join Algorithms. Journal of the ACM 65(3), 2018. <a href="https://arxiv.org/abs/1203.1952">arXiv:1203.1952</a></li>
+  <li id="ref-35">A. R. Karlin, M. S. Manasse, L. A. McGeoch and S. Owicki. Competitive Randomized Algorithms for Nonuniform Problems. Algorithmica 11, 1994.</li>
+  <li id="ref-36">M. Shapiro, N. Preguiça, C. Baquero and M. Zawirski. Conflict-Free Replicated Data Types. SSS 2011.</li>
+  <li id="ref-37">M. Kleppmann and C. Riccomini. <i>Designing Data-Intensive Applications</i>. Second edition, O’Reilly, 2026.</li>
+  <li id="ref-38">R. H. Arpaci-Dusseau and A. C. Arpaci-Dusseau. <i>Operating Systems: Three Easy Pieces</i>. Version 1.10, 2023. <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/">pages.cs.wisc.edu</a></li>
+</ol>
 <section class="known" data-chapter="systems/operating-systems-networks-and-databases">
-<p class="unwritten">This chapter isn’t written yet. It will cover the sections below. Tick the ones you already know by heart.</p>
+<h2>What do you know by heart?</h2>
 <ul class="outline">
-  <li id="processes-and-files"><input type="checkbox" class="tick" id="known-1" data-part="systems/operating-systems-networks-and-databases/processes-and-files"><div><label for="known-1">Processes and files.</label> Processes, threads and context switches; CPU scheduling and blocking versus asynchronous I/O; System calls, file descriptors and the page cache; Deadlock, condition variables and producer–consumer queues</div></li>
-  <li id="running-code"><input type="checkbox" class="tick" id="known-2" data-part="systems/operating-systems-networks-and-databases/running-code"><div><label for="known-2">Running code.</label> Python objects, the GIL and multiprocessing; Compilers, interpreters and just-in-time compilation; Testing and debugging numerical code; Containers and reproducible environments</div></li>
-  <li id="networks"><input type="checkbox" class="tick" id="known-3" data-part="systems/operating-systems-networks-and-databases/networks"><div><label for="known-3">Networks.</label> TCP, congestion control and latency; Hashing, encryption and digital signatures; HTTP, TLS and the life of a request; RPC, serialisation and API design</div></li>
-  <li id="databases"><input type="checkbox" class="tick" id="known-4" data-part="systems/operating-systems-networks-and-databases/databases"><div><label for="known-4">Databases.</label> Relational modelling and SQL joins; SQL window functions and query plans; B-tree and LSM-tree indexes; Transactions and isolation levels</div></li>
-  <li id="many-machines"><input type="checkbox" class="tick" id="known-5" data-part="systems/operating-systems-networks-and-databases/many-machines"><div><label for="known-5">Many machines.</label> Caching strategies and invalidation; Replication, partitioning and consistency; Consensus and leader election with Raft; Message queues, idempotency and backpressure</div></li>
-  <li id="models-in-production"><input type="checkbox" class="tick" id="known-6" data-part="systems/operating-systems-networks-and-databases/models-in-production"><div><label for="known-6">Models in production.</label> Monitoring deployed models and training–serving skew</div></li>
+  <li><input type="checkbox" class="tick" id="known-1" data-part="systems/operating-systems-networks-and-databases/processes-and-files"><div><label for="known-1">Processes and files.</label> Processes, threads and context switches; CPU scheduling and blocking versus asynchronous I/O; System calls, file descriptors and the page cache; Deadlock, condition variables and producer–consumer queues</div></li>
+  <li><input type="checkbox" class="tick" id="known-2" data-part="systems/operating-systems-networks-and-databases/running-code"><div><label for="known-2">Running code.</label> Python objects, the GIL and multiprocessing; Compilers, interpreters and just-in-time compilation; Testing and debugging numerical code; Containers and reproducible environments</div></li>
+  <li><input type="checkbox" class="tick" id="known-3" data-part="systems/operating-systems-networks-and-databases/networks"><div><label for="known-3">Networks.</label> TCP, congestion control and latency; Hashing, encryption and digital signatures; HTTP, TLS and the life of a request; RPC, serialisation and API design</div></li>
+  <li><input type="checkbox" class="tick" id="known-4" data-part="systems/operating-systems-networks-and-databases/databases"><div><label for="known-4">Databases.</label> Relational modelling and SQL joins; SQL window functions and query plans; B-tree and LSM-tree indexes; Transactions and isolation levels</div></li>
+  <li><input type="checkbox" class="tick" id="known-5" data-part="systems/operating-systems-networks-and-databases/many-machines"><div><label for="known-5">Many machines.</label> Caching strategies and invalidation; Replication, partitioning and consistency; Consensus and leader election with Raft; Message queues, idempotency and backpressure</div></li>
+  <li><input type="checkbox" class="tick" id="known-6" data-part="systems/operating-systems-networks-and-databases/models-in-production"><div><label for="known-6">Models in production.</label> Monitoring deployed models and training–serving skew</div></li>
 </ul>
 <p class="tally" aria-live="polite"></p>
 </section>
@@ -82,7 +1578,7 @@
       <li><a href="https://scholar.google.com/citations?hl=en&user=58uDMx8AAAAJ">Google Scholar</a></li>
       <li><a href="https://x.com/blindlamp">X</a></li>
     </ul>
-    <p class="foot-state"><span>39 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
+    <p class="foot-state"><span>40 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
   </div>
 </footer>
 </body>
