@@ -1,0 +1,954 @@
+<p class="lede"><strong>In short</strong> <b>If the answer is pure noise, where does the picture come from?</b> A blue arrow points left or right with equal chances. Erase it completely. The best guess for the lost picture has two faint arrowheads. Yet a machine trained to give just such averages can draw one sharp arrow at a time. <b>What does it do with the average?</b> It uses it to decide a small move. After moving it asks again.</p>
+<p>We’ll build a sampler for which we know the right answer to every question it puts to its network. We can even dispense with the network. With every answer exactly right, the sampler can still turn an entire bell curve into a single dot. Finding the mistake will tell us what is learnt, what the numerical method does, and where a faster generator can go wrong.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../generative-models/">Generative models</a>, the press with four legal signs, the evidence lower bound and the difference between a mean and a draw.</li>
+      <li>From <a href="../representation-learning/">Representation learning</a>, squared error as a way of asking for a conditional mean. We’ll derive the denoising identity again.</li>
+      <li>From <a href="../../foundations/fourier-and-differential-equations/">Fourier and differential equations</a>, a vector field, an ordinary differential equation and the heat equation. From <a href="../../uncertainty/stochastic-processes/#brownian-motion">Brownian motion</a>, why the size of a random step is proportional to the square root of the time.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="energy-and-scores">Energy and scores</h2>
+<h3 data-covers="Energy-based models and the partition function">Which signs does the shop like?</h3>
+<p>Return to the four legal road signs. Write $D=1$ for right and $-1$ for left, $C=1$ for blue and $-1$ for amber. The border is fixed by their product. This time the town orders more blue signs than amber ones. Give a design a small number if it is wanted often and a large one otherwise. Let that number be its <b>energy</b>.</p>
+$$E(d,c)=b-0.7c-kd,\qquad p(d,c)=\frac{\exp(-E(d,c)/T)}{Z}.$$
+<p>The <b>temperature</b> $T&gt;0$ sets how strongly differences count. The <b>partition function</b> $Z$ is the sum of all four weights. Sum first over the directions, then over the colours.</p>
+$$Z=e^{-b/T}\,2\cosh(k/T)\,2\cosh(0.7/T).$$
+<p>For the same ink, right has $e^{2k/T}$ times the probability of left. A common change to all the energies cancels. Only differences are identifiable from the probabilities.</p>
+
+<figure class="fig" data-figure="energyrack">
+  <div class="fig-controls"><label class="slider"><span>Favour right</span> <input type="range" min="-150" max="150" step="5" value="35"> <output></output></label><label class="slider"><span>Temperature</span> <input type="range" min="15" max="300" step="5" value="100"> <output></output></label><label class="slider"><span>Offset</span> <input type="range" min="-1000" max="1000" step="10" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four road signs with their energies and probabilities. An offset moves all energies together."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> A press with four allowed designs. It likes blue and has a dial for how much it likes right arrows. Add a thousand to the energies, then lower the temperature. Which change actually alters the samples?</figcaption>
+</figure>
+
+<p>One advantage of this description is that we can add terms for things that must agree. If the border $S$ is free as well, give it an energy contribution $-J DCS$. At fixed $D,C$ the odds of a correct border are $e^{2J/T}$. At $J=0$ half go wrong. Enforcing the rule exactly at finite temperature needs a restriction of the possible states or an infinite penalty.</p>
+<p>Now make the input a whole picture. A neural network $E_\theta(x)$ can output a single number without ever telling us which pixel to sample first. Absorb temperature into the energy. For a continuous observation the normalising constant is</p>
+$$Z_\theta=\int_{\R^d}\exp(-E_\theta(x))\,dx.$$
+<p>We require $0&lt;Z_\theta&lt;\infty$. A perfectly smooth network returning zero everywhere fails. Even an energy tending to infinity need not grow fast enough. For $E(x)=a\ln(1+\norm{x}^2)$, the radial tail is proportional to $r^{d-1-2a}$. The integral is finite precisely when $2a&gt;d$. There are more places to put mass far from the origin than a plot along one line suggests.</p>
+<div class="statement">
+  <p><b>Two derivatives of the same log density.</b> Assume we can differentiate under the integral. For a fixed observation,</p>
+  $$\nabla_\theta[-\ln p_\theta(x)]=\nabla_\theta E_\theta(x)-\E_{Y\sim p_\theta}\nabla_\theta E_\theta(Y).$$
+  <p>For a fixed model, its <b>score</b> here means the derivative with respect to the observation,</p>
+  $$s_\theta(x)=\nabla_x\ln p_\theta(x)=-\nabla_x E_\theta(x).$$
+  <details><summary>Why one derivative is expensive</summary>
+    <p>Write the negative log density as $E_\theta(x)+\ln Z_\theta$. Then</p>
+    $$\nabla_\theta\ln Z_\theta=\frac1{Z_\theta}\int -\nabla_\theta E_\theta(y)e^{-E_\theta(y)}\,dy.$$
+    <p>This is the negative expectation above. But $Z_\theta$ is constant when moving the observation with the parameters fixed. Its input gradient is zero.<span class="end"></span></p>
+  </details>
+</div>
+<p>For the shop, the derivative of the negative log likelihood with respect to $k$ is $(\E_{p}D-d)/T$. If real customers ask for more right arrows than the model prints, descent raises $k$. A procedure that only lowers the energy of the observations can instead subtract a thousand from every energy and improve no probability at all.</p>
+<p>The second expectation needs draws from the current model. One may keep a set of old samples and move them a few more steps after each parameter update. This saves work but can give a biased gradient. The samples may be left in the neighbourhoods the <i>old</i> model liked.<a class="cite" href="#ref-1">[1]</a></p>
+
+<h3 data-covers="Langevin dynamics for sampling">Climb a hill, then give the walker a kick</h3>
+<p>The input gradient is available even when $Z$ is out of reach. Following it uphill would lead towards a peak. A sample from a bell curve should sometimes be two standard deviations away. What keeps the walker from settling at the top?</p>
+<p>Use the <b>overdamped Langevin equation</b>, in a convention that gives the score coefficient one,</p>
+$$dX_t=s(X_t)\,dt+\sqrt2\,dW_t.$$
+<p>In a short time $h$, Brownian motion has covariance $hI$. The Euler approximation, often called unadjusted Langevin, is</p>
+$$X_{j+1}=X_j+h\,s(X_j)+\sqrt{2h}\,\xi_j,\qquad \xi_j\sim\mathcal N(0,I),$$
+<p>with independent fresh kicks. Another convention halves the drift and replaces $\sqrt2$ by one. It runs the same continuous process on a slower clock. Halving just the drift changes the balance.</p>
+<div class="statement">
+  <details><summary>Derive the balance equation</summary>
+    <p>Take a smooth test function $\phi$ of compact support. Taylor-expand it at $x$ over one step. The linear noise term has mean zero. The quadratic noise term has mean $h\tr\nabla^2\phi(x)=h\Delta\phi(x)$. After division by $h$ the remaining higher-order terms vanish under the usual smoothness and integrability conditions. If $\rho_t$ is the law’s density,</p>
+    $$\frac d{dt}\int\phi\rho_t=\int(\nabla\phi\cdot s+\Delta\phi)\rho_t.$$
+    <p>Move the derivatives onto the density by integration by parts. This gives the Fokker–Planck equation in weak form, and pointwise for smooth solutions,</p>
+    $$\partial_t\rho_t=-\nabla\cdot(\rho_t s)+\Delta\rho_t=-\nabla\cdot(\rho_t s-\nabla\rho_t).$$
+    <p>Insert $\rho_t=p$. Since $p\nabla\ln p=\nabla p$, the two currents cancel point by point. Under appropriate boundary and existence conditions $p$ is stationary. Starting there keeps us there. How long it takes to get there from elsewhere is a separate question.</p>
+  </details>
+</div>
+<p>Let the target be a standard Gaussian. Its score is $-x$. Euler gives $X_{j+1}=(1-h)X_j+\sqrt{2h}\xi_j$. If the current variance is $V_j$, then</p>
+$$V_{j+1}=(1-h)^2V_j+2h,\qquad V_\infty=\frac{1}{1-h/2}\quad(0&lt;h&lt;2).$$
+<p>A step of one removes every trace of the previous sample. The draws are independent and have twice the desired variance. No burn-in will fix this. Here we can solve the continuous equation exactly over a step.</p>
+$$X_{t+h}=e^{-h}X_t+\sqrt{1-e^{-2h}}\,\xi.$$
+<p>To see it, multiply by $e^t$ and integrate. The noise variance after undoing the factor is $2\int_0^h e^{-2(h-r)}dr=1-e^{-2h}$.</p>
+
+<figure class="fig" data-figure="stepbias">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Transition"><button type="button" data-value="euler">Euler</button><button type="button" data-value="exact">Exact</button></div><label class="slider"><span>Step</span> <input type="range" min="5" max="195" step="5" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A target standard Gaussian and the stationary density of a numerical Langevin chain."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> Blue is the desired law. Amber is the law after the chain has settled. At a step of one, successive Euler draws are independent. Has the sampler succeeded?</figcaption>
+</figure>
+
+<p>When we can evaluate an energy difference we can also use the Euler step as a Metropolis proposal $q(y\mid x)$. Accept with probability</p>
+$$\min\left(1,e^{E(x)-E(y)}\frac{q(x\mid y)}{q(y\mid x)}\right).$$
+<p>The forward and reverse proposals need not match. The accepted stationary flux in each direction is the smaller of $p(x)q(y\mid x)$ and $p(y)q(x\mid y)$. That is detailed balance. The partition function cancels. A bad step size can now waste proposals by rejection. A score network alone need not supply an energy difference.</p>
+
+<h3>Two places to stand</h3>
+<p>Imagine measuring the horizontal position of the arrowhead. Left and right signs give clusters around $-2$ and $2$, with a little variation from the printer. Write</p>
+$$X_0=\mu B+\tau G,\qquad \mu=2,\quad\tau=0.35,$$
+<p>where $B$ is a fair sign and $G$ an independent standard normal. More generally, let two Gaussian components have centres $\pm m$ and common variance $V$. The log odds of the positive component at a reading $x$ are $2mx/V$. Thus</p>
+$$r(x)=\E[B\mid x]=\tanh(mx/V),\qquad s(x)=\frac{m r(x)-x}{V}.$$
+<p>The second formula follows by differentiating the log of the sum of the two densities. It is their two local slopes of log density averaged using the posterior probabilities. We now know the exact score even in the thin space between the peaks.</p>
+
+<figure class="fig" data-figure="longwalk">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Start"><button type="button" data-value="1">Right</button><button type="button" data-value="-1">Left</button></div><label class="slider"><span>Width</span> <input type="range" min="25" max="150" step="5" value="35"> <output></output></label><button type="button" class="button">New kicks</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A single Langevin trajectory in a two-mode density. Two starting points can lead to quite different averages."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> The two peaks have centres at $-2$ and $2$. The step is 0.025. Switch starting points with the same random kicks. Increase the width to bring the peaks into contact. The vertical axis adapts to the path.</figcaption>
+</figure>
+
+<p>Two ways of getting a bad answer have appeared. Even within one peak the finite step changes the variance. Across peaks the walker can spend the entire run on the side where it started. Making the steps tiny helps the first problem and, for a fixed number of updates, can make the second worse.</p>
+<p>What if the two parts were completely separated? Multiply a smooth density on one open component by a constant and renormalise the whole distribution. Its score inside either component remains unchanged. Local slopes cannot recover the relative weights without a connection between the components. Adding Gaussian noise gives the two sides an overlap. At high noise it is easy to move between them. At low noise one can see the shape of each arrowhead.<a class="cite" href="#ref-4">[4]</a></p>
+
+<figure class="fig" data-figure="scoredrift">
+  <div class="fig-controls"><label class="slider"><span>Noise angle</span> <input type="range" min="0" max="90" step="1" value="30"> <output></output></label><label class="slider"><span>Position</span> <input type="range" min="-400" max="400" step="5" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A two-component Gaussian mixture smoothed towards a single Gaussian, with a row of score arrows."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> Blue is the density. Arrows point uphill in log density. Their lengths are compressed by a hyperbolic tangent. Move the amber point just past zero. When does the direction of the arrow there change?</figcaption>
+</figure>
+
+<p>The figure uses $m=2\cos\theta$ and $V=0.35^2\cos^2\theta+\sin^2\theta$. At zero angle it is the print shop. At a right angle it is pure standard Gaussian noise. The slope of the score at zero is $(m^2-V)/V^2$. When $m^2&gt;V$ the centre is a valley. Once $m^2&lt;V$ it is a peak. A useful first move at high noise can be exactly the wrong move at low noise.</p>
+
+<h3 data-covers="Score matching and denoising score matching">Learning a slope nobody recorded</h3>
+<p>The training file contains pictures, and no column for $\nabla\ln p$. How can one learn it? Suppose first that the observations have a smooth positive density in $\R^d$. Look for a vector field $s_\theta$ close to the true score in squared distance.</p>
+$$J=\tfrac12\E_p\norm{s_\theta(X)-\nabla\ln p(X)}^2.$$
+<p>Drop the term independent of $\theta$. In the cross term use $p\nabla\ln p=\nabla p$ and integrate by parts. When the boundary flux vanishes and the terms are integrable,</p>
+$$-\int s_\theta\cdot\nabla p=\int p\,\nabla\cdot s_\theta.$$
+<p>So we can minimise</p>
+$$\E_p\left[\tfrac12\norm{s_\theta(X)}^2+\sum_{i=1}^d\pd{(s_\theta)_i}{x_i}(X)\right].$$
+<p>This is <b>score matching</b>.<a class="cite" href="#ref-2">[2]</a> Check the plus sign in one dimension. Take $s_k(x)=-kx$ on centred data of variance $v$. The cost is $k^2v/2-k$, minimised at $1/v$. The sign of the slope comes out right. On a bounded domain the boundary term may matter. And if all examples are noiseless points on a lower-dimensional surface, the required ambient density may not exist.</p>
+<p>A direct trace of the Jacobian can also be expensive. With a random vector $R$ satisfying $\E[RR\T]=I$, one has $\E[R\T J R]=\tr J$ by expanding the sum. A single vector–Jacobian product gives an unbiased noisy estimate. For Gaussian corruption we can avoid that derivative altogether.</p>
+<div class="statement">
+  <p><b>Theorem (denoising score matching).</b> Draw clean $X$, independent standard Gaussian $\epsilon$ and a reading $Y=aX+b\epsilon$ with $b&gt;0$. For the density $p_Y$ of the readings,</p>
+  $$\nabla_y\ln p_Y(y)=\E\left[-\frac{\epsilon}{b}\,\middle|\,Y=y\right]=\frac{a\,\E[X\mid Y=y]-y}{b^2}.$$
+  <details><summary>Derive the missing label</summary>
+    <p>For fixed $x$, $q(y\mid x)$ is Gaussian with score $-(y-ax)/b^2$. Differentiate the mixture under the integral and divide by its density.</p>
+    $$\begin{aligned}
+    \nabla_y\ln p_Y(y)
+    &amp;=\frac{\int q(y\mid x)\nabla_y\ln q(y\mid x)\,dP_X(x)}{\int q(y\mid x)\,dP_X(x)}\\
+    &amp;=\E[\nabla_y\ln q(y\mid X)\mid Y=y].
+    \end{aligned}$$
+    <p>The Gaussian kernel smooths even a discrete $P_X$. Substitute $y-aX=b\epsilon$ for the first expression and take the conditional mean for the second.<span class="end"></span></p>
+  </details>
+</div>
+<p>Every training draw comes with a number we chose ourselves, $U=-\epsilon/b$. A function of $Y$ cannot see which of many possible draws gave that reading. Its best squared-error answer is the conditional mean. More precisely, writing $s(Y)=\E[U\mid Y]$,</p>
+$$\E\norm{f(Y)-U}^2=\E\norm{f(Y)-s(Y)}^2+\E\norm{U-s(Y)}^2.$$
+<p>The cross term vanishes on conditioning on $Y$. The last term is independent of $f$. This is why regressing a conditional kernel score fits the <b>marginal</b> score of noisy observations. It also tells us why even a perfect network can have a nonzero training loss.<a class="cite" href="#ref-3">[3]</a></p>
+
+<figure class="fig" data-figure="targettip">
+  <div class="fig-controls"><label class="slider"><span>Reading</span> <input type="range" min="-200" max="200" step="5" value="25"> <output></output></label><label class="slider"><span>Noise</span> <input type="range" min="30" max="180" step="5" value="80"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The two conditional contributions to the density of a noisy bit and their two possible score targets."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> This time the clean locations are exactly $-1$ and $1$. Each coloured curve includes the prior weight of one half. The lower dot between the two targets is their posterior average. The horizontal scales of the density and the scores differ.</figcaption>
+</figure>
+
+<p>For a fair bit observed at zero with additive noise of standard deviation $b$, both signs are equally likely. The two targets are $\pm1/b^2$. The best score is zero, with a conditional squared residual of $1/b^4$. A large error on that example need not be evidence of a poor estimator. At the same reading two different training pairs quite properly ask for opposite answers.</p>
+<p>A final caution about the word “score”. A freely parameterised vector network need not be the gradient of any scalar. In two dimensions $s(x,y)=(-y,x)$ goes round a circle. Its integral once round the unit circle is $2\pi$, whereas a gradient has zero integral round a closed path. We can use an approximate field for moving samples without having an exact energy whose difference is its line integral.</p>
+
+<h2 id="diffusion">Diffusion</h2>
+<h3 data-covers="Forward noising in diffusion models">How to spoil an arrow</h3>
+<p>Use a sequence of small corruptions. Start with a random real example $X_0$. Put $\alpha_t=1-\beta_t$, $0&lt;\beta_t&lt;1$, and use independent standard Gaussian vectors $Z_t$. The <b>forward chain</b> is<a class="cite" href="#ref-5">[5]</a><a class="cite" href="#ref-6">[6]</a></p>
+$$X_t=\sqrt{\alpha_t}\,X_{t-1}+\sqrt{\beta_t}\,Z_t.$$
+<p>The square roots do a job. If $X_{t-1}$ has identity covariance so does $X_t$. A zero-mean standard Gaussian is unchanged in law at every step. A general dataset does change, even when it has been standardised. Its higher moments and dependencies can carry the entire picture.</p>
+<div class="statement">
+  <p><b>Proposition (jump straight to a training example).</b> Write $\bar\alpha_0=1$ and $\bar\alpha_t=\prod_{i=1}^t\alpha_i$. Given $X_0=x_0$,</p>
+  $$X_t\ \overset{d}{=}\ \term{signal}{\sqrt{\bar\alpha_t}}\,x_0+\term{noise}{\sqrt{1-\bar\alpha_t}}\,\epsilon,\qquad \epsilon\sim\mathcal N(0,I).$$
+  <details><summary>Proof by combining the noises</summary>
+    <p>The formula holds at the first step. The old signal gets a further factor of $\sqrt{\alpha_t}$. The old noise and the fresh noise are independent Gaussians. Their new variances add to</p>
+    $$\alpha_t(1-\bar\alpha_{t-1})+\beta_t=1-\bar\alpha_t.$$
+    <p>Induction gives the claim. In particular the combined $\epsilon$ is generally different from the last kick $Z_t$.<span class="end"></span></p>
+  </details>
+</div>
+<p>Call the <span class="term" data-term="signal">signal coefficient</span> $a_t$ and the <span class="term" data-term="noise">noise coefficient</span> $b_t$. Since $a_t^2+b_t^2=1$, write $a_t=\cos\theta_t$, $b_t=\sin\theta_t$. The ratio $a_t^2/b_t^2$ is the signal-to-noise ratio for unit-variance data in one coordinate. Different schedules give different amounts of training time to different ratios.<a class="cite" href="#ref-7">[7]</a><a class="cite" href="#ref-8">[8]</a></p>
+
+<figure class="fig" data-figure="mistframe">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Arrow"><button type="button" data-value="-1">Left</button><button type="button" data-value="1">Right</button></div><label class="slider"><span>Noise angle</span> <input type="range" min="1" max="90" step="1" value="72"> <output></output></label><button type="button" class="button">New noise</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A noisy twelve by twelve image of an arrow and the exact conditional mean over the two possible clean arrows."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Switch between two clean signs using exactly the same noise. Which pixels can decide the direction? At 90 degrees the reading is independent noise and the two arrowheads return.</figcaption>
+</figure>
+
+<p>Here the only two clean images are pixel vectors $L$ and $R$ of equal norm. Subtract their two Gaussian squared distances. The log odds in favour of right given the noisy picture $y$ are $a_t(R-L)\T y/b_t^2$. The shaft common to both arrows cancels. The mean picture is $pR+(1-p)L$ for the posterior probability $p$. At pure noise it has two tips. That will be the right answer to a regression problem even if the final print must have only one.</p>
+<p>An exact right angle requires $a_T=0$. With a finite chain of strictly positive $\alpha_t$ the product is still positive. Starting the reverse sampler from pure noise then introduces a mismatch. For a single coordinate with clean mean $m$ and variance $v$ the terminal mean and variance are $a_Tm$ and $a_T^2v+b_T^2$. Even if these look right the higher moments may differ. Check that the schedule used for training and the first time actually used for sampling agree.<a class="cite" href="#ref-9">[9]</a></p>
+<div class="statement">
+  <details><summary>Same frames, different films</summary>
+    <p>The direct formula tells us the law of one frame. It does not specify which noises to reuse between frames. Let $0&lt;s&lt;t$. In the original chain the conditional covariance between the two frames given the clean image is</p>
+    $$\Cov(X_s,X_t\mid X_0)=\frac{a_t}{a_s} b_s^2 I.$$
+    <p>Use the same $\epsilon$ in both direct formulas and it becomes $b_sb_tI$. Use independent noises and it is zero. All three films have exactly the same one-time conditionals. A network trained on just one time in each example receives the same training distribution. The right reverse transition can differ.</p>
+  </details>
+</div>
+
+<h3>Three ways to write one answer</h3>
+<p>Fix a noise level with $a,b&gt;0$. We may regress $X_0$, the combined $\epsilon$ or the velocity $V=a\epsilon-bX_0$. The last one is the derivative with respect to the <i>angle</i> of $X_\theta=\cos\theta\,X_0+\sin\theta\,\epsilon$ when the pair is fixed.<a class="cite" href="#ref-10">[10]</a></p>
+$$\begin{pmatrix}X_\theta\\V\end{pmatrix}=\begin{pmatrix}a&amp;b\\-b&amp;a\end{pmatrix}\begin{pmatrix}X_0\\\epsilon\end{pmatrix}.$$
+
+<figure class="fig" data-figure="noiserotate">
+  <div class="fig-controls"><label class="slider"><span>Noise angle</span> <input type="range" min="0" max="90" step="1" value="47"> <output></output></label><label class="slider"><span>Clean</span> <input type="range" min="-150" max="150" step="5" value="120"> <output></output></label><label class="slider"><span>Noise</span> <input type="range" min="-150" max="150" step="5" value="-60"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two perpendicular axes rotate past the point whose coordinates are the clean data value and noise draw."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Keep the point fixed. Read its projections onto the two coloured axes. The second coordinate is the rate of change of the first per radian. Move from pure data to pure noise.</figcaption>
+</figure>
+
+<p>The matrix is orthogonal. Transpose it and take conditional expectations given the current state $x$. A hat denotes a conditional mean or its estimate.</p>
+$$\widehat x_0=ax-b\widehat v,\qquad \widehat\epsilon=bx+a\widehat v,\qquad \widehat s=-\widehat\epsilon/b.$$
+<p>These formulas work also for estimates if we agree to convert one head consistently. Recovering $x_0$ from $\epsilon$ directly uses $(x-b\widehat\epsilon)/a$, unstable near pure noise. The velocity conversion has no division by $a$. At a right angle $V=-X_0$. The noise target then equals the input itself and says nothing about which clean draw was used.</p>
+<p>Do interchangeable answers mean interchangeable training losses? For errors relative to the same paired targets at the same state,</p>
+$$\norm{\Delta\epsilon}^2=a^2\norm{\Delta v}^2=\frac{a^2}{b^2}\norm{\Delta x_0}^2=b^2\norm{\Delta s}^2.$$
+<p>Uniform weighting of a noise loss thus weights clean-image error by the signal-to-noise ratio. What a finite network with shared parameters learns depends on the target, the distribution of times <i>and</i> the explicit weights. The score in the denoising identity is the score of the noisy marginal at that time.</p>
+
+<h3 data-covers="Reverse diffusion and noise prediction in DDPMs">What was there one step ago?</h3>
+<p>A denoising diffusion probabilistic model, <b>DDPM</b>, learns the reverse trip. Use $q$ for the fixed forward chain and $p_\theta$ for the learnt model. Look first at the question a teacher can answer during training, $q(x_{t-1}\mid x_t,x_0)$. The teacher has seen the clean original. We have two Gaussian messages about the missing frame, one from each side.<a class="cite" href="#ref-6">[6]</a></p>
+$$q(x_{t-1}\mid x_t,x_0)\propto q(x_t\mid x_{t-1})q(x_{t-1}\mid x_0).$$
+<div class="statement">
+  <p><b>Proposition (the teacher’s reverse step).</b> For $t\ge2$ the conditional is $\mathcal N(\tilde\mu_t,\tilde\beta_t I)$ with</p>
+  $$\tilde\beta_t=\frac{1-\bar\alpha_{t-1}}{1-\bar\alpha_t}\beta_t,$$
+  $$\tilde\mu_t=\frac{\sqrt{\bar\alpha_{t-1}}\beta_t}{1-\bar\alpha_t}x_0+\frac{\sqrt{\alpha_t}(1-\bar\alpha_{t-1})}{1-\bar\alpha_t}x_t.$$
+  <details><summary>Complete the square</summary>
+    <p>Put $u=x_{t-1}$ and $c=\bar\alpha_{t-1}$. Ignoring constants, minus twice the log density is</p>
+    $$\frac{\norm{x_t-\sqrt{\alpha_t}u}^2}{\beta_t}+\frac{\norm{u-\sqrt c\,x_0}^2}{1-c}.$$
+    <p>The precision is $\alpha_t/\beta_t+1/(1-c)=(1-\alpha_t c)/[\beta_t(1-c)]$. The coefficient of $-2u$ in the linear term is $\sqrt{\alpha_t}x_t/\beta_t+\sqrt c\,x_0/(1-c)$. Invert the precision and multiply by that coefficient. This gives the stated variance and mean. At $t=1$ the teacher has already been given the requested $x_0$. Its conditional is a point mass.<span class="end"></span></p>
+  </details>
+</div>
+<p>Now take away $x_0$. The mean of the true $q(x_{t-1}\mid x_t)$ follows by averaging the displayed mean over possible originals. Since it is affine in $x_0$, substitute $\E[X_0\mid x_t]$. Or express $x_0=(x_t-b_t\epsilon)/a_t$ before averaging. With an estimate of the noise this becomes</p>
+$$\mu_\theta(x_t,t)=\frac{1}{\sqrt{\alpha_t}}\left(x_t-\frac{\beta_t}{\sqrt{1-\bar\alpha_t}}\epsilon_\theta(x_t,t)\right).$$
+<p>This formula divides by the <i>single-step</i> $\sqrt{\alpha_t}$. Inside the parentheses the denominator is the <i>cumulative</i> noise level $b_t$. Confusing the two is a particularly quiet bug. Both are scalars of plausible size.</p>
+<p>What about the variance? Write $A_t$ for the coefficient of $x_0$ in the teacher’s mean. The law of total covariance gives</p>
+$$\Cov(X_{t-1}\mid x_t)=\tilde\beta_t I+A_t^2\Cov(X_0\mid x_t).$$
+<p>Even perfect prediction of the mean omits the extra uncertainty if we use just $\tilde\beta_t I$. The full reverse conditional is generally a mixture of Gaussians. Matching its covariance will still leave a mixture different from a single Gaussian.</p>
+
+<figure class="fig" data-figure="kernelwidth">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Gaussian variance"><button type="button" data-value="branch">One branch</button><button type="button" data-value="total">Match total</button></div><label class="slider"><span>Reading</span> <input type="range" min="-150" max="150" step="5" value="0"> <output></output></label><label class="slider"><span>Earlier signal²</span> <input type="range" min="20" max="97" step="1" value="90"> <output></output></label><label class="slider"><span>Last noise²</span> <input type="range" min="5" max="95" step="5" value="80"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two peaks of the true reverse conditional and a single Gaussian with the exact conditional mean."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> The clean source is a fair bit. Blue is the true law one step back. Amber uses one Gaussian. The two variance settings use the same mean. Move the reading off centre, then make the last step much smaller.</figcaption>
+</figure>
+
+<p>Take the default numbers. A clean bit lies at $-1$ or $1$. The earlier state has signal variance coefficient $c=0.9$ and the last step adds variance $\beta_t=0.8$. At a reading of zero both bits are equally plausible. The posterior branches have means $\pm\sqrt{0.9}(0.8)/0.82\approx\pm0.926$ and each has variance $0.08/0.82\approx0.098$. A narrow reverse Gaussian with the exact mean would send the point right between its two plausible predecessors.</p>
+<p>In a smooth noisy region a sufficiently short step usually makes the local Gaussian approximation more useful. Near the clean end, fine structure can still make a coarse last step costly. A standard DDPM sampler starts at noise and draws $\mu_\theta+\sigma_t Z$ with fresh noise at each interior step. One common choice uses $\sigma_t^2=\tilde\beta_t$. Others use $\beta_t$ or learn a variance.<a class="cite" href="#ref-8">[8]</a> A common implementation returns the mean at the last step. For a discrete observation model the final likelihood needs an explicit decoder.</p>
+
+<h3>Why the training loop can be so short</h3>
+<p>Treat all the noisy frames as latent variables in the previous chapter’s bound. The generator law is $p_T(x_T)\prod_{t=1}^T p_\theta(x_{t-1}\mid x_t)$. The proposal is the forward chain conditioned on the observation. Factor that proposal backwards, still conditioned on $x_0$.</p>
+$$q(x_{1:T}\mid x_0)=q(x_T\mid x_0)\prod_{t=2}^T q(x_{t-1}\mid x_t,x_0).$$
+<p>Take the expected log ratio of proposal to model. The negative ELBO is a sum with three kinds of bills.</p>
+<ol>
+  <li>The terminal mismatch $D_{\rm KL}(q(x_T\mid x_0)\|p_T)$, independent of model weights for a fixed schedule and fixed prior.</li>
+  <li>At every interior step the expected KL from the teacher’s reverse conditional to the learnt one, averaging over $x_t$ given $x_0$.</li>
+  <li>The expected reconstruction price $-\ln p_\theta(x_0\mid x_1)$ at the end.</li>
+</ol>
+<p>For fixed model variance $\sigma_t^2 I$ the only learnable part of an interior Gaussian KL is $\norm{\tilde\mu_t-\mu_\theta}^2/(2\sigma_t^2)$. Substitute the noise formula.</p>
+$$\frac{\beta_t^2}{2\sigma_t^2\alpha_t(1-\bar\alpha_t)}\norm{\epsilon-\epsilon_\theta(x_t,t)}^2.$$
+<p>A single random time can estimate the sum by dividing its term by the time’s sampling probability. A popular <b>simple loss</b> samples times uniformly and drops the varying coefficient. This is a reweighting of the tasks. Its numerical value is no longer the original likelihood bound. With a learnt variance the variance part of the KL also depends on the model.<a class="cite" href="#ref-6">[6]</a><a class="cite" href="#ref-8">[8]</a></p>
+<pre class="code"><code>import torch
+
+def noise_loss(net, clean, beta):
+    # clean [B, C, H, W], beta [T] on the same device
+    # index 0 in the table denotes the first noising step
+    log_ab = torch.log1p(-beta.double()).cumsum(0)
+    i = torch.randint(len(beta), (len(clean),), device=clean.device)
+    v = log_ab[i].view(-1, 1, 1, 1)
+    a = (v / 2).exp().to(clean.dtype)
+    b = (-v.expm1()).sqrt().to(clean.dtype)
+    eps = torch.randn_like(clean)
+    noisy = a * clean + b * eps
+    pred = net(noisy, i)
+    assert pred.shape == eps.shape
+    return (pred.float() - eps.float()).square().mean()</code></pre>
+<p>Each image has its own time. A vector of length $B$ broadcasts against the <i>last</i> axis of an image tensor unless reshaped. If the width happens to equal $B$, a faulty program can assign the noise levels to columns and run without complaint. Use a non-square test batch and check one entire image with a known noise draw. The schedule uses <code>log1p</code> and <code>expm1</code> to retain precision near one and zero.</p>
+<p>The network needs a way to know the time. The very same grey patch might be a confident observation of a grey wall at low noise or almost no evidence at high noise. A common design embeds time or log signal-to-noise with sines and cosines, transforms the embedding with a small network and feeds it to many layers. Training uses one network call per noisy example regardless of how long the sampling chain will be.</p>
+
+<h3>Why the score appears twice</h3>
+<p>Let a continuous forward process have drift $f(x,t)$ and noise amplitude $g(t)$, a scalar independent of position. Write $p_t$ for its density and $s_t=\nabla\ln p_t$. Under smoothness and decay conditions,</p>
+$$dX_t=f(X_t,t)\,dt+g(t)\,dW_t,\qquad \partial_t p_t=-\nabla\cdot(f p_t)+\tfrac12 g^2\Delta p_t.$$
+<p>There are two ways back. For clarity, use a clock $r=T-t$ that <i>increases</i> on the return journey. The reverse stochastic equation is<a class="cite" href="#ref-11">[11]</a></p>
+$$dY_r=\left[-f(Y_r,t)+g(t)^2s_t(Y_r)\right]dr+g(t)\,d\bar W_r.$$
+<p>The deterministic <b>probability flow ODE</b> on that same return clock is</p>
+$$\frac{dY_r}{dr}=-f(Y_r,t)+\tfrac12 g(t)^2s_t(Y_r).$$
+<p>The two factors of the score differ by two. Forgetting which clock is being used can reverse both signs. Forgetting to change the coefficient when removing the random kick changes the marginals.</p>
+<div class="statement">
+  <details><summary>Check both by tracking density</summary>
+    <p>Write $\rho_r=p_{T-r}$. Its derivative must be $\nabla\cdot(f p_t)-g^2\Delta p_t/2$. A deterministic velocity $u$ gives $\partial_r\rho=-\nabla\cdot(u\rho)$. Substituting the ODE and using $p_t s_t=\nabla p_t$ gives the required answer.</p>
+    <p>The reverse stochastic equation contributes its own $+g^2\Delta p_t/2$ from the noise. Its drift therefore has to supply $-g^2\Delta p_t$ as well as $\nabla\cdot(fp_t)$. The full score coefficient does this. The calculation checks the one-time laws. Equality of densities alone would not prove a pathwise time-reversal theorem. A circulating current can preserve density too.</p>
+  </details>
+  <details><summary>Get the reverse mean locally</summary>
+    <p>With zero forward drift over a short interval of length $h$, $X_t=X_{t-h}+g\sqrt h\,\epsilon$. Apply the earlier denoising identity with $a=1$. The conditional earlier mean is $x+g^2 h s_t(x)$. A constant forward drift adds a translation $fh$, so subtract it to reverse the trip. For a smooth varying drift this suggests the first-order term. The full time-reversal result requires regularity. Position-dependent diffusion matrices introduce further derivatives.</p>
+  </details>
+</div>
+<p>Take a continuous noise rate $\lambda(t)$ with $f=-\lambda(t)x/2$ and $g=\sqrt{\lambda(t)}$. Over time $t$ the signal multiplier is $\exp[-\frac12\int_0^t\lambda(r)\,dr]$. This is the continuous variance-preserving analogue of the product of square roots. For standard Gaussian data $s_t=-x$ throughout. The deterministic velocity vanishes. The reverse stochastic process still moves. Both keep the same bell curve.</p>
+
+<h3 data-covers="Deterministic sampling with DDIM">Make a long step without another coin</h3>
+<p>Suppose we want to skip frames. At the current noise angle $\theta$ predict a clean picture and a noise vector consistent with the current state. For an earlier angle $\phi&lt;\theta$, mix the same two estimates in the new proportions. This gives the deterministic update of a <b>denoising diffusion implicit model</b>, DDIM.<a class="cite" href="#ref-12">[12]</a></p>
+$$x_\phi=\cos\phi\,\widehat x_0+\sin\phi\,\widehat\epsilon.$$
+<p>Here $\widehat x_0$ denotes the estimated original even though $x_\phi$ still has noise. Substitute the rotation formulas and put $\delta=\theta-\phi$.</p>
+$$x_\phi=\cos\delta\,x_\theta-\sin\delta\,\widehat v(x_\theta,\theta).$$
+<p>If an oracle handed us the actual clean image and actual noise from a direct training pair, this rotation would travel along their shared-noise film exactly. The optimal regression network has a different oracle. It knows the <i>mean</i> over all pairs through the current point. A conditional mean location can have the wrong distribution as a new random variable.</p>
+<div class="statement">
+  <p><b>Theorem (a perfect prediction can shrink a cloud).</b> Take independent standard Gaussian data and noise. With the exact conditional velocity and $N$ equal angular steps from $\pi/2$ to zero, deterministic DDIM returns a centred Gaussian with standard deviation</p>
+  $$r_N=\left(\cos\frac{\pi}{2N}\right)^N.$$
+  <details><summary>Proof by rotating a round cloud</summary>
+    <p>The pair $(X_\theta,V_\theta)$ is an orthogonal rotation of two independent standard normals. Its joint law is unchanged. Hence $V_\theta$ is independent of $X_\theta$ and the best velocity prediction is zero everywhere. One step multiplies $x$ by $\cos\delta$. Multiplying all the factors proves the claim, with a point mass at zero for $N=1$. The exact continuous flow would leave each seed alone.<span class="end"></span></p>
+    <p>Since $\ln\cos u=-u^2/2+O(u^4)$ at zero, $\ln r_N=-\pi^2/(8N)+O(N^{-3})$. An error of order $\delta^2$ in a step can accumulate to order $1/N$ over the journey.</p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="shrinkbell">
+  <div class="fig-controls"><label class="slider"><span>Steps</span> <input type="range" min="1" max="80" step="1" value="4"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A Gaussian that should stay fixed shrinks after deterministic denoising steps."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> For standard Gaussian data the exact velocity is zero. Blue is the right answer at every time. Amber is deterministic DDIM using that exact prediction. With one step the vertical stroke marks a point mass.</figcaption>
+</figure>
+
+<p>Here is the whole deterministic sampler for a velocity network trained on the angle clock. Supply a batch of independent normal seeds and a strictly decreasing list of angles ending at zero. The network receives angles in radians, one for each example. Put it in evaluation mode before sampling.</p>
+<pre class="code"><code>import math
+import torch
+
+@torch.no_grad()
+def draw(velocity, seed, angles):
+    x = seed.clone()
+    assert len(angles) &gt; 1 and angles[-1] == 0.
+    for t, s in zip(angles, angles[1:]):
+        assert 0. &lt;= s &lt; t &lt;= math.pi / 2
+        time = torch.full((len(x),), t, device=x.device, dtype=torch.float32)
+        v = velocity(x, time)
+        assert v.shape == x.shape
+        x = math.cos(t - s) * x - math.sin(t - s) * v
+    return x
+
+times = [math.pi / 2, math.pi / 4, 0.]
+seed = torch.tensor([[-1.], [1.]])
+out = draw(lambda x, t: torch.zeros_like(x), seed, times)
+torch.testing.assert_close(out, seed / 2)</code></pre>
+<p>Why test a sampler with a network returning zeros? For this one Gaussian problem zero is the exact velocity. Two steps of $\pi/4$ must halve every seed. That is a test of the intended numerical algorithm, including its error. For a network trained to predict noise at integer indices as above, first map each angle to its training index and convert the prediction where $a&gt;0$. A velocity sampler cannot infer an endpoint velocity from pure noise prediction alone.</p>
+
+
+<p>This is the law of total variance again. For any paired target $Y$, $\Var(\E[Y\mid X])=\Var(Y)-\E\Var(Y\mid X)$. A conditional mean throws away the part of the variance it cannot infer. In the shared-noise film this loss is small for nearby frames. Asking for all the missing frames at once can throw away almost everything.</p>
+<p>Expand the update to first order. It moves by $-\delta\,\widehat v+O(\delta^2)$. Along the forward angle, using the denoising identity for $0&lt;\theta&lt;\pi/2$,</p>
+$$\E[V_\theta\mid x]=-\tan\theta\,[x+s_\theta(x)].$$
+<p>Indeed $\widehat v=(\widehat\epsilon-bx)/a$ and $\widehat\epsilon=-b s_\theta$. This is the forward probability flow velocity for the variance-preserving process with $\lambda(\theta)=2\tan\theta$. The angle clock becomes singular in that expression at pure noise. The original velocity definition can have a perfectly good limit there. Never multiply a numerically huge tangent by a difference of two almost equal predictions if the model gives velocity directly.</p>
+<div class="statement">
+  <details><summary>Where the stochastic DDIM dial fits</summary>
+    <p>For discrete indices $s&lt;t$ with $a_s&gt;0$ and $b_t&gt;0$, put</p>
+    $$\sigma_{t\to s}=\eta\frac{b_s}{b_t}\sqrt{1-a_t^2/a_s^2},\qquad 0\le\eta\le1.$$
+    <p>A common update is $x_s=a_s\widehat x_0+\sqrt{b_s^2-\sigma_{t\to s}^2}\,\widehat\epsilon+\sigma_{t\to s}Z$. With a real pair and fresh independent $Z$, the last two terms have total variance $b_s^2$ conditional on $X_0$. With estimates the same equality need not hold. At $\eta=0$ the update is deterministic. For adjacent steps and $\eta=1$ the variance equals $\tilde\beta_t$ and the consistent mean reduces to the DDPM expression. The deterministic method still starts with a random seed.</p>
+  </details>
+</div>
+
+<h3 data-covers="Classifier-free guidance in conditional diffusion">The customer wants a right arrow</h3>
+<p>We have drawn from the town’s entire order book. How can we draw for one request $c$? At any positive noise level, Bayes’ rule gives</p>
+$$\nabla_x\ln p_t(x\mid c)=\nabla_x\ln p_t(x)+\nabla_x\ln p_t(c\mid x).$$
+<p>The last term can come from a classifier trained to read the request from a <i>noisy</i> image at that time. A classifier trained solely on clean signs may give unreliable gradients far from clean data. This is the idea of classifier guidance.<a class="cite" href="#ref-13">[13]</a></p>
+<p>In <b>classifier-free guidance</b> we can instead train one denoiser with some conditions replaced at random by a reserved null condition. If the drop is independent of the example, the dropped examples teach the unconditional prediction. Ask the model twice, once without the request and once with it.<a class="cite" href="#ref-14">[14]</a> We’ll use the convention</p>
+$$s_w=s_{\varnothing}+w(s_c-s_{\varnothing}).$$
+<p>At $w=0$ forget the customer. At $w=1$ use ordinary conditioning. Above one extrapolate along the difference. Some papers write $(1+\gamma)s_c-\gamma s_{\varnothing}$, so their $\gamma$ is our $w-1$. Check this before copying a reported setting. At a common state and time the same affine combination works for consistent noise and velocity predictions since the two weights sum to one.</p>
+
+<figure class="fig" data-figure="guidinglens">
+  <div class="fig-controls"><label class="slider"><span>Noise</span> <input type="range" min="25" max="130" step="5" value="85"> <output></output></label><label class="slider"><span>Guidance</span> <input type="range" min="0" max="500" step="10" value="200"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three densities show the unconditional law, the right branch and the reweighted law at a fixed noise level."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> A fair source at $-1$ or $1$ with additive Gaussian noise. Grey ignores the requested direction. Blue conditions on right. Amber uses the guidance dial. The calculation uses a grid between $-6$ and $6$ and normalises the amber curve there.</figcaption>
+</figure>
+
+<p>For the additive example $x=B+\sigma\epsilon$ and $c$ meaning $B=1$, the unconditional score is $(\tanh(x/\sigma^2)-x)/\sigma^2$. The conditional score is $(1-x)/\sigma^2$. The extra pull is largest where the current reading argues against the request. On the far right it is already clear which arrow we have.</p>
+<p>With exact scores, at a <i>fixed time</i> this combination is the gradient of the log of</p>
+$$\tilde p_t(x)\propto p_t(x\mid c)^w\,p_t(x)^{1-w}$$
+<p>when the expression is normalisable. Does the final picture therefore come from that sharpened law at time zero? In general no. The sharpened densities at different times need not be obtained by applying the chosen forward noise process to a common starting law.<a class="cite" href="#ref-15">[15]</a></p>
+<div class="statement">
+  <details><summary>A check using only Gaussian variances</summary>
+    <p>Let a condition be a number $C\sim\mathcal N(0,3)$ and $X_0=C+G$ with independent standard Gaussian $G$. Request $C=0$. The conditional variance is one and the marginal variance four. Add independent noise of variance $u$. At $w=2$ the tilted law is centred Gaussian with precision $2/(1+u)-1/(4+u)$.</p>
+    <p>At $u=0$ its variance is $4/7$. Adding one unit of noise to this gives $11/7$. Tilting the two noisy laws at $u=1$ instead gives variance $1/(1-1/5)=5/4$. The two disagree. The field can be the right slope at each time for a family of densities that does not satisfy the required evolution equation. This calculation diagnoses the missing step in the argument. It does not by itself calculate the sampler’s final law.</p>
+  </details>
+</div>
+<p>Higher guidance can also amplify model error. If the errors of the two predictions are $e_c$ and $e_u$, the combined error is $w e_c+(1-w)e_u$. Identical errors pass through unchanged. Opposite errors can be multiplied by $2w-1$. Check adherence, diversity and artefacts on fixed prompts and fresh seeds. Two predictions batched together are still two examples’ worth of network arithmetic.</p>
+
+<h2 id="flow-matching">Flow matching</h2>
+<h3 data-covers="Flow matching and rectified flows">Learn which way the crowd is going</h3>
+<p>The useful part of the previous calculation was general. Draw two endpoints. Choose a path between them. At a randomly chosen time ask a network how fast the point is moving. The target need only be available on the training path. Will the average answer at each place carry the right distribution to its destination?</p>
+<p>Here we change clocks. Let $u$ run from zero at <b>noise</b> to one at <b>data</b>. Write $A$ for a draw from the easy source, $B$ for a draw from the target and $\pi$ for their joint law. One particularly simple choice is the straight interpolation</p>
+$$Y_u=(1-u)A+uB,\qquad \dot Y_u=B-A.$$
+<p>Draw $u$ uniformly and independently. Minimise the <b>flow matching</b> loss for this path,<a class="cite" href="#ref-16">[16]</a><a class="cite" href="#ref-17">[17]</a></p>
+$$\E\norm{v_\theta(Y_u,u)-(B-A)}^2.$$
+<p>The constant target along a pair makes training simple. You need no integration to construct a training point. The best answer is $v(y,u)=\E[B-A\mid Y_u=y]$. At generation time start with a fresh $A$ and integrate $\dot y=v(y,u)$. There is no target example waiting at the other end for that seed.</p>
+<div class="statement">
+  <p><b>Theorem (the right marginals).</b> Suppose paths are differentiable with sufficient integrability to exchange a time derivative and expectation, and $Y_u$ has density $\rho_u$. The conditional field $v(y,u)=\E[\dot Y_u\mid Y_u=y]$ obeys</p>
+  $$\partial_u\rho_u+\nabla\cdot(\rho_u v)=0$$
+  <p>in the weak sense. When the field generates a well-defined flow and this continuity equation has a unique solution for the given initial law, that flow transports the source through the desired one-time distributions.</p>
+  <details><summary>Proof by following one test function</summary>
+    <p>For a smooth compactly supported function $\phi$,</p>
+    $$\begin{aligned}
+    \frac d{du}\E[\phi(Y_u)]&amp;=\E[\nabla\phi(Y_u)\cdot\dot Y_u]\\
+    &amp;=\E[\nabla\phi(Y_u)\cdot v(Y_u,u)]\\
+    &amp;=\int\nabla\phi(y)\cdot v(y,u)\rho_u(y)\,dy.
+    \end{aligned}$$
+    <p>Move the derivative by parts. This is precisely the stated equation tested against $\phi$. Trajectories obtained by integrating $v$ satisfy the same identity by the chain rule. Uniqueness identifies their marginal laws. For instance a smooth, uniformly Lipschitz field with appropriate growth gives the usual unique flow. The proof never claimed that a particular sampled pair stays paired.<span class="end"></span></p>
+  </details>
+</div>
+<p>For the angle path of the last section put $\theta=(1-u)\pi/2$. Then the velocity on the new clock is $-(\pi/2)\E[V_\theta\mid x]$. The sign changes because our clock runs towards data. If a network returns an angle velocity and we use it directly as a velocity per unit $u$, even the units are wrong.</p>
+
+<h3>Straight in training, curved when sampled</h3>
+<p>Take $A,B$ jointly standard Gaussian, each of variance one and correlation $\rho$. On the straight interpolation the variance is</p>
+$$V_u=(1-u)^2+u^2+2\rho u(1-u).$$
+<p>Even if the two ends have the same law, the points in between can gather in the middle. The pair $(B-A,Y_u)$ is jointly Gaussian. Its covariance is $(2u-1)(1-\rho)=V'_u/2$. The best predictor of the velocity is therefore</p>
+$$v(y,u)=\frac{V'_u}{2V_u}y,\qquad y(u)=\sqrt{V_u}\,y(0)$$
+<p>whenever $V_u&gt;0$. Differentiate the proposed solution to check it. With independent endpoints $V_{1/2}=1/2$. The learnt field first brings the particles closer and then sends them apart. At halfway it predicts zero for every position. Individual training targets are still moving. Indeed $B-A$ and $(A+B)/2$ are then independent, so the irreducible mean squared error at that time is two.</p>
+
+<figure class="fig" data-figure="rivercross">
+  <div class="fig-controls"><label class="slider"><span>Time</span> <input type="range" min="0" max="100" step="1" value="50"> <output></output></label><label class="slider"><span>Correlation</span> <input type="range" min="-95" max="100" step="5" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The paths of the learnt velocity for two coupled standard Gaussian endpoints."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> The two end distributions agree. Change only the pairing used during training. At zero correlation the example paths used as targets are straight, yet these paths bend. At correlation one the two draws are identical.</figcaption>
+</figure>
+
+<p>At correlation one the endpoints agree pair by pair. No travel is required and the loss can be zero everywhere. At correlation minus one the paths all pass through zero at halfway. From that one point the ODE would have to send a crowd back out in different directions. The formula for the slope is singular there. This is why the assumptions about a well-defined flow mattered.</p>
+<p>A discrete crossing on a page is a useful warning, though a single crossing at a time drawn with probability zero need not contribute any expected loss. In a smooth cloud, many training velocities can remain plausible in a whole neighbourhood. The conditional variance there really does enter the loss.</p>
+
+<figure class="fig" data-figure="pathcouple">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Assignment"><button type="button" data-value="mix">Shuffled</button><button type="button" data-value="near">Sorted</button></div><label class="slider"><span>Time</span> <input type="range" min="0" max="100" step="1" value="43"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Six starting points move to six destinations on straight segments under two pairings."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> These are the training pairs. Drag time past a crossing. Could one deterministic vector field follow both lines through that point? Change the assignment and watch the average squared trip.</figcaption>
+</figure>
+
+<p>A <b>rectified flow</b> fits a field to straight segments. To make better pairings, integrate the learnt field from each source draw and use its own endpoint as the new partner. Fit again to straight segments between these new partners. This is called <b>reflow</b>.<a class="cite" href="#ref-17">[17]</a> If the learnt ODE and its integration were exact, the partners would have the right marginal. Approximation errors can be inherited as well.</p>
+<div class="statement">
+  <details><summary>Why the new pairing can cost less</summary>
+    <p>Let $Z_u$ follow the exact learnt ODE, with the same marginals as the training interpolation. For a convex cost $c$ of a displacement,</p>
+    $$\begin{aligned}
+    \E c(Z_1-Z_0)&amp;=\E c\left(\int_0^1 v(Z_u,u)\,du\right)\\
+    &amp;\le\int_0^1\E c(v(Z_u,u))\,du\\
+    &amp;=\int_0^1\E c(v(Y_u,u))\,du\\
+    &amp;\le\E c(B-A).
+    \end{aligned}$$
+    <p>The first inequality averages along a path. The second averages possible velocities given the current position. Both use Jensen. For squared cost the first gap measures how much velocity varies along the generated trip. The second measures ambiguity among the training trips. This establishes a cost comparison under the stated hypotheses. It gives no promise of globally optimal transport after a particular number of fits.</p>
+  </details>
+</div>
+<p>One may also pair a batch of source points with a batch of data using a low-cost assignment before training.<a class="cite" href="#ref-18">[18]</a> A permutation preserves both empirical marginals. A nearest-neighbour rule that reuses the same attractive target twenty times does not. Solving an assignment only within small batches can differ considerably from solving it across the full population. Which distance is used matters too. Two almost identical pictures shifted one pixel can be far apart in raw pixel distance.</p>
+
+<h3>What became of the likelihood?</h3>
+<p>A smooth ODE can also define a continuous normalising flow. Expand the continuity equation and follow $y(u)$ along a trajectory.</p>
+$$\begin{aligned}
+\frac d{du}\ln\rho_u(y(u))
+&amp;=\partial_u\ln\rho_u+v\cdot\nabla\ln\rho_u\\
+&amp;=-\nabla\cdot v.
+\end{aligned}$$
+<p>This is the running version of the change-of-volume formula in <a href="../generative-models/#normalising-flows">normalising flows</a>. If $v(y,u)=ky$ in $d$ dimensions, the map multiplies each length by $e^{ku}$. The log density drops at rate $dk$. To evaluate a new data point, integrate back to the source and account for the integrated divergence with the correct sign. Sampling needs the field. Scoring additionally needs its trace and a numerical integration accurate enough for the purpose.</p>
+
+<h3>A race in which every network is perfect</h3>
+<p>When someone reports a four-step sampler, how much should you expect it to lose? We can take the network out of the comparison. Use the continuous arrowhead $X_0=\mu B+\tau G$ with $\mu=2$, $\tau=0.35$. Here $B$ once again denotes the fair sign. Mix it with independent Gaussian noise on the angle path. We can calculate the optimal predictor of every training target at every angle.</p>
+<div class="statement">
+  <p><b>The exact velocity.</b> Put $a=\cos\theta$, $b=\sin\theta$, $V=a^2\tau^2+b^2$ and $r=\tanh(a\mu x/V)$. The velocity per radian towards noise is</p>
+  $$v(x,\theta)=\frac bV\left[a(1-\tau^2)x-\mu r\right].$$
+  <details><summary>Derive it without dividing by the signal</summary>
+    <p>Given $B$, the state is Gaussian with mean $a\mu B$ and variance $V$. The posterior mean of $B$ is $r$. Conditional Gaussian regression gives</p>
+    $$\E[X_0\mid x,B]=\mu B+\frac{a\tau^2}{V}(x-a\mu B),\qquad \E[\epsilon\mid x,B]=\frac bV(x-a\mu B).$$
+    <p>Average over $B$ and combine as $a\widehat\epsilon-b\widehat x_0$. The terms in $x$ give $ab(1-\tau^2)x/V$. The terms in $r$ give $-b\mu r/V$. At a right angle the mean sign is zero, so the velocity is zero too. At zero angle $b=0$. Both endpoints are harmless for this formula because $\tau&gt;0$.</p>
+  </details>
+</div>
+<p>Compare three updates from angle $\theta$ to $\theta-\delta$ with $\delta&gt;0$. In each, $v$ below stands for $v(x,\theta)$.</p>
+<ul>
+  <li><b>DDIM</b> uses $\cos\delta\,x-\sin\delta\,v$.</li>
+  <li><b>Euler</b> uses $x-\delta v$.</li>
+  <li><b>Heun</b> first makes an Euler trial $x^*=x-\delta v$, then uses $x-\tfrac12\delta[v+v(x^*,\theta-\delta)]$. It spends two evaluations to average the slopes at the two ends.<a class="cite" href="#ref-19">[19]</a></li>
+</ul>
+
+<figure class="fig" data-figure="steptrail">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Solver"><button type="button" data-value="ddim">DDIM</button><button type="button" data-value="euler">Euler</button><button type="button" data-value="heun">Heun</button></div><label class="slider"><span>Seed</span> <input type="range" min="-230" max="230" step="1" value="18"> <output></output></label><label class="slider"><span>Calls</span> <input type="range" min="1" max="7" step="1" value="3"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A trajectory from a fixed normal draw towards the two-mode density. A thin reference uses many more steps."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> The horizontal axis advances in equal changes of noise angle, from right-angle noise to zero-angle data. Grey uses Heun with 512 calls. Change the initial draw from 0.01 to $-0.01$. What makes the centre difficult?</figcaption>
+</figure>
+
+<p>The exact field sends a seed at precisely zero to zero for ever. A continuous normal seed hits exactly zero with probability zero. Close to that separator, tiny changes to the seed can send the final mark to the other side of the paper. A picture of one well-chosen trajectory is a poor test of the entire flow.</p>
+<p>For the full comparison take $n=8192$ equally spaced <i>probability</i> midpoints $u_i=(i+1/2)/n$ for $i=0,\ldots,n-1$. Start each method at the same normal quantiles $\Phi^{-1}(u_i)$. Compute the desired output quantiles by bisection on the known CDF</p>
+$$F(z)=\tfrac12\Phi((z-2)/0.35)+\tfrac12\Phi((z+2)/0.35).$$
+<p>Sort each method’s final points $y_{(i)}$ and report the root mean square quantile error,</p>
+$$\left(\frac1n\sum_i |y_{(i)}-F^{-1}(u_i)|^2\right)^{1/2}.$$
+<p>This is exact $W_2$ between the two equal-weight grids. It approximates the population comparison. Sorting tests the resulting law even if a coarse numerical update crosses two paths. It cannot tell us whether a particular seed followed its proper path. A separate trajectory test is needed for that.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Model calls</th><th scope="col">DDIM</th><th scope="col">Euler</th><th scope="col">Heun</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">2</th><td>0.69476</td><td>0.43233</td><td>1.23479</td></tr>
+    <tr><th scope="row">4</th><td>0.23816</td><td>0.10946</td><td>0.30099</td></tr>
+    <tr><th scope="row">8</th><td>0.12265</td><td>0.04309</td><td>0.07659</td></tr>
+    <tr><th scope="row">16</th><td>0.06370</td><td>0.02031</td><td>0.02536</td></tr>
+    <tr><th scope="row">32</th><td>0.03256</td><td>0.00992</td><td>0.00758</td></tr>
+    <tr><th scope="row">64</th><td>0.01648</td><td>0.00491</td><td>0.00213</td></tr>
+    <tr><th scope="row">128</th><td>0.00829</td><td>0.00244</td><td>0.00057</td></tr>
+  </tbody>
+</table></div>
+
+<figure class="fig" data-figure="exactcost">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Measure"><button type="button" data-value="2">Error</button><button type="button" data-value="3">RMS size</button><button type="button" data-value="4">In gap</button></div><label class="slider"><span>Calls</span> <input type="range" min="1" max="7" step="1" value="4"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three solvers compared at equal numbers of model evaluations, using a deterministic grid of 8192 starting probabilities."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Blue is DDIM, amber Euler and green Heun. Each horizontal step doubles the calls. The error axis is logarithmic. “In gap” counts results between $-1$ and $1$. Switch measures before picking a winner.</figcaption>
+</figure>
+
+<p>Why is Heun particularly poor at two calls? One step uses both endpoints. The exact velocity vanishes at each endpoint for <i>every</i> input. The algorithm hands the original noise back untouched. It missed everything in the middle. In the exact target about 0.214% of points are between $-1$ and $1$. The two-call Heun result puts 68.26% there.</p>
+<p>At sixteen evaluations Euler is ahead. At thirty-two Heun has taken the lead. For a sufficiently smooth field, local truncation errors scale as $\delta^2$ for Euler and $\delta^3$ for Heun. Stability over a fixed interval typically leaves one fewer power in the global error. At small budgets the constants, the spacing of times and the two calls per Heun step all matter. Here the root mean squared size should approach $\sqrt{4+0.35^2}\approx2.0304$. Euler with just two calls already gives 2.0114, yet its quantile error is still 0.4323. One good moment can hide many bad draws.</p>
+<div class="statement">
+  <details><summary>Reproduce the whole table</summary>
+    <p>The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/diffusion/oracle.py">program for the experiment</a> uses the Python standard library. Run <code>python3 tools/diffusion/oracle.py</code>. It checks the standard normal case first. It then runs the two-mode comparison at 1,024 and 8,192 points. The largest absolute change in the reported quantile errors between the two grids was about 0.00094. This checks sensitivity to the grid. The remaining integration error can be larger. The five decimals above identify the run.</p>
+    <p>The probability grid deliberately avoids the median point and both infinite endpoints. Bisection uses the bracket $[-10,10]$ for this particular mixture. Change $\mu$ or $\tau$ and recheck the bracket. The optional <code>--export</code> writes the numbers for the figure.</p>
+  </details>
+</div>
+<p>There is no trained-network error, no random-seed fluctuation from drawing a fresh test set, and no terminal distribution mismatch in this comparison. The numerical discretisation and the quantile grid remain. These numbers are for one smooth, one-dimensional distribution on an equally spaced angle grid. They cannot rank samplers on photographs.</p>
+<p>With learnt models there is also error in the field. To see how it travels, suppose an exact trajectory and a numerical approximation start a distance $e_0$ apart. Let the exact field be $L$-Lipschitz in position, field error on the visited points at most $\epsilon$, and the one-step local truncation error for the exact field at most $C h^2$. For Euler, add and subtract a step of the exact field at the approximate point. The triangle inequality gives</p>
+$$e_{k+1}\le(1+hL)e_k+h\epsilon+Ch^2.$$
+<p>For a journey of length $T=Nh$ and $L&gt;0$, sum the geometric progression to get</p>
+$$e_N\le e^{LT}e_0+\frac{e^{LT}-1}{L}(\epsilon+Ch).$$
+<p>Reducing $h$ shrinks just one part of this bound. An average training loss alone gives no uniform $\epsilon$ along the paths the sampler will actually visit. A large slope near a thin separator can make the estimate loose. Specialised solvers such as DPM-Solver exploit the known linear part of diffusion dynamics and approximate the remaining integral.<a class="cite" href="#ref-20">[20]</a> Whenever timings are compared, count actual evaluations, including extra condition branches and any reused values, and measure elapsed time on the same device.</p>
+
+<h2 id="diffusion-at-scale">Diffusion at scale</h2>
+<h3 data-covers="Latent diffusion models">Pay for the drawing once</h3>
+<p>For a large picture each evaluation may be expensive. Suppose we can train an encoder $E$ that turns a picture into a smaller grid of features and a decoder $D$ that paints the picture back. We can diffuse the <b>latent</b> grid. At generation time all the steps take place on this smaller grid. We run the image decoder just once.<a class="cite" href="#ref-21">[21]</a></p>
+<p>A $512\times512$ RGB image has 786,432 scalar entries. Downsample by eight on each side and use four latent channels. The $64\times64\times4$ grid has 16,384 numbers. That is 64 times fewer positions and 48 times fewer scalars. Neither ratio is a speed measurement. A latent number may use more bits than a stored pixel, and the network can have a different width.</p>
+<p>There are two learning problems. In the first, fit the encoder and decoder to preserve the features the eventual customer cares about. A KL penalty can encourage a regular code, and a perceptual loss can compare features from another network. In the second, fit a generator to the distribution of the codes under the choices made in the first stage. If the encoder outputs a distribution, record whether training uses samples or posterior means. They need not have the same variance.</p>
+<p>Let $P$ be the data law, $P_Z$ its encoded law and $Q_Z$ the learnt generator’s law. Write $D_\#Q_Z$ for the law of $D(Z)$ when $Z$ is drawn from $Q_Z$. How much error can we attribute to each stage?</p>
+<div class="statement">
+  <p><b>A useful upper bound.</b> In spaces with finite first moments, if $D$ is $L$-Lipschitz in the chosen distances,</p>
+  $$W_1(P,D_\#Q_Z)\le\E d(X,D(Z_X))+L W_1(P_Z,Q_Z),$$
+  <p>where $Z_X$ is the actual encoding of $X$.</p>
+  <details><summary>Proof by inserting reconstructions</summary>
+    <p>Insert $D_\#P_Z$ in the triangle inequality. For the first trip pair each image with its own reconstruction. This is one feasible plan, so the best plan costs no more. For the second trip take any coupling of the two latent laws. Apply $D$ to both ends. Distances grow by at most $L$. Take the infimum over latent couplings.<span class="end"></span></p>
+    <p>The first term is an upper bound on a distributional error. It need not be a lower bound. A decoder could interchange two equally common arrows, making every reconstruction wrong while keeping the output frequencies exactly right.</p>
+  </details>
+</div>
+<p>Always inspect three sheets. Use real images, reconstructions from real codes, and decodes from generated codes. If a tiny letter is already illegible in the second sheet, spending more denoising calls may not restore the correct letter for a particular input. If the second is sharp and the third broken, inspect the latent generator and the way codes are passed to the decoder.</p>
+<p>Check their units too. If the training latent is $Z=c(E(X)-m)$, sampling has to undo the same transform before decoding, giving $D(Z/c+m)$. A latent of variance $v$ has actual signal-to-noise ratio $a_t^2v/b_t^2$ in that coordinate. Multiplying the code by ten shifts log SNR by $\ln100$. A schedule that worked on one set of codes can spend almost the whole time in the wrong noise range on another.</p>
+
+<h3 data-covers="Diffusion Transformers">What one visit to the network costs</h3>
+<p>A U-Net reduces spatial size, processes coarser maps, then increases the resolution while taking fine detail along skip connections. Condition the layers on the noise level and use cross-attention to let spatial features query text tokens. A <b>Diffusion Transformer</b>, or DiT, can instead divide the noisy latent into patches and use Transformer blocks at a common token count.<a class="cite" href="#ref-21">[21]</a><a class="cite" href="#ref-22">[22]</a></p>
+<ol>
+  <li>For an $H\times W$ image, a spatial reduction $f$ and a latent patch side $p$, make $N=HW/(fp)^2$ tokens assuming exact divisibility. A patch with $c$ channels supplies $p^2 c$ numbers to a linear projection. Add position information.</li>
+  <li>Embed the noise level and condition. For the class-conditioned DiT a conditioning vector supplies shifts, scales and residual gates to the blocks. A text-conditioned design can separately give attention a list of words to consult.</li>
+  <li>Use self-attention between all patches. A future pixel is not being withheld as in an autoregressive model. The entire noisy picture is already given.</li>
+  <li>Project each token back to patch coordinates and reassemble them. A velocity head for four channels and a patch side of two needs 16 numbers per token. A second head for a learnt variance can increase that count.</li>
+</ol>
+<p>In a block with adaptive layer normalisation, a residual branch can have the form</p>
+$$H'=H+g(c)\odot F\big((1+s(c))\odot{\rm LN}(H)+b(c)\big).$$
+<p>Here $c$ now denotes the conditioning vector. The vectors $g,s,b$ are broadcast over positions. A zero gate makes the branch initially an identity skip. Look at a single output coordinate. The derivative of the branch with respect to parameters inside $F$ carries a factor of $g$. The derivative with respect to the gate contains the value of $F$ itself. With an upstream gradient the gate can start to open even while the inner weights initially get no signal. The zero initialisation in adaLN-Zero exploits this distinction.<a class="cite" href="#ref-22">[22]</a></p>
+<p>How much of the computation is really quadratic? Count one multiply followed by an accumulation as one MAC. Let the hidden width be $d$, and the two feed-forward projections go through width $4d$. Ignore bias, activation functions, normalisation, the conditioning network and softmax for this first count.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Operation in one block</th><th scope="col">MACs for one example</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Queries, keys and values</th><td>$3Nd^2$</td></tr>
+    <tr><th scope="row">Output projection</th><td>$Nd^2$</td></tr>
+    <tr><th scope="row">Up and down through the MLP</th><td>$8Nd^2$</td></tr>
+    <tr><th scope="row">Scores and weighted values</th><td>$2N^2d$</td></tr>
+  </tbody>
+</table></div>
+<p>Across heads the key dimensions sum to $d$, so we have already paid for all the heads. Pair work overtakes the dense projections at $N&gt;6d$ in this accounting. Storing a separate table for every head can hurt much earlier. Tiled attention can avoid materialising those full tables while still calculating the pairs. The <a href="../../systems/gpu-programming/#attention-on-a-gpu">GPU chapter</a> shows how.</p>
+
+<figure class="fig" data-figure="patchcost">
+  <div class="fig-controls"><label class="slider"><span>Image side</span> <input type="range" min="8" max="11" step="1" value="9"> <output></output></label><label class="slider"><span>Width</span> <input type="range" min="8" max="11" step="1" value="10"> <output></output></label><div class="seg" role="radiogroup" aria-label="Compression per side"><button type="button" data-value="8">8×</button><button type="button" data-value="4">4×</button><button type="button" data-value="16">16×</button></div><div class="seg" role="radiogroup" aria-label="Patch side"><button type="button" data-value="2">2 × 2</button><button type="button" data-value="1">1 × 1</button><button type="button" data-value="4">4 × 4</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Sizes of the image, latent and token grids, with dense and pair costs of a Transformer block."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> The drawings show up to 24 cells per side. Read the counts underneath. Halve the patch side. The token count rises fourfold. Does the cost of a whole block rise sixteenfold? G means a billion multiply–accumulates.</figcaption>
+</figure>
+
+<p>At the default $512$, $f=8$, $p=2$ and $d=1024$ we get $N=1024$. Pair work is one seventh of the counted total. Halving $p$ gives $N=4096$. The two parts now cost 51.54 and 34.36 billion MACs per block. The total has risen by a factor of $40/7\approx5.71$. It is easy to mistake the growth of the attention matrix for the growth of the entire network.</p>
+<p>To turn this into a first estimate for a full sample, multiply by the depth and the number of evaluated examples across the trajectory. Then account separately for encoding the request, conditioning layers, the final decoder, memory traffic and launch costs. The two branches of guidance can share a text encoding between steps. In general their image features differ within a step. Reusing an attention cache from a previous noise level also changes the computation because the noisy tokens themselves have changed.</p>
+
+<h3 data-covers="Reducing diffusion sampling cost by timestep distillation">Teach a long step</h3>
+<p>Suppose a good deterministic teacher uses many short steps. We want a student to go twice as far in one call. Should it copy the teacher’s velocity at the start? That is exactly what a long ordinary step already does. The teacher may have changed its mind halfway.</p>
+<p>Let the teacher start at $x$ at angle $\theta$ and reach $y$ after two equal DDIM steps covering a total angle $\delta$. We want the student’s one-step endpoint to be $y$. Solve the update for the missing velocity.<a class="cite" href="#ref-10">[10]</a></p>
+$$y=\cos\delta\,x-\sin\delta\,v_*,\qquad v_*=\frac{\cos\delta\,x-y}{\sin\delta}.$$
+
+<figure class="fig" data-figure="halfteacher">
+  <div class="fig-controls"><label class="slider"><span>Starting state</span> <input type="range" min="-180" max="180" step="5" value="65"> <output></output></label><label class="slider"><span>Angle covered</span> <input type="range" min="1" max="6" step="1" value="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two short DDIM steps reach a different endpoint from one long step. A corrected target reaches the teacher’s endpoint."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> Begin at 67.5 degrees. Blue is a teacher taking two equal steps. Amber takes one ordinary step. Green joins the start to the teacher’s endpoint. The target below makes one step land there.</figcaption>
+</figure>
+
+<p>For two half steps write $c=\cos(\delta/2)$ and $s=\sin(\delta/2)$, with teacher velocities $v_1,v_2$ at their own states and times. Substituting twice gives $y=c^2x-cs v_1-s v_2$. The target simplifies to</p>
+$$v_*=\tfrac12 v_1+\frac{v_2}{2c}-\frac{s}{2c}x.$$
+<p>Even an average of the two velocities misses a term. In the standard Gaussian example $v_1=v_2=0$ and $v_*=-\tfrac12\tan(\delta/2)x$. A student that imitates the finite teacher perfectly must learn a nonzero answer for a problem whose true instantaneous velocity is zero. The objective has changed from predicting a local derivative to matching a particular algorithm’s trip.</p>
+<div class="statement">
+  <details><summary>What does the choice of loss weight?</summary>
+    <p>For a proposed student velocity $v$, the endpoint squared error is $\sin^2\delta\,\norm{v-v_*}^2$. Equal velocity errors at two time intervals do not have equal effects on the next state. Conversely, constructing a velocity target by subtracting two almost equal endpoints and dividing by a small sine can magnify rounding noise. Compute targets in sufficient precision and check them by substituting them back into the sampler.</p>
+  </details>
+</div>
+<p>In <b>progressive distillation</b> freeze the teacher. Sample a training point at a chosen grid time, make the two teacher updates, derive the student target and train on the coarser grid. After checking the student, promote it to teacher and halve again. A chain going from 64 to 4 steps takes four halvings. The trained student is tied to the update, time grid and conditioning behaviour it was asked to reproduce. Changing guidance after distillation may lead it to new states.</p>
+<p>A <b>consistency model</b> asks a different question. Which nearly clean endpoint belongs to this point on a probability flow trajectory? A map $f_\theta(x,t)$ should agree at different times along the same trajectory and satisfy a boundary condition such as $f_\theta(x,\epsilon)=x$ at a small final noise level. The boundary rules out an everywhere constant answer. One can obtain pairs along a teacher’s trajectory for distillation, or train using a score estimate from noisy data. A single evaluation can propose a sample. Further noise and denoising steps can refine it.<a class="cite" href="#ref-23">[23]</a></p>
+<p>Price the training too. If distillation costs $C$ extra device-hours and cuts inference from $u$ to $v$ device-seconds per sample, the arithmetic break-even count is $3600C/(u-v)$ for $u&gt;v$ on comparable hardware. Use the same output resolution, batch size, conditioning, latency target and quality criterion. Include the decoder both times. An attractive speed ratio for the repeated block can shrink sharply once a fixed cost remains.</p>
+
+<h3>When the next arrow comes out wrong</h3>
+<p>Start with one batch small enough to inspect. Make the problem easier until a failure has only one plausible cause.</p>
+<ol>
+  <li><b>Check the coordinates.</b> Recover a known pair from its state and velocity. Check the endpoints, the shape of the time tensor and the sample variance of a corrupted constant image. A mismatch here precedes all learning.</li>
+  <li><b>Check the network target.</b> Overfit a small fixed set of triples of clean data, time and noise. Then resample the noise. The second task has irreducible conditional error. A demand for zero loss on both confuses memorisation with denoising.</li>
+  <li><b>Check the sampler.</b> Replace the network by the Gaussian answer and then the exact two-peak answer. Increase the number of evaluations. Compare trajectories at a fixed seed and distributions over seeds.</li>
+  <li><b>Check the condition.</b> Compare no condition, ordinary conditioning and extrapolation. Ask for left, then right, while keeping the rest fixed. Record both accuracy and variety.</li>
+  <li><b>Check the cost.</b> Count images processed by the network, measure the repeated passes and decoder separately and inspect the final images at their displayed size.</li>
+</ol>
+<p>The first picture had two faint arrowheads. At the last noise level that average was the honest answer. A random starting point and many decisions conditional on the <i>current</i> point gradually sort the crowd into two groups. The printer has no memory of which original sign was lost in pure noise. It can still learn what a fresh order from the shop should look like.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>Start with the two arrowheads. Draw the clean distribution, spoil it a little and decide which way to move a point. These questions will return on the <a href="../../progress/">progress page</a>.</p>
+<div class="recall">
+  <details data-about="energy-and-scores">
+    <summary>What changes when all energies rise by seven at temperature one?</summary>
+    <p>The log partition function falls by seven. The log probabilities, the input scores and the ordering of the signs are unchanged.</p>
+  </details>
+  <details data-about="energy-and-scores">
+    <summary>Does an energy going to infinity guarantee a probability density?</summary>
+    <p>No. The weight must be integrable over the whole space. A logarithmic rise can be overwhelmed by the growing volume of distant shells.</p>
+  </details>
+  <details data-about="energy-and-scores">
+    <summary>Why does maximum likelihood for an energy model ask for model samples?</summary>
+    <p>Differentiating the log partition function with respect to a parameter produces a negative model expectation of the energy derivative. For a large state space this expectation is often estimated by sampling.</p>
+  </details>
+  <details data-about="energy-and-scores">
+    <summary>Why does Langevin noise scale as the square root of the step?</summary>
+    <p>The variance of a Brownian increment grows linearly with elapsed time. Independent kicks add their variances. A kick of order $h$ would leave vanishing total variance over a fixed interval as $h$ goes to zero.</p>
+  </details>
+  <details data-about="energy-and-scores">
+    <summary>How can a chain have no correlation between successive draws and still be wrong?</summary>
+    <p>The unadjusted unit step for a standard normal returns independent normals of variance two. Mixing within the numerical chain and correctness of its stationary law are different checks.</p>
+  </details>
+  <details data-about="energy-and-scores">
+    <summary>Where does the divergence in score matching come from?</summary>
+    <p>Expand the squared score error. The cross term contains $-\int s_\theta\cdot\nabla p$. Integration by parts gives $\int p\nabla\cdot s_\theta$ when the boundary term vanishes.</p>
+  </details>
+  <details data-about="energy-and-scores">
+    <summary>Whose score does denoising learn?</summary>
+    <p>The score of the marginal at the chosen noise level. The score of the corruption kernel is a noisy training target. Its conditional mean given the reading is the desired marginal score.</p>
+  </details>
+  <details data-about="diffusion">
+    <summary>What is the difference between the last noise kick and the training noise?</summary>
+    <p>The training noise in a direct draw combines all earlier independent kicks into one standardised Gaussian. It need not equal the final innovation in the Markov chain.</p>
+  </details>
+  <details data-about="diffusion">
+    <summary>How can two corruption processes teach the same denoiser but have different reverse steps?</summary>
+    <p>Training on single frames sees the law at each time given the clean data. Sharing the same noise across times or adding fresh kicks changes the joint law across frames.</p>
+  </details>
+  <details data-about="diffusion">
+    <summary>Which uncertainty is missing from the teacher’s reverse variance at generation time?</summary>
+    <p>The original image is unknown. The covariance of the conditional means over the possible originals must be added to the mean within-branch covariance.</p>
+  </details>
+  <details data-about="diffusion">
+    <summary>How do you turn a velocity prediction into two other predictions?</summary>
+    <p>With $a=\cos\theta$ and $b=\sin\theta$, return $ax-bv$ for the clean estimate and $bx+av$ for the noise. This is the inverse rotation.</p>
+  </details>
+  <details data-about="diffusion">
+    <summary>What changes when you drop the coefficient in the DDPM interior KL?</summary>
+    <p>It changes the relative importance of errors at different times. Uniform noise MSE is a useful training loss but its value alone is no longer the variational bound.</p>
+  </details>
+  <details data-about="diffusion">
+    <summary>Why does the deterministic probability flow use half the score coefficient of the reverse SDE?</summary>
+    <p>A stochastic reverse step creates additional diffusion of its own. The drift must offset that too. The deterministic equation has no such term. Both can then have the same density evolution.</p>
+  </details>
+  <details data-about="diffusion">
+    <summary>What is random in deterministic DDIM?</summary>
+    <p>The initial seed. With a fixed prediction rule, time grid and condition, the later states are deterministic functions of that seed.</p>
+  </details>
+  <details data-about="diffusion">
+    <summary>When does a perfect noise predictor lose all the variance in one DDIM step?</summary>
+    <p>In the pure-noise to clean jump with independent centred Gaussian data and exact conditional estimates, the best clean estimate is always zero. A velocity or clean prediction handles the endpoint without division by zero.</p>
+  </details>
+  <details data-about="diffusion">
+    <summary>What do guidance scales zero and one mean in this chapter?</summary>
+    <p>Zero uses the null condition alone. One uses the ordinary conditional prediction. Larger values extrapolate along their difference. Check which convention a sampler uses.</p>
+  </details>
+  <details data-about="flow-matching">
+    <summary>Why can an ODE trained with an average of many target velocities get the right distribution?</summary>
+    <p>In the weak continuity equation the derivative of a test function depends on velocity only through its conditional mean at each position. With matching initial law and uniqueness of the evolution, the marginals agree.</p>
+  </details>
+  <details data-about="flow-matching">
+    <summary>Why might two identical Gaussian endpoint laws still lead to motion?</summary>
+    <p>Independent pairing narrows the intermediate distribution on linear paths. The fitted field contracts the cloud then expands it. Pairing each point with itself makes the field zero.</p>
+  </details>
+  <details data-about="flow-matching">
+    <summary>What changes during reflow?</summary>
+    <p>The learned trajectories provide new endpoint pairs. The next model uses straight paths between those partners. Endpoint and numerical errors can carry over.</p>
+  </details>
+  <details data-about="flow-matching">
+    <summary>Why compare integrators at the same number of evaluations?</summary>
+    <p>A Heun step calls the field twice and Euler once. Step count alone gives them different computation. Actual latency is a further measurement.</p>
+  </details>
+  <details data-about="flow-matching">
+    <summary>How does the flow change log density along a trajectory?</summary>
+    <p>At rate $-\nabla\cdot v$. A positive divergence expands local volume and lowers the density carried by the moving point.</p>
+  </details>
+  <details data-about="diffusion-at-scale">
+    <summary>Which three sheets help separate representation loss from sampling loss?</summary>
+    <p>Inspect original images, decodes of their real encodings and decodes of generated codes. Also check the scaling used between the two models.</p>
+  </details>
+  <details data-about="diffusion-at-scale">
+    <summary>How does halving the latent patch side change the main costs?</summary>
+    <p>It quadruples the token count. At fixed width the dense projections cost four times as much and the all-pairs products sixteen times as much.</p>
+  </details>
+  <details data-about="diffusion-at-scale">
+    <summary>What must a student match when replacing two deterministic DDIM steps by one?</summary>
+    <p>The teacher’s endpoint from the same starting state. Solve the long update for the required output. The instantaneous teacher prediction need not be right for that longer trip.</p>
+  </details>
+  <details data-about="diffusion-at-scale">
+    <summary>What is the purpose of the boundary condition of a consistency model?</summary>
+    <p>It anchors each trajectory to its low-noise point. Without that anchor a constant function would agree along every path and carry no information.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Pick the clock before writing an equation. Here $t$ and the angle $\theta$ increase towards noise. The time $u$ in flow matching increases towards data. The questions marked “in practice” concern choices that can change an experiment.</p>
+
+<h3>Easy</h3>
+<p>A piece of paper and a picture of a bell curve will do for these.</p>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+  <p>  <li>A field with zero curl everywhere always defines a normalisable density on $\R^d$.</li></p>
+  <p>  <li>Drawing the correct marginal at every time specifies a unique joint law of the whole film.</li></p>
+  <p>  <li>A deterministic sampler can produce a distribution with nonzero variance.</li></p>
+  <p>  <li>If $v$ is orthogonal to $x$ at every position in a flow, every trajectory stays on one sphere centred at the origin.</li></p>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+    <p>  <li>False. The zero field is the gradient of a constant. Its exponential is not integrable on the whole space.</li></p>
+    <p>  <li>False. In the direct noising formula use the same noise at every time, or draw independent noise at each positive time.</li></p>
+    <p>  <li>True. Return a random seed unchanged.</li></p>
+    <p>  <li>True for solutions of the ODE. Differentiate the squared radius to get $2x\T v=0$. Euler can still increase the radius in a finite step.</li></p>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. Three orders to one</h4>
+  <p>Three right arrows are sold for every left one at temperature two. The energy contribution of direction is $-kD$. Find $k$. Keep it fixed and lower the temperature to one. What are the new odds?</p>
+  <details><summary>Solution</summary>
+    <p>The odds are $e^{2k/T}$. Initially $e^k=3$, so $k=\ln3$. The new odds are $9$ to $1$. The marginal chance of right goes from $3/4$ to $9/10$ if all other energy terms are independent of direction.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. The walker that forgets too soon <span>in practice</span></h4>
+  <p>You want a standard normal from unadjusted Langevin. The step is 0.4. Find the limiting variance and lag-one correlation in stationarity. How many burn-in steps remove the variance bias?</p>
+  <details><summary>Solution</summary>
+    <p>The update is $0.6X+\sqrt{0.8}\,\xi$. The limiting variance is $0.8/(1-0.36)=1.25$ and correlation 0.6. No burn-in length will remove a bias of the stationary law. For this target the exact transition at the same elapsed time instead has correlation $e^{-0.4}$ and variance one.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. A noisy bit</h4>
+  <p>The clean tip is equally likely to be $-1$ or $1$. Add noise of standard deviation one and observe $y=(\ln3)/2$. Give the posterior chance of right, the conditional mean of the tip, the score and the conditional mean of the noise.</p>
+  <details><summary>Solution</summary>
+    <p>Log odds $2y=\ln3$ give probability $3/4$. The tip mean is $1/2$. The score is $1/2-y\approx-0.0493$. The expected additive noise is $y-1/2$. The reading favours a right arrow even though the score points slightly to the left.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. Two coats of dust</h4>
+  <p>Two successive forward steps use $\beta_1=0.2$ and $\beta_2=0.5$. Find the clean signal multiplier and the variance of the combined noise at step two. Given a clean number of 3, find the conditional mean. What error results from adding the two variances directly?</p>
+  <details><summary>Solution</summary>
+    <p>The cumulative squared signal is $0.8(0.5)=0.4$. The multiplier is $\sqrt{0.4}$ and the conditional mean $3\sqrt{0.4}$. The old noise was attenuated too. Its contribution is $0.5(0.2)=0.1$. Add 0.5 to get 0.6. Adding the two original variances gives 0.7 and loses the unit-variance check.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. A sign error in the rotation <span>in practice</span></h4>
+  <p>Take $a=0.8$, $b=0.6$, clean value 2 and noise $-1$. Compute the noisy value and velocity. A program uses $ax+bv$ to recover the clean value. What does it obtain?</p>
+  <details><summary>Solution</summary>
+    <p>The state is $1.6-0.6=1$. The velocity is $-0.8-1.2=-2$. The program gives $0.8-1.2=-0.4$. It should use $ax-bv=0.8+1.2=2$. Both coordinate systems have sum of squares five. A norm-only test cannot detect every sign error.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. Two settings with the same name <span>in practice</span></h4>
+  <p>The null noise prediction is 0.2 and the conditional one 0.8. Compare $w=2$ in this chapter with $\gamma=2$ in the convention $(1+\gamma)\epsilon_c-\gamma\epsilon_u$. Which $\gamma$ reproduces $w=2$?</p>
+  <details><summary>Solution</summary>
+    <p>Here $0.2+2(0.8-0.2)=1.4$. The other code returns $3(0.8)-2(0.2)=2.0$. Use $\gamma=1$ to obtain 1.4. Values outside the two original predictions are expected under extrapolation.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. How many patches? <span>in practice</span></h4>
+  <p>A picture has height 768 and width 512. The latent encoder reduces both by eight and supplies four channels. A Transformer groups patches of side two. How many tokens and how many output numbers per token are needed to predict just the latent velocity? What if the latent channels are doubled?</p>
+  <details><summary>Solution</summary>
+    <p>The grid is $96\times64$. Patching gives $48\times32=1536$ tokens. Each output has $2^2\cdot4=16$ values. Doubling channels keeps the number of tokens fixed and doubles the required output width to 32. At fixed hidden width it changes patch projections but does not by itself change the size of the attention score matrices.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>Work out at least one limiting case before opening the solution.</p>
+
+<div class="problem">
+  <h4>9. The lost constant at the wall</h4>
+  <p>A random variable is uniform on $(0,1)$. Fit the candidate score $s_a(x)=ax$. Compare the true score-matching objective with the expression obtained by dropping the boundary term. Calculate the omitted term.</p>
+  <details><summary>Solution</summary>
+    <p>The interior score is zero. The true cost is $\tfrac12\int_0^1a^2x^2dx=a^2/6$, minimised at zero. The expression without the boundary term is $a^2/6+a$, minimised at $a=-3$. In integrating $-\int_0^1 s_a p'$ by parts we dropped $-[s_ap]_0^1=-a$ using the interior limits of the density. Restoring it cancels the spurious term. The abrupt edge violates the assumptions used for the formula on the whole line.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. One projection instead of a trace <span>in practice</span></h4>
+  <p>For a fixed real matrix $J$ and independent fair signs in a vector $R$, show $\E[R\T JR]=\tr J$. For a two by two matrix give the variance. When can one draw be exact even if there are nonzero off-diagonal entries?</p>
+  <details><summary>Solution</summary>
+    <p>The expectation of $R_iR_j$ is one for equal indices and zero otherwise. In two dimensions the estimate is</p>
+    $$J_{11}+J_{22}+(J_{12}+J_{21})R_1R_2.$$
+    <p>Its variance is $(J_{12}+J_{21})^2$. A skew-symmetric off-diagonal part vanishes from every quadratic form. A single draw is exact in that case. In general, shrinking the number of vector products trades computation for noise in the training target.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. A clock that never reaches night <span>in practice</span></h4>
+  <p>In 100 steps the signal shrinks by a factor of 0.99 in each step. The clean coordinate has mean two and variance four. Compute the final mean, variance and squared signal coefficient. Would a standard normal be an exact terminal law? Explain the difference between shrinking the signal and shrinking its squared coefficient by 0.99 per step.</p>
+  <details><summary>Solution</summary>
+    <p>Here $a=0.99^{100}\approx0.3660$. The terminal mean is $2a\approx0.7321$ and the variance is $4a^2+1-a^2=1+3a^2\approx1.4019$. The squared coefficient is $0.99^{200}\approx0.1340$. The moments alone rule out exact standard noise. If $\alpha$ itself were 0.99, the signal would instead be $0.99^{50}\approx0.6050$. A schedule file has to say whether its numbers apply to amplitudes or variances.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Two peaks at one reading</h4>
+  <p>Take a fair clean bit. At the earlier frame let $\bar\alpha_{t-1}=1/2$ and in the next step take $\beta_t=1/2$. The present reading is zero. Compute the branch means, within-branch variance, total variance and fourth central moment of the true reverse law. Compare with its moment-matched Gaussian.</p>
+  <details><summary>Solution</summary>
+    <p>Here $\bar\alpha_t=1/4$. The branches have means $\pm\sqrt2/3$ and variance $1/3$. They are equally probable by symmetry. Total variance is $1/3+2/9=5/9$. Write the reverse draw as $mB+\sigma G$, with $m^2=2/9$ and $\sigma^2=1/3$. Its fourth moment is</p>
+    $$m^4+6m^2\sigma^2+3\sigma^4=4/81+4/9+1/3=67/81.$$
+    <p>The Gaussian gives $3(5/9)^2=75/81$. The difference remains even after both mean and variance have been corrected.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. A sampler that starts in reverse <span>in practice</span></h4>
+  <p>Suppose the forward SDE has $f=-x/2$, $g=1$ and begins at the standard normal. A sampler on the increasing return clock uses drift $-f+s$ but omits the random kick. What happens to the variance after one unit? Give two ways to repair the sampler.</p>
+  <details><summary>Solution</summary>
+    <p>The score is $-x$. The drift becomes $-x/2$. Without noise $Y_r=e^{-r/2}Y_0$ and the variance falls to $e^{-1}$. Either restore the unit Brownian term to obtain the stationary reverse SDE or use half the score in the deterministic drift. The latter yields zero velocity. This checks the continuous equation. A discrete implementation may still introduce error.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. The extra dimension in a batch <span>in practice</span></h4>
+  <p>A batch has shape $(8,4,16,8)$ and a table lookup produces eight signal multipliers. The author multiplies these tensors directly. Design a test that fails for this program even though its output has the expected shape. How could a loss curve conceal the fault?</p>
+  <details><summary>Solution</summary>
+    <p>Take every clean pixel to be one, all noise zero and eight distinct coefficients. In a correct result all positions of image $i$ equal $a_i$. Direct broadcasting aligns the vector with the last axis, making each column use its own level across every image. Check that the first image is constant and that the first pixels of distinct images differ. Reshape the vector to $(8,1,1,1)$. Training can still reduce error under the unintended corruption, especially if a network can infer a local noise level. A decreasing scalar loss does not certify the requested joint distribution.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. A cheap pairing</h4>
+  <p>Sources at $-1$ and $1$ have equal weights. Targets at $-2$ and $2$ do too. Compare the two possible bijections by mean squared displacement. Under the reversed assignment, when do the straight paths meet? What happens to the regression target there?</p>
+  <details><summary>Solution</summary>
+    <p>Sorted pairing costs $(1+1)/2=1$. The reversed version costs $(9+9)/2=9$. Its paths are $-1+3u$ and $1-3u$, which meet at $u=1/3$ at zero. Given that position and time the velocities are $3$ and $-3$ with equal chances. The best prediction is zero with conditional squared error nine. This isolated time has zero measure under continuous uniform time sampling. It still obstructs a unique deterministic flow that would have to separate two trajectories after their exact collision.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. The bill for the decoder <span>in practice</span></h4>
+  <p>A service uses 24 calls of 20 ms each plus a 60 ms decoder and 20 ms of other fixed work. Distillation reduces it to six calls of the same duration. Find the ideal latency ratio. If training the student costs 100 device-hours and those times are all charged device time, how many samples recover it? What comparison is missing?</p>
+  <details><summary>Solution</summary>
+    <p>Latency goes from $480+80=560$ ms to $120+80=200$ ms. The ratio is 2.8, even though the call count fell fourfold. Each example saves 0.36 device-seconds, so break-even is $100\cdot3600/0.36=1{,}000{,}000$ samples. Compare quality at the served resolution and prompts. Also measure throughput under the actual concurrency. A 20 ms call at batch one may have a different per-image cost at batch sixteen.</p>
+  </details>
+</div>
+
+<h3>Tough</h3>
+<p>In the last eight, distinguish a property of the continuous equation from a property of its numerical solution.</p>
+
+<div class="problem">
+  <h4>17. A slope that cannot see the missing town</h4>
+  <p>Let $f,g$ be smooth densities with compact, disjoint supports and positive interiors. Set $p_\lambda=\lambda f+(1-\lambda)g$, $0&lt;\lambda&lt;1$. Show the score, wherever defined on the two interiors, is independent of $\lambda$. Now convolve with a nondegenerate Gaussian. Could two different weights still give the same score everywhere? What makes the statistical problem hard even if the answer is unique?</p>
+  <details><summary>Solution</summary>
+    <p>On the first component $\ln p_\lambda=\ln\lambda+\ln f$, and similarly on the other. Taking a spatial derivative loses the constants. After smoothing, both densities are positive on the whole connected space. Equal scores everywhere would make the log ratio constant along every line segment. Normalisation then forces the densities to agree.</p>
+    <p>Convolution multiplies each Fourier transform by the Gaussian transform, which is strictly positive at every finite frequency. Equality of the smoothed laws implies equality of the original laws and hence of the weights. For a narrow Gaussian and distant supports, observations from the region where the mixing weights most affect the relative slopes can be exceptionally rare. Recoverability with exact functions need not imply good conditioning with finite data.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. The local uncertainty in a score</h4>
+  <p>Let $Y=X+\sigma\epsilon$ with $\epsilon$ independent standard normal in $d$ dimensions, $\sigma&gt;0$. Assume finite second moments. Derive</p>
+  $$\nabla_y\E[X\mid y]=\frac{\Cov(X\mid y)}{\sigma^2},\qquad \Cov(X\mid y)=\sigma^2 I+\sigma^4\nabla_y^2\ln p_Y(y).$$
+  <p>What restriction does this put on the most negative eigenvalue of the Hessian? Check the formula at the midpoint of a noisy fair bit.</p>
+  <details><summary>Solution</summary>
+    <p>Write the $i$th posterior mean as a quotient of two integrals against the Gaussian kernel. Differentiating with respect to $y_j$ inserts $(x_j-y_j)/\sigma^2$ in each differentiated integral. The quotient rule subtracts the product of the two conditional means. Terms containing $y_j$ cancel, leaving $\Cov(X_i,X_j\mid y)/\sigma^2$.</p>
+    <p>The denoising identity also writes the posterior mean as $y+\sigma^2\nabla_y\ln p_Y(y)$. Differentiate and equate the two expressions. The covariance is positive semidefinite, so every Hessian eigenvalue is at least $-1/\sigma^2$.</p>
+    <p>At zero the noisy bit has posterior variance one. The score derivative there is $1/\sigma^4-1/\sigma^2$. Substituting gives exactly one. At small noise this large positive curvature marks the valley between the two likely locations.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. A stable chain with a distorted shape <span>in practice</span></h4>
+  <p>Take $p=\mathcal N(0,A^{-1})$ with $A$ symmetric positive definite. Find the necessary and sufficient interval of positive constant Euler steps for Langevin to forget every finite starting point and converge to a stationary Gaussian. Calculate its covariance and determine which direction has the largest relative variance bias. What changes if the drift is preconditioned by $A^{-1}$?</p>
+  <details><summary>Solution</summary>
+    <p>Diagonalise $A=U\Lambda U\T$. In coordinate $i$ the recursion is $Y'=(1-h\lambda_i)Y+\sqrt{2h}\xi$. It forgets its starting value exactly when $|1-h\lambda_i|&lt;1$. Thus $0&lt;h&lt;2/\lambda_{\max}$. At equality the noise keeps adding variance in the largest direction.</p>
+    <p>The stationary variance is $1/[\lambda_i(1-h\lambda_i/2)]$. In the original coordinates the covariance is $(A-hA^2/2)^{-1}$. The multiplicative excess is greatest for the largest $\lambda_i$, the narrowest target direction.</p>
+    <p>For a constant positive definite preconditioner $M$ use drift $M\nabla\ln p$ and increment covariance $2hM$. With $M=A^{-1}$ the linear multiplier is $(1-h)I$. Stability requires $0&lt;h&lt;2$ and the stationary covariance is $A^{-1}/(1-h/2)$. Changing drift alone would instead steer towards the wrong continuous stationary law.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Does guidance sample the sharpened law?</h4>
+  <p>Use $X_0=C+G$ with $C\sim\mathcal N(0,3)$ and $G\sim\mathcal N(0,1)$ independent. Request $C=0$. Add Brownian noise of variance $t$ up to $T$. Use guidance weight two and the deterministic probability flow. Even give the reverse sampler an initial law at $T$ equal to the normalised tilt there. Compute its variance at zero as $T\to\infty$ and compare with the zero-time tilt.</p>
+  <details><summary>Solution</summary>
+    <p>The guided score is $-k(t)x$ with $k(t)=2/(1+t)-1/(4+t)$. On the forward clock the probability flow equation is $dx/dt=k(t)x/2$. Integrate this same ODE backwards from $T$. Squaring the multiplier gives</p>
+    $$V(0)=V(T)\exp\left(-\int_0^T k(t)\,dt\right)=V(T)\frac{4+T}{4(1+T)^2}.$$
+    <p>Since the initial tilted variance is $V(T)=(1+T)(4+T)/(7+T)$, the result at zero is</p>
+    $$\frac{(4+T)^2}{4(1+T)(7+T)}\ \longrightarrow\ \frac14.$$
+    <p>The tilted variance at zero is $4/7$. The discrepancy persists with exact scores, an exact ODE solution and the specified start. A gradient that represents the tilt at each time has not supplied a consistent forward noising family.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Which grid saves the most variance?</h4>
+  <p>For standard Gaussian data take $N\ge2$ deterministic DDIM steps with non-negative angular gaps $\delta_j$ summing to $\pi/2$. Prove which grid gives the largest final variance. How many equal steps are necessary to retain at least 99% of the original standard deviation? Give a rigorous numerical check after the asymptotic estimate.</p>
+  <details><summary>Solution</summary>
+    <p>The final deviation is the product of the cosines. A gap of $\pi/2$ collapses it. Otherwise $\ln\cos u$ has second derivative $-\sec^2u&lt;0$. Jensen gives</p>
+    $$\sum_j\ln\cos\delta_j\le N\ln\cos\frac{\pi}{2N},$$
+    <p>with equality for equal gaps. The leading estimate is $N\gtrsim\pi^2/[-8\ln(0.99)]\approx122.75$. For a check evaluate the log products at 122 and 123. The deviations are about 0.98994 and 0.99002. The first acceptable integer is 123. Splitting a positive angle into two positive parts increases the product since $\cos(a+b)=\cos a\cos b-\sin a\sin b$. The optimal values therefore increase with step count.</p>
+    <p>This grid is optimal for that specific Gaussian criterion. It gives no reason to assume it is best for narrow modes or for a network with uneven errors across times.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. What did straightening remove?</h4>
+  <p>For square-integrable paired endpoints and exact rectification let $D=B-A$, $Y_u=A+uD$ and $Z_u$ follow the conditional field $v(y,u)=\E[D\mid Y_u=y]$ with matching marginals. Prove the exact identity</p>
+  $$\begin{aligned}
+  <p>\E\norm{D}^2-\E\norm{Z_1-Z_0}^2</p>
+  <p>&amp;=\int_0^1\E\norm{D-v(Y_u,u)}^2\,du\\</p>
+  <p>&amp;\quad+\int_0^1\E\norm{\dot Z_u-(Z_1-Z_0)}^2\,du.</p>
+  <p>\end{aligned}$$</p>
+  <p>When is there equality of the two transport costs?</p>
+  <details><summary>Solution</summary>
+    <p>At each time, conditional expectation is an orthogonal projection in squared loss. Split $\E\norm D^2$ into the first residual and $\E\norm{v(Y_u,u)}^2$. Equality of the marginals lets us replace $Y_u$ by $Z_u$ in that last expectation, giving $\E\norm{\dot Z_u}^2$.</p>
+    <p>Now integrate along each generated path. On the unit interval its average velocity is $Z_1-Z_0$. Subtract this average and expand. The mixed term integrates to zero. The velocity energy is the squared displacement plus the second residual. Combine both identities. Costs tie exactly when almost every training velocity is determined by the present state and time, and almost every generated trajectory has constant velocity almost everywhere. The conclusion uses the matched one-time laws.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. One step costs more than a step <span>in practice</span></h4>
+  <p>A DiT has 28 identical blocks of width 1152 and 1024 image tokens. Use the chapter’s approximation. Estimate MACs for one network evaluation and for ten sampling steps with two guidance branches using Heun at every step. Find the memory needed for a single full FP16 attention score tensor with 16 heads and a batch of two. Which of these estimates changes if a tiled exact attention implementation avoids storing the full scores?</p>
+  <details><summary>Solution</summary>
+    <p>Per block use $12Nd^2+2N^2d$. This gives about 18.72 billion MACs. The 28 blocks take about 524.3 billion per example. Ten steps, two slopes and two branches give 40 example evaluations, about 20.97 trillion MACs. A batched call can evaluate both branches together, giving 20 calls with batch two.</p>
+    <p>The score tensor needs $2\cdot16\cdot1024^2\cdot2$ bytes, or 64 MiB. Tiling can remove that full intermediate from device memory. The leading pair arithmetic for full attention is still quadratic. These counts omit residual operations, conditioning, softmax, patch projections, the decoder and any extra memory traffic. They are not a prediction of seconds.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. When a teacher’s error becomes permanent <span>in practice</span></h4>
+  <p>On a fixed grid a deterministic teacher maps $x$ to $T_j(x)$ over two short steps. A student replaces that by $S_j(x)$, with $\norm{S_j(x)-T_j(x)}\le\epsilon_j$ throughout the relevant region. Suppose $T_j$ is $L_j$-Lipschitz. Starting at the same seed, bound the terminal disagreement after $m$ long steps. Apply it to four steps with $L_j=1.1$ and $\epsilon_j=0.02$. If all $\epsilon_j$ vanish, what guarantee have you about the true data law?</p>
+  <details><summary>Solution</summary>
+    <p>Add and subtract the teacher update at the student state. If $e_j$ is the disagreement after $j$ updates, $e_j\le\epsilon_j+L_j e_{j-1}$ with $e_0=0$. Expanding gives</p>
+    $$e_m\le\sum_{j=1}^m\epsilon_j\prod_{k=j+1}^m L_k.$$
+    <p>The empty product is one. The four-step bound is $0.02(1+1.1+1.21+1.331)=0.09282$. Errors early in an expanding region matter more. A bound only on states from a teacher rollout would need care once the student wanders away.</p>
+    <p>With no imitation error the terminal samples match the teacher at these seeds. The teacher can have the wrong distribution. The Gaussian DDIM example gives an explicit biased teacher. To bound distance to the data law as well, add a teacher-to-data term using a triangle inequality in a suitable distributional metric.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<ol class="references">
+  <li id="ref-1">Y. Du and I. Mordatch. <a href="https://arxiv.org/abs/1903.08689">Implicit Generation and Generalization in Energy-Based Models</a>. 2019.</li>
+  <li id="ref-2">A. Hyvärinen. <a href="https://www.jmlr.org/papers/v6/hyvarinen05a.html">Estimation of Non-Normalized Statistical Models by Score Matching</a>. 2005.</li>
+  <li id="ref-3">P. Vincent. <a href="https://pubmed.ncbi.nlm.nih.gov/21492012/">A Connection Between Score Matching and Denoising Autoencoders</a>. 2011.</li>
+  <li id="ref-4">Y. Song and S. Ermon. <a href="https://arxiv.org/abs/1907.05600">Generative Modeling by Estimating Gradients of the Data Distribution</a>. 2019.</li>
+  <li id="ref-5">J. Sohl-Dickstein and others. <a href="https://arxiv.org/abs/1503.03585">Deep Unsupervised Learning Using Nonequilibrium Thermodynamics</a>. 2015.</li>
+  <li id="ref-6">J. Ho, A. Jain and P. Abbeel. <a href="https://arxiv.org/abs/2006.11239">Denoising Diffusion Probabilistic Models</a>. 2020.</li>
+  <li id="ref-7">D. P. Kingma, T. Salimans, B. Poole and J. Ho. <a href="https://arxiv.org/abs/2107.00630">Variational Diffusion Models</a>. 2021.</li>
+  <li id="ref-8">A. Nichol and P. Dhariwal. <a href="https://arxiv.org/abs/2102.09672">Improved Denoising Diffusion Probabilistic Models</a>. 2021.</li>
+  <li id="ref-9">S. Lin and others. <a href="https://arxiv.org/abs/2305.08891">Common Diffusion Noise Schedules and Sample Steps Are Flawed</a>. 2024.</li>
+  <li id="ref-10">T. Salimans and J. Ho. <a href="https://arxiv.org/abs/2202.00512">Progressive Distillation for Fast Sampling of Diffusion Models</a>. 2022.</li>
+  <li id="ref-11">Y. Song and others. <a href="https://arxiv.org/abs/2011.13456">Score-Based Generative Modeling through Stochastic Differential Equations</a>. 2021.</li>
+  <li id="ref-12">J. Song, C. Meng and S. Ermon. <a href="https://arxiv.org/abs/2010.02502">Denoising Diffusion Implicit Models</a>. 2021.</li>
+  <li id="ref-13">P. Dhariwal and A. Nichol. <a href="https://arxiv.org/abs/2105.05233">Diffusion Models Beat GANs on Image Synthesis</a>. 2021.</li>
+  <li id="ref-14">J. Ho and T. Salimans. <a href="https://arxiv.org/abs/2207.12598">Classifier-Free Diffusion Guidance</a>. 2022.</li>
+  <li id="ref-15">A. Bradley and P. Nakkiran. <a href="https://arxiv.org/abs/2408.09000">Classifier-Free Guidance is a Predictor-Corrector</a>. 2024.</li>
+  <li id="ref-16">Y. Lipman and others. <a href="https://arxiv.org/abs/2210.02747">Flow Matching for Generative Modeling</a>. 2023.</li>
+  <li id="ref-17">X. Liu, C. Gong and Q. Liu. <a href="https://arxiv.org/abs/2209.03003">Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow</a>. 2023.</li>
+  <li id="ref-18">A. Tong and others. <a href="https://arxiv.org/abs/2302.00482">Improving and Generalizing Flow-Based Generative Models with Minibatch Optimal Transport</a>. 2024.</li>
+  <li id="ref-19">T. Karras, M. Aittala, T. Aila and S. Laine. <a href="https://arxiv.org/abs/2206.00364">Elucidating the Design Space of Diffusion-Based Generative Models</a>. 2022.</li>
+  <li id="ref-20">C. Lu and others. <a href="https://arxiv.org/abs/2206.00927">DPM-Solver: A Fast ODE Solver for Diffusion Probabilistic Model Sampling in Around 10 Steps</a>. 2022.</li>
+  <li id="ref-21">R. Rombach and others. <a href="https://arxiv.org/abs/2112.10752">High-Resolution Image Synthesis with Latent Diffusion Models</a>. 2022.</li>
+  <li id="ref-22">W. Peebles and S. Xie. <a href="https://arxiv.org/abs/2212.09748">Scalable Diffusion Models with Transformers</a>. 2023.</li>
+  <li id="ref-23">Y. Song, P. Dhariwal, M. Chen and I. Sutskever. <a href="https://arxiv.org/abs/2303.01469">Consistency Models</a>. 2023.</li>
+</ol>
