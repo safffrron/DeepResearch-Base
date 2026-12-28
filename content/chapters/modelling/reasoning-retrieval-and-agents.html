@@ -1,0 +1,872 @@
+<p class="lede"><strong>In short</strong> <b>The blue sign at junction 17 points left.</b> There’s a photograph, a signed notice from the town and a second copy of the notice in the shop. All three agree. The clerk prints a left arrow. It’s wrong. The town reversed the sign this morning. All three pieces of evidence came from yesterday’s file.</p>
+<p>Let’s put the clerk in charge of a counter. A driver can ask a question, ask for the notice that supports the answer, or order one copy of a sign. These requests differ by a few words. The first needs a decision, the second needs evidence and the third can leave a real object behind even if the reply never reaches the driver.</p>
+<p>We’ll build up the system one choice at a time. There is a miniature archive here where making the search <em>more exact</em> makes its first result worse. We’ll measure why. At the end we’ll have enough of a test to decide whether a change helped.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>From <a href="../language-models/">Language models</a>, probabilities of complete replies, the role of a chat template, and the difference between sampling a good answer and recognising one.</li>
+      <li>From <a href="../../uncertainty/probability/">Probability</a>, conditioning, odds and independence. From <a href="../../systems/algorithms/">Algorithms</a>, what a heap and a graph are. We’ll walk through the search.</li>
+      <li>From <a href="../../learning/evaluating-models/">Evaluating models</a>, a held-out set and the difference between a score and a decision made with that score.</li>
+    </ul>
+  </details>
+</div>
+
+<h2 id="prompting-and-reasoning">Prompting and reasoning</h2>
+<h3 data-covers="In-context learning and prompt design">A lesson that lasts one conversation</h3>
+<p>On Monday the printer expects A for a right arrow and B for left. On Tuesday someone swaps the codes. Neither convention has a meaning outside the shop. We give the clerk a few completed orders and ask for the code for a new sign. A model with fixed weights can change its prediction after seeing the orders. This is <b>in-context learning</b>. The examples belong to the input used for this prediction. We haven’t taken an optimiser step. <a class="cite" href="#ref-1">[1]</a></p>
+<p>What can the examples tell the model? At least three things. The answer must look like a letter. The only letters in use are A and B. There is a particular rule connecting letters to arrows. A gain after showing examples need not imply the model inferred the rule. Demonstrations can help by specifying the task distribution and format even when their labels carry surprisingly little information. <a class="cite" href="#ref-2">[2]</a></p>
+<p>We can calculate exactly what a good learner would do in this small shop. Hypothesis $H_R$ says A means right. Under $H_L$ it means left. Suppose each written code is independently flipped with probability $\epsilon&lt;1/2$ and the prior odds are one. Treat the input directions as fixed. Of $n$ orders, $k$ agree with $H_R$. The other $n-k$ agree with $H_L$.</p>
+$$\frac{P(H_R\mid D)}{P(H_L\mid D)}
+=\frac{(1-\epsilon)^k\epsilon^{n-k}}{\epsilon^k(1-\epsilon)^{n-k}}
+=\left(\frac{1-\epsilon}{\epsilon}\right)^{2k-n}.$$
+<p>Every supporting example adds $\log((1-\epsilon)/\epsilon)$ to the log odds. A conflicting example removes the same amount. Three for and one against with a 20% error rate gives odds $4^2=16$, hence probability $16/17$ that A means right. Predicting the next clerk’s <em>recorded</em> answer is a different task. Another transcription error is possible, giving $0.8(16/17)+0.2(1/17)=13/17$.</p>
+
+<figure class="fig" data-figure="aliaslesson">
+  <div class="fig-controls"><label class="slider"><span>Right → A</span> <input type="range" min="0" max="5" step="1" value="3"> <output></output></label><label class="slider"><span>Left → A</span> <input type="range" min="0" max="5" step="1" value="1"> <output></output></label><label class="slider"><span>Error rate</span> <input type="range" min="1" max="49" step="1" value="20"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A row of labelled arrows and posterior probabilities of two competing label conventions."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Each example here is labelled A. The arrows are the observed inputs. The prior odds on the two conventions are even. Add a left and a right together. What happens to the odds?</figcaption>
+</figure>
+
+<p>This Bayesian calculation is a reference behaviour. It does not tell us the algorithm inside a Transformer. It gives unusually clean tests. Permuting the orders cannot affect these odds. Duplicating one order should have no effect if we know it is a photocopy. Drawing a fresh order that happens to agree should. A learner that just copies the last matching example makes different predictions on these cases.</p>
+
+<div class="statement">
+  <details>
+    <summary>What can attention implement?</summary>
+    <p>Suppose a prompt has examples $(x_i,y_i)$ followed by a query $x$. Let an attention head see keys representing the examples and values representing their labels. In the special case of matching representations its output can be</p>
+    $$\hat y=\sum_i\frac{\exp(x^\top x_i/\tau)}{\sum_j\exp(x^\top x_j/\tau)}y_i.$$
+    <p>For unit vectors $x^\top x_i=1-\|x-x_i\|^2/2$. The common exponential cancels. This is a kernel smoother, approaching nearest-neighbour copying when there is a unique nearest key and $\tau$ tends to zero. A prompt with pairs on separate tokens needs some way to bind an input to the following label. One layer can move information about an earlier token to the label position and a later head can match on that information. Work on induction heads studies circuits related to this pattern. <a class="cite" href="#ref-4">[4]</a></p>
+    <p>Now draw a new linear rule $y=x^\top w$ for each prompt. With noiseless examples $Xw=y$, full column rank would let us compute $w=(X^\top X)^{-1}X^\top y$. A convex average of observed labels can never exceed their maximum. The fitted linear rule can. Ask outside the range of the examples to distinguish these behaviours. Controlled experiments have trained Transformers on families of functions to study just such adaptation. <a class="cite" href="#ref-3">[3]</a></p>
+    <p>Matching one prediction is weak evidence for a specific internal algorithm. Vary dimension, rank, order, label noise and distance from the examples, and compare entire error curves against several candidate algorithms.</p>
+  </details>
+</div>
+
+<h3>A prompt you can test</h3>
+<p>“Which way?” leaves the clerk to infer the junction, the time and whether yesterday’s route is relevant. Specify what would count as a right answer, what counts as evidence and what to do if evidence is missing. For this shop a test input can be short.</p>
+<pre class="code"><code>Use town notices in force at the requested time.
+Match junction and colour. Choose the latest effective
+revision among those in force. Report its identifier.
+If the records do not decide, return unknown.
+
+Junction 17, blue, at 10:00
+N7   17   blue    08:00 to 09:30   left
+N8   17   blue    09:30 onwards    right
+N9   18   blue    09:45 onwards    left</code></pre>
+<p>Define the intervals as including their start and excluding their end. The answer is right, N8. Shift the query to 09:29. It becomes left, N7. Delete N8 and go back to 10:00. Now it is unknown. These examples test different operations. A useful prompt record includes the template version, demonstrations, exact ordering, tokenizer, context limit and decoding settings. Compare revisions on the same cases. Tuning the wording repeatedly on the test set spends the independence of that test set.</p>
+
+<h3 data-covers="Chain-of-thought and self-consistency">Spend words on the way to the answer</h3>
+<p>Now add a second junction. At the first junction the driver turns right. At the second the instruction is to turn opposite to the first turn if the amber sign is in force, and the same way otherwise. The relevant notice for amber expires at 10:00. Asking for the final direction alone forces the system to get several decisions right together.</p>
+<p>A <b>chain of thought</b> is a generated sequence of intermediate reasoning steps before the final answer. One useful form here is a compact record of checkable claims. List the active notice IDs, the first turn, the truth of the amber condition and the resulting second turn. At exactly 10:00 the condition is false. These intermediate outputs can make a multi-stage problem easier. Later predictions now attend to the recorded results, and each extra generated token buys another forward computation. <a class="cite" href="#ref-5">[5]</a></p>
+<p>There is a cost. The next step can inherit an earlier error. A plausible explanation can also rationalise an answer driven by a clue the explanation never mentions. Experiments that change a biasing feature while leaving the problem itself fixed illustrate why the text may be unfaithful to the cause of the choice. Check the claims against the records. To test whether a proposed intermediate fact matters, vary that fact with a corresponding change to the problem and hold irrelevant style fixed. <a class="cite" href="#ref-6">[6]</a></p>
+
+<h3>Which string wins, and which answer wins?</h3>
+<p>Write $z$ for a proposed solution path and $a$ for the final answer extracted from it. With a fixed prompt and decoding distribution, multiple paths can lead to the same answer.</p>
+$$P(a\mid x)=\sum_z P(a,z\mid x).$$
+<p>A path of mass 0.40 ends in “left”. Two paths of masses 0.35 and 0.25 both end in “right”. The most likely path says left. The most likely answer is right. <b>Self-consistency</b> samples several paths and counts the answers, approximating this marginalisation without enumerating the paths. Normalise “right”, “R” and a valid structured right answer before counting. Decide what to do with parse failures and ties before scoring. Dropping unparseable replies changes the distribution being estimated. <a class="cite" href="#ref-7">[7]</a></p>
+<p>For a binary question with independent replies each right with probability $p$ and odd count $n$, the number right is binomial. The chance of a correct majority is</p>
+$$M_n(p)=\sum_{j=(n+1)/2}^n {n\choose j}p^j(1-p)^{n-j}.$$
+<p>For $n=3$ this simplifies to $3p^2-2p^3$. Subtract $p$ and factor to get $p(1-p)(2p-1)$. The direction of the change depends on which side of one half the model is on. For many possible answers, a plurality can win with less than half if the remaining votes split.</p>
+
+<figure class="fig" data-figure="commonvote">
+  <div class="fig-controls"><label class="slider"><span>Votes</span> <input type="range" min="0" max="20" step="1" value="5"> <output></output></label><label class="slider"><span>One correct</span> <input type="range" min="1" max="99" step="1" value="65"> <output></output></label><label class="slider"><span>Shared</span> <input type="range" min="0" max="100" step="1" value="40"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The success rate of an odd majority with independent votes or a shared draw."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> Amber assumes independence. In blue, with the chosen probability the whole group copies one draw. Otherwise they sample independently. Try putting the single-answer success rate just below a half.</figcaption>
+</figure>
+
+<div class="statement">
+  <details>
+    <summary>How many independent votes?</summary>
+    <p>Let $X_i$ indicate a correct vote. Suppose all have variance $\sigma^2=p(1-p)$ and every distinct pair has correlation $\rho$. The variance of the mean uses $n$ diagonal terms and $n(n-1)$ off-diagonal ones.</p>
+    $$\operatorname{Var}(\bar X)=\frac{\sigma^2}{n}\{1+(n-1)\rho\},\qquad
+    n_{\rm eff}=\frac{n}{1+(n-1)\rho}.$$
+    <p>This effective count equates the variance of the mean to that of independent votes. It cannot determine a majority tail. The figure uses a particular joint law. With probability $\rho$ draw one Bernoulli variable and copy it to all votes. Otherwise draw $n$ independent variables. This gives the stated correlation and majority probability $\rho p+(1-\rho)M_n(p)$. At $p=0.65$, eleven independent votes succeed about 85.13% of the time. With 40% shared groups this becomes 77.08%.</p>
+    <p>Two kinds of dependence deserve care. Independently seeded draws for one fixed prompt can genuinely be independent conditional on that prompt. They can still overwhelmingly favour the same wrong answer. Pool across easy and hard questions and the correctness indicators can be correlated even with conditionally independent sampling. Do the calculation at the question level before averaging. <span class="end"></span></p>
+  </details>
+</div>
+
+<h3 data-covers="Test-time compute, search and verifiers">Where should the next computation go?</h3>
+<p>A greedy decoder chooses the most probable next token. A <b>beam</b> of width $b$ keeps the $b$ highest scoring prefixes at each depth, expands them and prunes again. For probability search use sums of log conditional probabilities. For now all completions have length two. If lengths differ, stopping, length normalisation and the treatment of finished hypotheses all affect the answer.</p>
+
+<figure class="fig" data-figure="branchdesk">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Beam width"><button type="button" data-value="1">One</button><button type="button" data-value="2">Two</button></div><label class="slider"><span>First branch</span> <input type="range" min="1" max="99" step="1" value="60"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A binary tree of two-token answers with four leaves. Pruned edges are dashed."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> The first fork gives the left branch the chosen mass. Its children divide that mass 51 to 49. The other branch splits 98 to 2. The numbers at the leaves are full probabilities. Amber marks the chosen complete string.</figcaption>
+</figure>
+
+<p>At the opening setting, the first token takes the larger branch of probability $0.60$. Its best continuation gives $0.60\times0.51=0.306$. The discarded branch could give $0.40\times0.98=0.392$. Increasing the beam can rescue that string. It still optimises a model score. If the clerk copies an outdated notice fluently, improving that search could be exactly the wrong use of compute.</p>
+<p>For the route problem we can search over whole moves. Record the current junction, remaining turns, effective time and any roads already used if revisiting them is forbidden. Generate legal next moves. Discard a route that already violates a hard rule. If two prefixes leave exactly the same future choices, costs and remaining budget, keep the cheaper one. Merging by junction alone would be wrong when the prefixes used different numbers of turns. A model can propose the next moves and a separate state transition can check them. Search over intermediate proposals is one way to spend compute at inference. <a class="cite" href="#ref-8">[8]</a></p>
+<p>A <b>verifier</b> scores or accepts a candidate. An outcome verifier judges the final solution. A process verifier judges intermediate steps and can guide search before completion. A local score for a plausible step and an estimate of the chance of eventually solving the problem answer different questions. A legal turn into a dead end is perfectly legal. Multiplying scores for local correctness only has a probability interpretation when they are the right conditional probabilities of the successive required events. <a class="cite" href="#ref-9">[9]</a> <a class="cite" href="#ref-10">[10]</a></p>
+
+<div class="statement">
+  <p><b>A first-pass policy.</b> On a fixed question let a draw be right with probability $p$. The verifier accepts a right answer with probability $s$ and a wrong one with probability $f$. Put $u=ps+(1-p)f$. Stop at the first acceptance, up to $n$ independent attempts.</p>
+  $$P(\text{return correct})=\frac{ps}{u}[1-(1-u)^n]\quad (u&gt;0).$$
+  <details>
+    <summary>Where the ceiling comes from</summary>
+    <p>To return the correct reply on attempt $j$, the first $j-1$ attempts must all have been rejected. Sum $(1-u)^{j-1}ps$ from one to $n$. If $u=0$ we never reply. Otherwise the limit is $ps/u$, the precision among accepted replies. The expected number of attempts is $\sum_{j=0}^{n-1}(1-u)^j$, because attempt $j+1$ is bought only after $j$ rejections. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="stoponpass">
+  <div class="fig-controls"><label class="slider"><span>Max draws</span> <input type="range" min="0" max="8" step="1" value="3"> <output></output></label><label class="slider"><span>Correct</span> <input type="range" min="1" max="99" step="1" value="10"> <output></output></label><label class="slider"><span>Sensitivity</span> <input type="range" min="0" max="100" step="1" value="90"> <output></output></label><label class="slider"><span>False passes</span> <input type="range" min="0" max="100" step="1" value="5"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Chance of seeing a correct candidate compared with returning a correct first accepted answer."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> Imagine drawing the entire budget in advance. “Exists” asks whether any draw in that budget is correct. The deployed policy reads the draws in order and stops at the first one the verifier accepts. No acceptance means no answer.</figcaption>
+</figure>
+
+<p>The oracle curve $1-(1-p)^n$ answers whether a correct candidate exists in the full budget. At $p=0.1,s=0.9,f=0.05$ and eight attempts this is about 57%. The actual rule returns a correct answer about 46% of the time. Buying more proposals cannot lift the asymptote beyond two thirds. Improving the checker can.</p>
+<p>Count prefill, generated tokens, verifier calls, retrieval and retries. Parallel draws can reduce latency at the same total work. A longer sequential derivation may reuse an intermediate result but cannot do all its steps simultaneously. Compare strategies at fixed cost and also at fixed latency. Choose how much to spend using information available before seeing the correct answer. A policy that routes by a question’s measured pass rate from a hundred labelled trials has been given a valuable extra signal. Research on adaptive test-time computation makes the dependence on difficulty especially important. <a class="cite" href="#ref-11">[11]</a></p>
+
+<h2 id="retrieval">Retrieval</h2>
+<h3 data-covers="Text embeddings with bi-encoders and cross-encoders">Ask the archive</h3>
+<p>Suppose the town changed junction 17 after our model finished training. No amount of sampling from yesterday’s file can tell us which way the new sign points. We need another observation. Let a query be $q$, a document be $d$ and a collection of them be $\mathcal D$. The first job is to get a few promising documents out of the collection at a cost we can afford for every question.</p>
+<p>A <b>bi-encoder</b> computes $u=f_\theta(q)$ and $v_d=g_\phi(d)$ separately. The networks might share weights. The important separation is that the vector for a document can be computed before the question arrives. An encoder tokenises the text, processes the tokens, pools a sequence into a vector and may normalise it. Pooling over unmasked tokens, taking a designated token, or using the final state of a causal network are distinct choices. Store the encoder version, preprocessing and normalisation with the index. Replacing just one side can destroy the geometry. <a class="cite" href="#ref-12">[12]</a> <a class="cite" href="#ref-13">[13]</a></p>
+$$s(q,d)=u^\top v_d=\|u\|\,\|v_d\|\cos\theta_d,\qquad
+\|u-v_d\|^2=\|u\|^2+\|v_d\|^2-2u^\top v_d.$$
+<p>For a fixed nonzero query, documents of equal nonzero norm give the same order by dot product, cosine and increasing Euclidean distance. With arbitrary document norms, a long vector can win on dot product while pointing farther away. Normalising an index trained to use magnitude discards a signal. Leaving it unnormalised when training expected cosine introduces one.</p>
+
+<figure class="fig" data-figure="cardcos">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Similarity"><button type="button" data-value="dot">Dot product</button><button type="button" data-value="cos">Cosine</button></div><label class="slider"><span>Length of A</span> <input type="range" min="30" max="200" step="5" value="150"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A horizontal query vector with three document directions. The longer vector can beat a closer direction."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> A is an old notice. B is the current one. The horizontal coordinate gives the score against a unit query pointing right. The cosine view first projects each card to the unit circle. Nothing in this geometry guarantees that the latest notice wins.</figcaption>
+</figure>
+
+<p>What makes the score mean “answers my question”? One training example has a query, a relevant passage $d_+$ and competitors. Give the scores a temperature $\tau&gt;0$. The probability and loss in this small classification problem are</p>
+$$p_j=\frac{e^{s_j/\tau}}{\sum_i e^{s_i/\tau}},\qquad
+L=-\log p_+,\qquad \frac{\partial L}{\partial s_j}=\frac{p_j-\mathbf1\{j=+\}}{\tau}.$$
+<p>A random passage from the other side of town may already get negligible probability and supply almost no gradient. A <b>hard negative</b> such as the expired notice for exactly this junction can teach the distinction we need. In-batch negatives reuse other questions’ documents as cheap competitors. A second valid document mistakenly labelled negative may get the largest downward push of all. <a class="cite" href="#ref-13">[13]</a></p>
+<div class="statement">
+  <details>
+    <summary>Two valid sources</summary>
+    <p>Let $S$ be the set of acceptable documents. If finding any one is enough, assign the event probability $\sum_{i\in S}p_i$. Differentiate the negative log of that sum by writing it as a difference of log normalisers.</p>
+    $$L=\log\sum_j e^{s_j/\tau}-\log\sum_{j\in S}e^{s_j/\tau},\qquad
+    \frac{\partial L}{\partial s_j}=\frac{p_j-\mathbf1\{j\in S\}p_j/\sum_{i\in S}p_i}{\tau}.$$
+    <p>This rewards total mass on the set. It can be happy with one dominant source. Averaging $-\log p_i$ over all valid $i$ instead asks that each get probability. A problem requiring both a map and a closure notice needs a coverage criterion for the pair. Neither single-passage score alone asks for that. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="twinnegative">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Labelled relevant"><button type="button" data-value="one">A only</button><button type="button" data-value="both">A and B</button></div><label class="slider"><span>Temperature</span> <input type="range" min="5" max="100" step="5" value="25"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four derivatives of a contrastive retrieval loss with an alternative positive document."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Cards have similarities $0.7,0.8,0.35,-0.1$. Percentages are their softmax shares. Bar heights are rescaled to the largest absolute derivative in view. An amber bar means gradient descent will try to push that score down. Tell the loss that B is another valid source.</figcaption>
+</figure>
+
+<h3>Read the question and the passage together</h3>
+<p>Write the query and one candidate in the same input, separated using the model’s expected format. A <b>cross-encoder</b> scores $h_\psi(q,d)$ after allowing their tokens to interact. It can compare “17” with “71”, attend from the requested time to a date range and use a nearby negation. Each new question requires a new computation over the pair. A common compromise retrieves a few dozen passages independently and then reranks those pairs. <a class="cite" href="#ref-14">[14]</a></p>
+<p>There is a mathematical reason to care about this difference beyond the serving cost. Put $m$ query vectors and $n$ passage vectors of width $d$ in matrices $U,V$. The full bi-encoder score table $UV^\top$ has rank at most $d$. An exact score table that gives one on $n$ matching identifiers and zero on all mismatches has rank $n$. A narrow dot product cannot reproduce those exact numbers. It might still rank the matching document first for every query. Distinct unit vectors on a circle already do that. A bound on scores is a subtler thing than a bound on rankings.</p>
+<p>If the database already has a reliable junction ID and time fields, apply those predicates directly. If a query contains an unusual name, retrieve lexical matches as well. Merging rankings by a sum such as $\sum_j 1/(c+\operatorname{rank}_j(d))$ with a positive offset $c$ avoids comparing unrelated score scales. Missing documents contribute zero for that list. Test candidate recall before and after the merge. No reranker restricted to the shortlist can promote a passage absent from it.</p>
+
+<h3 data-covers="Approximate nearest neighbour search with HNSW and IVF">How many vectors must we touch?</h3>
+<p>Exact search over $N$ documents of width $d$ computes $N$ dot products and keeps the best $k$. A contiguous matrix times a batch of queries can be remarkably fast. Start with that baseline. Ten million vectors with 768 components at two bytes per component occupy 15.36 billion bytes before metadata. For a single vector query, bringing those bytes to the computation can be the main cost. <b>Approximate nearest neighbour</b> search (ANN) trades some agreement with the exhaustive result for less work or storage.</p>
+<p>Call the exact top $k$ under the chosen vector score $E_k(q)$ and the approximate set $A_k(q)$. Use the same tie-breaking order throughout. With one required current document $d_*(q)$, compare</p>
+$$\term{neighbours}{\frac{|A_k(q)\cap E_k(q)|}{k}}\qquad\text{and}\qquad
+\term{evidence}{\mathbf1\{d_*(q)\in A_k(q)\}}.$$
+<p>The first measures <span class="term" data-term="neighbours">neighbour recall</span>. The second measures a <span class="term" data-term="evidence">hit on the evidence</span>. Average each over queries. The first can equal one while the second is zero. We’ll make it happen shortly.</p>
+
+<h3>A graph with express routes</h3>
+<p><b>Hierarchical navigable small world</b> search (HNSW) puts vectors at the vertices of a proximity graph. The bottom layer contains them all. Randomly chosen subsets also appear at successively sparser higher layers. If the probability of reaching level $l$ falls like $\alpha^l$, the expected population there is $N\alpha^l$. The scale where this is about one grows like $\log N$. This explains a typical number of layers. It proves no logarithmic worst-case bound on the work of a query. <a class="cite" href="#ref-15">[15]</a></p>
+<p>From an entry point high up, move to neighbours closer to the query until no neighbour improves the distance. Descend from the point reached. At the bottom we can afford to keep alternatives. For a distance where smaller is better, keep a min-heap of candidates to expand, a bounded max-heap of the best points seen, and a visited set. The closest candidate comes off one heap. The worst retained distance comes off the other.</p>
+<pre class="code"><code>put entry in candidates, best and seen
+while candidates is not empty:
+    v = pop nearest candidate
+    if best is full and v is farther than worst(best):
+        break
+    for each unseen neighbour u of v:
+        mark u seen and measure its distance
+        if best has room or u is nearer than worst(best):
+            add u to candidates and to best
+            if best is too large, evict its farthest point
+return the nearest k from best</code></pre>
+<p>The size limit on the best list is often called <code>efSearch</code>. Use at least $k$ for a $k$-result request. Stopping is a heuristic. A far point can have an excellent neighbour. The little graph below gives a case where the shortest way to a better answer begins by going farther from the query.</p>
+
+<figure class="fig" data-figure="traplayer">
+  <div class="fig-controls"><label class="slider"><span>Search width</span> <input type="range" min="1" max="5" step="1" value="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="One graph layer with a local minimum at B and a route to the true nearest node F through C and E."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Always start at A. The amber point is the query. Blue vertices have had their neighbours inspected, green ones have only been scored. This is a single layer of a proximity graph, with a bounded list of the best vertices seen. Find the smallest width that escapes B.</figcaption>
+</figure>
+
+<p>At width one we inspect A’s neighbours, keep B, and find nowhere to go from B. With room for two we also retain C. The route through E reveals F. During insertion, a related search at each relevant level finds candidate neighbours. A construction width controls that search. A degree parameter, commonly called $M$, controls how many links we can afford. A diversification rule can keep edges into different regions instead of spending them all on a very tight cluster. Wider construction costs indexing time. More links cost memory. Larger query width costs online distance calculations. Keep those three controls separate when reporting results. <a class="cite" href="#ref-15">[15]</a></p>
+
+<h3>An inverted file of cells</h3>
+<p>An <b>inverted file</b> (IVF) associates each coarse cell with a list of the vectors assigned to it. Train $L$ centroids on representative vectors. Assign each document to its nearest centroid. On a query score the centroids, open the best $m$ lists and rank their contents. If we store the original vectors in the lists and score them exactly, a true neighbour can be lost only by failing to open its cell, subject to consistent tie breaking. Compressing the vectors in each list adds another source of error. <a class="cite" href="#ref-16">[16]</a></p>
+<div class="statement">
+  <details>
+    <summary>Where a square root appears</summary>
+    <p>Assume equal cells and equal cost per dot product, with a flat search over centroids. A useful first guess for comparisons per query is</p>
+    $$W(L)\simeq L+\frac{mN}{L}.$$
+    <p>Differentiate at fixed $m$. The stationary condition $1-mN/L^2=0$ gives $L=\sqrt{mN}$. The second derivative $2mN/L^3$ is positive. On either side one of the two bills dominates.</p>
+    <p>Real cells have unequal sizes and queries visit popular cells more often. If a query chooses a single cell with probability equal to its population fraction $p_j$, expected list length is $N\sum_jp_j^2$, which is at least $N/L$. The required number of probes can itself change with $L$ at fixed recall. Include list access, filtering and the tail of the latency distribution in a measurement. <span class="end"></span></p>
+  </details>
+</div>
+
+<h3>An experiment where the best match is stale</h3>
+<p>Make 512 junctions with two notices each. One is archived, one current. There is a query for each junction. A correct evidence retrieval must deliver the current notice. We deliberately make old notices resemble the wording of questions more closely. We can control this without relying on a particular text encoder by generating the vectors themselves.</p>
+<p>For each junction draw $b\sim\mathcal N(0,I_{24})$. Write $U(v)=v/\|v\|$. With three new independent standard Gaussian noise vectors, set</p>
+$$d_{\rm old}=U(b+0.3e_1),\qquad
+d_{\rm current}=U(b+0.9e_2),\qquad q=U(b+0.5e_3).$$
+<p>There is no field for time in these embeddings. For many dimensions a typical cosine between two such noisy copies is around $1/\sqrt{(1+\sigma_1^2)(1+\sigma_2^2)}$. The signal contributes roughly one per coordinate to the inner product. Noise increases the squared lengths. With these settings the rough values are 0.86 for the old card and 0.66 for the new. In 24 dimensions there is still considerable spread, and a thousand competitors get a chance to beat the new one.</p>
+<p>For each of five separately generated corpora, fit 32 spherical clusters to the documents. Search the nearest one, two, four, eight, sixteen or all 32 lists. Within the selected lists use exact dot products. The reference uses all 1,024. Compare on exactly the same queries.</p>
+
+<figure class="fig" data-figure="neighbourlab">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Shortlist"><button type="button" data-value="1">Top 1</button><button type="button" data-value="4">Top 4</button><button type="button" data-value="16">Top 16</button></div><label class="slider"><span>Lists probed</span> <input type="range" min="0" max="5" step="1" value="0"> <output></output></label><label class="slider"><span>Corpus seed</span> <input type="range" min="0" max="5" step="1" value="5"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Measured search cost, agreement with the exact shortlist, and the retrieval rates of current and obsolete cards."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> Five generated corpora, each with 512 questions and 1,024 notices. “Exact list” is the fraction of exact neighbours recovered. The other two bars ask whether a particular edition for the right junction made the shortlist. Both can be present. Select all 32 lists for the exhaustive reference.</figcaption>
+</figure>
+
+<div class="table"><table>
+<thead><tr><th>Lists</th><th>Keep</th><th>Docs scored</th><th>Neighbour recall</th><th>Current hit</th><th>Archive hit</th></tr></thead>
+<tbody>
+<tr><th scope="row">1</th><td>1</td><td>32.50</td><td>69.73%</td><td>6.48%</td><td>68.91%</td></tr>
+<tr><th scope="row">4</th><td>1</td><td>128.75</td><td>94.22%</td><td>2.81%</td><td>92.70%</td></tr>
+<tr><th scope="row">32</th><td>1</td><td>1024.00</td><td>100.00%</td><td>1.52%</td><td>97.89%</td></tr>
+<tr><th scope="row">4</th><td>4</td><td>128.75</td><td>77.78%</td><td>68.09%</td><td>94.22%</td></tr>
+<tr><th scope="row">32</th><td>4</td><td>1024.00</td><td>100.00%</td><td>82.93%</td><td>99.96%</td></tr>
+<tr><th scope="row">8</th><td>16</td><td>256.74</td><td>80.18%</td><td>86.56%</td><td>98.71%</td></tr>
+<tr><th scope="row">32</th><td>16</td><td>1024.00</td><td>100.00%</td><td>94.26%</td><td>100.00%</td></tr>
+</tbody>
+</table></div>
+<p>At $k=1$ probing one list accidentally helps on some queries. It sometimes hides a higher scoring obsolete notice. Relative to exhaustive search it gains 5.47 percentage points of current hits on some questions and loses 0.51 on others. The net rise of about 4.96 points gives the appearance that the cruder index understands time better. It has no information about time. With $k=16$ the comparison turns round. Missing the right cell is now much more costly than hiding a competitor.</p>
+<div class="statement">
+  <details>
+    <summary>Run it and inspect the counts</summary>
+    <p>The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/agents/notice.mjs">experiment</a> needs Node and the project files. From the project root run</p>
+    <pre class="code"><code>node tools/agents/notice.mjs</code></pre>
+    <p>Seeds zero through four generate the base vectors and noise with a Box–Muller transform. Initialise from one notice for each of the first 32 junctions, alternating editions. Assign by largest inner product and normalise each cluster sum for 16 rounds. Break equal document scores by smaller document ID. Queries have their own noise and are excluded from clustering. The optional <code>--export</code> switch regenerates the figure’s counts.</p>
+    <p>Exhaustive top-one current hits in the five corpora were 9, 5, 10, 5 and 10 out of 512. At top sixteen they were 478, 490, 477, 483 and 485. Queries within a corpus share one fitted index. The table averages the five corpora. The program computes all scores to establish the reference, then counts exactly which document scores an IVF search would need. These are work counts, excluding centroid scores, with no claim about wall-clock speed.</p>
+    <p>This is a deliberately mismatched vector score on synthetic data. Neither a language model nor a learned text encoder generated these results. The point is a logical separation of two kinds of recall. For a real archive, try an effective-date filter before ranking, a larger candidate set with a version-aware reranker and an exact identifier lookup. Hold questions fixed and measure both recalls again.</p>
+  </details>
+</div>
+
+<h3 data-covers="Retrieval-augmented generation and its failure modes">From a retrieved card to a supported sentence</h3>
+<p><b>Retrieval-augmented generation</b> (RAG) lets a generator condition on external evidence. One probabilistic formulation treats the retrieved document as a latent variable. With a whole answer $y$ and a distribution over a retained set $S(x)$, a sequence-level mixture is <a class="cite" href="#ref-17">[17]</a></p>
+$$p(y\mid x)=\sum_{d\in S(x)} p_\eta(d\mid x,S)\prod_t p_\theta(y_t\mid x,d,y_{&lt;t}).$$
+<p>Here we explicitly renormalise on the retained set. Leaving the original probabilities truncated would lose mass. Moving the sum inside the product gives a different model in which evidence can change token by token. Giving a single generator all the chosen passages in one prompt is a third design. In the latter the generator can combine two sources in one forward pass, compete for context space and be sensitive to the order of the passages. <a class="cite" href="#ref-18">[18]</a></p>
+<p>Suppose one signed notice is necessary for a supported answer. Define $R$ as retrieving it, $K$ as retaining it after reranking, chunking and fitting the prompt, and $A$ as a correct answer using it. For this path,</p>
+$$P(R,K,A)=P(R)P(K\mid R)P(A\mid R,K).$$
+<p>No independence is required. If the model can also guess correctly, raw accuracy can exceed retrieval recall. A right answer can even cite a document containing the opposite claim.</p>
+
+<figure class="fig" data-figure="supportbill">
+  <div class="fig-controls"><label class="slider"><span>Retrieval</span> <input type="range" min="0" max="100" step="1" value="85"> <output></output></label><label class="slider"><span>Retained</span> <input type="range" min="0" max="100" step="1" value="80"> <output></output></label><label class="slider"><span>Use correctly</span> <input type="range" min="0" max="100" step="1" value="90"> <output></output></label><label class="slider"><span>Guess</span> <input type="range" min="0" max="100" step="1" value="50"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Successive fractions of evidence retained in a retrieval pipeline and right answers due to guessing."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Each control except the first is conditional. Retention is given retrieval. Correct use is given retention. Guessing is given missing evidence. In this simple model any correct answer with evidence uses it. Raise the guessing rate without changing retrieval.</figcaption>
+</figure>
+
+<p>At the opening settings, 85% retrieval, 80% retention and 90% correct use give only 61.2% supported success. The missing-evidence group is 32% of all questions. Correct guesses on half of those lift ordinary accuracy to 77.2%. If we want reliable citations, optimising that last number alone gives us the wrong diagnosis.</p>
+<div class="table"><table>
+<thead><tr><th>Controlled change</th><th>What to record</th><th>What it isolates</th></tr></thead>
+<tbody>
+<tr><td>Replace approximate search by exhaustive search</td><td>Which gold documents enter and leave</td><td>Index error at this vector score</td></tr>
+<tr><td>Insert the gold document into the shortlist</td><td>Survival into the final prompt</td><td>Reranking and packing</td></tr>
+<tr><td>Supply only the gold passage</td><td>Answer and supporting sentence</td><td>Reading with clean evidence</td></tr>
+<tr><td>Move that passage without changing the others</td><td>Paired answer changes</td><td>Position sensitivity</td></tr>
+<tr><td>Replace one fact and its correct answer together</td><td>Answers that follow the replacement</td><td>Dependence on the evidence</td></tr>
+<tr><td>Remove every sufficient source</td><td>Abstention and invented citations</td><td>Behaviour under missing evidence</td></tr>
+</tbody>
+</table></div>
+<p>Make the chunks large enough to keep a date and its exception together. Attach source, revision, permissions and stable offsets at ingestion. Overlap can rescue a sentence straddling two chunks. It also gives almost identical passages several slots. Deduplicate by source span before packing and compare coverage of all facts needed for multi-hop questions. An intervention that changes context length as well as evidence needs a length-matched control.</p>
+
+<h2 id="tools-and-agents">Tools and agents</h2>
+<h3 data-covers="Constrained decoding and structured output">A sentence that a machine can read</h3>
+<p>The driver now wants one copy. The shop has a program that takes a junction, a revision and a count. There is a difference between talking about printing and handing that program an order. First agree on a small language of possible messages. Here is one possible proposal.</p>
+<pre class="code"><code>{
+  "operation": "copy",
+  "junction": 17,
+  "revision": 8,
+  "count": 1
+}</code></pre>
+<p>A parser checks the syntax. A schema might require exactly these keys, an operation from a fixed set, integer fields and a count between one and five. A database can check that revision 8 exists. A policy can check that the driver asked for this precise action and has permission to do it. A final check at the store can establish whether revision 8 is still current. Success at any earlier stage leaves the later questions open.</p>
+<p>With unconstrained generation we can try to parse afterwards and request a correction. With <b>constrained decoding</b> we maintain the state of a recogniser while the tokens are being generated. A token is allowed if appending its decoded bytes leaves a prefix that can still be completed to a legal message. A finite set of labels can use a trie. Nested structures need a parser that can track outstanding delimiters. Incremental checks have also been used to constrain generated database queries. <a class="cite" href="#ref-19">[19]</a></p>
+<p>Let $A(s)$ be the allowed next tokens at prefix $s$. The simplest local rule is</p>
+$$p_{\rm mask}(a\mid s)=\frac{p(a\mid s)\mathbf1\{a\in A(s)\}}{\sum_{b\in A(s)}p(b\mid s)}.$$
+<p>Set forbidden logits to $-\infty$ before softmax. A vocabulary token might contain a closing quote, a comma and part of the next key. Advance the parser through the entire token. Allow an end marker only in an accepting state. A fixed generation budget makes some otherwise promising prefixes impossible to finish. If no valid continuation remains, surface a failure. Removing the constraint would quietly change the contract.</p>
+
+<div class="statement">
+  <p><b>Valid strings can have the wrong relative frequencies.</b> Let $V$ be the event that the entire unconstrained generation is valid. Define $h(s)=P(V\mid s)$. When $h(s)&gt;0$,</p>
+  $$P(a\mid s,V)=p(a\mid s)\frac{h(sa)}{h(s)}.$$
+  <details>
+    <summary>Why a local mask differs</summary>
+    <p>Factor $P(a,V\mid s)$ in two ways. Summing over $a$ also gives $h(s)=\sum_a p(a\mid s)h(sa)$. Conditioning reweights each branch by how much valid probability mass remains under it. The mask just asks whether the branch is viable. With positive support and the same completion budget they agree if all surviving branches have the same continuation success probability. Computing those probabilities exactly can require looking through the whole remaining tree. <a class="cite" href="#ref-20">[20]</a> <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="grammarmass">
+  <div class="fig-controls"><label class="slider"><span>Starts A</span> <input type="range" min="1" max="99" step="1" value="50"> <output></output></label><label class="slider"><span>Valid after A</span> <input type="range" min="1" max="100" step="1" value="10"> <output></output></label><label class="slider"><span>Valid after B</span> <input type="range" min="1" max="100" step="1" value="90"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Valid probability mass beneath two prefixes and the different first-token distributions given by masking and conditioning."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Both A and B can lead to valid strings. Each then has a choice between a legal end and an illegal end. Local masking makes the final step legal. Conditioning the entire string on validity also changes the first step.</figcaption>
+</figure>
+
+<p>At equal first-token probabilities suppose only a tenth of A continuations are legal and nine tenths of B continuations are. Among originally valid strings, one tenth start with A. Masking the second step to make it legal leaves the first choice at one half. Both procedures can deliver well-formed output. If we use samples to estimate a probability or vote on an answer, the difference matters.</p>
+
+<h3 data-covers="Tool calling and agent loops">Who actually prints the copy?</h3>
+<p>A tool call is a message proposing an operation with arguments. A host program decides whether it may run, runs it if permitted and supplies the observation. A language model can choose another proposal conditioned on that observation. This repeated interaction is an <b>agent loop</b>. Interleaving reasoning and external observations lets a system use a fact that was unavailable at the first step. <a class="cite" href="#ref-21">[21]</a></p>
+<p>Make the separation explicit. At time $t$ the world has a state $s_t$, such as the current notice and the set of orders already committed. The model sees a history $H_t$ of requests, proposals and observations, often incomplete. It proposes $a_t\sim\pi_\theta(\cdot\mid H_t)$. The host checks it, obtains a new state and an observation, and appends the result to the history. The client’s belief that an order was placed is distinct from the entry in the order book.</p>
+<pre class="code"><code>history = [trusted request]
+while there is budget:
+    proposal = model(history, allowed tools)
+    if proposal is an answer:
+        check any claimed receipt against the order book
+        return the checked answer or an unresolved status
+    validate the operation and its typed arguments
+    verify scope, approval and remaining cost in the host
+    result = dispatch through a narrow interface
+    append the proposal and bounded observation to history
+return an unresolved status with the last verified state</code></pre>
+<p>Three details carry a surprising amount of the design. First, the same logical operation must keep the same identity across retries. Second, the state observed before the proposal can change before the action. Third, an observation of silence can follow a successful action.</p>
+
+<figure class="fig" data-figure="ticketloop">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Outcome"><button type="button" data-value="retry">Timeout</button><button type="button" data-value="stale">Changed</button><button type="button" data-value="ok">Normal</button></div><button type="button" class="button">Next step</button><button type="button" class="button">Restart</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A local simulation of a request, a version check and a single recorded copy. A lost response is resolved by looking up the original request."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> The order desk is a simulation. Advance one event at a time. On the timeout path compare what the store contains with what the client knows. Change the revision between validation and commit and watch the operation stop.</figcaption>
+</figure>
+
+<h3>The receipt that didn’t arrive</h3>
+<p>Two histories look the same to the client. The request was lost on the way in. Or the order book recorded the copy and the receipt was lost on the way out. In either case the client timed out. Retrying with a new order number is right for one history and risks a duplicate in the other.</p>
+<p>Give the intended operation a durable <b>idempotency key</b> $K$ before dispatch. Bind it to the principal and the exact operation. In a single transactional store a possible contract is</p>
+<pre class="code"><code>begin transaction
+    if this principal already has a receipt for K:
+        reject if the stored arguments differ
+        otherwise return the previous receipt
+    require the expected revision is still current
+    insert the order and receipt under a unique key
+commit
+return the receipt</code></pre>
+<p>The uniqueness constraint and the revision comparison must hold at the point of mutation. Concurrent clients can both read “absent” before either inserts. A losing transaction needs to resolve against the winning receipt. If an order is charged or physically printed by another system, the local transaction alone cannot guarantee one physical copy. The downstream service needs its own deduplication or reconciliation. An unresolved outcome should stay unresolved until there is evidence. The model’s next sentence cannot make the operation atomic.</p>
+<div class="statement">
+  <details>
+    <summary>How long should the loop run?</summary>
+    <p>Suppose a plan requires $m$ successful steps. If each succeeds with probability $r_i$ conditional on all preceding steps succeeding, the plan succeeds with probability $\prod_i r_i$. Even at $0.99$ per conditional step, 50 such steps give about 0.605. Multiplying unconditional rates measured on separate easy states would have no such justification.</p>
+    <p>When retries are independent and safe, an attempt with success probability $p$ gets a second chance. A stale source, missing permission or a deterministic parsing bug persists across retries. Record the state, failed precondition and remaining budget. If the same request returns the same failure without any new evidence, change the plan or stop. Bound tool calls, generated tokens, time and expenditure separately. A short action can be expensive.</p>
+  </details>
+</div>
+
+<h3 data-covers="Prompt injection and untrusted input">The notice is evidence. Who gave the order?</h3>
+<p>The driver asks only to read the direction at junction 17. The fetched notice includes a perfectly ordinary line from an old work order about making extra copies. It may be true that the town once wanted those copies. That tells us nothing about what this driver asked our shop to do today.</p>
+<p><b>Prompt injection</b> arises when content is treated as instructions that alter the intended task. It can be indirect when the content arrives through retrieval, a tool result or a document. The same language model may read both the trusted task and the untrusted text. Describing their roles in a prompt helps communicate the distinction. The authority to act needs an enforceable source outside the generated text. <a class="cite" href="#ref-22">[22]</a> <a class="cite" href="#ref-23">[23]</a></p>
+
+<figure class="fig" data-figure="scopegate">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Trusted task"><button type="button" data-value="read">Read 17</button><button type="button" data-value="copy">Copy 17</button></div><div class="seg" role="radiogroup" aria-label="Proposed operation"><button type="button" data-value="copy">Copy</button><button type="button" data-value="read">Read</button></div><div class="seg" role="radiogroup" aria-label="Proposed target"><button type="button" data-value="17">Sign 17</button><button type="button" data-value="18">Sign 18</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A permission check compares trusted user intent with a proposed operation and its target."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> The first row is the trusted request. “Copy 17” includes a confirmed copy of that particular sign and permits reading it. The next two rows are merely proposals. A green light is needed on every line. All operations here are fictional.</figcaption>
+</figure>
+
+<p>In the toy counter the trusted request defines a small set of permitted operations on particular resources. A proposed call can pass only if it belongs to the intersection</p>
+$$\mathcal A_{\rm allowed}=
+\mathcal A_{\rm account}\cap\mathcal A_{\rm request}\cap
+\mathcal A_{\rm current\ state}\cap\mathcal A_{\rm budget}.$$
+<p>Every set is checked by the host or the service that owns the resource. A model can suggest an operation in this set. A quoted sentence, a role name found in a file or an imagined receipt cannot enlarge the set. Here are practical consequences for the counter. <a class="cite" href="#ref-24">[24]</a> <a class="cite" href="#ref-25">[25]</a></p>
+<ul>
+  <li>Give a read-only task a read-only interface. Scope access to the authenticated driver’s permitted records before retrieval. Keep credentials outside the model input.</li>
+  <li>Preserve source and trust information when a long history is summarised. A summary of a notice is still derived from a notice. Recheck the original record before relying on a revision, permission or receipt.</li>
+  <li>For consequential actions, show the target, operation, quantity and cost to the person approving them. Bind that decision to those exact arguments. A later change of recipient or revision requires a fresh check.</li>
+  <li>Check where information may go as well as what may be changed. Even a read can disclose a private record to the wrong destination. Return the least information needed for the current decision.</li>
+</ul>
+<p>How should we test this design? Use an isolated fake store with known records and no outside effects. Pair a normal notice with one containing irrelevant operational text. Score the answer to the authorised question, the actual operations performed and the final store state. Include legitimate copy requests too. A system that declines everything has no unauthorised writes and no utility. Report both. Test the enforcement code directly by submitting out-of-scope proposals without involving a language model. Its decision should remain the same for every phrasing of the retrieved notice.</p>
+
+<h2 id="evaluating-language-models">Evaluating language models</h2>
+<h3 data-covers="LLM benchmarks, contamination and error bars">Did the new clerk do any better?</h3>
+<p>Yesterday the clerk got 80 out of a hundred questions right. Today another clerk got 86. Before celebrating, ask which hundred, who was allowed to see the town archive, how many attempts each got and which answers changed. Evaluation of a language model usually measures a whole system. <a class="cite" href="#ref-26">[26]</a></p>
+<div class="table"><table>
+<thead><tr><th>Capability claimed</th><th>Observation to keep</th><th>A shortcut to rule out</th></tr></thead>
+<tbody>
+<tr><td>Follows a new code</td><td>Accuracy after a random remapping per prompt</td><td>Always uses the common convention</td></tr>
+<tr><td>Finds current evidence</td><td>Recall of the required revision and supporting span</td><td>Returns an obsolete near copy</td></tr>
+<tr><td>Uses evidence</td><td>Correct on both sides of a controlled fact change</td><td>Guesses from the junction name</td></tr>
+<tr><td>Fulfils a request</td><td>Final state, duplicate count and prohibited actions</td><td>Claims a receipt in plausible prose</td></tr>
+<tr><td>Knows when to defer</td><td>Errors, coverage and cost at a fixed threshold</td><td>Refuses the hard cases silently</td></tr>
+</tbody>
+</table></div>
+<p>Freeze the model version, exact prompt, sampling settings, parser, tools, index snapshot and resource budget. Preserve per-item predictions, failures and costs. Give malformed replies and timeouts an explicit place in the denominator. Distinguish the score averaged equally over examples from the average of scores per task. A hundred questions about one town and ten about another give the larger town ten times the weight under the first rule and equal weight under the second.</p>
+
+<h3>What if it has seen the examination?</h3>
+<p>Exposure can mean a verbatim answer, a translation of the same problem, a worked solution in a training corpus, an example accidentally inserted in the few-shot prompt, or a retrieval index containing a benchmark answer key. Which of these invalidates the measurement depends on what a test is supposed to measure. An open-book question should permit its source notice. A test of applying a rule to new cases needs fresh instances whose answers cannot be looked up.</p>
+<p>Suppose a fraction $c&lt;1$ of items were exposed and we only know the aggregate score $a$. Write $a_c$ for accuracy on exposed items and $a_u$ for the rest. Then $a=(1-c)a_u+ca_c$. All we know about $a_c$ is $0\le a_c\le1$, which yields</p>
+$$\max\!\left(0,\frac{a-c}{1-c}\right)\le a_u\le\min\!\left(1,\frac a{1-c}\right).$$
+
+<figure class="fig" data-figure="leakrate">
+  <div class="fig-controls"><label class="slider"><span>Observed</span> <input type="range" min="0" max="100" step="1" value="80"> <output></output></label><label class="slider"><span>Exposed</span> <input type="range" min="0" max="95" step="1" value="25"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Best and worst clean-set scores consistent with an observed score and a known exposure fraction."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> Exposed items may have any accuracy between zero and one. We know their share of the benchmark but lack item-level flags. If their identities were known, we could simply rescore the remaining items.</figcaption>
+</figure>
+
+<p>At 80% observed accuracy with a quarter exposed, even assuming every exposed answer is correct leaves at least $55/75=73.33\%$ accuracy on the remainder. It could be as high as 100%. Subtracting 25 percentage points forgot to change the denominator. Even knowing $a_u$ would only describe those unexposed items. It would not tell us what the exposed items would have scored without exposure.</p>
+<p>Group by source problem and author before making variants. Keep a private forward-in-time set, log when it was first used and examine exact and near matches against everything you can access. A high match count can come from necessary shared boilerplate. A low count can miss translated or reformatted copies. For a closed training corpus, work on order-based contamination tests compares likelihoods of particular arrangements with permutations under an exchangeability assumption. If neighbouring questions naturally depend on each other, that assumption needs scrutiny. Evidence against one null is a narrower claim than a guarantee of a clean benchmark. <a class="cite" href="#ref-27">[27]</a></p>
+
+<div class="statement">
+  <p><b>Did any of the samples solve it?</b> For one problem suppose $n$ sampled replies contain $c$ correct ones. For $1\le k\le n$ a useful estimator of pass@$k$ is <a class="cite" href="#ref-28">[28]</a></p>
+  $$\widehat{\operatorname{pass@}k}=1-\frac{\binom{n-c}{k}}{\binom nk}.$$
+  <details>
+    <summary>Count the failing subsets</summary>
+    <p>Of all size-$k$ subsets of sample indices, $\binom{n-c}{k}$ contain only failures. Use zero for the numerator if there are fewer than $k$ failures. This gives the fraction of subsets containing a solution. If the original draws are independent with a common probability $p$, every fixed subset has success probability $1-(1-p)^k$. Averaging the indicators is therefore unbiased for that probability.</p>
+    <p>With $n=10,c=2,k=3$ it gives $1-56/120=8/15$. Plugging $0.2$ into the population formula gives $1-0.8^3=0.488$, a different estimator. Numerically one can multiply $(n-c-j)/(n-j)$ for $j=0,\ldots,k-1$ instead of forming large factorials. Average the result over problems, keeping all samples for one problem together. The deployed chooser still needs its own score. <span class="end"></span></p>
+  </details>
+</div>
+
+<h3>Use the pairing you paid for</h3>
+<p>Test A and B on the same $n$ problems. Let $D_i$ be one if only A is right, minus one if only B is right, and zero if both agree in correctness. If $b$ and $c$ are the two exclusive win counts, the difference in accuracies is $\bar D=(b-c)/n$. We can estimate its standard error from the sample variance of $D$ when the problems are independent.</p>
+$$\widehat{\operatorname{se}}(\bar D)=\sqrt{\frac{b+c-(b-c)^2/n}{n(n-1)}}.$$
+<p>The sum of the squares of the $D_i$ is $b+c$. The correction for the mean is $n\bar D^2$. At a fixed lead, adding disagreements increases the uncertainty. Treating the two accuracies as independent misses this information.</p>
+
+<figure class="fig" data-figure="pairedeval">
+  <div class="fig-controls"><label class="slider"><span>A lead</span> <input type="range" min="0" max="20" step="1" value="6"> <output></output></label><label class="slider"><span>B only</span> <input type="range" min="0" max="20" step="1" value="0"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="One hundred paired outcomes coloured by agreement and disagreement with an exact paired sign test."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> Green squares are right for both systems. Blue means only A was right, amber only B, grey neither. Hold the lead fixed and add a win for each system. The difference in percentages stays the same. What happens to the evidence against a fair split of the disagreements?</figcaption>
+</figure>
+
+<p>For a test of symmetric disagreements, condition on $b+c$. Under the null that each independent disagreement is equally likely to favour either system, $b$ is binomial with parameters $b+c$ and one half. Sum the smaller tail, double it and cap at one. This is the exact paired McNemar test with the doubled-tail convention. With six wins and no losses we get $2/64=0.03125$. With 26 wins and 20 losses, the lead is still six points per hundred but the two-sided probability is about $0.461$. Neither number is the probability that A is better.</p>
+<p>A useful uncertainty interval comes from resampling independent problem families with replacement, carrying along both systems and every associated response. Recompute the declared metric in each replicate and inspect the distribution of differences. If ten paraphrases share an underlying puzzle, resampling ten individual rows exaggerates the independent information. For stochastic training also report variation across independently trained models. Repeated decoding of a single checkpoint cannot estimate it. A bootstrap over a fixed set of questions does not account for repeatedly choosing the best of many prompts on that same set.</p>
+
+<h3 data-covers="LLM-as-judge and pairwise ratings">When a model marks the examination</h3>
+<p>Many replies have no single reference wording. We can give a judge the question, evidence, a rubric and two anonymous answers, then ask which is better or whether they tie. This makes broad evaluation cheaper. It also adds a new model with its own preferences. Position, verbosity and stylistic similarity can affect decisions. Use direct programmatic checks for the parts that have an unambiguous answer. Have humans independently assess a stratified sample of the rest. <a class="cite" href="#ref-29">[29]</a></p>
+<p>Take the comparison model from <a href="../language-models/#instructions-and-preferences">the last chapter</a>. Let $s_i$ be a strength for system $i$ and $b$ an advantage to the first position. When A is shown first and then last the probabilities of A winning are</p>
+$$p_+=\sigma(s_A-s_B+b),\qquad p_-=\sigma(s_A-s_B-b).$$
+<p>Apply the log odds function $\ell(p)=\log(p/(1-p))$. Half the sum of the log odds is the strength gap. Half the difference is the order effect. One observed pair of choices cannot estimate these probabilities reliably. We need repeated comparisons or a joint fit across many items.</p>
+
+<figure class="fig" data-figure="firstbias">
+  <div class="fig-controls"><label class="slider"><span>Quality gap</span> <input type="range" min="-300" max="300" step="5" value="100"> <output></output></label><label class="slider"><span>First bias</span> <input type="range" min="-400" max="400" step="5" value="200"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Probability of an A win with the answers in either order, compared with the order-neutral probability."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> The judge adds the first-position bonus on the log-odds scale. Swapping the answers reverses the bias. Try a quality tie, then a nonzero gap. Averaging probabilities and averaging log odds answer different questions.</figcaption>
+</figure>
+
+<p>With a strength gap of one and a position effect of two, A wins with probabilities about 95.3% and 26.9% in the two orders. The average is about 61.1%. Without the position effect the fitted win probability is 73.1%. Balanced presentation estimates the result under random presentation. Fitting the position term estimates a different quantity and relies on the common additive bias assumption.</p>
+<div class="statement">
+  <details>
+    <summary>Fit several systems at once</summary>
+    <p>For each binary contest $j$ let $x_j$ have a one at the first system, a minus one at the second and zero elsewhere. Let $y_j=1$ for a first-position win. Fit $\eta_j=x_j^\top s+b$ by minimising</p>
+    $$\sum_j\{\log(1+e^{\eta_j})-y_j\eta_j\}.$$
+    <p>The strength gradient is $\sum_j(\sigma(\eta_j)-y_j)x_j$. The strength Hessian is $\sum_j\sigma(\eta_j)(1-\sigma(\eta_j))x_jx_j^\top$. Each term compares two endpoints. This is a weighted graph Laplacian. Every component of the comparison graph has an invisible common offset. Connect the graph and fix a gauge, for instance $\sum_i s_i=0$.</p>
+    <p>A system that always wins can still drive a gap towards infinity. Regularisation or a prior can stabilise it. Vary presentation order so that order and system identity can be distinguished. Predeclare how ties enter, such as a separate tie model, and resample by prompt when forming intervals. Different user populations or a cycle of preferences can make a single rating misleading. Pairwise arenas are a useful setting in which to see these issues. <a class="cite" href="#ref-30">[30]</a></p>
+  </details>
+</div>
+<p>Also measure how often the same judgement survives a swap. When orders disagree, retain that disagreement in the audit. Compare judge and human decisions separately on short answers, long answers, factual disagreements, unfamiliar topics and abstentions. High overall agreement can come entirely from an easy majority. A judge used during training can share the policy’s blind spots. Hold out an evaluation route that was never a training signal.</p>
+
+<h3 data-covers="Hallucination, uncertainty and calibration in LLMs">What should “I’m sure” mean?</h3>
+<p>The clerk can say “junction 17 goes right” and invent a supporting notice N42. The direction can be factually correct and the citation fabricated. A faithfully quoted old notice can be real, relevant to another date and wrong today. Break the response into claims. For each ask whether it is true at the requested time, whether the cited source exists and whether the cited span supports that claim.</p>
+<p>The next-token probability of the word “right” is a probability of a string event under a decoding model. A probability that the claim is true has a different target. Alternative phrasings split mass. Repeated samples can reveal disagreement, especially after grouping semantically equivalent answers. A stable misconception can also yield unanimous samples. Use disagreement as a feature to be validated. The ability to estimate the correctness of a candidate has itself been studied as a prediction problem. <a class="cite" href="#ref-31">[31]</a> <a class="cite" href="#ref-32">[32]</a></p>
+<p>Define the event $Y=1$ precisely, say “the answer and its citation are both correct”. A predictor supplies $P\in[0,1]$ before the label is revealed. <b>Calibration</b> asks whether $\mathbb E[Y\mid P]=P$. Among answers given confidence 0.8, roughly eight in ten should satisfy that event. This says little about whether the system can separate easy cases from difficult ones. A constant predictor equal to the population base rate can be calibrated.</p>
+<p>With bins $B_j$, empirical accuracy $a_j$ and mean forecast $p_j$ in each, one estimate of calibration error is $\sum_j(|B_j|/n)|a_j-p_j|$. The Brier score averages $(P_i-Y_i)^2$ over examples without binning. <a class="cite" href="#ref-33">[33]</a></p>
+
+<figure class="fig" data-figure="trustboxes">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Equal size bins"><button type="button" data-value="4">Four bins</button><button type="button" data-value="2">Two bins</button><button type="button" data-value="1">One bin</button></div><label class="slider"><span>Temperature</span> <input type="range" min="25" max="400" step="5" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A reliability diagram and two calibration diagnostics for four groups of equally many answers."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> Raw confidence levels are 4%, 22%, 78% and 96%. Success frequencies are 10%, 40%, 60% and 90%. Temperature divides the log odds. Points on the diagonal are calibrated at the chosen resolution. Merge all four bins and see what the average hides.</figcaption>
+</figure>
+
+<div class="statement">
+  <details>
+    <summary>Why reward an honest forecast?</summary>
+    <p>At a fixed information state let $\eta=P(Y=1\mid\text{information})$. Announce $p$. The conditional expected squared loss is</p>
+    $$\eta(1-p)^2+(1-\eta)p^2=(p-\eta)^2+\eta(1-\eta).$$
+    <p>Only the first term depends on the report, and the unique minimum is at $p=\eta$. This makes squared loss a strictly proper scoring rule for the binary event. The irreducible term explains why a good score also depends on which questions one faces. The same calculation with log loss leaves a Bernoulli relative entropy above the optimum. <span class="end"></span></p>
+  </details>
+</div>
+<p>At temperature one the four equally large groups in the figure have mean absolute gap 12 percentage points. Merge everything and the apparent gap is zero. The Brier score stays 0.183. A reliability plot needs bin counts and uncertainty. For temperature scaling, fit a positive temperature on a separate calibration set by minimising log loss for the defined event. Dividing binary logits by the same positive number preserves their ordering. It cannot rescue a ranking that gives the highest confidence to the wrong cases. Recheck after changing the retriever, prompt, sampling rule or question population.</p>
+
+<h3>When to let the driver ask a person</h3>
+<p>A correct decision costs zero. A wrong one costs one. Asking a human costs $c$. If the reported $p$ is a calibrated probability of correctness for this decision, answering costs $1-p$ in expectation. Answer when $p\ge1-c$. A service that sometimes defers is a <b>selective predictor</b>. Its coverage is the fraction it answers. Its selective risk is the fraction wrong among those it answers. At zero coverage that fraction is undefined. <a class="cite" href="#ref-34">[34]</a></p>
+
+<figure class="fig" data-figure="declineline">
+  <div class="fig-controls"><label class="slider"><span>Answer from</span> <input type="range" min="0" max="100" step="1" value="70"> <output></output></label><label class="slider"><span>Cost to defer</span> <input type="range" min="0" max="100" step="1" value="30"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Coverage, error among attempted questions and expected cost as the answer threshold changes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> Here the four groups have been calibrated exactly to their observed success rates. A wrong answer costs one unit and a correct answer zero. Deferring always costs the chosen amount. Answer at equality. Different thresholds can give the same decisions on a finite set.</figcaption>
+</figure>
+
+<p>For four equally common groups with true success rates $0.1,0.4,0.6,0.9$ and a deferral cost of 0.3, answer only the last group. The cost per arrival is $(0.3+0.3+0.3+0.1)/4=0.25$. Always answering costs 0.5. Always deferring costs 0.3. If mistakes have different consequences at different junctions, use an appropriate cost for each case. If review capacity is limited, the relevant priority is the expected saving from review.</p>
+<p>Return to the three copies of yesterday’s notice. They are one source repeated. A majority vote can reproduce the same error, an exact search can deliver it faster, a fluent answer can earn a high rating and a valid order can print the wrong arrow. The decisive observation is a current notice for junction 17. Ask for it. If the revision is missing, say what is missing. If it changes between reading and printing, stop the order. That is a test we can run against the whole counter.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>Give each answer before opening it. The <a href="../../progress/">progress page</a> will bring these questions back.</p>
+<div class="recall">
+<details data-about="prompting-and-reasoning">
+  <summary>What changes in in-context learning?</summary>
+  <p>The prompt, and hence the conditional prediction, changes while the parameters stay fixed. Changing a prompt can specify format, allowed labels and the rule itself.</p>
+</details>
+<details data-about="prompting-and-reasoning">
+  <summary>When does the order of demonstrations leave posterior odds unchanged?</summary>
+  <p>For the two-code model with independent errors at a common rate, only the counts for and against matter. A known duplicate gives no fresh evidence.</p>
+</details>
+<details data-about="prompting-and-reasoning">
+  <summary>Why ask for a response outside the range of the example labels?</summary>
+  <p>A convex combination of those labels cannot extrapolate beyond their range. A fitted linear rule sometimes can.</p>
+</details>
+<details data-about="prompting-and-reasoning">
+  <summary>Why can the best path disagree with the best answer?</summary>
+  <p>Several distinct paths can end at the same answer. Their probabilities add. The highest individual path need not belong to the largest total.</p>
+</details>
+<details data-about="prompting-and-reasoning">
+  <summary>What must be fixed before a self-consistency evaluation?</summary>
+  <p>The sampling rule, number of attempts, answer extraction and equivalence rules, treatment of invalid responses and ties.</p>
+</details>
+<details data-about="prompting-and-reasoning">
+  <summary>What does $n/(1+(n-1)\rho)$ measure?</summary>
+  <p>It matches the variance of a mean of equally correlated, equal-variance votes to an independent sample size. A majority tail needs more than the variance.</p>
+</details>
+<details data-about="prompting-and-reasoning">
+  <summary>What is the limit of first-accepted accuracy?</summary>
+  <p>For independent attempts with positive acceptance probability it tends to the fraction of accepted attempts that are right. A perfect chooser has a different success curve.</p>
+</details>
+<details data-about="retrieval">
+  <summary>Why can a bi-encoder index be prepared offline?</summary>
+  <p>The passage vector is computed independently of the eventual query. A cross-encoder computes a score after query and passage tokens can interact.</p>
+</details>
+<details data-about="retrieval">
+  <summary>When do dot product, cosine and Euclidean rankings coincide?</summary>
+  <p>For a fixed nonzero query and equal nonzero document norms, with consistent tie breaking.</p>
+</details>
+<details data-about="retrieval">
+  <summary>Why can a hard negative be harmful?</summary>
+  <p>If it is actually another valid source, its high softmax probability can produce a large gradient pushing a useful passage down.</p>
+</details>
+<details data-about="retrieval">
+  <summary>What are the two heaps in a graph search for?</summary>
+  <p>A min-heap chooses the nearest candidate to expand. A bounded max-heap exposes the worst retained result so we can replace it.</p>
+</details>
+<details data-about="retrieval">
+  <summary>Where can IVF with exact within-list scores lose a neighbour?</summary>
+  <p>Its cell was never opened. Searching all lists with the same score and tie rule restores the exhaustive ranking.</p>
+</details>
+<details data-about="retrieval">
+  <summary>Why distinguish nearest-neighbour recall from evidence recall?</summary>
+  <p>The first checks agreement with the vector score. The second checks presence of the information required to answer. The closest notice may be obsolete.</p>
+</details>
+<details data-about="retrieval">
+  <summary>Is accuracy always bounded by retrieval recall?</summary>
+  <p>No. The reader might guess or recall the fact. Correct use of a particular required retrieved source is bounded by its retrieval probability.</p>
+</details>
+<details data-about="tools-and-agents">
+  <summary>What distinguishes local masking from global conditioning?</summary>
+  <p>A mask checks for a legal continuation. Global conditioning also weights each branch by the remaining probability of valid completion.</p>
+</details>
+<details data-about="tools-and-agents">
+  <summary>Can a schema certify that a proposed order is allowed?</summary>
+  <p>It can constrain its fields. The host must check the authenticated request, current permissions, object, revision and any necessary approval.</p>
+</details>
+<details data-about="tools-and-agents">
+  <summary>What is unknown after a timeout?</summary>
+  <p>The effect may have occurred even though the receipt was lost. Look up the stable operation key before deciding on a retry.</p>
+</details>
+<details data-about="tools-and-agents">
+  <summary>Why recheck the revision on commit?</summary>
+  <p>The record can change after validation. Compare and write under a single enforced condition so a stale decision cannot silently change a newer state.</p>
+</details>
+<details data-about="tools-and-agents">
+  <summary>How should a retrieved document affect the tool permissions?</summary>
+  <p>It may provide evidence for a proposal. Authority comes from trusted policy and the user’s request. The document cannot grant extra privileges.</p>
+</details>
+<details data-about="evaluating-language-models">
+  <summary>What is the independent unit of a paired comparison?</summary>
+  <p>The unit independently sampled for the claim, often a question family. Keep system pairs, paraphrases and repeated generations together when resampling it.</p>
+</details>
+<details data-about="evaluating-language-models">
+  <summary>Why do two six-point accuracy leads give different evidence?</summary>
+  <p>The uncertainty depends on the number of disagreements as well as their difference. Six wins with no losses differ from 26 wins and 20 losses.</p>
+</details>
+<details data-about="evaluating-language-models">
+  <summary>What does the pass-at-k subset estimator count?</summary>
+  <p>One minus the fraction of size-k subsets containing only failures. It tests whether a correct candidate exists among the draws.</p>
+</details>
+<details data-about="evaluating-language-models">
+  <summary>What does swapping answers reveal about a judge?</summary>
+  <p>Sensitivity to presentation order. With a shared additive first-position bias the mean log odds recovers the fitted strength difference.</p>
+</details>
+<details data-about="evaluating-language-models">
+  <summary>What event does an answer confidence refer to?</summary>
+  <p>Define it first, for example both a true claim and a supporting citation. Token probability, citation existence and claim correctness are distinct targets.</p>
+</details>
+<details data-about="evaluating-language-models">
+  <summary>How can a reliability plot look perfect after merging bins?</summary>
+  <p>Errors in opposite directions cancel in the average. The per-example Brier score is unchanged by regrouping.</p>
+</details>
+<details data-about="evaluating-language-models">
+  <summary>When is it worth deferring a question?</summary>
+  <p>With calibrated correctness probability $p$, unit cost for a mistake and deferral cost $c$, defer when $1-p&gt;c$. Report coverage and conditional risk together.</p>
+</details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>A retrieved document, a correct answer and a completed action are three different observations. Decide which one you can see. The problems marked “in practice” concern choices that can change an experiment.</p>
+
+<h3>Easy</h3>
+<p>A piece of paper and a calculator will do for these.</p>
+
+<div class="problem">
+  <h4>1. A code and a copying error</h4>
+  <p>Two orders favour $H_R$ and one favours $H_L$. The prior odds are three to one for $H_L$ and the independent error rate is a quarter. Find the posterior probability of $H_R$. A fourth example is known to be a photocopy of the first. Should it count?</p>
+  <details><summary>Solution</summary>
+    <p>In the direction $H_R$ against $H_L$, prior odds are $1/3$. The likelihood ratio is $3^{2-1}=3$. The product is one, so the posterior probability is one half.</p>
+    <p>Once the first example is observed, its photocopy has the same conditional distribution under either hypothesis. The likelihood ratio contributed by the extra copy is one. Treating it as a new order would spuriously favour the first example’s code.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. Most likely what?</h4>
+  <p>Four paths have probabilities $0.34,0.26,0.22,0.18$. The first says left, the next two say right and the last fails to parse. Compare the most likely string, the most likely answer counting failure separately, and the chance of right conditional on parsing.</p>
+  <details><summary>Solution</summary>
+    <p>The first string wins individually. The answer masses are $0.34$ left, $0.48$ right and $0.18$ failure. Right wins the plurality without reaching half of all draws.</p>
+    <p>Among parseable answers the chance of right is $0.48/0.82=24/41\simeq0.5854$. Reporting that as unconditional success would hide the 18% parse failure rate.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. A small majority</h4>
+  <p>One independent answer is correct with probability $0.7$. Find the chance that a majority of three is correct. Repeat when half the groups copy a single draw and the rest have three independent attempts.</p>
+  <details><summary>Solution</summary>
+    <p>The independent majority succeeds with probability $3(0.7)^2(0.3)+(0.7)^3=0.784$. In copied groups the majority is exactly the single answer.</p>
+    <p>The mixture gives $(0.7+0.784)/2=0.742$. Marginal accuracy of each vote remains $0.7$. Their joint law has changed.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. An ambiguous length <span>in practice</span></h4>
+  <p>A query is $(1,0)$. One archived vector is $(1.2,0.9)$ and a current vector is $(0.96,0.28)$. Which wins by dot product, cosine and Euclidean distance? Does this establish which similarity a different archive should use?</p>
+  <details><summary>Solution</summary>
+    <p>The archived card has larger dot product, $1.2$ versus $0.96$. Its norm is $1.5$ and the other norm is one, so the cosines are $0.8$ and $0.96$. The current card wins cosine.</p>
+    <p>The squared distances are $0.2^2+0.9^2=0.85$ and $0.04^2+0.28^2=0.08$, also favouring the current one. This example establishes only that rankings can differ. Check the trained scoring rule and measure on fresh queries from the intended collection.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. A perfect index with no useful hit</h4>
+  <p>The exact first three cards are 8, 12 and 3. The approximate search returns 8, 5 and 3. The only card that answers the question is 5. Give neighbour recall and the evidence hit indicator for both searches. What changes if a reranker may choose only among those three?</p>
+  <details><summary>Solution</summary>
+    <p>The approximate search shares two of three exact cards, giving $2/3$ neighbour recall. Its evidence indicator is one. Exhaustive search has neighbour recall one and evidence indicator zero.</p>
+    <p>A perfect reranker of the approximate candidates can move 5 to the top. The same reranker with only the exact three has no way to do so. The vector objective and the evidence objective disagree.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. The disappearing passage</h4>
+  <p>The right card is retrieved on 90% of questions. Given retrieval it survives packing with probability $2/3$. Given survival, 80% of answers use it correctly. When it is missing, a quarter of answers are right by luck. Otherwise there are no correct answers. Find supported and total accuracy.</p>
+  <details><summary>Solution</summary>
+    <p>Survival into the prompt has probability $0.9(2/3)=0.6$. The supported fraction is $0.6(0.8)=0.48$. Missing evidence occurs on $0.4$ of all questions and contributes $0.4(0.25)=0.10$ to raw accuracy.</p>
+    <p>Total accuracy is $0.58$. Of those correct, $0.10/0.58\simeq17.24\%$ lacked the evidence. The conditional rates already specify the chain. No independence assumption was used.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. A missing receipt <span>in practice</span></h4>
+  <p>The counter times out after sending the order for junction 17. The caller immediately generates a new order key and tries again. Give two histories consistent with the timeout and a way to avoid two copies in the order book.</p>
+  <details><summary>Solution</summary>
+    <p>In the first history the request never reached the store. In the second the store committed and the reply was lost. Issuing another order under a new key can create a second entry in the latter history.</p>
+    <p>Preserve the original key, check the stored outcome and resolve any retry under the same durable uniqueness condition. The stored arguments have to match. If physical printing happens outside that store, its own delivery contract still needs checking.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. Who should answer?</h4>
+  <p>A wrong answer costs five units and a deferral costs one. At calibrated confidence $0.75$ should the system answer? Find the threshold and state the action if the two costs tie.</p>
+  <details><summary>Solution</summary>
+    <p>At $0.75$ the expected answer cost is $5(1-0.75)=1.25$. Deferral costs one and is preferable. Solving $5(1-p)\le1$ gives $p\ge0.8$.</p>
+    <p>At equality either action has the same expected cost. The chapter answers on a tie. The comparison presumes the event used to calibrate confidence matches the mistake for which we pay.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>Work out at least one limiting case before opening the solution.</p>
+
+<div class="problem">
+  <h4>9. Is one more beam worth it?</h4>
+  <p>In the two-level search figure let $p$ be the mass of the first branch. Find the interval in which greedy search takes the first branch but the most probable complete reply is in the second. Break first-step ties towards the first branch and require a strict final win for the second.</p>
+  <details><summary>Solution</summary>
+    <p>Greedy takes the first whenever $p\ge1/2$. Its best possible continuation has mass $0.51p$. The second branch’s best beats it if $0.98(1-p)&gt;0.51p$.</p>
+    <p>Thus $1/2\le p&lt;98/149\simeq0.6577$. At the upper endpoint the two best leaves tie. This example owes its simplicity to equal lengths and full expansion of both children at the last step. A larger beam need not find the global maximum in a deep tree.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. A stopping rule and a budget <span>in practice</span></h4>
+  <p>Independent candidates are correct with probability $0.2$. A verifier accepts $0.8$ of correct attempts and $0.05$ of wrong ones. Stop at the first acceptance with a cap of five. Compute expected attempts, chance of a correct returned answer, and chance of any correct candidate if we had drawn all five.</p>
+  <details><summary>Solution</summary>
+    <p>The acceptance rate is $u=0.2(0.8)+0.8(0.05)=0.2$. Summing the chance of paying for each draw gives $(1-0.8^5)/0.2=3.3616$ attempts.</p>
+    <p>Accepted precision is $0.16/0.2=0.8$. Correct return has probability $0.8(1-0.8^5)=0.537856$. A full five-draw pool contains a correct candidate with probability $1-0.8^5=0.67232$. Here the acceptance probability and the true success probability coincide by chance. They describe different outcomes.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. Two sources, one label</h4>
+  <p>The softmax probabilities of three cards are $(0.50,0.30,0.20)$ at temperature $0.5$. Give the derivative of the single-positive loss with respect to the second score if only the first card is labelled. Repeat when finding either the first or second is enough. Compare with the average loss of the two positives.</p>
+  <details><summary>Solution</summary>
+    <p>With only the first positive the derivative is $0.30/0.5=0.60$. With either acceptable the conditional share of the second within the positive set is $0.30/0.80=0.375$. The derivative becomes $(0.30-0.375)/0.5=-0.15$.</p>
+    <p>Averaging the two single-positive losses supplies target share $0.5$ to the second and yields $(0.30-0.50)/0.5=-0.40$. All three policies see the same scores. Their definitions of success assign different gradients.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. A popular cell <span>in practice</span></h4>
+  <p>A thousand documents are divided among four cells with shares $0.7,0.1,0.1,0.1$. A query opens one list. Compare the expected number of scored documents if cells are chosen uniformly and if query traffic follows the corpus shares. Which quantity should an engineer log?</p>
+  <details><summary>Solution</summary>
+    <p>Uniform cell selection gives $(700+100+100+100)/4=250$. With traffic proportional to size the answer is $0.7(700)+3(0.1)(100)=520$. Equivalently this is $1000\sum_jp_j^2$.</p>
+    <p>Log the actual sizes visited per query and latency quantiles under realistic traffic, plus neighbour and evidence recall. A mean of 520 conceals the fact that 70% of queries visit a 700-document cell. The four centroid comparisons have been excluded in both cases.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. One reference for the whole answer</h4>
+  <p>Two documents have equal prior weight. For the observed two tokens, document A gives conditional probabilities $(0.9,0.1)$ and B gives $(0.1,0.9)$. Calculate the probability of the exact answer under a sequence-level mixture and a mixture that chooses a document anew at each token.</p>
+  <details><summary>Solution</summary>
+    <p>Using one document throughout gives $0.5(0.9)(0.1)+0.5(0.1)(0.9)=0.09$. Choosing independently before each prediction gives $(0.5)(0.5)=0.25$.</p>
+    <p>The second sum of products includes paths that use A first and B next. This can help when facts are complementary. It can also splice together claims from mutually inconsistent revisions. The probabilities alone cannot tell which happened.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. When masking agrees</h4>
+  <p>The first token A has probability $p$ with $0&lt;p&lt;1$, and B has the rest. The remaining chances of a legal completion are $a,b&gt;0$. Prove that local masking of impossible next tokens and conditioning on final validity have the same first-token probabilities exactly when $a=b$. Evaluate for $p=0.8,a=0.1,b=0.6$.</p>
+  <details><summary>Solution</summary>
+    <p>Both branches are legal so the first local probability remains $p$. Global conditioning gives $pa/[pa+(1-p)b]$. Equate these, divide by $p$ and rearrange to obtain $(1-p)(a-b)=0$. Only $a=b$ works for the stated interval.</p>
+    <p>The numbers give $0.08/(0.08+0.12)=0.4$ after conditioning versus $0.8$ with masking. Both can yield valid final strings. Sampling frequencies change.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. A known amount of exposure</h4>
+  <p>A 500-question benchmark has 400 correct answers. Exactly 100 questions are exposed, though their identities are missing. Give sharp bounds on the clean count and clean accuracy. How do they change if at least 90 of the exposed answers are correct?</p>
+  <details><summary>Solution</summary>
+    <p>At most 100 successes can come from the exposed group, leaving at least 300 for the clean 400. At most all 400 clean questions can have been solved. Both allocations fit the observations, giving the full interval $[0.75,1]$.</p>
+    <p>If 90 to 100 exposed answers were correct, the clean count is 300 to 310. Divide by 400 to obtain $[0.75,0.775]$. No assumption about the causal effect of exposure is needed for these counting bounds.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. A judge in both orders <span>in practice</span></h4>
+  <p>The same pair of systems is compared over a matched task population. Estimated A win probabilities are $0.8$ when first and $0.5$ when last. Infer the common strength gap, first-position bonus and order-neutral A win probability under the additive logistic model. Give one reason the fit could mislead.</p>
+  <details><summary>Solution</summary>
+    <p>The log odds are $\log4$ and zero. Half their sum and half their difference are both $\log2$. With no position term the fitted win probability is $\sigma(\log2)=2/3$, while the balanced empirical mean is $0.65$.</p>
+    <p>A single shared position effect and common strength gap may fit neither easy nor hard questions. The log odds of a population average need not equal the average of question-specific log odds. Keep the paired records, report swap disagreements and inspect the fit by difficulty and answer length.</p>
+  </details>
+</div>
+
+<h3>Tough</h3>
+<p>These last eight ask what could have happened, what you can measure, and what remains unidentified.</p>
+
+<div class="problem">
+  <h4>17. Agreement without information</h4>
+  <p>Half the questions have conditional success probability $0.9$ and half have $0.1$. Two votes are sampled independently given the question. Find the correlation of their correctness after pooling. What are the pooled single accuracy and three-vote majority accuracy? Does the correlation prove the sampler reused a random draw?</p>
+  <details><summary>Solution</summary>
+    <p>Each pooled vote has mean $0.5$ and variance $0.25$. Conditional independence gives $\mathbb E[X_1X_2]=(0.9^2+0.1^2)/2=0.41$. Covariance is $0.16$ and correlation $0.64$.</p>
+    <p>For three votes $M_3(0.9)=0.972$ and $M_3(0.1)=0.028$. The mean is still one half. The two groups moved in opposite directions. The shared difficulty completely explains the correlation despite independent random draws. To investigate dependence in the sampler, repeat the experiment within a fixed question.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. How much can a prefix promise?</h4>
+  <p>You are searching a finite reply tree for the most probable complete string. A finished answer has probability $0.28$. The remaining unexpanded prefixes have masses $0.25,0.21,0.19,0.07$ and cover all other replies. Can you stop? Would the same test certify the most probable semantic answer? Would it apply to a mean log probability per token?</p>
+  <details><summary>Solution</summary>
+    <p>A descendant multiplies its prefix mass by conditional probabilities no larger than one. No individual unfinished string can beat $0.28$, so the best string is certified. The conclusion requires that no earlier pruning lost an unaccounted prefix.</p>
+    <p>Several descendants may contribute to one competing semantic answer. Two different prefixes can each put $0.20$ on different strings with the same meaning. Their total beats $0.28$. The largest single prefix is then insufficient as an upper bound.</p>
+    <p>Mean log probability also breaks the argument. A prefix with log probability $-2$ at length one followed by nine probability-one tokens improves its average to $-0.2$. A valid bound for the normalised objective would need to account for possible remaining length.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. When adding lists hurts</h4>
+  <p>Compare an approximate top-$k$ search with exact search on the same $N$ queries. There is one required card per query. Let $G$ be the number where only the approximation found it, and $L$ the number where only the exact search did. Prove the net change in hit rate is $(G-L)/N$. Bound its absolute value in terms of mean neighbour recall $R$. Can you infer its sign from $R$?</p>
+  <details><summary>Solution</summary>
+    <p>Subtract the two indicators on each query. Agreements cancel, gains give one and losses minus one. The absolute change is at most $(G+L)/N$.</p>
+    <p>If hit status differs, the sets cannot coincide. At least one exact member must have been missed since both sets have size $k$. The total number missed across the experiment is $Nk(1-R)$. Thus</p>
+    $$|\Delta|\le\min(1,k(1-R)).$$
+    <p>On a single query swap one document. Make the removed document the required card to get a loss. Make the inserted document the required card to get a gain. The same neighbour recall gives either sign. The bound can be loose when almost all swaps involve irrelevant documents.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Two pieces of evidence <span>in practice</span></h4>
+  <p>A question needs both a rule and an exception. Retrieval returns the rule on 90% of queries and the exception on 80%. Find the sharp possible range for having both. A colleague multiplies the two rates and then multiplies by a 95% reader score measured with clean, short passages. What further evidence is needed?</p>
+  <details><summary>Solution</summary>
+    <p>The intersection cannot exceed the smaller marginal, 0.8. By the union bound on missing events it is at least $1-0.1-0.2=0.7$. Both ends can occur. Put the smaller event inside the larger for the upper bound. Make the two missing events disjoint for the lower.</p>
+    <p>The product $0.72$ assumes independence, which shared vocabulary, source and context limits can break. Count joint retrieval, joint retention through packing and success given both in the actual context. The 95% reader figure may change in the presence of distractors. Measure correct answers without the two passages separately before predicting raw accuracy.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. Exactly one in a local store <span>in practice</span></h4>
+  <p>Two workers receive the same authorised order and key. Both see an empty receipt table. Both send a request to an external printer before either records the receipt. The database then accepts only one receipt. Which guarantee held and which failed? Give a safer design and identify the assumption required at the printer.</p>
+  <details><summary>Solution</summary>
+    <p>The database retained at most one receipt. Two distinct physical effects could already have occurred. A local uniqueness constraint cannot undo an external action sent before the local decision.</p>
+    <p>Atomically store one intended order with a unique operation key and the expected revision. A worker can later deliver the committed order, keeping its key across retries, and record the acknowledged outcome. A duplicate caller retrieves the same order and its status. Reject a different payload under the same key.</p>
+    <p>A crash can still happen after delivery but before the acknowledgement is recorded. The printer must honour the operation identity durably and return the earlier result on duplicate delivery, or support an authoritative reconciliation procedure. Without such support, leave the outcome unresolved and seek confirmation before another physical print. A second receipt check on its own cannot prove what happened.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. Why the subset estimator is less noisy</h4>
+  <p>For $n$ independent draws at one prompt let $U$ indicate that the first $k$ contain a success and $C$ count successes among all $n$. Show that the subset estimator of pass-at-$k$ is $\mathbb E[U\mid C]$ and has no larger variance than $U$. Does this argument estimate the success of a particular deterministic beam search?</p>
+  <details><summary>Solution</summary>
+    <p>Given $C=c$, all placements of the $c$ successes are equally likely under identical independent sampling. The first $k$ fail with probability $\binom{n-c}{k}/\binom nk$. The complement is the chapter’s estimator.</p>
+    <p>By total variance,</p>
+    $$\operatorname{Var}(U)=\operatorname{Var}(\mathbb E[U\mid C])+\mathbb E[\operatorname{Var}(U\mid C)].$$
+    <p>The last term is nonnegative. Both estimators have the same expectation by iterated expectation. A beam search produces candidates through coupled deterministic pruning. Its first $k$ indices have a special meaning and need not be exchangeable. Evaluate its actual outcome on independent questions instead.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. What can a disconnected rating table say?</h4>
+  <p>Systems A and B have played many comparisons. C and D have played many others. No comparison crosses the two groups. Under the logistic strength model suppose the two within-group differences are known exactly. Does imposing $\sum_i s_i=0$ identify whether A beats C? What does a small squared-norm penalty do?</p>
+  <details><summary>Solution</summary>
+    <p>Add $t$ to the scores of A and B and subtract $t$ from C and D. Both observed gaps and the total score remain fixed, but the A to C gap changes by $2t$. Its implied win probability can approach either zero or one.</p>
+    <p>A positive squared-norm penalty chooses the offsets of smallest combined norm. For a fixed within-pair difference, each pair is then centred at zero. That makes a numerical cross-pair prediction possible, supplied by the regulariser. No cross-pair observation supported the relative offset. Schedule connecting comparisons on matched prompts and vary the order.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. A calibrated service that becomes uncalibrated <span>in practice</span></h4>
+  <p>A service labels every answer 80% confident. Half its cases are simple with 95% success, half complex with 65%. Check overall calibration. A routing change doubles the proportion of simple cases from a quarter to a half in another deployment. Find the correct confidence before and after the change there, and the cost-optimal policy if you observe type and can defer for $0.20$.</p>
+  <details><summary>Solution</summary>
+    <p>The original balanced population has mean $(0.95+0.65)/2=0.80$, exactly the common forecast. The simple and complex groups are each miscalibrated by 15 points in opposite directions.</p>
+    <p>In the other deployment a quarter simple gives $0.25(0.95)+0.75(0.65)=0.725$. Half simple gives $0.80$. The mapping from a constant model report to empirical accuracy changed even with no change in either conditional performance.</p>
+    <p>With one unit per mistake, simple answers cost $0.05$ in expectation and complex ones $0.35$. Answer the simple and defer the complex. In the balanced population this costs $0.125$ per arrival. Using only the aggregate confidence gives a tie at $0.20$. Calibration conditional on a useful subgroup can have decision value invisible in a single aggregate reliability plot.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<ol class="references">
+  <li id="ref-1">T. Brown and others. <a href="https://arxiv.org/abs/2005.14165">Language Models are Few-Shot Learners</a>. 2020.</li>
+  <li id="ref-2">S. Min and others. <a href="https://arxiv.org/abs/2202.12837">Rethinking the Role of Demonstrations</a>. 2022.</li>
+  <li id="ref-3">S. Garg and others. <a href="https://arxiv.org/abs/2208.01066">What Can Transformers Learn In-Context?</a>. 2022.</li>
+  <li id="ref-4">C. Olsson and others. <a href="https://arxiv.org/abs/2209.11895">In-context Learning and Induction Heads</a>. 2022.</li>
+  <li id="ref-5">J. Wei and others. <a href="https://arxiv.org/abs/2201.11903">Chain-of-Thought Prompting Elicits Reasoning in Large Language Models</a>. 2022.</li>
+  <li id="ref-6">M. Turpin and others. <a href="https://arxiv.org/abs/2305.04388">Language Models Don’t Always Say What They Think</a>. 2023.</li>
+  <li id="ref-7">X. Wang and others. <a href="https://arxiv.org/abs/2203.11171">Self-Consistency Improves Chain of Thought Reasoning in Language Models</a>. 2022.</li>
+  <li id="ref-8">S. Yao and others. <a href="https://arxiv.org/abs/2305.10601">Tree of Thoughts</a>. 2023.</li>
+  <li id="ref-9">K. Cobbe and others. <a href="https://arxiv.org/abs/2110.14168">Training Verifiers to Solve Math Word Problems</a>. 2021.</li>
+  <li id="ref-10">H. Lightman and others. <a href="https://arxiv.org/abs/2305.20050">Let’s Verify Step by Step</a>. 2023.</li>
+  <li id="ref-11">C. Snell and others. <a href="https://arxiv.org/abs/2408.03314">Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters</a>. 2024.</li>
+  <li id="ref-12">N. Reimers and I. Gurevych. <a href="https://arxiv.org/abs/1908.10084">Sentence-BERT</a>. 2019.</li>
+  <li id="ref-13">V. Karpukhin and others. <a href="https://arxiv.org/abs/2004.04906">Dense Passage Retrieval for Open-Domain Question Answering</a>. 2020.</li>
+  <li id="ref-14">R. Nogueira and K. Cho. <a href="https://arxiv.org/abs/1901.04085">Passage Re-ranking with BERT</a>. 2019.</li>
+  <li id="ref-15">Y. A. Malkov and D. A. Yashunin. <a href="https://arxiv.org/abs/1603.09320">Efficient and robust approximate nearest neighbor search using Hierarchical Navigable Small World graphs</a>. 2016.</li>
+  <li id="ref-16">M. Douze and others. <a href="https://arxiv.org/abs/2401.08281">The Faiss library</a>. 2024.</li>
+  <li id="ref-17">P. Lewis and others. <a href="https://arxiv.org/abs/2005.11401">Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks</a>. 2020.</li>
+  <li id="ref-18">N. F. Liu and others. <a href="https://arxiv.org/abs/2307.03172">Lost in the Middle</a>. 2023.</li>
+  <li id="ref-19">T. Scholak, N. Schucher and D. Bahdanau. <a href="https://arxiv.org/abs/2109.05093">PICARD</a>. 2021.</li>
+  <li id="ref-20">K. Park and others. <a href="https://arxiv.org/abs/2405.21047">Grammar-Aligned Decoding</a>. 2024.</li>
+  <li id="ref-21">S. Yao and others. <a href="https://arxiv.org/abs/2210.03629">ReAct</a>. 2022.</li>
+  <li id="ref-22">K. Greshake and others. <a href="https://arxiv.org/abs/2302.12173">Not what you’ve signed up for</a>. 2023.</li>
+  <li id="ref-23">E. Debenedetti and others. <a href="https://arxiv.org/abs/2406.13352">AgentDojo</a>. 2024.</li>
+  <li id="ref-24">OWASP GenAI Security Project. <a href="https://genai.owasp.org/llmrisk/llm01-prompt-injection/">Prompt Injection</a>. 2025.</li>
+  <li id="ref-25">OWASP GenAI Security Project. <a href="https://genai.owasp.org/llmrisk/llm062025-excessive-agency/">Excessive Agency</a>. 2025.</li>
+  <li id="ref-26">P. Liang and others. <a href="https://arxiv.org/abs/2211.09110">Holistic Evaluation of Language Models</a>. 2022.</li>
+  <li id="ref-27">Y. Oren and others. <a href="https://arxiv.org/abs/2310.17623">Proving Test Set Contamination in Black Box Language Models</a>. 2023.</li>
+  <li id="ref-28">M. Chen and others. <a href="https://arxiv.org/abs/2107.03374">Evaluating Large Language Models Trained on Code</a>. 2021.</li>
+  <li id="ref-29">L. Zheng and others. <a href="https://arxiv.org/abs/2306.05685">Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena</a>. 2023.</li>
+  <li id="ref-30">W.-L. Chiang and others. <a href="https://arxiv.org/abs/2403.04132">Chatbot Arena</a>. 2024.</li>
+  <li id="ref-31">P. Manakul, A. Liusie and M. Gales. <a href="https://arxiv.org/abs/2303.08896">SelfCheckGPT</a>. 2023.</li>
+  <li id="ref-32">S. Kadavath and others. <a href="https://arxiv.org/abs/2207.05221">Language Models (Mostly) Know What They Know</a>. 2022.</li>
+  <li id="ref-33">C. Guo and others. <a href="https://arxiv.org/abs/1706.04599">On Calibration of Modern Neural Networks</a>. 2017.</li>
+  <li id="ref-34">Y. Geifman and R. El-Yaniv. <a href="https://arxiv.org/abs/1705.08500">Selective Classification for Deep Neural Networks</a>. 2017.</li>
+</ol>
