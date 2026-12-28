@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C++, DeepResearch Base</title>
-<meta name="description" content="Memory, ownership and layout, close to the machine. Coming to DeepResearch Base.">
+<meta name="description" content="Memory, ownership and layout, close to the machine.">
 <meta name="author" content="Kislay Aditya Oj">
 <link rel="canonical" href="https://safffrron.github.io/DeepResearch-Base/systems/cpp/">
 <meta property="og:type" content="article">
 <meta property="og:title" content="C++, DeepResearch Base">
-<meta property="og:description" content="Memory, ownership and layout, close to the machine. Coming to DeepResearch Base.">
+<meta property="og:description" content="Memory, ownership and layout, close to the machine.">
 <meta property="og:url" content="https://safffrron.github.io/DeepResearch-Base/systems/cpp/">
 <meta property="og:image" content="https://safffrron.github.io/DeepResearch-Base/assets/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -27,6 +27,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Outfit:wght@400..600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="../../assets/css/site.css">
 <script type="module" src="../../assets/js/site.js"></script>
 </head>
@@ -43,16 +45,1768 @@
     <p class="subtitle">Memory, ownership and layout, close to the machine.</p>
     <p class="needs">Builds on nothing else, so you can start here.</p>
   </header>
+<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>Know where it lies.</b> In C++ every value has an address. You decide where it lives, how long, and what lies next to it. That’s why one can write programs that run as fast as the machine allows. <b>Say who owns it.</b> Whatever a program takes, it has to give back: memory, files, locks. In good C++, each of these things belongs to exactly one object, and when this object goes, it gives back what it owns. The freedom has a price. The compiler believes you. It doesn’t check whether you keep the rules. It builds on it.</p>
+<p>Nearly everything in machine learning that has to be fast is written in C++ or in a close relative: the insides of PyTorch, the kernels for graphics processors, the engines that run language models. One can use them for years without knowing the language. But when a layer is too slow, when a tensor lies in the memory in the wrong way, or when a kernel is missing, one ends up here. This isn’t a first course in programming. We assume that you know Python or something like it, and ask what’s underneath. All programs were compiled as C++23 with Clang 21, and what they print comes from running them. Times were measured on a laptop with an Apple M1 processor. There are 19 figures and 24 problems.</p>
+
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <ul>
+      <li>You can write programs in some language, for example in Python. That’s enough to begin.</li>
+      <li>It helps if you’ve seen <a href="../algorithms/">Algorithms and data structures</a> (arrays and stacks) and <a href="../../foundations/numerical-methods/">Numerical methods</a> (how floating-point numbers are stored). But you can also read them later.</li>
+    </ul>
+  </details>
+</div>
+
+<nav class="contents" aria-label="Contents"><ol>
+  <li><a href="#compiling-and-types">Compiling and types</a><ol><li><a href="#compiling-and-types-from-text-to-a-program">From text to a program</a></li><li><a href="#compiling-and-types-numbers-on-a-clock">Numbers on a clock</a></li><li><a href="#compiling-and-types-many-small-numbers-in-one">Many small numbers in one</a></li></ol></li>
+  <li><a href="#pointers-and-memory">Pointers and memory</a><ol><li><a href="#pointers-and-memory-the-same-thing-or-a-copy">The same thing, or a copy</a></li><li><a href="#pointers-and-memory-promises-about-change">Promises about change</a></li><li><a href="#pointers-and-memory-how-long-does-it-live">How long does it live?</a></li><li><a href="#pointers-and-memory-arithmetic-with-addresses">Arithmetic with addresses</a></li><li><a href="#pointers-and-memory-a-table-in-a-line">A table in a line</a></li><li><a href="#pointers-and-memory-the-same-numbers-seen-differently">The same numbers, seen differently</a></li></ol></li>
+  <li><a href="#layout">Layout</a><ol><li><a href="#layout-holes-in-a-struct">Holes in a struct</a></li><li><a href="#layout-all-of-one-or-one-of-all">All of one, or one of all</a></li></ol></li>
+  <li><a href="#staying-safe">Staying safe</a><ol><li><a href="#staying-safe-the-compiler-believes-you">The compiler believes you</a></li></ol></li>
+  <li><a href="#ownership">Ownership</a><ol><li><a href="#ownership-who-cleans-up">Who cleans up?</a></li><li><a href="#ownership-one-owner-or-several">One owner, or several</a></li><li><a href="#ownership-take-it-dont-copy-it">Take it, don’t copy it</a></li></ol></li>
+  <li><a href="#lambdas-and-templates">Lambdas and templates</a><ol><li><a href="#lambdas-and-templates-a-function-with-a-backpack">A function with a backpack</a></li><li><a href="#lambdas-and-templates-one-recipe-for-every-type">One recipe for every type</a></li></ol></li>
+  <li><a href="#threads">Threads</a><ol><li><a href="#threads-two-at-once">Two at once</a></li><li><a href="#threads-what-does-the-other-one-see">What does the other one see?</a></li></ol></li>
+  <li><a href="#by-heart">By heart</a></li>
+  <li><a href="#problems">Problems</a><ol><li><a href="#problems-easy">Easy</a></li><li><a href="#problems-medium">Medium</a></li><li><a href="#problems-tough">Tough</a></li></ol></li>
+  <li><a href="#references">References</a></li>
+</ol></nav>
+<h2 id="compiling-and-types">Compiling and types</h2>
+<p>Python reads your program while it runs. C++ is translated beforehand, into the language of the processor. This happens in steps, and it helps to know them, because each step has its own way to complain.</p>
+
+<h3 id="compiling-and-types-from-text-to-a-program">From text to a program</h3>
+<p>The compiler works on one source file at a time, and sees nothing else. So how can one file use a function from another one? It needs a promise. Here’s a small program in three files.</p>
+<pre class="code"><code>// sum.h: the promise
+#pragma once
+int sum(const int* a, int n);
+
+// sum.cpp: the body
+#include "sum.h"
+int sum(const int* a, int n) {
+    int s = 0;
+    for (int i = 0; i &lt; n; i++) s += a[i];
+    return s;
+}
+
+// main.cpp
+#include "sum.h"
+int main() {
+    int a[3] = {1, 2, 3};
+    return sum(a, 3);
+}</code></pre>
+<ol>
+  <li><b>The preprocessor pastes.</b> <code>#include</code> puts the text of the header in its place. That’s all it does. (<span class="nb"><code>#pragma once</code></span> says: only once for each file.)</li>
+  <li><b>The compiler translates</b> each source file on its own, into an <b>object file</b> with machine code. In main.cpp it only knows that there is some function sum that takes a pointer and an int. So it leaves a gap where the address of sum should stand, and writes a note: “needs sum”.</li>
+  <li><b>The linker joins</b> the object files, and fills the gaps.</li>
+</ol>
+<div class="statement">
+  <p><b>Rule (declare often, define once).</b> A <b>declaration</b> such as <code>int sum(const int* a, int n);</code> says that something exists. It may stand in as many files as you like. A <b>definition</b> contains the body. Every function that is used needs exactly one in the whole program. Functions with the word <code>inline</code>, templates, and functions inside of a class are the exceptions: they may be defined in many files, if the text is the same everywhere.</p>
+</div>
+<figure class="fig" data-figure="linker">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The case"><button type="button" data-value="well">All is well</button><button type="button" data-value="forgot">A file is missing</button><button type="button" data-value="twice">Body in the header</button><button type="button" data-value="inline">With inline</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Object files with the names that they have and the names that they need, and the program that the linker makes from them."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> What the linker sees. Full boxes are functions with a body, and frames are gaps to be filled. The messages are real ones.</figcaption>
+</figure>
+<p>So there are three kinds of complaints. “Use of undeclared identifier” comes from the compiler: a header is missing, or a name is misspelled. “Undefined symbols” comes from the linker: the promise was seen, but nobody kept it. Usually a source file or a library was forgotten. “Duplicate symbol” means that a body stands in a header without <code>inline</code>.</p>
+<p>In the messages you may see names like <code>__Z3sumPKii</code>. That’s how the linker knows our function: sum, with 3 letters, a pointer to a const int, and an int. The types are part of the name, so there can be several functions called sum with different parameters. If C or Python should find the function, one writes <span class="nb"><code>extern "C"</code></span> in front, and the name stays plain.</p>
+<p>The compiler can also try to make the program fast. This is switched on with <span class="nb"><code>-O2</code></span>, and it makes an enormous difference. To add up 67 million numbers takes 233 milliseconds without it, and 63 with it. Never measure a program without optimisation. That version is made for finding mistakes, and not for speed.</p>
+
+<h3 id="compiling-and-types-numbers-on-a-clock">Numbers on a clock</h3>
+<p>In Python, whole numbers grow as large as they have to. In C++ a number has a fixed number of bits, and you choose how many.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Type</th><th scope="col">Bits</th><th scope="col">From</th><th scope="col">To</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>int8_t</code></th><td>8</td><td>−128</td><td>127</td></tr>
+    <tr><th scope="row"><code>uint8_t</code></th><td>8</td><td>0</td><td>255</td></tr>
+    <tr><th scope="row"><code>int32_t</code>, usually <code>int</code></th><td>32</td><td>−2,147,483,648</td><td>2,147,483,647</td></tr>
+    <tr><th scope="row"><code>int64_t</code></th><td>64</td><td><span class="m">-9.2 \cdot 10^{18}</span></td><td><span class="m">9.2 \cdot 10^{18}</span></td></tr>
+    <tr><th scope="row"><code>size_t</code>, for sizes</th><td>64</td><td>0</td><td><span class="m">1.8 \cdot 10^{19}</span></td></tr>
+  </tbody>
+</table></div>
+<p>How does one write a negative number with bits? Think of a clock. With 4 bits there are 16 places, from 0000 to 1111. If you go one step back from 0000, you get to 1111. So let this be −1. The upper half of the clock is read as negative numbers. This is called <b>two’s complement</b>, and all computers do it in this way.</p>
+<div class="statement">
+  <p><b>Theorem (one clock, two readings).</b> The bits <span class="m">b_{n-1} \dots b_1b_0</span> can be read without a sign, <span class="nb"><span class="m">U = \sum_ib_i2^i</span>,</span> or with a sign, <span class="nb"><span class="m">S = -b_{n-1}2^{n-1} + \sum_{i&lt;n-1}b_i2^i</span>.</span></p>
+  <ol>
+    <li><span class="m">S</span> and <span class="m">U</span> differ by a multiple of <span class="nb"><span class="m">2^n</span>.</span> So for <span class="nb"><span class="m">+</span>,</span> <span class="m">-</span> and <span class="m">\times</span> the resulting bits are the same in both readings, and one circuit is enough.</li>
+    <li>To get <span class="nb"><span class="m">-x</span>,</span> flip all bits and add 1.</li>
+    <li>With a sign, a sum of two numbers comes out wrong exactly if both have the same sign, and the result has the other one.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. <span class="nb"><span class="m">U - S = b_{n-1}2^n</span>.</span> And modulo <span class="nb"><span class="m">2^n</span>,</span> sums and products only depend on the remainders. 2. A number and its flipped copy add up to <span class="nb"><span class="m">11\dots1</span>,</span> and that’s −1. So the flipped copy is <span class="nb"><span class="m">-x - 1</span>.</span> 3. If the signs differ, the true sum lies between the two numbers, so it fits. Now let both be at least 0. If the true sum doesn’t fit, it lies between <span class="m">2^{n-1}</span> and <span class="nb"><span class="m">2^n - 2</span>.</span> The bits give <span class="m">2^n</span> less, and that’s negative. If both are negative and the sum doesn’t fit, the bits give <span class="m">2^n</span> more, and that’s at least 0.<span class="end"></span></p>
+<figure class="fig" data-figure="wrapclock">
+  <div class="fig-controls"><label class="slider"><span>Bits</span> <input type="range" min="3" max="5" value="4"> <output></output></label><label class="slider"><span>a</span> <input type="range" min="0" max="15" value="6"> <output></output></label><label class="slider"><span>b</span> <input type="range" min="0" max="15" value="5"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A clock with one place for each pattern of bits, labelled with the signed numbers. Two arcs show the sum of a and b."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> A sum on the clock. The numbers around it are the ones with a sign, and red ones are negative. The bits don’t know which reading you mean.</figcaption>
+</figure>
+<p>The machine makes no difference between the two. But the language does. Without a sign, numbers may go round, and one can rely on it. With a sign, an <b>overflow is forbidden</b>. It’s not that you get a strange number. The whole program loses its meaning, and we’ll see later what a compiler makes of that.</p>
+<p>And when types are mixed, C++ converts them silently. Small types become <code>int</code> before anything is calculated. If one of two numbers has a sign and the other one of the same size doesn’t, the sign is lost.</p>
+<pre class="code"><code>#include &lt;cstdint&gt;
+#include &lt;print&gt;
+#include &lt;utility&gt;
+
+int main() {
+    std::uint8_t a = 200, b = 100;
+    std::println("{}", a + b);                  // 300
+    std::uint8_t c = a + b;
+    std::println("{}", c);                      // 44
+    std::println("{}", -1 &lt; 1u);                // false
+    std::println("{}", std::cmp_less(-1, 1u));  // true
+    int n = 50'000;
+    std::println("{}", std::int64_t{n} * n);    // 2500000000
+    float f = 16'777'217;
+    std::println("{}", static_cast&lt;int&gt;(f));    // 16777216
+}</code></pre>
+<p>The third line is the famous one. Together with 1u, the −1 becomes 4,294,967,295. If two variables are compared like this, the compiler warns you, as long as you ask for it with <span class="nb"><code>-Wall -Wextra</code></span>. Always do. In the last line, a <code>float</code> has only 24 bits for its digits, so it can’t tell 16,777,217 from its neighbour.</p>
+<p>In practice, these three go wrong most often. A table with more than 46,340 rows and columns has more entries than an <code>int</code> can count, so <span class="nb"><code>i * n + j</code></span> overflows. (Problem 9 looks at large models.) The mean of two borders, <span class="nb"><code>(lo + hi) / 2</code></span>, overflows for long arrays. And the loop <code>for (size_t i = n - 1; i &gt;= 0; i--)</code> never ends, because a number without a sign is always at least 0.</p>
+
+<h3 id="compiling-and-types-many-small-numbers-in-one">Many small numbers in one</h3>
+<p>Weights with 4 bits are enough for many language models. But the smallest thing with an address has 8 bits. So one packs eight weights into a number with 32 bits, and takes them out again with shifts and masks. The tools are <code>&amp;</code> (and), <code>|</code> (or), <code>^</code> (exactly one of both), <code>~</code> (flip all), and the shifts <code>&lt;&lt;</code> and <code>&gt;&gt;</code>. They work on all bits at once.</p>
+<div class="statement">
+  <p><b>Theorem (bit tricks).</b> Let <span class="m">x</span> be a number without a sign.</p>
+  <ol>
+    <li><span class="nb"><code>x &gt;&gt; k</code></span> is <span class="nb"><span class="m">\lfloor x/2^k\rfloor</span>,</span> and <span class="nb"><code>x &amp; ((1 &lt;&lt; k) - 1)</code></span> is the remainder <span class="nb"><span class="m">x \bmod 2^k</span>.</span></li>
+    <li><span class="nb"><code>x &amp; (x - 1)</code></span> is <span class="m">x</span> without its lowest 1. So <span class="m">x &gt; 0</span> is a power of two exactly if this is 0.</li>
+    <li><span class="nb"><code>x &amp; -x</code></span> is only the lowest 1.</li>
+    <li>Let <span class="m">f</span> be a field of <span class="m">k</span> bits, read without a sign. Then <code>(f ^ (1 &lt;&lt; (k-1))) - (1 &lt;&lt; (k-1))</code> is the number that it means with a sign.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. The last <span class="m">k</span> binary digits are the remainder, and the others are the quotient. 2. Let <span class="nb"><span class="m">x = y10\dots0</span>,</span> with some digits <span class="m">y</span> and <span class="m">j</span> zeros at the end. Then <span class="nb"><span class="m">x - 1 = y01\dots1</span>,</span> and both have only <span class="m">y</span> in common. 3. <span class="m">-x</span> is the flipped <span class="m">x</span> plus 1, so <span class="nb"><span class="m">\bar y01\dots1 + 1 = \bar y10\dots0</span>,</span> where <span class="m">\bar y</span> is the flipped <span class="nb"><span class="m">y</span>.</span> Both have only the lowest 1 in common. 4. If <span class="nb"><span class="m">f &lt; 2^{k-1}</span>,</span> the highest bit is 0. Flipping it adds <span class="nb"><span class="m">2^{k-1}</span>,</span> and then it’s subtracted again. If the bit is 1, flipping it subtracts <span class="nb"><span class="m">2^{k-1}</span>,</span> and together that’s <span class="nb"><span class="m">f - 2^k</span>.</span><span class="end"></span></p>
+<figure class="fig" data-figure="nibbles">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="What to do"><button type="button" data-value="read">Read</button><button type="button" data-value="write">Write</button></div><label class="slider"><span>Weight number</span> <input type="range" min="0" max="7" value="2"> <output></output></label><label class="slider"><span>New value</span> <input type="range" min="-8" max="7" value="-5"> <output></output></label><button type="button" class="button">Other weights</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Rows with 32 bits each. They show step by step how one field of four bits is read or written."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Eight weights from −8 to 7 in 32 bits, with number 0 at the right end. Every row is one operation.</figcaption>
+</figure>
+<p>If a weight can only be +1 or −1, one bit is enough. And then a whole dot product becomes a single step.</p>
+<div class="statement">
+  <p><b>Theorem (multiply by counting).</b> Two vectors have <span class="m">n</span> entries that are <span class="m">+1</span> or <span class="nb"><span class="m">-1</span>.</span> Write them as bits, with a 1 for each <span class="nb"><span class="m">-1</span>.</span> Then their dot product is <span class="nb"><span class="m">n - 2c</span>,</span> where <span class="m">c</span> is the number of ones in <span class="nb"><code>a ^ b</code></span>.</p>
+</div>
+<p><b>Proof.</b> A product of two entries is <span class="m">-1</span> exactly if their bits differ. There are <span class="m">c</span> such places and <span class="m">n - c</span> others.<span class="end"></span></p>
+<pre class="code"><code>#include &lt;bit&gt;
+#include &lt;cstdint&gt;
+#include &lt;print&gt;
+
+int get(std::uint32_t word, int i) {                 // from -8 to 7
+    return static_cast&lt;int&gt;(((word &gt;&gt; (4 * i)) &amp; 15u) ^ 8u) - 8;
+}
+std::uint32_t set(std::uint32_t word, int i, int v) {
+    std::uint32_t mask = 15u &lt;&lt; (4 * i);
+    return (word &amp; ~mask) | ((static_cast&lt;std::uint32_t&gt;(v) &lt;&lt; (4 * i)) &amp; mask);
+}
+int dot(std::uint64_t a, std::uint64_t b) {          // 64 products at once
+    return 64 - 2 * std::popcount(a ^ b);
+}
+
+int main() {
+    std::uint32_t w = 0;
+    w = set(w, 0, 3);
+    w = set(w, 1, -2);
+    w = set(w, 7, -8);
+    std::println("{:08x}", w);                                   // 800000e3
+    std::println("{} {} {}", get(w, 0), get(w, 1), get(w, 7));   // 3 -2 -8
+    std::println("{}", dot(0xffff0000ffff0000, 0xffffff0000ff0000));   // 32
+}</code></pre>
+
+<h2 id="pointers-and-memory">Pointers and memory</h2>
+<p>The memory of a program is one long row of bytes, and each byte has a number, its <b>address</b>. In Python you never see it. In C++ you can ask for it, calculate with it, and go there. This section is about what one can do with that, and how it goes wrong.</p>
+
+<h3 id="pointers-and-memory-the-same-thing-or-a-copy">The same thing, or a copy</h3>
+<p>In Python a name is a label. After <span class="nb"><code>b = a</code></span> both labels hang on the same list. In C++ a variable is a place in the memory, and <span class="nb"><code>b = a</code></span> copies what’s in it. If a vector with a million numbers is given to a function, the function gets a million numbers of its own. Often one doesn’t want that. So there are other ways to hand something over.</p>
+<div class="table words"><table>
+  <thead><tr><th scope="col">Parameter</th><th scope="col">What the function gets</th><th scope="col">Take it for</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><span class="nb"><code>T x</code></span></th><td>a copy of its own</td><td>small things, and things that it wants to keep</td></tr>
+    <tr><th scope="row"><span class="nb"><code>const T&amp; x</code></span></th><td>another name for the original, only for reading</td><td>large things that it only reads</td></tr>
+    <tr><th scope="row"><span class="nb"><code>T&amp; x</code></span></th><td>another name for the original</td><td>things that it should change</td></tr>
+    <tr><th scope="row"><span class="nb"><code>T* x</code></span></th><td>the address of the original, or <code>nullptr</code></td><td>things that may be missing</td></tr>
+  </tbody>
+</table></div>
+<p>A <b>reference</b> (<code>T&amp;</code>) is a second name. It’s bound when it’s born, and it can never be bound to something else. A <b>pointer</b> (<code>T*</code>) is a variable that holds an address. It can move on, and it can be empty. With <code>&amp;x</code> you get the address of x, and with <code>*p</code> the thing at the address p. (The sign &amp; has two meanings. In a type it means “reference”, and in front of a variable “address of”.)</p>
+<figure class="fig" data-figure="handover">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="How it is handed over"><button type="button" data-value="value">By value</button><button type="button" data-value="reference">By reference</button><button type="button" data-value="pointer">By pointer</button></div><label class="slider"><span>Step</span> <input type="range" min="0" max="3" value="1"> <output></output></label><button type="button" class="button">Next step</button></div>
+  <div class="fig-body"><ol class="lines"></ol><canvas role="img" aria-label="The memory of the function main and of the function add one. It shows whether the function works on a copy, on another name, or through an address."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> Three ways to give x to a function that adds one. Go through the steps, and look at x in the end.</figcaption>
+</figure>
+<p>For a vector with 8 megabytes, a call by value took 300 microseconds here, and a call by reference one nanosecond. So the rule is: small things by value, large things by <code>const</code> reference.</p>
+
+<h3 id="pointers-and-memory-promises-about-change">Promises about change</h3>
+<p>The word <code>const</code> is a promise: “I won’t change this”. The compiler checks it, and that makes it worth a lot. If a function takes a <code>const</code> reference, you can give it your data without fear, and you know that without reading its body.</p>
+<p>With pointers there are two things that can stay fixed: the pointer, and what it points to. Read the type from right to left.</p>
+<ul>
+  <li><span class="nb"><code>const int* p</code></span>: p is a pointer to an int that is const. One can’t write through it, but it can point to something else.</li>
+  <li><span class="nb"><code>int* const p</code></span>: p is a const pointer to an int. One can write through it, but it stays where it is.</li>
+  <li><code>const int* const p</code>: neither.</li>
+</ul>
+<p>A function that belongs to a class can carry the word, too: <code>size_t size() const;</code> promises not to change the object. Only such functions can be called on a const object.</p>
+<figure class="fig" data-figure="constquiz">
+  <div class="fig-controls"><button type="button" class="button">Once more</button></div>
+  <div class="fig-body"><ol class="quiz"></ol></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> Does the bold line compile, after the one above it? Decide first, and read the reason then.</figcaption>
+</figure>
+<p>One may always promise more. An <code>int*</code> can be turned into a <span class="nb"><code>const int*</code></span>. So why not an <code>int**</code>, a pointer to a pointer, into a <span class="nb"><code>const int**</code></span>?</p>
+<div class="statement">
+  <p><b>Theorem (the back door).</b> If the step from <code>int**</code> to <span class="nb"><code>const int**</code></span> were allowed, one could change a const number without any trick.</p>
+</div>
+<p><b>Proof.</b> Each of these lines looks innocent.</p>
+<pre class="code"><code>const int n = 3;
+int* p;
+const int** q = &amp;p;    // suppose that this were allowed
+*q = &amp;n;               // fine: *q is a const int*, and n is const
+*p = 4;                // fine: *p is an int. But p points to n!</code></pre>
+<p>The last line writes into n. So one of the steps has to be forbidden, and only the third one can be.<span class="end"></span></p>
+<p>Note what const doesn’t say. It speaks of the way to a thing, and not of the thing. A <span class="nb"><code>const int&amp;</code></span> can show a new value every time you look, because somebody else may change the number under another name.</p>
+
+<h3 id="pointers-and-memory-how-long-does-it-live">How long does it live?</h3>
+<p>There are two places for things that are made while the program runs.</p>
+<ul>
+  <li><b>The stack.</b> Each call of a function gets a piece of it for its variables, right behind the piece of its caller. When the function is over, the piece is given back. To take it and to give it back is a single subtraction and a single addition, so it costs nothing. But the size has to be known beforehand, and there are only a few megabytes. An array with ten million numbers doesn’t fit.</li>
+  <li><b>The heap.</b> Here one can ask for memory of any size, at any time, and it stays until somebody gives it back. A manager keeps lists of the free pieces. To take a piece and to give it back took 25 nanoseconds here. A <code>std::vector</code> is a small thing with three numbers on the stack (or wherever you put it), and its elements lie on the heap.</li>
+</ul>
+<div class="statement">
+  <p><b>Rule (lifetimes).</b> A pointer or a reference must not live longer than the thing it leads to. If it does, it <b>dangles</b>, and to use it is forbidden.</p>
+</div>
+<figure class="fig" data-figure="lifetimes">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The program"><button type="button" data-value="local">A local that’s gone</button><button type="button" data-value="grow">A vector that grows</button><button type="button" data-value="twice">Given back twice</button><button type="button" data-value="lost">Lost</button></div><label class="slider"><span>Step</span> <input type="range" min="0" max="3" value="2"> <output></output></label><button type="button" class="button">Next step</button></div>
+  <div class="fig-body"><ol class="lines"></ol><canvas role="img" aria-label="The stack with the variables of the functions that are running, the heap with its blocks, and the pointers as arrows. Pointers that lead to nothing have another colour."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> Four classic mistakes. Red arrows dangle. An amber block is still there, but nobody can reach it any more.</figcaption>
+</figure>
+<p>The treacherous one is the second. Nobody wrote <code>delete</code>, and nothing looks dangerous. But every pointer, reference or iterator into a vector is lost as soon as the vector grows. The same happens with a <code>std::string_view</code> of a text that was only made for one line, and with a lambda that holds a reference to a variable that is gone. The mean thing is that it often seems to work. The old numbers are still there for a while, until somebody else gets the place.</p>
+
+<h3 id="pointers-and-memory-arithmetic-with-addresses">Arithmetic with addresses</h3>
+<p>If p points to an element of an array, then <span class="nb"><code>p + 1</code></span> points to the next element. It’s not one byte further, but one element, however large that is. And <code>p[i]</code> is nothing but a short way to write <span class="nb"><code>*(p + i)</code></span>.</p>
+<div class="statement">
+  <p><b>Rule (pointers in an array).</b> Let an array have <span class="m">n</span> elements, and let p point to the first one.</p>
+  <ul>
+    <li><span class="nb"><code>p + i</code></span> has the address of p plus <span class="m">i</span> times <code>sizeof(*p)</code>. It’s allowed for <span class="nb"><span class="m">0 \le i \le n</span>.</span></li>
+    <li>One may read and write there only for <span class="nb"><span class="m">i &lt; n</span>.</span> The place <span class="nb"><code>p + n</code></span>, just behind the end, is only good for comparing.</li>
+    <li>The difference of two pointers into the same array is the number of elements between them.</li>
+  </ul>
+</div>
+<figure class="fig" data-figure="byteruler">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The type of the elements"><button type="button" data-value="char">char</button><button type="button" data-value="short">short</button><button type="button" data-value="int">int</button><button type="button" data-value="double">double</button><button type="button" data-value="Pixel">3 bytes</button></div><label class="slider"><span>i</span> <input type="range" min="0" max="48" value="3"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A ruler with 48 bytes, cut into elements of the chosen type. An arrow shows where p plus i points to."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> The numbers below are addresses, and the numbers in the boxes count the elements.</figcaption>
+</figure>
+<p>This odd place behind the end is what makes loops simple. The standard library describes every range by its beginning and the place behind its end. Then <span class="nb"><code>end - begin</code></span> is the number of elements, an empty range has both equal, and the loop runs as long as they differ. An <b>iterator</b> is anything that can be used in this way, and a pointer is the simplest one.</p>
+<p>An array that’s handed to a function turns into a pointer to its first element, and forgets how long it is. That’s the reason for countless mistakes. Take a <code>std::span</code> instead. It’s a pointer and a length in one, it owns nothing, and it can be made from an array or a vector.</p>
+<pre class="code"><code>#include &lt;print&gt;
+#include &lt;span&gt;
+#include &lt;vector&gt;
+
+double mean(std::span&lt;const double&gt; x) {
+    double s = 0;
+    for (double v : x) s += v;
+    return s / x.size();
+}
+
+int main() {
+    std::vector&lt;double&gt; v = {1, 2, 3, 4, 10};
+    std::println("{}", mean(v));                                 // 4
+    std::println("{}", mean(std::span(v).first(4)));             // 2.5
+    const double* p = v.data();
+    std::println("{} {}", *(p + 4), &amp;v[4] - p);                  // 10 4
+    std::println("{}", (const char*)&amp;v[4] - (const char*)p);     // 32
+}</code></pre>
+
+<h3 id="pointers-and-memory-a-table-in-a-line">A table in a line</h3>
+<p>The memory is a line, but we want tables, and tensors with five axes. So one has to decide in which order the entries go into the line. If a table is stored row by row, entry <span class="m">(i, j)</span> of a table with <span class="m">C</span> columns lies at the place <span class="nb"><span class="m">i\,C + j</span>.</span></p>
+<div class="statement">
+  <p><b>Theorem (a tensor in a line).</b> Let a tensor have the shape <span class="nb"><span class="m">n_1 \times n_2 \times \dots \times n_d</span>.</span> Let <span class="m">s_d = 1</span> and <span class="nb"><span class="m">s_k = n_{k+1}\,s_{k+1}</span>.</span> Then <span class="m">(i_1, \dots, i_d) \mapsto i_1s_1 + \dots + i_ds_d</span> puts all entries on the places <span class="nb"><span class="m">0, 1, \dots, n_1n_2 \cdots n_d - 1</span>,</span> each place exactly once. One can calculate it with <span class="m">d - 1</span> multiplications, as <span class="nb"><span class="m">((i_1n_2 + i_2)\,n_3 + i_3)\,n_4 + \cdots</span>.</span></p>
+</div>
+<p><b>Proof.</b> By induction. Let <span class="m">k'</span> be the place of <span class="m">(i_1, \dots, i_{d-1})</span> in the smaller tensor without the last axis. Then the place is <span class="m">k = k'n_d + i_d</span> with <span class="nb"><span class="m">0 \le i_d &lt; n_d</span>.</span> Every <span class="m">k</span> can be written like that in exactly one way, by dividing by <span class="m">n_d</span> with a remainder. And <span class="m">k'</span> takes each value once, by induction. The formula with brackets is the same calculation, step by step.<span class="end"></span></p>
+<p>It’s just how we write numbers. In a clock time such as 2:35:07, the places have the weights 3600, 60 and 1, because the shape is <span class="nb"><span class="m">24 \times 60 \times 60</span>.</span></p>
+<p>One can also begin at the other end and store column by column. Both are in use, and this causes endless confusion. C, C++, NumPy and PyTorch store rows. Fortran, MATLAB, R and Julia store columns, and so do the classic libraries for linear algebra, BLAS and LAPACK.</p>
+<p>Why does it matter? Numbers never come alone from the memory. They come in <b>lines</b> of 64 or 128 bytes, and the processor keeps the last ones in a small and very fast memory, the <b>cache</b>. If a loop walks along the line, most numbers are already there when it needs them. If it jumps, it waits each time.</p>
+<figure class="fig" data-figure="flatten">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="How the table is stored"><button type="button" data-value="rows">Stored by rows</button><button type="button" data-value="columns">Stored by columns</button></div><div class="seg" role="radiogroup" aria-label="How the loops go through it"><button type="button" data-value="i">Walk along rows</button><button type="button" data-value="j">Walk along columns</button></div><label class="slider"><span>Time</span> <input type="range" min="1" max="48" value="14"> <output></output></label><button type="button" class="button">Play</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A table with 6 rows and 8 columns. Every entry shows its place in the memory. Below it, the same entries in a line. The entry that is visited now and the lines in the cache are marked."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> A walk through a table. Blue entries are in the cache, which has room for three lines of four numbers.</figcaption>
+</figure>
+<p>For 8,192 × 8,192 numbers in rows, the sum along the rows takes 63 milliseconds, and along the columns 238. The rule is short: the last index belongs into the innermost loop.</p>
+<p>Here’s a useful thought for practice. If you take a table that’s stored by rows, and tell a library that it’s stored by columns, it sees the transposed table. Nothing is moved. So to calculate <span class="m">C = AB</span> with a library for columns, ask it for <span class="nb"><span class="m">C\T = B\T A\T</span>.</span> Just swap the two factors.</p>
+
+<h3 id="pointers-and-memory-the-same-numbers-seen-differently">The same numbers, seen differently</h3>
+<p>Let’s take this seriously. A tensor consists of a row of numbers, and of a small note that says how to read them: a <b>start</b>, a <b>shape</b>, and a <b>step</b> for each axis, also called stride. Entry <span class="m">(i, j)</span> lies at the place <span class="nb"><span class="m">\text{start} + i\,s_1 + j\,s_2</span>.</span> If one changes the note, one gets a new view of the same numbers, in no time at all.</p>
+<ul>
+  <li><b>Transpose:</b> swap the two sizes and the two steps.</li>
+  <li><b>Every second column:</b> half as many columns, and twice the step.</li>
+  <li><b>Rows backwards:</b> begin at the last row, and make the step negative.</li>
+  <li><b>Repeat a row:</b> make the step 0. Now all rows are the same one.</li>
+</ul>
+<figure class="fig" data-figure="restride">
+  <div class="fig-controls"><button type="button" class="button">Transpose</button><button type="button" class="button">Every second column</button><button type="button" class="button">Rows backwards</button><button type="button" class="button">Drop the first row</button><button type="button" class="button">Repeat the first row</button><button type="button" class="button">Begin again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A view of 24 numbers as a table, and the numbers in the memory. The numbers that the view uses are coloured, and a mark shows where it starts."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> Press the buttons one after the other. The memory below never changes.</figcaption>
+</figure>
+<p>That’s what happens inside of NumPy and PyTorch when you write <code>x.T</code>, <span class="nb"><code>x[:, ::2]</code></span> or <code>x.expand(...)</code>. It also explains a message that everybody has seen: “view size is not compatible with input tensor’s size and stride”.</p>
+<div class="statement">
+  <p><b>Theorem (when two axes can be merged).</b> Two axes have the sizes <span class="m">m, n &gt; 1</span> and the steps <span class="m">s</span> and <span class="nb"><span class="m">t</span>.</span> They can be read as a single axis with <span class="m">mn</span> entries in the same order, without moving anything, exactly if <span class="nb"><span class="m">s = n\,t</span>.</span> The step of the new axis is <span class="nb"><span class="m">t</span>.</span></p>
+</div>
+<p><b>Proof.</b> In the new axis, <span class="m">(i, j)</span> is entry number <span class="nb"><span class="m">in + j</span>.</span> If <span class="nb"><span class="m">s = nt</span>,</span> it lies at <span class="nb"><span class="m">is + jt = (in + j)\,t</span>,</span> as it should. For the other direction, let the step of the new axis be <span class="nb"><span class="m">u</span>.</span> From <span class="m">(0, 0)</span> to <span class="m">(0, 1)</span> it’s one entry further, so <span class="nb"><span class="m">u = t</span>.</span> From <span class="m">(0, 0)</span> to <span class="m">(1, 0)</span> it’s <span class="m">n</span> entries further, so <span class="nb"><span class="m">s = nu = nt</span>.</span><span class="end"></span></p>
+<p>After a transpose this is no longer true. Then <code>view</code> refuses, and <code>reshape</code> makes a copy. So a harmless line may cost a trip through the whole memory. In C++23 there’s a type for such views, <code>std::mdspan</code>. But it’s worth writing one’s own once.</p>
+<pre class="code"><code>#include &lt;numeric&gt;
+#include &lt;print&gt;
+#include &lt;vector&gt;
+
+struct View {
+    float* start;
+    long rows, cols, down, right;                    // the shape and the steps
+    float&amp; operator()(long i, long j) const {
+        return start[i * down + j * right];
+    }
+    View transposed() const { return {start, cols, rows, right, down}; }
+    View half() const { return {start, rows, (cols + 1) / 2, down, 2 * right}; }
+    View flipped() const {
+        return {&amp;(*this)(rows - 1, 0), rows, cols, -down, right};
+    }
+    bool one_row() const { return down == cols * right; }
+};
+
+int main() {
+    std::vector&lt;float&gt; x(24);
+    std::iota(x.begin(), x.end(), 0.0f);
+    View a{x.data(), 4, 6, 6, 1};
+    View t = a.transposed(), h = a.half().flipped();
+    std::println("{} {} {}", a(2, 3), t(3, 2), h(0, 1));     // 15 15 20
+    std::println("{} {}", a.one_row(), t.one_row());              // true false
+    t(3, 2) = -1;
+    std::println("{}", x[15]);                                    // -1
+}</code></pre>
+<p>What about a table as an array of pointers, <code>float**</code>, with one block for each row? Avoid it. Each entry needs two trips to the memory, neighbours in a column have nothing to do with each other, and no library and no graphics processor takes it.</p>
+<h2 id="layout">Layout</h2>
+<p>A processor can multiply many numbers in the time that a single one needs to come from the memory. So the price of a program often depends less on what it calculates, and more on how its data lie. In C++ you decide that.</p>
+
+<h3 id="layout-holes-in-a-struct">Holes in a struct</h3>
+<p>The memory is read in larger pieces, and a number shouldn’t lie across the border between two of them. So every type has an <b>alignment</b>: its address has to be a multiple of this number. For the simple types on today’s computers, the alignment is their size. An <code>int</code> with 4 bytes begins at 0, 4, 8, and so on. In a struct the compiler takes care of that, and it leaves holes.</p>
+<div class="statement">
+  <p><b>Rule (how a struct lies in the memory).</b></p>
+  <ol>
+    <li>The fields lie in the order in which they are written.</li>
+    <li>Each field begins at the first place behind the one before it that’s a multiple of its alignment.</li>
+    <li>The alignment of the whole struct is the largest one among its fields.</li>
+    <li>The size of the whole is rounded up to a multiple of its alignment. So in an array, the next struct lies right again.</li>
+  </ol>
+</div>
+<figure class="fig" data-figure="padding">
+  <div class="fig-controls"><button type="button" class="button">Sort by size</button><button type="button" class="button">Shuffle</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The fields of a struct as a list, and its bytes in the memory in rows of eight. Hatched bytes are holes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Click a field to move it one place up. Hatched bytes are holes. Can you do without any?</figcaption>
+</figure>
+<div class="statement">
+  <p><b>Theorem (large ones first).</b> Let all sizes be powers of two, and let the alignment of each field be its size. If the fields are sorted from large to small, there are no holes between them, and no other order makes the struct smaller.</p>
+</div>
+<p><b>Proof.</b> Look at a field with <span class="m">s</span> bytes. All fields before it have sizes that are multiples of <span class="nb"><span class="m">s</span>,</span> because these are powers of two and at least as large. So their sum is a multiple of <span class="nb"><span class="m">s</span>,</span> too, and the field can begin right there. Without holes, the last field ends at <span class="nb"><span class="m">S</span>,</span> the sum of all sizes. Then <span class="m">S</span> is rounded up to a multiple of the largest size. In any other order the last byte lies at <span class="m">S</span> or later, because fields don’t overlap, and it’s rounded up in the same way.<span class="end"></span></p>
+<pre class="code"><code>#include &lt;cstddef&gt;
+#include &lt;print&gt;
+
+struct Bad { char kind; double loss; bool done; int step; short rate; };
+struct Good { double loss; int step; short rate; char kind; bool done; };
+static_assert(sizeof(Good) == 16);          // checked while compiling
+
+int main() {
+    std::println("{} {}", sizeof(Bad), sizeof(Good));                  // 32 16
+    std::println("{} {}", offsetof(Bad, loss), offsetof(Bad, step));   // 8 20
+}</code></pre>
+<p>Is it worth the trouble? For a single struct it isn’t. For a hundred million of them it’s the difference between 3.2 and 1.6 gigabytes, and half of the trips to the memory. The compiler won’t do it for you. It has to keep the order in which you wrote the fields, because other programs may rely on it.</p>
+<p>There’s a way to forbid the holes, <span class="nb"><code>#pragma pack</code></span>. It’s meant for files and messages with a fixed format. Inside of a program it’s a bad idea, because then numbers lie at places where they shouldn’t, and an ordinary pointer to such a field isn’t allowed. The opposite is useful, too. <code>alignas(64)</code> gives a thing a line of its own in the cache. <a href="../computer-architecture/">Computer architecture</a> shows why threads need that.</p>
+
+<h3 id="layout-all-of-one-or-one-of-all">All of one, or one of all</h3>
+<p>Take ten million particles. Each has eight numbers: a place x, y, z, a velocity u, v, w, a mass and a charge. There are two ways to store them.</p>
+<pre class="code"><code>// an array of structures
+struct Particle { float x, y, z, u, v, w, m, q; };
+std::vector&lt;Particle&gt; particles;
+
+// a structure of arrays
+struct Particles { std::vector&lt;float&gt; x, y, z, u, v, w, m, q; };</code></pre>
+<figure class="fig" data-figure="lanes">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="How they are stored"><button type="button" data-value="aos">One after the other</button><button type="button" data-value="soa">Sorted by kind</button></div><div class="seg" role="radiogroup" aria-label="What the loop needs"><button type="button" data-value="one">x and u of all</button><button type="button" data-value="all">Six numbers of all</button><button type="button" data-value="single">All of one</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="The memory with sixteen particles, in lines with sixteen numbers. Numbers that the loop needs are coloured, and the lines that it has to fetch have a frame."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> Sixteen particles with eight numbers each. A row is one line of the cache, with 64 bytes. A loop has to fetch the lines with a frame, and it needs the coloured numbers.</figcaption>
+</figure>
+<p>In each step of a simulation, x grows by <span class="nb"><span class="m">dt \cdot u</span>.</span> Which way is faster, and how much? Count the bytes. The memory delivers whole lines, and if something in a line has changed, the whole line has to go back. Stored one after the other, 32 bytes come for each particle, and 32 go back. Sorted by kind, 8 come (x and u), and 4 go back (x). That’s 64 against 12, so the first way should take 5.3 times as long. We measured 10.4 against 2.0 milliseconds, a factor of 5.2. Both loops move 60 gigabytes per second, and that’s all that this memory can do. The calculation doesn’t matter at all.</p>
+<div class="statement">
+  <p><b>Rule (count the bytes).</b> If a loop goes through more data than fits into the caches and calculates little, it takes as long as its bytes need: bytes that come and go, divided by the bandwidth of the memory.</p>
+</div>
+<p>The rule also says when it doesn’t matter. If the loop moves x, y and z, it needs six of the eight numbers. That’s 64 bytes against 36, and we measured 10.5 against 6.0 milliseconds. And if a program needs everything about one particle, then about another one far away, the first way wins. For a million random particles it took 11 milliseconds, and the second way took 32.</p>
+<p>So ask which numbers are needed together, and put these side by side. The same question comes back everywhere.</p>
+<div class="table words"><table>
+  <thead><tr><th scope="col"></th><th scope="col">One after the other</th><th scope="col">Sorted by kind</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Pictures</th><td>red, green, blue, red, … as a camera writes them (channels last)</td><td>first all red, then all green (channels first, usual in PyTorch)</td></tr>
+    <tr><th scope="row">Tables</th><td>rows, in a classical database</td><td>columns, in Parquet files and data frames</td></tr>
+    <tr><th scope="row">Python</th><td>a list of objects</td><td>a dictionary of arrays</td></tr>
+  </tbody>
+</table></div>
+<p>There’s a good way in the middle: blocks with 8, 16 or 32 things, and inside of a block sorted by kind. Then everything about a thing is still close together, and the processor finds neighbours of the same kind to calculate with at once. Weights with 4 bits are stored like that, as Problem 4 shows.</p>
+
+<h2 id="staying-safe">Staying safe</h2>
+<h3 id="staying-safe-the-compiler-believes-you">The compiler believes you</h3>
+<p>What happens if a program reads behind the end of an array? In Python there’s a clear message. In C++ the answer is: anything. The rules of the language call it <b>undefined behaviour</b>. They don’t say that a wrong number comes out, or that the program stops. They say nothing at all about such a program, not even about the lines before. These cases are the most common ones:</p>
+<ul>
+  <li>to read or write outside of an array, or through a pointer that is null or dangles,</li>
+  <li>to read a variable before anything was written to it,</li>
+  <li>an overflow in a number with a sign, or a shift by as many places as there are bits,</li>
+  <li>to read an <code>int</code> through a pointer to <code>float</code>,</li>
+  <li>two threads at the same place, if at least one of them writes.</li>
+</ul>
+<p>Why would anybody make such rules? To check each step costs time, and the makers of C++ didn’t want right programs to pay for wrong ones. But there’s a second reason, and it surprises many. The compiler uses these rules to make programs faster.</p>
+<div class="statement">
+  <p><b>Rule (how the compiler reads).</b> It takes for granted that no rule is ever broken. So every line is also a statement about your data. <code>*p</code> says that p isn’t null. <span class="nb"><code>x + 1</code></span> says that x isn’t the largest number. The compiler draws its conclusions from that, for the whole program.</p>
+</div>
+<figure class="fig" data-figure="trusting">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The function"><button type="button" data-value="grows">x + 1 &gt; x</button><button type="button" data-value="first">A late check</button><button type="button" data-value="pick">Never written</button><button type="button" data-value="twice">Double, then half</button><button type="button" data-value="alias">Two types</button></div></div>
+  <div class="fig-body"><div class="sides"><div><h5>What was written</h5><ol class="lines"></ol></div><div><h5>What the compiler made of it</h5><ol class="lines"></ol></div></div></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> Five functions, and what Clang 21 makes of them with <span class="nb"><code>-O2</code></span> for an ARM processor. The result of a function stands in <code>w0</code>, and <code>ret</code> means return.</figcaption>
+</figure>
+<p>The second example has a famous relative. In 2009 it turned out that a check for null had vanished from the Linux kernel, because the pointer was used one line above it.<a class="cite" href="#ref-1">[1]</a> Everybody could read the check in the source, but it wasn’t in the machine code, and through this gap a user could take over the whole computer. A group at MIT then searched for such places. Of the 8,575 packages in Debian with C or C++ code, about 40% contained code that a compiler may throw away in this way.<a class="cite" href="#ref-2">[2]</a> And for attackers, mistakes with the memory are the main entrance. Microsoft and the makers of Chrome both found that these mistakes are behind about 70% of their security holes.<a class="cite" href="#ref-3">[3]</a><a class="cite" href="#ref-4">[4]</a></p>
+<p>What can one do? Three things help, and one needs all of them.</p>
+<p><b>Write so that it can’t happen.</b> Take <code>std::vector</code> and <code>std::span</code> in place of naked pointers, and <code>for (float x : v)</code> in place of indices. Give each variable a value when it’s born. Switch on the warnings, and treat them as errors. The next section shows how to keep lifetimes in order.</p>
+<p><b>Leave checks in the finished program.</b> <code>v[i]</code> trusts you, and <code>v.at(i)</code> looks first. The standard library can also be compiled in a hardened mode, and then <code>[]</code> looks, too. Many people fear that this is slow. In a loop over a vector the compiler saw that all indices are fine, and dropped the check. With random indices, the check is made while the processor is waiting for the sum anyway, and both versions took 0.94 nanoseconds. Google switched the checks on for its services, and the price was 0.3% on average.<a class="cite" href="#ref-5">[5]</a></p>
+<p><b>Search with a sanitiser.</b> That’s a version of your program in which the compiler has put a check in front of every step. It’s slower, so one uses it for testing.</p>
+<div class="table words"><table>
+  <thead><tr><th scope="col">Flag</th><th scope="col">Finds</th><th scope="col">Time</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><span class="nb"><code>-fsanitize=address</code></span></th><td>access outside, after the end of a life, giving back twice</td><td>2 times</td></tr>
+    <tr><th scope="row"><span class="nb"><code>-fsanitize=undefined</code></span></th><td>overflow, wrong shifts, null, wrong alignment</td><td>a little more</td></tr>
+    <tr><th scope="row"><span class="nb"><code>-fsanitize=memory</code></span></th><td>reading what was never written</td><td>3 times</td></tr>
+    <tr><th scope="row"><span class="nb"><code>-fsanitize=thread</code></span></th><td>two threads at the same place</td><td>5 to 15 times</td></tr>
+  </tbody>
+</table></div>
+<p>The times come from the documentation of Clang.<a class="cite" href="#ref-6">[6]</a> Here’s the vector that grows, from Figure 6. It should print 1. Without a sanitiser, three runs printed 4493, 4 and 4493. With one, the program stops and tells the whole story.</p>
+<pre class="code"><code>// grow.cpp
+#include &lt;print&gt;
+#include &lt;vector&gt;
+int main() {
+    std::vector&lt;int&gt; v = {1, 2, 3};
+    const int&amp; first = v[0];
+    v.push_back(4);               // the elements move
+    std::println("{}", first);    // and this looks into the old block
+}</code></pre>
+<pre class="code"><code>ERROR: AddressSanitizer: heap-use-after-free on address 0x6020000000b0
+READ of size 4 at 0x6020000000b0 thread T0
+    #8 in main grow.cpp:8
+freed by thread T0 here:
+    #8 in std::vector&lt;int&gt;::push_back
+    #9 in main grow.cpp:7
+previously allocated by thread T0 here:
+    #10 in main grow.cpp:5</code></pre>
+<p>(The real message is longer. These are the lines that count.) How does it know? It keeps a small map beside the memory, in which one byte speaks for eight. Around each block it leaves forbidden strips, and blocks that were given back stay forbidden for a while. (You can build this map in Problem 16.) But a sanitiser only sees what happens in this run. If your tests never go through the bad line, it finds nothing. Is there no tool that simply reads a program, and says whether it’s in order?</p>
+<div class="statement">
+  <p><b>Theorem (no perfect checker).</b> There’s no program that can say of every C++ program whether it ever breaks a rule. (We think of a computer whose memory never runs out.)</p>
+</div>
+<p><b>Proof.</b> Suppose there is one. Take any computation, let a clean C++ program carry it out step by step, and put a line behind it that breaks a rule. This program breaks a rule exactly if the computation comes to an end. So the checker could tell us of every computation whether it ends. But that’s impossible. Otherwise, write a program D that reads another program, asks whether that one ends when it’s given its own text, and then does the opposite: it runs for ever if the answer is yes, and it stops if the answer is no. What does D do with its own text? If it ends, the answer was yes, and so it runs for ever. If it runs for ever, the answer was no, and so it ends.<span class="end"></span></p>
+<p>So every tool that reads programs has to miss something, or to raise false alarms, or both. Compilers warn only if they’re rather sure. That’s why one uses all three, and tests with many strange inputs, too.</p>
+<h2 id="ownership">Ownership</h2>
+<p>What a program takes, it has to give back: memory, files, locks, places on a graphics processor. It has to happen exactly once, and not before the last use. Python counts how many names hang on an object, and cleans up by itself. C++ leaves it to you. But it has a tool that makes this easy: the end of a life is a moment at which something happens.</p>
+
+<h3 id="ownership-who-cleans-up">Who cleans up?</h3>
+<p>When the life of a variable ends, its <b>destructor</b> runs. That’s a function of its class with a name like <code>~Thing()</code>. One knows exactly when this happens: at the closing bracket of the block in which the variable was made. So let an object take something in its constructor, and give it back in its destructor. Then nobody can forget it.</p>
+<div class="statement">
+  <p><b>Rule (RAII).</b> Everything that has to be given back belongs to an object. Its constructor takes the thing, and its destructor gives it back.</p>
+</div>
+<p>The letters stand for “resource acquisition is initialisation”. It’s a clumsy name for the best idea in the language.</p>
+<figure class="fig" data-figure="unwinding">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Who cleans up"><button type="button" data-value="raii">Objects clean up</button><button type="button" data-value="hand">By hand</button></div><div class="seg" role="radiogroup" aria-label="How the function ends"><button type="button" data-value="normal">Last line</button><button type="button" data-value="early">Early return</button><button type="button" data-value="thrown">Exception</button></div></div>
+  <div class="fig-body"><ol class="lines"></ol><canvas role="img" aria-label="Three bars for a file, some memory and a lock. They show from when to when each thing is held, and whether it is given back when the function ends."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> Two ways to write the same function, and three ways in which it can end. A bar lasts as long as the thing is held, and the dashed line is the end of the function.</figcaption>
+</figure>
+<div class="statement">
+  <p><b>Theorem (nothing stays behind).</b> Let each thing be taken in the constructor of a local variable, and be given back in its destructor. Then, in whatever way the block is left, everything that was taken is given back exactly once, and in the opposite order.</p>
+</div>
+<p><b>Proof.</b> It rests on one rule of the language. If a block is left, by its last line, by <code>return</code> or by an exception, then the variables whose constructors have finished are destroyed, the youngest one first. We claim that at every moment in the block, the things that are held are exactly those of the living variables. At the beginning there are none. A line that makes a variable adds one thing and one variable. If its constructor fails, nothing was taken, and no variable has come to life. No other line changes anything. When the block is left, the variables go one after the other, and each one gives back its thing.<span class="end"></span></p>
+<pre class="code"><code>#include &lt;print&gt;
+
+struct Thing {
+    const char* name;
+    Thing(const char* n) : name(n) { std::print("+{} ", name); }
+    ~Thing() { std::print("-{} ", name); }
+};
+
+void work(bool trouble) {
+    Thing file("file"), memory("memory");
+    if (trouble) throw 1;
+    Thing lock("lock");
+}
+
+void attempt() {
+    try { work(true); } catch (int) { std::print("caught"); }
+}
+
+int main() {
+    work(false);    // +file +memory +lock -lock -memory -file
+    attempt();      // +file +memory -memory -file caught
+}</code></pre>
+<p>The standard library is built in this way. A <code>std::vector</code> gives back its memory, a <code>std::ifstream</code> closes its file, and a <code>std::lock_guard</code> opens its lock. If you write such a class yourself, watch out for one trap. The compiler makes a copy by copying all fields. If one of them is a pointer to something that the object owns, there are now two owners, and both will give it back.</p>
+<div class="statement">
+  <p><b>Rule (all or nothing).</b> If a class needs a destructor of its own, then forbid copies (<span class="nb"><code>= delete</code></span>), or write the copy and the move yourself as well. The best is a class that needs none of them, because all its members look after themselves.</p>
+</div>
+
+<h3 id="ownership-one-owner-or-several">One owner, or several</h3>
+<p>Something lies on the heap, and three pointers lead to it. Who has to give it back? The type of the pointer should say so.</p>
+<div class="table words"><table>
+  <thead><tr><th scope="col">Type</th><th scope="col">It says</th><th scope="col">Price</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>std::unique_ptr&lt;T&gt;</code></th><td>It’s mine alone. I can hand it over, but not copy it.</td><td>none, 8 bytes like a plain pointer</td></tr>
+    <tr><th scope="row"><code>std::shared_ptr&lt;T&gt;</code></th><td>It belongs to several of us. The last one gives it back.</td><td>16 bytes and a counter</td></tr>
+    <tr><th scope="row"><code>std::weak_ptr&lt;T&gt;</code></th><td>I don’t own it, but I can ask whether it’s still there.</td><td>16 bytes</td></tr>
+    <tr><th scope="row"><code>T*</code> or <code>T&amp;</code></th><td>I only look. Somebody else owns it.</td><td>none</td></tr>
+  </tbody>
+</table></div>
+<p>Begin with the first one. <code>auto net = std::make_unique&lt;Net&gt;();</code> makes a Net on the heap, and when the variable goes, the Net goes. With such pointers a program becomes a tree of owners. The function main owns the model, the model owns its layers, and a layer owns its weights. If the model goes, everything below goes with it, and nobody had to write a line for that.</p>
+<p>Take a <code>shared_ptr</code> only if nobody can say who will be the last one. The numbers of a PyTorch tensor are such a case. Several views look at them, and they have to stay until the last view is gone. The counter lies on the heap beside the thing. And because several threads may copy the pointer at the same time, it has to be changed in one step that can’t be divided. So a copy took 13 nanoseconds here. Hand it to functions by reference, and copy it only if somebody new becomes an owner.</p>
+<figure class="fig" data-figure="ownercounts">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The way back from the leaf"><button type="button" data-value="shared">All arrows own</button><button type="button" data-value="weak">The way back is weak</button></div><button type="button" class="button">Begin again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Five objects with arrows from each owner to what it owns. The numbers count the owners. One arrow leads back from the leaf to the tree."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> An arrow means “owns”, and a dashed one only looks. Click the arrow from main to drop the tree. Then try the other version.</figcaption>
+</figure>
+<div class="statement">
+  <p><b>Theorem (what counting can do).</b> Objects own each other through counted pointers, and some are also owned from outside. An object is given back as soon as nobody owns it any more.</p>
+  <ol>
+    <li>Whatever can be reached from outside is still there.</li>
+    <li>If the arrows form no circle, everything else is gone.</li>
+    <li>The objects on a circle are never given back, even if nobody can reach them any more.</li>
+  </ol>
+</div>
+<p><b>Proof.</b> 1. Go along the path from outside. The first object has an owner outside, so it’s there. And if an object is there, the next one on the path has an owner, so it’s there, too. 2. Wait until nothing more is given back, and suppose that an object is left that can’t be reached. It’s still there, so it has an owner. This owner can’t be reached either, or the object could be reached through it. So the owner has an owner as well, and so on. There are only finitely many objects, so at some point one of them comes back. Then the arrows form a circle. 3. Look at the first object on the circle that is given back. At this moment nobody owns it. But the one before it on the circle is still there, and owns it.<span class="end"></span></p>
+<p>So a circle of owners is a leak. The cure is to choose a direction. The owners point down the tree, and the way back is a <code>weak_ptr</code> or a plain pointer. Python has the same trouble, because it counts, too. It sends out a second cleaner from time to time, which searches for circles.</p>
+<pre class="code"><code>#include &lt;memory&gt;
+#include &lt;print&gt;
+#include &lt;vector&gt;
+
+struct Node {
+    std::vector&lt;std::shared_ptr&lt;Node&gt;&gt; children;    // owns them
+    std::weak_ptr&lt;Node&gt; parent;                     // only looks
+    ~Node() { std::print("gone "); }
+};
+
+int main() {
+    auto root = std::make_shared&lt;Node&gt;(), leaf = std::make_shared&lt;Node&gt;();
+    root-&gt;children.push_back(leaf);
+    leaf-&gt;parent = root;
+    std::println("{} {}", root.use_count(), leaf.use_count());        // 1 2
+    root.reset();                                                     // gone
+    std::println("{} {}", leaf.use_count(), leaf-&gt;parent.expired());  // 1 true
+}</code></pre>
+
+<h3 id="ownership-take-it-dont-copy-it">Take it, don’t copy it</h3>
+<p>A <code>std::vector</code> is a small thing. It knows where its elements begin, how many there are, and how many would fit. The elements lie on the heap. To <b>copy</b> a vector, one needs a second block, and every element is written once more. But often the original isn’t needed any more. Then one can <b>move</b> it. The new vector takes over the three numbers, and the old one is left empty. That costs the same for ten elements and for ten million.</p>
+<p>How does the compiler know what you mean? By looking at the thing. If it has no name and is about to vanish, like the result of a function, it may be plundered. If it has a name, you might still need it, so it’s copied. If you don’t need it any more, say so with <code>std::move(x)</code>. This function doesn’t move anything. It only hands on x as “something that may be plundered”. The type of such a thing is written <code>T&amp;&amp;</code>, and a class can say what to do with it: <span class="nb"><code>Net(Net&amp;&amp; other)</code></span> is its <b>move constructor</b>.</p>
+<pre class="code"><code>#include &lt;print&gt;
+#include &lt;utility&gt;
+#include &lt;vector&gt;
+
+std::vector&lt;float&gt; make(int n) {
+    std::vector&lt;float&gt; v(n, 1.0f);
+    return v;                                 // not std::move(v)
+}
+
+int main() {
+    std::vector&lt;float&gt; a = make(1'000'000);   // nothing is copied
+    const float* where = a.data();
+    std::vector&lt;float&gt; b = a;                 // a copy, in a new block
+    std::vector&lt;float&gt; c = std::move(a);      // the old block, taken over
+    std::println("{} {}", b.data() == where, c.data() == where);   // false true
+    std::println("{} {}", a.size(), c.size());                     // 0 1000000
+}</code></pre>
+<p>Three rules are enough for daily life.</p>
+<ul>
+  <li>After <code>std::move(x)</code>, only give x a new value or let it die. It’s still a valid object, but don’t rely on what’s in it.</li>
+  <li>Write <span class="nb"><code>return v;</code></span> and not <code>return std::move(v);</code>. The compiler can build v right at the place where the caller wants to have it, and then not even a move is needed. With <code>std::move</code> it may not.</li>
+  <li>Write <code>noexcept</code> behind the move constructor of your own class. It’s a promise that a move never fails.</li>
+</ul>
+<figure class="fig" data-figure="movinghouse">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="How the texts get to the new block"><button type="button" data-value="copy">Copy</button><button type="button" data-value="move">Move</button><button type="button" data-value="reserve">Reserve before</button></div><label class="slider"><span>Length</span> <input type="range" min="25" max="400" step="25" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four texts in an old and in a new block of memory, and a graph of the bytes that were written while 200 texts were added to a vector."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> A vector of texts grows. Each time it’s full, it takes a block that’s twice as large, and all its texts have to get there.</figcaption>
+</figure>
+<p>The last rule matters more than it seems. Suppose that a vector grows, and the fifth move fails with an exception. Then four elements are already in the new block, and the old one is plundered. There’s no way back. With copies there is one, because the old block is still complete. So a vector only moves its elements if they promise that this can’t fail. This one word decides. To add a million texts with 100 letters took 55 milliseconds without <code>noexcept</code>, 30 with it, and 27 with <code>reserve</code>, which asks for enough room at the beginning.</p>
+<h2 id="lambdas-and-templates">Lambdas and templates</h2>
+<p>Python decides everything while the program runs: which function is meant, which type a number has, how to multiply it. C++ can decide these things beforehand, and then they cost nothing. This section shows two tools for that.</p>
+
+<h3 id="lambdas-and-templates-a-function-with-a-backpack">A function with a backpack</h3>
+<p>Many algorithms want a function as an argument. Sort by this, count those. A <b>lambda</b> is such a function, written right at the place where it’s needed. It has no name, but it has a backpack. The square brackets say what’s in it.</p>
+<pre class="code"><code>int limit = 4;
+auto large = [limit](int x) { return x &gt; limit; };
+
+// what the compiler makes of it: an object that can be called
+struct Large {
+    int limit;
+    bool operator()(int x) const { return x &gt; limit; }
+};</code></pre>
+<p>So a lambda is an object like any other. It has a size, it can be copied, and it has a lifetime. With <code>[limit]</code> it carries a copy, and with <code>[&amp;limit]</code> it carries the address of the original.</p>
+<figure class="fig" data-figure="captures">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="What is in the backpack"><button type="button" data-value="copy">A copy: [limit]</button><button type="button" data-value="address">The original: [&amp;limit]</button></div><label class="slider"><span>limit, later</span> <input type="range" min="1" max="12" value="8"> <output></output></label></div>
+  <div class="fig-body"><ol class="lines"></ol><canvas role="img" aria-label="The variable limit and the lambda, which holds either a copy of it or its address. Below, the numbers from 1 to 12, and the ones that pass are coloured."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> The limit is 4 when the lambda is made. Then it’s changed, and only after that the numbers are counted.</figcaption>
+</figure>
+<pre class="code"><code>#include &lt;algorithm&gt;
+#include &lt;functional&gt;
+#include &lt;print&gt;
+#include &lt;vector&gt;
+
+auto warmup(int steps, double top) {              // a learning rate schedule
+    return [=](int t) { return t &lt; steps ? top * t / steps : top; };
+}
+
+int main() {
+    std::vector&lt;int&gt; v = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    int limit = 4;
+    auto copy = [limit](int x) { return x &gt; limit; };
+    auto look = [&amp;limit](int x) { return x &gt; limit; };
+    limit = 8;
+    std::println("{}", std::ranges::count_if(v, copy));      // 8
+    std::println("{}", std::ranges::count_if(v, look));      // 4
+    std::println("{} {}", sizeof copy, sizeof look);         // 4 8
+    auto rate = warmup(100, 0.001);
+    std::println("{} {}", rate(50), rate(500));              // 5e-04 0.001
+}</code></pre>
+<p>In <code>warmup</code> the letter <code>=</code> stands for “copies of everything that’s used”. With <code>[&amp;]</code> in its place, this function would be a trap. It hands out a lambda with the addresses of <code>steps</code> and <code>top</code>, and both are gone when <code>warmup</code> is over. The rule is short.</p>
+<div class="statement">
+  <p><b>Rule (now or later).</b> If a lambda is only used in the same line, as in a sort, let it look at the originals: <code>[&amp;]</code>. If it’s kept, returned, or run by another thread, let it carry copies: <code>[=]</code>, or better, a list of what it needs.</p>
+</div>
+<p>Two special cases. <code>[p = std::move(p)]</code> puts something into the backpack that can’t be copied, such as a <code>unique_ptr</code>. And in a function of a class, <code>[=]</code> doesn’t copy the object, but only its address. Write <code>[*this]</code> if you want a copy.</p>
+<p>If you come from Python, you know the other side of this. The list <code>[lambda: i for i in range(3)]</code> gives three functions, and all of them return 2. Python’s lambdas look at the variable itself, like <code>[&amp;i]</code>.</p>
+
+<h3 id="lambdas-and-templates-one-recipe-for-every-type">One recipe for every type</h3>
+<p>The dot product of floats looks just like the one of doubles. So write it once, with a gap for the type.</p>
+<pre class="code"><code>template &lt;class T&gt;
+T dot(const T* a, const T* b, int n) {
+    T s = 0;
+    for (int i = 0; i &lt; n; i++) s += a[i] * b[i];
+    return s;
+}
+
+struct Bits { std::uint64_t word; };              // 64 weights, each 0 or 1
+
+template &lt;&gt;                                       // a special recipe for Bits
+Bits dot(const Bits* a, const Bits* b, int n) {
+    std::uint64_t s = 0;
+    for (int i = 0; i &lt; n; i++) s += std::popcount(a[i].word &amp; b[i].word);
+    return {s};
+}</code></pre>
+<p>A <b>template</b> isn’t a function, but a recipe for functions. When the compiler sees <span class="nb"><code>dot(x, y, 8)</code></span> with two pointers to float, it writes <code>dot&lt;float&gt;</code> and compiles it. For this it needs the whole recipe, and not only a promise. That’s why templates stand in header files.</p>
+<figure class="fig" data-figure="moulds">
+  <div class="fig-controls"><button type="button" class="button">Use all</button><button type="button" class="button">Use none</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A general recipe and a special one, and the functions that the compiler makes from them, with their names and the size of their machine code."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> Click a type to use it in the program or not. The sizes are real ones, from Clang 21 with <span class="nb"><code>-Os</code></span> for an ARM processor.</figcaption>
+</figure>
+<p>The gap can also be a number. And with <span class="nb"><code>if constexpr</code></span> a recipe can decide while it’s being compiled, and only the branch that’s needed gets into the program. So this function for powers contains no loop and no question.</p>
+<pre class="code"><code>#include &lt;print&gt;
+
+template &lt;int N&gt;
+constexpr double power(double x) {
+    if constexpr (N == 0) return 1;
+    else if constexpr (N % 2) return x * power&lt;N - 1&gt;(x);
+    else { double h = power&lt;N / 2&gt;(x); return h * h; }
+}
+static_assert(power&lt;10&gt;(2) == 1024);                  // checked while compiling
+
+int main() {
+    std::println("{}", power&lt;10&gt;(1.1));               // 2.593742460100002
+}</code></pre>
+<p>For <code>power&lt;10&gt;</code> the compiler wrote exactly four multiplications, and nothing else. (It’s the same trick as in Problem 6 of <a href="../algorithms/#problems">Algorithms and data structures</a>.) The word <code>constexpr</code> says that the function can also be run by the compiler. Then its result is a constant in the finished program, and <code>static_assert</code> can test it before the program has ever run.</p>
+<p>What does all this gain? There are three other ways to leave open what should be done: a pointer to a function, a <code>virtual</code> function of a class, and <code>std::function</code>, which can hold any lambda. They all decide while the program runs. The jump itself is cheap. What’s expensive is that the compiler can’t look inside, and so it can’t work on several numbers at once.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">4,096 numbers, <span class="m">x \to x^2 + 1</span></th><th scope="col">Time for each number</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">a template with a lambda</th><td>0.05 ns</td></tr>
+    <tr><th scope="row">a pointer to a function</th><td>0.95 ns</td></tr>
+    <tr><th scope="row">a virtual function</th><td>0.95 ns</td></tr>
+    <tr><th scope="row"><code>std::function</code></th><td>0.95 ns</td></tr>
+  </tbody>
+</table></div>
+<p>That’s also why <code>std::sort</code> takes any lambda as a template. Ten million numbers took 0.62 seconds with a lambda, and 1.00 with the same lambda inside of a <code>std::function</code>.</p>
+<div class="statement">
+  <p><b>Rule (decide outside).</b> If something is only known while the program runs, ask once for each block of numbers, and not once for each number.</p>
+</div>
+<p>This is how libraries for tensors work. In Python a tensor can have any type, and one only knows it when the program runs. So the library asks once, with a <code>switch</code>, and then calls the version of the template that was made for this type.</p>
+<pre class="code"><code>#include &lt;print&gt;
+
+enum class Type { f32, f64, i32 };
+
+template &lt;class F&gt;
+auto with_type(Type t, F f) {                         // from a value to a type
+    switch (t) {
+        case Type::f32: return f(float{});
+        case Type::f64: return f(double{});
+        default: return f(int{});
+    }
+}
+
+double sum(const void* data, int n, Type t) {
+    return with_type(t, [&amp;](auto zero) {
+        const auto* x = static_cast&lt;const decltype(zero)*&gt;(data);
+        double s = 0;
+        for (int i = 0; i &lt; n; i++) s += x[i];        // no question in here
+        return s;
+    });
+}
+
+int main() {
+    float a[3] = {0.5f, 1, 2};
+    int b[4] = {1, 2, 3, 4};
+    std::println("{} {}", sum(a, 3, Type::f32), sum(b, 4, Type::i32)); // 3.5 10
+}</code></pre>
+<p>Templates have a price, too. Each version is a function of its own. With ten types and a thousand operations that’s a lot of code, and it takes long to compile. And if a type doesn’t fit, the message may fill a page. It gets better if the recipe says what it expects. With <code>template &lt;std::floating_point T&gt;</code>, a call with a text gives one clear line. Such a condition is called a <b>concept</b>.</p>
+<h2 id="threads">Threads</h2>
+<p>A laptop has eight processor cores or more, and a program uses only one of them, unless you say otherwise. A <b>thread</b> is another line of work in the same program. It has a stack of its own, but it sees the same heap and the same global variables. That makes it easy to help each other, and easy to get in each other’s way.</p>
+
+<h3 id="threads-two-at-once">Two at once</h3>
+<p>Eight threads count together, each one up to a million.</p>
+<pre class="code"><code>// race.cpp
+long count = 0;
+{
+    std::vector&lt;std::jthread&gt; team;
+    for (int t = 0; t &lt; 8; t++)
+        team.emplace_back([&amp;] {
+            for (int i = 0; i &lt; 1'000'000; i++) count++;
+        });
+}                                      // here each jthread waits for its end
+std::println("{}", count);</code></pre>
+<p>Compiled without optimisation, five runs gave numbers between 1,019,762 and 1,915,024. It should be 8,000,000. The line <code>count++</code> looks like one step, but it’s three: read the number, add one, write it back. If two threads read the same number, both write the same one, and a count is lost.</p>
+<figure class="fig" data-figure="interleave">
+  <div class="fig-controls"><label class="slider"><span>Counts for each</span> <input type="range" min="1" max="5" value="3"> <output></output></label><button type="button" class="button">A goes on</button><button type="button" class="button">B goes on</button><button type="button" class="button">The rest at random</button><button type="button" class="button">The worst order</button><button type="button" class="button">Begin again</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The steps of two threads in the order in which they happen, and the number after each step. Below, bars show how many of all orders end with each number."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> Two threads count. You decide who makes the next step. The bars show how all possible orders end.</figcaption>
+</figure>
+<div class="statement">
+  <p><b>Theorem (how much can get lost).</b> Two threads each count <span class="m">n \ge 2</span> times. For each count, a thread reads the number in one step, and writes it plus 1 in a later one. If the steps of both can mix in any order, the number can end as every number from 2 to <span class="nb"><span class="m">2n</span>,</span> and as no other.</p>
+</div>
+<p><b>Proof.</b> After <span class="m">w</span> writes the number is at most <span class="nb"><span class="m">w</span>.</span> That’s because a write puts down a number that was read earlier, plus 1, and at that time there were fewer writes. So it ends with at most <span class="nb"><span class="m">2n</span>.</span> For the other end, look at the thread that writes last. Before its last round it has written at least once, since <span class="nb"><span class="m">n \ge 2</span>.</span> So in its last round it has read a number that somebody had written, and that’s at least 1. It writes at least 2.</p>
+<p>And now for everything in between. Choose <span class="m">j</span> and <span class="m">k</span> from 0 to <span class="nb"><span class="m">n - 1</span>.</span> Thread A reads the 0. Then B counts <span class="m">j</span> times without any trouble, and after that A writes its 1. The <span class="m">j</span> counts of B are gone. Next, B reads this 1, then A counts <span class="m">k</span> times, and B writes its 2. The <span class="m">k</span> counts of A are gone. What’s left is done one after the other. In the end the number is <span class="nb"><span class="m">2n - j - k</span>,</span> and with the right <span class="m">j</span> and <span class="m">k</span> that’s every number from 2 to <span class="nb"><span class="m">2n</span>.</span><span class="end"></span></p>
+<p>In truth it’s even worse. If two threads use the same place at the same time, at least one of them writes, and nothing puts them in order, that’s a <b>data race</b>. It’s undefined behaviour, and the compiler draws its conclusions. With <span class="nb"><code>-O2</code></span> it assumed that nobody else looks at count, and turned each loop into a single addition of a million. Now all five runs gave exactly 8,000,000. The mistake is still there, but no test finds it any more. <span class="nb"><code>-fsanitize=thread</code></span> reported it at once.</p>
+<p>There are three ways to do it right.</p>
+<ul>
+  <li><b>A lock.</b> Only one thread at a time can hold a <code>std::mutex</code>, and the others wait. Take it with <code>std::lock_guard</code>, and it’s given back at the closing bracket, whatever happens.</li>
+  <li><b>An atomic number.</b> With <code>std::atomic&lt;long&gt;</code>, reading, adding and writing are a single step.</li>
+  <li><b>Don’t share.</b> Each thread has a sum of its own, and in the end one adds them up.</li>
+</ul>
+<pre class="code"><code>#include &lt;atomic&gt;
+#include &lt;mutex&gt;
+#include &lt;numeric&gt;
+#include &lt;print&gt;
+#include &lt;thread&gt;
+#include &lt;vector&gt;
+
+template &lt;class F&gt;
+void team(int threads, F work) {                   // waits until all are done
+    std::vector&lt;std::jthread&gt; t;
+    for (int k = 0; k &lt; threads; k++) t.emplace_back(work, k);
+}
+
+int main() {
+    const int T = 8, n = 100'000;
+    long a = 0;
+    std::mutex m;
+    team(T, [&amp;](int) {
+        for (int i = 0; i &lt; n; i++) { std::lock_guard lock(m); a++; }
+    });
+    std::atomic&lt;long&gt; b = 0;
+    team(T, [&amp;](int) { for (int i = 0; i &lt; n; i++) b++; });
+    std::vector&lt;long&gt; part(T);
+    team(T, [&amp;](int k) {
+        long own = 0;
+        for (int i = 0; i &lt; n; i++) own++;
+        part[k] = own;                                // only once, at the end
+    });
+    long c = std::accumulate(part.begin(), part.end(), 0L);
+    std::println("{} {} {}", a, b.load(), c);         // 800000 800000 800000
+}</code></pre>
+<div class="table"><table>
+  <thead><tr><th scope="col">Eight threads count</th><th scope="col">Time for each count</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">with a lock</th><td>31 ns</td></tr>
+    <tr><th scope="row">with an atomic number</th><td>43 ns</td></tr>
+    <tr><th scope="row">with an atomic number, but only one thread</th><td>2.1 ns</td></tr>
+    <tr><th scope="row">each one on its own</th><td>0.05 ns</td></tr>
+  </tbody>
+</table></div>
+<p>So eight threads that fight for one number are twenty times slower than a single thread. Each core needs the number in its own cache before it can change it, and so it travels back and forth all the time. The third way is almost a thousand times faster than the second. Share as little as possible, and as rarely as possible. (Problem 17 adds up 200 million numbers in this way, and has a surprise.)</p>
+<p>Locks bring a trouble of their own. A holds the first lock and waits for the second one. B holds the second and waits for the first. Now both wait for ever. That’s a <b>deadlock</b>.</p>
+<div class="statement">
+  <p><b>Theorem (one order for all).</b> Give each lock a number. If a thread only ever asks for a lock with a larger number than all those that it holds, there can never be a circle of threads that wait for each other.</p>
+</div>
+<p><b>Proof.</b> Suppose there is a circle, and each thread in it waits for a lock that the next one holds. Take the largest number <span class="m">L</span> among the locks that they’re waiting for. The thread that holds <span class="m">L</span> is in the circle, so it’s waiting as well. It asked for its lock while it held <span class="nb"><span class="m">L</span>,</span> so that one has a larger number than <span class="nb"><span class="m">L</span>.</span> That’s a contradiction.<span class="end"></span></p>
+<p>If you need several locks at once, <code>std::scoped_lock lock(a, b);</code> takes them without this danger. And if a thread has to wait for something to do, don’t let it ask again and again. With a <code>std::condition_variable</code> it can sleep until another one wakes it up.</p>
+<p>What about Python? The usual Python has one big lock, the GIL, and only the thread that holds it can run Python code. But a function in C++ may put it down while it works on its numbers. That’s how a single line of PyTorch can keep all your cores busy.</p>
+
+<h3 id="threads-what-does-the-other-one-see">What does the other one see?</h3>
+<p>The next trap is hard to believe. A and B share two places. A puts a parcel into the first one. Then it writes a letter into the second one: “the parcel is there”. B waits for the letter, and then takes the parcel. What could possibly go wrong?</p>
+<p>B can see the letter, and no parcel. Compilers and processors change the order of steps when the thread itself can’t notice it. They write things down when it suits them, and they fetch things before they’re needed. A never notices that the letter left first. But B does. On an Apple M1 it happened 4,095 times in five million tries.</p>
+<figure class="fig" data-figure="mailbox">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The game"><button type="button" data-value="letter">Parcel and letter</button><button type="button" data-value="both">Two flags</button></div><div class="seg" role="radiogroup" aria-label="How strict"><button type="button" data-value="relaxed">relaxed</button><button type="button" data-value="release">release, acquire</button><button type="button" data-value="strict">seq_cst</button></div><button type="button" class="button">Another order</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The four steps of two threads in an order in which they can reach the memory, and the four results, marked as possible or impossible."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> Two games with two threads. Which results can appear depends on how strict the atomic steps are. The red result is the strange one.</figcaption>
+</figure>
+<p>So with an atomic number one can also say what has to become visible together with it. There are three levels.</p>
+<div class="table words"><table>
+  <thead><tr><th scope="col">Order</th><th scope="col">What it promises</th><th scope="col">Good for</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>relaxed</code></th><td>only that the number itself is never torn apart or lost</td><td>counters that nothing else depends on</td></tr>
+    <tr><th scope="row"><code>release</code> for writing, <code>acquire</code> for reading</th><td>who sees the letter also sees everything that was written before it</td><td>handing something over</td></tr>
+    <tr><th scope="row"><code>seq_cst</code>, if you say nothing</th><td>also that all threads agree on one common order of all these steps</td><td>everything else</td></tr>
+  </tbody>
+</table></div>
+<p>To prove something about such programs, one needs exact rules. They speak of one step <b>happening before</b> another. That isn’t about clocks. It’s about what one may rely on.</p>
+<div class="statement">
+  <p><b>Rule (happens before).</b></p>
+  <ol>
+    <li>In a single thread, each step happens before all later ones.</li>
+    <li>If a read with <code>acquire</code> sees what a write with <code>release</code> has put down, this write happens before this read.</li>
+    <li>If X happens before Y, and Y happens before Z, then X happens before Z.</li>
+    <li>A read never sees a value if a newer write to the same place happens before the read.</li>
+  </ol>
+</div>
+<div class="statement">
+  <p><b>Theorem (the letter protects the parcel).</b> A puts down the parcel, and then writes the letter with <code>release</code>. If B reads the letter with <code>acquire</code> and sees it, then B also sees the parcel.</p>
+</div>
+<p><b>Proof.</b> By rule 1, the parcel is put down before the letter is written. By rule 2, the letter is written before B reads it. By rule 1 again, B reads the letter before it looks for the parcel. With rule 3, the parcel is put down before B looks for it. So by rule 4, B can’t see the empty place any more. (And it’s no data race, because the two steps are in order. So the parcel can be anything, and not only an atomic number.)<span class="end"></span></p>
+<pre class="code"><code>#include &lt;atomic&gt;
+#include &lt;print&gt;
+#include &lt;string&gt;
+#include &lt;thread&gt;
+
+int main() {
+    std::string parcel;                                  // an ordinary thing
+    std::atomic&lt;bool&gt; letter = false;
+    std::jthread a([&amp;] {
+        parcel = "a million weights";
+        letter.store(true, std::memory_order_release);   // after the parcel
+    });
+    while (!letter.load(std::memory_order_acquire)) {}   // before the parcel
+    std::println("{}", parcel);                          // a million weights
+}</code></pre>
+<p>A <code>std::mutex</code> does the same. To give it back is a release, and to take it is an acquire. So whoever holds the lock sees everything that was done under it before.</p>
+<p>In the second game each thread raises its own flag, and then looks at the other one’s. Only if that one is down, it goes through a narrow door. Can both of them go through at the same time?</p>
+<div class="statement">
+  <p><b>Theorem (two flags).</b> With <code>seq_cst</code>, at least one of them sees the other one’s flag. With <code>release</code> and <code>acquire</code> it can happen that neither does.</p>
+</div>
+<p><b>Proof.</b> With <code>seq_cst</code> there’s one common order of all four steps, and it keeps the order of each thread. Suppose that A doesn’t see B’s flag. Then in this order, A looks before B raises its flag. So A raises its flag, then A looks, then B raises its flag, then B looks. So B sees A’s flag. Without <code>seq_cst</code>, no rule connects the two threads, because neither of them sees what the other one wrote. So nothing forbids that both see the empty place. And it’s no mere theory. On an Apple M1 it happened in 863,909 of 1,200,000 tries.<span class="end"></span></p>
+<p>That sounds as if one had to be a lawyer. But there’s a theorem that brings back common sense. If a program has no data race, and uses only locks and atomic numbers with the usual <code>seq_cst</code>, then it behaves as if all steps happened in one line, one after the other, as in Figure 18. (The proof is long, and we leave it out.<a class="cite" href="#ref-7">[7]</a> The idea of such an order is Lamport’s.<a class="cite" href="#ref-8">[8]</a>) So use locks, and atomic numbers without any extra words. Think about weaker orders only if a measurement tells you to. And test on more than one kind of machine. The processors of Intel and AMD keep all writes in order,<a class="cite" href="#ref-9">[9]</a> so a missing <code>release</code> may do no harm there for years, and then fail on the first day on ARM.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
+<div class="recall">
+  <details data-about="compiling-and-types">
+    <summary>What do the preprocessor, the compiler and the linker do?</summary>
+    <p>The preprocessor pastes the headers into the text. The compiler translates each source file on its own, and leaves gaps for functions from other files. The linker joins the pieces and fills the gaps.</p>
+  </details>
+  <details data-about="compiling-and-types">
+    <summary>“Undefined symbol” and “duplicate symbol”: what has gone wrong?</summary>
+    <p>In the first case a function was promised, but its body is nowhere: a source file or a library is missing. In the second case the body is there twice, usually because it stands in a header without <code>inline</code>.</p>
+  </details>
+  <details data-about="compiling-and-types">
+    <summary>Why is <span class="nb"><code>-1 &lt; 1u</code></span> false?</summary>
+    <p>If a number with a sign meets one of the same size without a sign, it loses its sign. So −1 becomes 4,294,967,295.</p>
+  </details>
+  <details data-about="compiling-and-types">
+    <summary>How are negative numbers written with bits, and how do you get <span class="nb"><span class="m">-x</span>?</span></summary>
+    <p>The highest bit counts as <span class="m">-2^{n-1}</span> in place of <span class="nb"><span class="m">2^{n-1}</span>.</span> For <span class="nb"><span class="m">-x</span>,</span> flip all bits and add 1. Modulo <span class="m">2^n</span> both readings are the same, so one circuit is enough for adding.</p>
+  </details>
+  <details data-about="compiling-and-types">
+    <summary>How do you read and write a field of 4 bits inside of a word?</summary>
+    <p>To read it, shift it to the end and cut off the rest: <span class="nb"><code>(w &gt;&gt; 4*i) &amp; 15</code></span>. To write it, first clear the place with <span class="nb"><code>&amp; ~mask</code></span>, and then put the new bits in with <code>|</code>.</p>
+  </details>
+  <details data-about="compiling-and-types">
+    <summary>How does one get the dot product of 64 numbers +1 and −1 in three steps?</summary>
+    <p>Write −1 as the bit 1. Then <span class="nb"><code>a ^ b</code></span> marks the places with different signs. With <span class="m">c</span> such places the dot product is <span class="nb"><span class="m">64 - 2c</span>,</span> and a processor counts bits with a single instruction.</p>
+  </details>
+  <details data-about="pointers-and-memory">
+    <summary>When does a parameter have the type <code>T</code>, <span class="nb"><code>const T&amp;</code></span>, <code>T&amp;</code> or <code>T*</code>?</summary>
+    <p>A copy for small things, and for things that the function wants to keep. A const reference for large things that it only reads. A reference for things that it should change. A pointer for things that may be missing.</p>
+  </details>
+  <details data-about="pointers-and-memory">
+    <summary><span class="nb"><code>const int* p</code></span> or <span class="nb"><code>int* const p</code></span>: what’s fixed?</summary>
+    <p>Read from right to left. The first is a pointer to a const int, so one can’t write through it, but it can move. The second is a const pointer to an int. It can’t move, but one can write through it.</p>
+  </details>
+  <details data-about="pointers-and-memory">
+    <summary>Why can’t an <code>int**</code> be used as a <span class="nb"><code>const int**</code></span>?</summary>
+    <p>Because this would open a back door. One could store the address of a const number in an ordinary <code>int*</code>, and then change the number.</p>
+  </details>
+  <details data-about="pointers-and-memory">
+    <summary>What lies on the stack, and what on the heap?</summary>
+    <p>The variables of the running functions lie on the stack. That costs nothing, but there’s little room, and all is gone when the function ends. On the heap one can ask for any size at any time, it costs about 25 nanoseconds, and somebody has to give it back.</p>
+  </details>
+  <details data-about="pointers-and-memory">
+    <summary>You have a pointer to an element of a vector. When does it become invalid?</summary>
+    <p>As soon as the vector grows and takes a new block, when the element is removed, and when the vector dies.</p>
+  </details>
+  <details data-about="pointers-and-memory">
+    <summary>Where does <span class="nb"><code>p + i</code></span> point to, and which <span class="m">i</span> are allowed?</summary>
+    <p>To the address of p plus <span class="m">i</span> times the size of an element. For an array with <span class="m">n</span> elements, <span class="m">i</span> may go from 0 to <span class="nb"><span class="m">n</span>,</span> but one may only read and write for <span class="nb"><span class="m">i &lt; n</span>.</span></p>
+  </details>
+  <details data-about="pointers-and-memory">
+    <summary>A tensor has the shape <span class="m">(n_1, \dots, n_d)</span> and is stored by rows. Where does the entry <span class="m">(i_1, \dots, i_d)</span> lie?</summary>
+    <p>At <span class="m">i_1s_1 + \dots + i_ds_d</span> with <span class="m">s_d = 1</span> and <span class="nb"><span class="m">s_k = n_{k+1}s_{k+1}</span>.</span> The step of an axis is the product of all sizes behind it.</p>
+  </details>
+  <details data-about="pointers-and-memory">
+    <summary>What does a transpose do to a strided tensor? And when does <code>view</code> refuse?</summary>
+    <p>It swaps two sizes and two steps, and moves no number. Two neighbouring axes can be merged without a copy only if the step of the first is the size of the second times its step. Otherwise <code>view</code> refuses, and <code>reshape</code> copies.</p>
+  </details>
+  <details data-about="layout">
+    <summary>Why does a struct have holes, and in which order has it the fewest?</summary>
+    <p>Each field has to begin at a multiple of its alignment, and the whole is rounded up to a multiple of the largest one. Sorted from large to small there are no holes between the fields, and no order is smaller.</p>
+  </details>
+  <details data-about="layout">
+    <summary>An array of structures, or a structure of arrays?</summary>
+    <p>Put side by side what’s needed together. If a loop uses a few numbers of all things, sort by kind. If the program needs everything about one thing, and then about another one, keep each thing together.</p>
+  </details>
+  <details data-about="layout">
+    <summary>How can you predict the time of a loop over a very large array?</summary>
+    <p>Count the bytes of all lines that come, and of all changed lines that go back. Divide by the bandwidth of the memory. If the loop calculates little, that’s the time.</p>
+  </details>
+  <details data-about="staying-safe">
+    <summary>What does “undefined behaviour” mean?</summary>
+    <p>If a program breaks certain rules, the language says nothing at all about it any more, not even about the lines before. The usual suspects are access outside of an array, dangling pointers, overflow with a sign, reading what was never written, and data races.</p>
+  </details>
+  <details data-about="staying-safe">
+    <summary>Why may a compiler remove a check for null?</summary>
+    <p>If the pointer was used before the check, the compiler concludes that it isn’t null, because otherwise the program would already have broken a rule. Then the check has only one answer.</p>
+  </details>
+  <details data-about="staying-safe">
+    <summary>Which sanitiser finds what?</summary>
+    <p>Address: access outside, after the end of a life, giving back twice. Undefined: overflow, wrong shifts, null. Memory: reading what was never written. Thread: data races. They only see what really happens in this run.</p>
+  </details>
+  <details data-about="staying-safe">
+    <summary>Why can’t there be a program that finds all mistakes and never raises a false alarm?</summary>
+    <p>Put a line that breaks a rule behind any computation. Then the checker would have to know whether the computation ever ends, and no program can know that of all computations.</p>
+  </details>
+  <details data-about="ownership">
+    <summary>What is RAII, and why does it also work with exceptions?</summary>
+    <p>An object takes a thing in its constructor and gives it back in its destructor. In whatever way a block is left, all living variables are destroyed, the youngest first. So nothing can be forgotten.</p>
+  </details>
+  <details data-about="ownership">
+    <summary>What do <code>unique_ptr</code>, <code>shared_ptr</code>, <code>weak_ptr</code> and a plain pointer say?</summary>
+    <p>It’s mine alone. It belongs to several, and the last one gives it back. I only look, but I can ask whether it’s still there. I only look.</p>
+  </details>
+  <details data-about="ownership">
+    <summary>What’s the limit of counting owners?</summary>
+    <p>A circle. Objects that own each other in a circle never get to the count 0, even if nobody can reach them any more. So let owners point in one direction only, and use <code>weak_ptr</code> for the way back.</p>
+  </details>
+  <details data-about="ownership">
+    <summary>What does <code>std::move(x)</code> do?</summary>
+    <p>Nothing but say that x may be plundered. The move itself is done by the move constructor of the new object. For a vector it takes over three numbers, and leaves x empty.</p>
+  </details>
+  <details data-about="ownership">
+    <summary>Why should a move constructor be <code>noexcept</code>?</summary>
+    <p>A vector that grows has to be able to go back if something fails. If a move might fail in the middle, there’s no way back. So without this word the vector copies all elements.</p>
+  </details>
+  <details data-about="lambdas-and-templates">
+    <summary>What does the compiler make of a lambda? When do you write <code>[&amp;]</code>, and when copies?</summary>
+    <p>An object with the captured things as fields, and with a function that can be called. Take <code>[&amp;]</code> if the lambda is used at once, and copies if it’s kept, returned, or run by another thread.</p>
+  </details>
+  <details data-about="lambdas-and-templates">
+    <summary>Why does a template have to stand in a header?</summary>
+    <p>It’s only a recipe. The compiler makes a function from it when it sees the types in use, and for that it needs the whole text.</p>
+  </details>
+  <details data-about="lambdas-and-templates">
+    <summary>Why is a template faster than a pointer to a function? And what if the type is only known at run time?</summary>
+    <p>The compiler sees the body, puts it into the loop, and can work on several numbers at once. If the type is only known at run time, ask once for each tensor with a <code>switch</code>, and then call the version for this type.</p>
+  </details>
+  <details data-about="threads">
+    <summary>Two threads each count <span class="m">n \ge 2</span> times, without any protection. Which numbers can come out?</summary>
+    <p>Every number from 2 to <span class="nb"><span class="m">2n</span>.</span> Reading and writing are two steps, and whatever the other one does in between gets lost.</p>
+  </details>
+  <details data-about="threads">
+    <summary>What is a data race, and why may no test show it?</summary>
+    <p>Two threads use the same place, at least one writes, and nothing puts them in order. That’s undefined behaviour. The compiler may change the program so that the result happens to be right, or the bad order may come once in a million runs.</p>
+  </details>
+  <details data-about="threads">
+    <summary>Name three right ways to count with several threads. Which one is fast?</summary>
+    <p>A lock, an atomic number, or a sum for each thread, added up in the end. The last one is hundreds of times faster, because nothing has to travel between the cores.</p>
+  </details>
+  <details data-about="threads">
+    <summary>How does one make sure that threads never wait for each other in a circle?</summary>
+    <p>Number the locks, and let each thread only ask for locks with larger numbers than those it holds. Or take several at once with <code>std::scoped_lock</code>.</p>
+  </details>
+  <details data-about="threads">
+    <summary>What do <code>release</code> and <code>acquire</code> promise?</summary>
+    <p>If a read with acquire sees the value of a write with release, then everything that was done before the write is visible after the read. That’s how one hands something over to another thread.</p>
+  </details>
+  <details data-about="threads">
+    <summary>What does <code>seq_cst</code> promise in addition? Which game shows the difference?</summary>
+    <p>All threads agree on one common order of these steps. Two threads each raise a flag and then look at the other one’s. Only with <code>seq_cst</code> it’s impossible that both see nothing.</p>
+  </details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Many of these are mistakes that really happen, and some are small versions of code that runs in every large library. Write the programs, too, and let the compiler argue with you. It’s the only way to learn this language.</p>
+<h3 id="problems-easy">Easy</h3>
+
+<div class="problem">
+  <h4>1. True or false?</h4>
+  <ol>
+    <li><span class="nb"><code>#include "net.h"</code></span> also compiles net.cpp.</li>
+    <li>For every <code>uint32_t</code> x, <span class="nb"><code>x - 1 &lt; x</code></span> holds.</li>
+    <li>With <span class="nb"><code>r = b;</code></span> the reference r is bound to b.</li>
+    <li>If one changes the order of the fields, <code>sizeof</code> of a struct can change.</li>
+    <li>After <span class="nb"><code>delete p;</code></span> the pointer p is null.</li>
+    <li>A local <code>std::vector</code> with a million elements lies on the stack.</li>
+    <li>A program with undefined behaviour that passes all tests is right in practice.</li>
+    <li><code>std::move(x)</code> empties x.</li>
+    <li>What a <span class="nb"><code>const int&amp;</code></span> shows can’t change.</li>
+    <li>Several threads may read the same number at the same time without a lock.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>False. It only pastes the text of net.h. Somebody has to compile net.cpp and give it to the linker.</li>
+      <li>False. For <span class="m">x = 0</span> the left side is 4,294,967,295.</li>
+      <li>False. A reference stays bound to the same thing for ever. The line copies the value of b into this thing.</li>
+      <li>True, because of the holes.</li>
+      <li>False. It still holds the old address, and that makes it dangerous.</li>
+      <li>False. Only 24 bytes do, and the elements lie on the heap.</li>
+      <li>False. The next compiler, the next processor or the next flag can change everything. In the section on threads, a wrong program became “right” with <span class="nb"><code>-O2</code></span>.</li>
+      <li>False. It only allows others to do it. If nobody takes anything, x stays as it is.</li>
+      <li>False. Somebody else may change the number under another name.</li>
+      <li>True, as long as nobody writes to it.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. What does it print?</h4>
+  <p>Decide first, then run it.</p>
+<pre class="code"><code>#include &lt;print&gt;
+#include &lt;vector&gt;
+
+void grow(std::vector&lt;int&gt; v) { v.push_back(4); }
+void grow_it(std::vector&lt;int&gt;&amp; v) { v.push_back(4); }
+
+int main() {
+    std::vector&lt;int&gt; v = {1, 2, 3};
+    grow(v);
+    std::println("{}", v.size());                   // a
+    auto w = v;
+    grow_it(w);
+    std::println("{} {}", v.size(), w.size());      // b
+    auto x = v[0];
+    auto&amp; y = v[1];
+    x = 10;
+    y = 20;
+    std::println("{}", v);                          // c
+    for (auto e : v) e *= 2;
+    std::println("{}", v);                          // d
+    for (auto&amp; e : v) e *= 2;
+    std::println("{}", v);                          // e
+    std::println("{} {}", -7 / 2, -7 % 2);          // f
+    unsigned n = 3;
+    std::println("{}", n - 4);                      // g
+    char c = 'a' + 1;
+    std::println("{} {}", c, c + 1);                // h
+}</code></pre>
+  <details><summary>Solution</summary>
+    <ul>
+      <li><b>a: 3.</b> The function got a copy and let that one grow.</li>
+      <li><b>b: 3 4.</b> <code>w</code> is a copy, too. Only w grew.</li>
+      <li><b>c: [1, 20, 3].</b> <code>x</code> is a number of its own, and y is another name for <code>v[1]</code>. The word <code>auto</code> alone never makes a reference.</li>
+      <li><b>d: [1, 20, 3].</b> Each e is a copy.</li>
+      <li><b>e: [2, 40, 6].</b></li>
+      <li><b>f: −3 −1.</b> C++ rounds towards zero. Python rounds down, and would give −4 and 1.</li>
+      <li><b>g: 4294967295.</b> Without a sign, the clock goes round.</li>
+      <li><b>h: b 99.</b> <span class="nb"><code>c + 1</code></span> is an <code>int</code>, because small types become <code>int</code> before anything is calculated.</li>
+    </ul>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. Read the message <span>in practice</span></h4>
+  <p>What has gone wrong, and what do you do?</p>
+  <ol>
+    <li><code>error: no member named 'sort' in namespace 'std'</code></li>
+    <li><code>error: call to implicitly-deleted copy constructor of 'std::unique_ptr&lt;Net&gt;'</code></li>
+    <li><code>Undefined symbols for architecture arm64: "scale(float*, int)", referenced from: _main in main.o</code>. But you see the function in scale.cpp, and scale.cpp is part of the project.</li>
+    <li>Python says, on importing your own extension for PyTorch: <code>undefined symbol: _ZN3c1019UndefinedTensorImpl10_singletonE</code></li>
+    <li><code>Segmentation fault</code>, but only for long inputs, and at the first line of a function that begins with <code>float buffer[n * 4096];</code></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li>A header is missing: <code>#include &lt;algorithm&gt;</code>. Perhaps it worked yesterday, because another header had brought it along.</li>
+      <li>Somebody tries to copy a <code>unique_ptr</code>, perhaps by handing it to a function by value. If the function should become the owner, write <code>std::move(p)</code>. If it should only look, let it take a <span class="nb"><code>const Net&amp;</code></span>.</li>
+      <li>Compare letter by letter. The linker looks for the name with all its types. If scale.cpp has <code>scale(const float*, int)</code> or <code>scale(float*, long)</code>, that’s another function. Or the word <code>static</code> stands in front of it, so that it’s only visible in its own file.</li>
+      <li>Read the name: <code>3c10</code> means c10 with 3 letters, then UndefinedTensorImpl with 19, and _singleton with 10. So it’s <code>c10::UndefinedTensorImpl::_singleton</code>, a part of PyTorch’s own library. (The program <code>c++filt</code> does this for you.) Your extension was built for another version of PyTorch, so build it again. Or nobody had loaded PyTorch yet, so write <span class="nb"><code>import torch</code></span> before your own import.</li>
+      <li>The array lies on the stack, and there’s only room for a few megabytes. Besides, arrays whose size isn’t known beforehand aren’t C++ at all, but an extension of some compilers. Take a <code>std::vector&lt;float&gt;</code>.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. Pack and unpack <span>in practice</span></h4>
+  <p>A well-known format for language models stores 32 weights in one block: a scale <span class="nb"><span class="m">d</span>,</span> and for each weight a whole number <span class="m">q</span> from 0 to 15 with 4 bits. The weight is then <span class="nb"><span class="m">d\,(q - 8)</span>.</span> In llama.cpp the scale is a floating-point number with 16 bits.<a class="cite" href="#ref-10">[10]</a></p>
+  <ol>
+    <li>How many bits does it take for each weight? How large is a model with 7 billion weights? Are there holes in the struct?</li>
+    <li>The scale is <span class="nb"><span class="m">d = -m/8</span>,</span> where <span class="m">m</span> is the weight with the largest absolute value, with its sign. Show that <span class="m">m</span> itself is stored without any error. How large can the error of the others be?</li>
+    <li>Write both directions. Here a scale with 32 bits will do.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> A block has 2 + 16 = 18 bytes. That’s <span class="m">18 \cdot 8/32 = 4.5</span> bits for each weight, and 3.9 gigabytes for 7 billion, in place of 14 with 16 bits for each. There are no holes. The scale needs an address that’s a multiple of 2, a <code>uint8_t</code> may lie anywhere, and 18 is a multiple of 2.</p>
+    <p><b>b.</b> <span class="nb"><span class="m">m/d = -8</span>,</span> and that’s <span class="nb"><span class="m">q = 0</span>.</span> For the others, <span class="m">x/d</span> lies between −8 and 8. It’s rounded to a whole number, so the error is at most half a step, <span class="nb"><span class="m">|d|/2 = |m|/16</span>.</span> There’s one exception. The largest <span class="m">q</span> is 15, and it stands for 7. So if <span class="m">x/d</span> lies between 7.5 and 8, the error is larger, up to a full step <span class="nb"><span class="m">|m|/8</span>.</span> That happens if another weight is almost <span class="nb"><span class="m">-m</span>.</span></p>
+<pre class="code"><code>#include &lt;algorithm&gt;
+#include &lt;cmath&gt;
+#include &lt;cstdint&gt;
+#include &lt;print&gt;
+#include &lt;span&gt;
+
+struct Block { float scale; std::uint8_t q[16]; };             // 32 weights
+
+Block pack(std::span&lt;const float, 32&gt; x) {
+    float m = 0;
+    for (float v : x) if (std::abs(v) &gt; std::abs(m)) m = v;    // with its sign
+    Block b{m / -8, {}};
+    for (int i = 0; m != 0 &amp;&amp; i &lt; 32; i++) {
+        int q = std::min(7L, std::lround(x[i] / b.scale)) + 8;
+        b.q[i / 2] |= q &lt;&lt; (4 * (i % 2));
+    }
+    return b;
+}
+float get(const Block&amp; b, int i) {
+    return b.scale * (((b.q[i / 2] &gt;&gt; (4 * (i % 2))) &amp; 15) - 8);
+}
+
+int main() {
+    float x[32];
+    for (int i = 0; i &lt; 32; i++) x[i] = std::sin(0.7f * i);
+    x[5] = -1.6f;
+    Block b = pack(x);
+    std::println("{} {}", get(b, 5), b.scale);                 // -1.6 0.2
+    std::println("{:.4f} {:.4f}", x[1], get(b, 1));            // 0.6442 0.6000
+}</code></pre>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. The file from the other program <span>in practice</span></h4>
+  <p>A program in C++ writes a million of these into a file, all at once, as they lie in the memory.</p>
+<pre class="code"><code>struct Record { std::uint8_t label; float x[3]; };</code></pre>
+  <p>In Python it’s read with <code>np.fromfile(f, np.dtype([('label', 'u1'), ('x', 'f4', 3)]))</code>. The first label is right, and everything else is nonsense.</p>
+  <ol>
+    <li>What has happened? How large is the file, and how large does NumPy think that a record is?</li>
+    <li>How do you repair it on the side of Python? And how should one have written the file?</li>
+    <li>Two programs that write the same data can give two different files. Why?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The three floats have to begin at a multiple of 4, so there are three empty bytes behind the label. A record has 16 bytes, and the file 16 million. NumPy packs its fields without holes and takes 13 bytes. So already the first x begins three bytes too early.</p>
+    <p><b>b.</b> With <code>np.dtype([…], align=True)</code>, NumPy follows the rules of C++ and gets 16 bytes. But a file shouldn’t depend on how a compiler lays out its structs. Another machine may turn the bytes of a number around, and <code>long</code> has 8 bytes on Linux and 4 on Windows. So write a format that says what it contains, with types like <code>int32_t</code>, all labels first and then all x. That’s a structure of arrays, and it needs no holes at all.</p>
+    <p><b>c.</b> Nobody writes to the holes, so they contain whatever was in this memory before. Then a comparison of the two files fails, and so does a checksum. In the worst case, a password that lay there gets into the file.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Which parameter? <span>in practice</span></h4>
+  <p>Choose the type of the parameter.</p>
+  <ol>
+    <li>A function that calculates the mean of many floats. They may lie in a vector or in an array.</li>
+    <li>A function that scales these floats in their place.</li>
+    <li>The constructor of a class that stores a name.</li>
+    <li>A function that takes a mask, but there may be none.</li>
+    <li>A function that takes over a network and trains it in another thread. The caller doesn’t need it any more.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <ol>
+      <li><code>std::span&lt;const float&gt;</code>. That’s 16 bytes, it takes both, and it promises not to change them.</li>
+      <li><code>std::span&lt;float&gt;</code>. The span itself is a copy, but it leads to the original numbers.</li>
+      <li><span class="nb"><code>std::string name</code></span>, by value, and then <code>name_(std::move(name))</code>. If the caller hands over something that’s about to vanish, there are only moves, and no copy. With <code>const std::string&amp;</code> there would always be one. If the caller keeps its text, there’s one copy in both cases, and that one is needed.</li>
+      <li><span class="nb"><code>const Mask*</code></span>, with <code>nullptr</code> for “no mask”. The function has to ask before it uses it.</li>
+      <li><code>std::unique_ptr&lt;Net&gt;</code>, by value. The caller has to write <code>std::move(net)</code>, so everybody sees that the network is gone.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. Find the ones that dangle <span>in practice</span></h4>
+  <p>Which of these are fine? <code>weights()</code> returns a <code>std::vector&lt;float&gt;</code> by value.</p>
+<pre class="code"><code>std::string_view a = std::string("layer ") + "norm";        // a
+
+const std::string&amp; b = std::string("layer ") + "norm";      // b
+
+std::span&lt;const float&gt; c = weights();                       // c
+
+float&amp; last = v.back();                                     // d
+v.pop_back();
+v.push_back(last);
+
+auto make() { auto p = std::make_unique&lt;Net&gt;(); return p; } // e
+
+void start(Data data) {                                     // f
+    std::thread([&amp;] { train(data); }).detach();
+}</code></pre>
+  <details><summary>Solution</summary>
+    <ol>
+      <li><b>Dangles.</b> The text exists only until the end of the line, and the view doesn’t own it.</li>
+      <li><b>Fine.</b> There’s a special rule. If a <code>const</code> reference is bound directly to something without a name, this thing lives as long as the reference.</li>
+      <li><b>Dangles.</b> The vector is gone after this line. The special rule only holds for references, and not for a span.</li>
+      <li><b>Dangles.</b> <code>pop_back</code> ends the life of the last element, so <code>last</code> leads to nothing. With floats it will often seem to work. Take a copy: <code>float last = v.back();</code>.</li>
+      <li><b>Fine.</b> The pointer is handed over to the caller, and the network with it.</li>
+      <li><b>Dangles.</b> The thread goes on when <code>start</code> is over, and then <code>data</code> is gone. Give the lambda its own data: <code>[data = std::move(data)]</code>.</li>
+    </ol>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. A tensor by hand</h4>
+  <p>A tensor x has the shape (2, 3, 4). It’s stored by rows, beginning at place 0.</p>
+  <ol>
+    <li>What are its steps? Where does the entry (1, 2, 3) lie, and which entry lies at the place 17?</li>
+    <li>What are the start, the shape and the steps of <span class="nb"><code>x[:, 1:, ::2]</code></span>? Which places does it use?</li>
+    <li>What are the shape and the steps of <code>x.permute(2, 0, 1)</code>? Can it be viewed as a table of shape (4, 6)? And as one of shape (8, 3)?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The steps are <span class="nb"><span class="m">(12, 4, 1)</span>.</span> The entry lies at <span class="nb"><span class="m">12 + 8 + 3 = 23</span>,</span> the last place. <span class="nb"><span class="m">17 = 12 + 4 + 1</span>,</span> so that’s the entry (1, 1, 1).</p>
+    <p><b>b.</b> The start is 4, because the first row is skipped. The shape is (2, 2, 2), and the steps are <span class="nb"><span class="m">(12, 4, 2)</span>.</span> It uses the places 4, 6, 8, 10, 16, 18, 20 and 22.</p>
+    <p><b>c.</b> The shape is (4, 2, 3), and the steps are <span class="nb"><span class="m">(1, 12, 4)</span>.</span> For (4, 6) the last two axes have to be merged. That works, because <span class="nb"><span class="m">12 = 3 \cdot 4</span>.</span> For (8, 3) the first two have to be merged. That would need <span class="nb"><span class="m">1 = 2 \cdot 12</span>,</span> so it doesn’t work, and the library has to copy.</p>
+  </details>
+</div>
+
+<h3 id="problems-medium">Medium</h3>
+
+<div class="problem">
+  <h4>9. How large may the tensor be? <span>in practice</span></h4>
+  <p>Many programs number their entries with an <code>int</code> of 32 bits.</p>
+  <ol>
+    <li>What’s the largest <span class="m">n</span> for which all entries of a table with <span class="m">n</span> rows and <span class="m">n</span> columns can be counted?</li>
+    <li>A language model has 128,256 words. It calculates a score for each word, at each of 2,048 positions of 16 texts. Does the index fit? How much memory do the scores need with 32 bits each?</li>
+    <li>The table that turns words into vectors has 128,256 rows and 8,192 columns. Show that its index fits, but not the number of its bytes.</li>
+    <li>Somebody has heard of this and writes <code>std::int64_t k = i * n + j;</code> with three numbers of type <code>int</code>. Does it help?</li>
+    <li>What does <code>for (std::size_t i = 0; i &lt; v.size() - 1; i++)</code> do for an empty vector?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> It has to be <span class="nb"><span class="m">n^2 \le 2^{31} - 1</span>,</span> so that the number of entries fits, too. That’s <span class="nb"><span class="m">n = 46{,}340</span>.</span></p>
+    <p><b>b.</b> No. <span class="nb"><span class="m">16 \cdot 2{,}048 \cdot 128{,}256 = 4{,}202{,}692{,}608</span>,</span> and that’s almost twice as much as an <code>int</code> can hold. The scores need 16.8 gigabytes. That’s a good reason to calculate them only where they’re needed.</p>
+    <p><b>c.</b> It has 1,050,673,152 entries, about half of <span class="nb"><span class="m">2^{31}</span>.</span> With 4 bytes each that’s <span class="m">4.2 \cdot 10^9</span> bytes. So a function that calculates <span class="nb"><code>rows * cols * 4</code></span> fails, although all indices are fine.</p>
+    <p><b>d.</b> No. The right side is calculated first, with <code>int</code>, and the overflow has already happened when the result is turned into 64 bits. At least one factor has to be large from the beginning: <code>std::int64_t{i} * n + j</code>.</p>
+    <p><b>e.</b> <code>v.size()</code> has no sign. So <span class="m">0 - 1</span> is <span class="nb"><span class="m">2^{64} - 1</span>,</span> and the loop runs far beyond the end of the vector. Write <span class="nb"><code>i + 1 &lt; v.size()</code></span>.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. Weights with three values <span>in practice</span></h4>
+  <p>There are language models whose weights are only −1, 0 or 1.<a class="cite" href="#ref-11">[11]</a></p>
+  <ol>
+    <li>How many bits does such a weight need at least, on average, if all three are equally frequent? How many of them fit into one byte? Is there a small number of bytes in which more fit than one byte at a time?</li>
+    <li>For calculating, one takes two words with 64 bits for 64 weights. In the first one, a bit says that the weight isn’t 0, and in the second one that it’s −1. Find a formula for the dot product with three operations <code>&amp;</code> or <code>^</code> and two counts of bits, and prove it.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> <span class="m">\log_23 = 1.585</span> bits. Five weights have <span class="m">3^5 = 243</span> patterns, and a byte has 256, so five fit. That’s 1.6 bits for each. With <span class="m">B</span> bytes, <span class="m">\lfloor 8B/\log_23\rfloor</span> weights fit. For one weight more than <span class="nb"><span class="m">5B</span>,</span> one needs <span class="nb"><span class="m">8B/1.58496 \ge 5B + 1</span>,</span> and that’s <span class="nb"><span class="m">B \ge 21.1</span>.</span> So up to 21 bytes nothing is gained, and 22 bytes hold 111 weights in place of 110.</p>
+    <p><b>b.</b> Let <code>both = a.on &amp; b.on</code>. A product is 0 exactly if at least one factor is 0, so only these places count. There, the product is −1 if exactly one of the two is −1, and otherwise 1. Let <span class="m">n</span> be the number of places in <code>both</code>, and let <span class="m">c</span> of them have different signs. Then the sum is <span class="nb"><span class="m">(n - c) - c = n - 2c</span>.</span></p>
+<pre class="code"><code>#include &lt;bit&gt;
+#include &lt;cstdint&gt;
+#include &lt;print&gt;
+
+struct Trits { std::uint64_t on, minus; };          // 64 weights: -1, 0 or 1
+
+int dot(Trits a, Trits b) {
+    std::uint64_t both = a.on &amp; b.on;
+    return std::popcount(both) - 2 * std::popcount(both &amp; (a.minus ^ b.minus));
+}
+
+int main() {
+    Trits a{0b1111, 0b0011}, b{0b0111, 0b0010};     // (-1 -1 1 1), (1 -1 1 0)
+    std::println("{}", dot(a, b));                  // 1
+}</code></pre>
+    <p>(The first weight stands in the lowest bit.) By hand: <span class="nb"><span class="m">-1 + 1 + 1 + 0 = 1</span>.</span></p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. When do two entries share a place? <span>in practice</span></h4>
+  <p>PyTorch sometimes says: “unsupported operation: more than one element of the written-to tensor refers to a single memory location”.</p>
+  <ol>
+    <li>Give the steps with which a row of shape (1, 4) can be used as a table of shape (3, 4) without a copy. What happens if one adds 1 to each entry of this view, in place?</li>
+    <li>A view has the shape <span class="m">(m, n)</span> and the steps <span class="nb"><span class="m">s, t &gt; 0</span>.</span> Let <span class="m">g</span> be the greatest common divisor of <span class="m">s</span> and <span class="nb"><span class="m">t</span>.</span> Prove that two different entries lie at the same place exactly if <span class="m">t/g &lt; m</span> and <span class="nb"><span class="m">s/g &lt; n</span>.</span></li>
+    <li>Check this with all windows of length 5 in a row of 100 numbers, as a view.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The steps are <span class="nb"><span class="m">(0, 1)</span>:</span> going down one row doesn’t move at all. If one adds 1 to all twelve entries, each number is raised three times. Or once, if several are read before anything is written. That depends on the machine, and that’s why PyTorch refuses.</p>
+    <p><b>b.</b> Let <span class="m">(i, j)</span> and <span class="m">(i', j')</span> be two entries at the same place. Then <span class="nb"><span class="m">(i - i')\,s = (j' - j)\,t</span>.</span> Both sides are different from 0, because if one were 0, the other would be, too, and the entries were the same. Divide by <span class="nb"><span class="m">g</span>.</span> Now <span class="m">s/g</span> and <span class="m">t/g</span> have no common divisor, so <span class="m">t/g</span> divides <span class="nb"><span class="m">i - i'</span>,</span> and <span class="m">s/g</span> divides <span class="nb"><span class="m">j' - j</span>.</span> So <span class="m">t/g \le |i - i'| \le m - 1</span> and <span class="nb"><span class="m">s/g \le |j' - j| \le n - 1</span>.</span> For the other direction, the entries <span class="m">(t/g, 0)</span> and <span class="m">(0, s/g)</span> both lie at <span class="nb"><span class="m">st/g</span>,</span> and both exist.</p>
+    <p><b>c.</b> The view has the shape (96, 5) and the steps (1, 1). So <span class="nb"><span class="m">g = 1</span>,</span> and <span class="m">1 &lt; 96</span> and <span class="nb"><span class="m">1 &lt; 5</span>.</span> Entries share places, of course: neighbouring windows overlap. One may read such a view, but not write to it.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. A library in C <span>in practice</span></h4>
+  <p>Libraries in C often have pairs of functions, one that opens and one that closes. Take <code>std::fopen</code> and <code>std::fclose</code> as an example.</p>
+  <ol>
+    <li>Make a type that closes the file by itself, with a <code>unique_ptr</code> and as little code as possible.</li>
+    <li>How large is it? And how large is <code>std::unique_ptr&lt;std::FILE, int (*)(std::FILE*)&gt;</code>? Why?</li>
+    <li><code>fclose</code> can fail, for example if the disk is full and the last bytes can’t be written. What should the destructor do then? What do you do in a program that saves the weights of a model?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> A <code>unique_ptr</code> can have a second type, which says how to give the thing back. It isn’t called if the pointer is null.</p>
+<pre class="code"><code>#include &lt;cstdio&gt;
+#include &lt;memory&gt;
+#include &lt;print&gt;
+
+struct Close {
+    void operator()(std::FILE* f) const { std::fclose(f); }
+};
+using File = std::unique_ptr&lt;std::FILE, Close&gt;;
+using Other = std::unique_ptr&lt;std::FILE, int (*)(std::FILE*)&gt;;
+
+int main() {
+    File f(std::fopen("/dev/null", "w"));
+    if (f) std::fputs("hello", f.get());
+    std::println("{} {}", sizeof(File), sizeof(Other));    // 8 16
+}</code></pre>
+    <p><b>b.</b> 8 and 16 bytes. <code>Close</code> has no fields, so there’s nothing to store, and the compiler knows from the type which function to call. A pointer to a function is a variable, and has to be stored in each object.</p>
+    <p><b>c.</b> A destructor can’t return anything, and it must not throw. If it runs because of an exception and throws a second one, the program is stopped at once. So it can only stay silent, or write a line into a log. If it matters, there has to be a second way: a function <code>close()</code> that reports whether all went well, called at the end of the normal path. The destructor is only the net below. For a model, write into a new file, close it, check that this worked, and only then give it the final name. Then the old file is still there if something fails.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. A buffer of your own</h4>
+  <p>Write a class <code>Buffer</code> that owns <span class="m">n</span> floats, made with <span class="nb"><code>new float[n]</code></span>, without using <code>std::vector</code>. It needs five special functions: the destructor, the copy constructor, the move constructor, and an assignment for each of the two.</p>
+  <ol>
+    <li>What goes wrong if you only write the destructor?</li>
+    <li>Write all of them. One assignment that takes its parameter by value and swaps is enough for both. Why does this also work for <span class="nb"><code>a = a;</code></span>, and if there isn’t enough memory for a copy?</li>
+    <li>And how would the class look by the rule “all or nothing”?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The compiler makes copies that take over the pointer. After <span class="nb"><code>Buffer b = a;</code></span> both own the same block, and both destructors give it back. The second time is forbidden.</p>
+<pre class="code"><code>#include &lt;algorithm&gt;
+#include &lt;print&gt;
+#include &lt;utility&gt;
+
+class Buffer {
+    int n = 0;
+    float* x = nullptr;
+public:
+    explicit Buffer(int n) : n(n), x(new float[n]{}) {}
+    ~Buffer() { delete[] x; }                           // null is fine, too
+    Buffer(const Buffer&amp; o) : n(o.n), x(new float[o.n]) {
+        std::copy_n(o.x, n, x);
+    }
+    Buffer(Buffer&amp;&amp; o) noexcept
+        : n(std::exchange(o.n, 0)), x(std::exchange(o.x, nullptr)) {}
+    Buffer&amp; operator=(Buffer o) noexcept {              // o is a new object
+        std::swap(n, o.n);
+        std::swap(x, o.x);
+        return *this;                                   // o drops the old one
+    }
+    int size() const { return n; }
+    float&amp; operator[](int i) { return x[i]; }
+};
+
+int main() {
+    Buffer a(3), b(5);
+    a[0] = 7;
+    b = a;                                              // copy, then swap
+    a = std::move(b);                                   // move, then swap
+    std::println("{} {} {}", a[0], a.size(), b.size()); // 7 3 0
+}</code></pre>
+    <p><b>b.</b> The parameter <code>o</code> is made before the function begins, by a copy or by a move, depending on what was given. Then the two objects swap their contents, and the old block is given back when o dies. With <span class="nb"><code>a = a;</code></span> a copy is made and swapped in. That’s a waste, but it’s right. If there’s no memory for the copy, the exception comes while o is being made, and nothing in the old object has been touched.</p>
+    <p><b>c.</b> <code>struct Buffer { std::vector&lt;float&gt; x; };</code>. All five functions are then made by the compiler, and they’re right, because the member looks after itself.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. A chain that’s too long <span>in practice</span></h4>
+  <p>A list is made of nodes, and each node owns the next one: <code>struct Node { double x; std::unique_ptr&lt;Node&gt; next; };</code>. It’s built without trouble. But when a list with a million nodes is given back, the program crashes. With 260,000 nodes it still works, on a machine that gives 8 megabytes to the stack.</p>
+  <ol>
+    <li>What happens? How much stack does a node need?</li>
+    <li>Write a destructor that repairs it.</li>
+    <li>Where could that happen in a library that calculates gradients?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The destructor of the first node destroys its <code>next</code>. This calls the destructor of the second node, which calls the one of the third, and so on. None of them is finished before all the others are, so all of them lie on the stack. It overflows somewhere above 260,000 nodes, so each one takes about <span class="m">8 \cdot 2^{20}/262{,}144 = 32</span> bytes.</p>
+    <p><b>b.</b> Take the chain apart in a loop, so that each node is alone when it dies.</p>
+<pre class="code"><code>struct Node {
+    double x;
+    std::unique_ptr&lt;Node&gt; next;
+    ~Node() { while (next) next = std::move(next-&gt;next); }
+};</code></pre>
+    <p>In each round, <code>next</code> takes over the node after the next one, and only then the node in between is destroyed. Its own <code>next</code> is already empty, so its loop does nothing. With this destructor, ten million nodes were no trouble.</p>
+    <p><b>c.</b> The record of a long calculation is such a chain. Each step owns the steps from which it got its inputs. For a recurrent network with a very long text, or a loop that forgets to cut the record, the chain gets long. PyTorch has a function of its own for this, with the comment “Custom deleter to prevent stack overflows”.<a class="cite" href="#ref-12">[12]</a> It puts the owners that are still to be given back into a list, and works through it in a loop.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. Sorting with holes in the data <span>in practice</span></h4>
+  <p>A list of scores contains some NaN, “not a number”. Any comparison with it is false. Sorting <code>{3, 1, nan, 2, 0, nan, 5, 4}</code> with <span class="nb"><code>x &lt; y</code></span> gave <code>[1, 3, nan, 0, 2, nan, 4, 5]</code>.</p>
+  <ol>
+    <li><code>std::sort</code> asks for a <b>strict weak order</b>. Never <span class="nb"><span class="m">x &lt; x</span>.</span> From <span class="m">x &lt; y</span> and <span class="m">y &lt; z</span> follows <span class="nb"><span class="m">x &lt; z</span>.</span> And if neither <span class="m">x &lt; y</span> nor <span class="nb"><span class="m">y &lt; x</span>,</span> call them equal: then from <span class="nb">“<span class="m">x</span></span> equals <span class="nb"><span class="m">y</span>”</span> and <span class="nb">“<span class="m">y</span></span> equals <span class="nb"><span class="m">z</span>”</span> it must follow that <span class="m">x</span> equals <span class="nb"><span class="m">z</span>.</span> Which rule does NaN break? Which one does <span class="nb"><code>x &lt;= y</code></span> break?</li>
+    <li>Write a comparison that puts all NaN at the end, and prove that it follows the rules.</li>
+    <li>What happens to a beam search or to a choice of the best ten if there’s a NaN among the scores? What’s the best thing to do?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The last one. NaN is “equal” to 1 and to 2, but 1 isn’t equal to 2. So the algorithm can draw wrong conclusions, and the result is only sorted in pieces. The comparison <span class="nb"><code>x &lt;= y</code></span> breaks the first rule, because <span class="m">x \le x</span> is true. In both cases the behaviour is undefined, and the sort may even run out of the array.</p>
+    <p><b>b.</b> <code>[](float x, float y) { return std::isnan(y) ? !std::isnan(x) : x &lt; y; }</code>. Give each number a pair: first 0, or 1 for NaN, then the number itself, or 0 for NaN. The function compares these pairs like words in a dictionary. If y is NaN, x comes first exactly if it isn’t NaN. If only x is NaN, <span class="nb"><code>x &lt; y</code></span> is false, as it should be. If neither is NaN, the numbers decide. Pairs of ordinary numbers in the order of a dictionary follow all rules. With this comparison the result is <code>[0, 1, 2, 3, 4, 5, nan, nan]</code>.</p>
+    <p><b>c.</b> Anything can happen: a NaN gets into the best ten, or a good candidate is lost, and it looks like bad luck. A NaN in the scores is always a sign that something went wrong before. So don’t sort it away quietly. Count them, stop with a clear message, and look for the first layer in which one appears.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. One byte for eight</h4>
+  <p>This is how AddressSanitizer works.<a class="cite" href="#ref-13">[13]</a> The memory is divided into groups of 8 bytes. For each group there’s one byte in a second memory, the shadow. It’s 0 if all eight bytes may be used, <span class="m">k</span> from 1 to 7 if only the first <span class="m">k</span> may be used, and negative if none may.</p>
+  <ol>
+    <li>Blocks on the heap always begin at a multiple of 8. Why are nine cases enough then?</li>
+    <li>Before each access to 1, 2, 4 or 8 bytes at an address <span class="m">a</span> that’s a multiple of this size, the compiler puts a check. With <span class="m">k</span> the shadow of the group, it raises an alarm if <span class="m">k \ne 0</span> and <span class="nb"><span class="m">(a \bmod 8) + \text{size} &gt; k</span>.</span> Prove that this is right.</li>
+    <li>Around each block there’s a forbidden strip with at least 16 bytes. Which mistakes with an index are always found, and which ones may be missed? What about an access from one field of a struct into the next one?</li>
+    <li>Why does it help to keep a block that was given back in a waiting line for a while, before it’s used again?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> A block covers whole groups, and at its end perhaps a part of one. Since it begins at the start of a group, this part is always the beginning of the group. So a group is either completely free to use, or not at all, or its first <span class="m">k</span> bytes are.</p>
+    <p><b>b.</b> Such an access never crosses the border of a group, because 8 is a multiple of the size. It uses the bytes from <span class="m">r = a \bmod 8</span> to <span class="m">r + \text{size} - 1</span> of the group. If <span class="nb"><span class="m">k = 0</span>,</span> all are allowed. If <span class="m">k</span> is from 1 to 7, the last byte is allowed exactly if <span class="nb"><span class="m">r + \text{size} - 1 &lt; k</span>,</span> and then so are the ones before it. If <span class="m">k</span> is negative, <span class="nb"><span class="m">r + \text{size} &gt; 0 &gt; k</span>,</span> so there’s always an alarm.</p>
+    <p><b>c.</b> If the access lands in a strip, it’s always found. So an index that’s wrong by a little is always caught. If it’s wrong by a lot, it can jump over the strip and land in another living block, and nobody notices. Nothing separates the fields of a struct, so an access from one into the next one isn’t found either.</p>
+    <p><b>d.</b> If the block was given to somebody else at once, an old pointer into it would lead to allowed memory again. While it waits, its shadow is negative, and each use of an old pointer is found.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>17. A parallel sum with a surprise <span>in practice</span></h4>
+  <p>We add up 200 million floats, namely <span class="nb"><span class="m">1, \frac12, \frac13, \dots, \frac1{1000}</span>,</span> over and over again. Each thread takes an equal part and has its own sum. The Apple M1 has four fast cores and four slow ones.</p>
+  <div class="table"><table>
+    <thead><tr><th scope="col">Threads</th><th scope="col">1</th><th scope="col">2</th><th scope="col">4</th><th scope="col">8</th><th scope="col">16</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Time in ms</th><td>189</td><td>97.5</td><td>50.7</td><td>32.0</td><td>32.3</td></tr>
+      <tr><th scope="row">Sum, kept in a <code>float</code></th><td>972,055</td><td></td><td>1,204,294</td><td>1,313,911</td><td></td></tr>
+    </tbody>
+  </table></div>
+  <ol>
+    <li>How many times as fast is it with 2, 4 and 8 threads? Why not more?</li>
+    <li>The true sum is 1,497,094.18. Why are the sums in the second row so wrong, and why does it get better with more threads? (The gaps between neighbouring floats near a million are <span class="nb"><span class="m">\frac1{16}</span>.)</span></li>
+    <li>Even if the sums are kept in a <code>double</code>, the last digits depend on the number of threads. That’s a nuisance for tests. Write a version that always gives the same result.</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> 1.94, 3.7 and 5.9 times. The last four threads get the slow cores, so eight threads can’t be eight times as fast. And with more threads than cores, nothing is gained at all.</p>
+    <p><b>b.</b> When the sum is beyond half a million, a float can only change in steps of at least <span class="nb"><span class="m">\frac1{16}</span>.</span> If a number is smaller than half a step, <span class="nb"><span class="m">\frac1{32}</span>,</span> the sum doesn’t change at all. That’s true for 968 of the 1,000 different numbers. So most of them are simply lost. With several threads, each partial sum stays smaller, and loses less. That’s the same reason why it helps to add in blocks, as in <a href="../../foundations/numerical-methods/">Numerical methods</a>.</p>
+    <p><b>c.</b> The result depends on the order of the additions, and this depends on how the numbers are divided. So divide them into blocks of a fixed size, whatever the number of threads is. Each thread takes the next free block, and in the end the partial sums are added in the order of the blocks. This has another advantage: a fast core simply takes more blocks.</p>
+<pre class="code"><code>#include &lt;algorithm&gt;
+#include &lt;atomic&gt;
+#include &lt;numeric&gt;
+#include &lt;print&gt;
+#include &lt;span&gt;
+#include &lt;thread&gt;
+#include &lt;vector&gt;
+
+double sum(std::span&lt;const float&gt; x, int threads) {
+    const std::size_t B = 65'536, blocks = (x.size() + B - 1) / B;
+    std::vector&lt;double&gt; part(blocks);
+    std::atomic&lt;std::size_t&gt; next = 0;
+    {
+        std::vector&lt;std::jthread&gt; team;
+        for (int t = 0; t &lt; threads; t++) team.emplace_back([&amp;] {
+            for (std::size_t b = next++; b &lt; blocks; b = next++) {
+                std::size_t from = b * B, many = std::min(B, x.size() - from);
+                double s = 0;
+                for (float v : x.subspan(from, many)) s += v;
+                part[b] = s;                     // each block has its own place
+            }
+        });
+    }
+    return std::accumulate(part.begin(), part.end(), 0.0);
+}
+
+int main() {
+    std::vector&lt;float&gt; x(2'000'000);
+    for (std::size_t i = 0; i &lt; x.size(); i++) x[i] = 1.0f / (1 + i % 1000);
+    double one = sum(x, 1);
+    std::println("{}", sum(x, 3) == one &amp;&amp; sum(x, 8) == one);    // true
+}</code></pre>
+    <p>For the 200 million numbers this took 190, 53 and 34 milliseconds with 1, 4 and 8 threads, and the sum had the same 64 bits each time.</p>
+  </details>
+</div>
+
+<h3 id="problems-tough">Tough</h3>
+
+<div class="problem">
+  <h4>18. Count the ones without asking 64 times</h4>
+  <p>Processors have an instruction that counts the ones in a word. Without it, one can do this:</p>
+<pre class="code"><code>#include &lt;bit&gt;
+#include &lt;cstdint&gt;
+#include &lt;print&gt;
+
+constexpr int ones(std::uint64_t x) {
+    x -= (x &gt;&gt; 1) &amp; 0x5555555555555555;                              // A
+    x = (x &amp; 0x3333333333333333) + ((x &gt;&gt; 2) &amp; 0x3333333333333333);  // B
+    x = (x + (x &gt;&gt; 4)) &amp; 0x0f0f0f0f0f0f0f0f;                         // C
+    return (x * 0x0101010101010101) &gt;&gt; 56;                           // D
+}
+static_assert(ones(0) == 0 &amp;&amp; ones(~0ull) == 64 &amp;&amp; ones(0b1011) == 3);
+
+int main() {
+    std::uint64_t x = 1, wrong = 0;
+    for (int i = 0; i &lt; 1'000'000; i++) {
+        x = x * 6364136223846793005 + 1442695040888963407;           // random
+        wrong += ones(x) != std::popcount(x);
+    }
+    std::println("{}", wrong);                                       // 0
+}</code></pre>
+  <ol>
+    <li>Explain each of the four lines, and prove that no sum ever spills over into the neighbouring field. Why does line C cut only once, and line B twice?</li>
+    <li>With <code>ones</code>, find the place of the lowest 1 of a number <span class="nb"><span class="m">x \ne 0</span>.</span></li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The idea is to add neighbours, then pairs of neighbours, and so on, all at the same time in one word.</p>
+    <p><b>A.</b> Look at the word as 32 fields with 2 bits. A field with the bits <span class="m">b_1b_0</span> has the value <span class="nb"><span class="m">2b_1 + b_0</span>.</span> The line subtracts <span class="m">b_1</span> in each field, and what’s left is <span class="nb"><span class="m">b_1 + b_0</span>,</span> the number of ones in this field. It’s never negative, so no field borrows from its neighbour.</p>
+    <p><b>B.</b> Now add two neighbouring fields, and write the sum into 4 bits. Each field is at most 2, so the sum is at most 4. Here one has to cut before adding. Without it, 4 bits would hold two fields next to each other, and the sum of the lower ones could be 4, which doesn’t fit into 2 bits.</p>
+    <p><b>C.</b> Add two neighbouring fields of 4 bits. The sums are at most 8, and that fits into 4 bits. So nothing spills over, and it’s enough to cut once, after the addition. Now each byte holds the number of ones that it had in the beginning.</p>
+    <p><b>D.</b> Let the bytes be <span class="nb"><span class="m">c_0, \dots, c_7</span>,</span> so <span class="nb"><span class="m">x = \sum_ic_i2^{8i}</span>.</span> The factor is <span class="m">\sum_j2^{8j}</span> with <span class="m">j</span> from 0 to 7. In the product, the sum of all <span class="m">c_i</span> with <span class="m">i \le k</span> stands in byte <span class="nb"><span class="m">k</span>.</span> All these sums are at most 64, so they fit into a byte, and there’s no carry. What lies beyond 64 bits is dropped. The highest byte is the sum of all eight, and the shift brings it down.</p>
+    <p><b>b.</b> <span class="nb"><code>x &amp; -x</code></span> is only the lowest 1. If it stands at place <span class="nb"><span class="m">p</span>,</span> this is <span class="nb"><span class="m">2^p</span>,</span> and <span class="m">2^p - 1</span> has exactly <span class="m">p</span> ones. So the place is <span class="nb"><code>ones((x &amp; -x) - 1)</code></span>.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. How many orders are right?</h4>
+  <p>Two threads each count <span class="m">n</span> times without protection. A count is a step that reads, and later one that writes.</p>
+  <ol>
+    <li>In how many orders can the <span class="m">4n</span> steps happen? In how many of them is the result <span class="nb"><span class="m">2n</span>?</span></li>
+    <li>Suppose that all orders are equally likely. Show that the chance of a right result falls like <span class="nb"><span class="m">\sqrt2 \cdot 4^{-n}</span>.</span></li>
+    <li>Now a fair coin decides at each moment who makes the next step. Show that in the long run exactly <span class="m">\frac58</span> of all counts come through. On an Apple M1, two threads that counted to a million each ended six times between 1,001,262 and 1,021,514. Why is that less?</li>
+    <li>Now each thread takes two locks, does its work, and gives them back in the opposite order. A takes the first lock first, and B the second one. At each moment, one of the threads that can go on is chosen by a coin. How likely is a deadlock? Why do tests hardly ever find it?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> An order is fixed by the places of A’s steps, so there are <span class="nb"><span class="m">\binom{4n}{2n}</span>.</span> Now for the right ones. Call the number of writes so far, minus the number itself, the <b>loss</b>. A thread writes what it has read, plus 1. If the other one has written <span class="m">k</span> times in between, the loss after this write is the loss at the time of the reading, plus <span class="nb"><span class="m">k</span>.</span> So if <span class="m">k \ge 1</span> for some count, there’s a loss from then on, and it never goes away. (A later write has either read after this one, and then the loss was already there. Or it has read before it, and then this one lies in between.)</p>
+    <p>So the result is <span class="m">2n</span> exactly if no write lies between the two steps of a count of the other thread. Then no read does either. Suppose that B reads between A’s two steps. If B also writes before A does, B’s write lies in between. If not, A’s write lies between the two steps of B. So whole counts follow each other, and only their order is free: <span class="nb"><span class="m">\binom{2n}n</span>.</span> For <span class="m">n = 3</span> that’s 20 of 924 orders, 2.2%.</p>
+    <p><b>b.</b> By Stirling’s formula, <span class="m">\binom{2m}m</span> behaves like <span class="nb"><span class="m">4^m/\sqrt{\pi m}</span>.</span> So the share behaves like</p>
+    <p><div class="eq">\frac{4^n}{\sqrt{\pi n}} \cdot \frac{\sqrt{2\pi n}}{4^{2n}} = \sqrt2 \cdot 4^{-n}.</div></p>
+    <p><b>c.</b> Look at the moments when one thread has read, and the other one is between two counts. Let <span class="m">x</span> be the present number minus the one that was read. With chance <span class="m">\frac12</span> the thread writes. Then the number changes by <span class="nb"><span class="m">1 - x</span>,</span> and both are between two counts. Otherwise the other one reads, too, and the coin decides who writes first. If it’s the first thread, the number changes by <span class="nb"><span class="m">1 - x</span>,</span> and the second one is left with the difference <span class="nb"><span class="m">1 - x</span>.</span> If it’s the second one, the number rises by 1, and the first one is left with the difference <span class="nb"><span class="m">x + 1</span>.</span> Let <span class="m">V(x)</span> be the average change until both are between two counts. Then</p>
+    <p><div class="eq">V(x) = \tfrac12(1 - x) + \tfrac14\bigl(1 - x + V(1 - x)\bigr) + \tfrac14\bigl(1 + V(x + 1)\bigr).</div></p>
+    <p>This is solved by <span class="nb"><span class="m">V(x) = \frac54 - \frac34x</span>,</span> as one can check by putting it in. (It’s the only solution. <span class="m">V</span> can’t grow faster than <span class="nb"><span class="m">|x|</span>,</span> and the difference of two solutions is halved in each round.) In each of the three cases exactly one count is finished, and with chance <span class="m">\frac12</span> it’s the last one. So two counts are finished on average. Everything begins with <span class="nb"><span class="m">x = 0</span>,</span> so in this time the number rises by <span class="m">\frac54</span> on average. That’s <span class="m">\frac58</span> for each count.</p>
+    <p>On a real processor, both threads run at the same time and at the same speed, each on a core of its own. So nearly always both read before one of them writes, and two counts become one. That’s a half. With eight threads it was between 13% and 24%, not much more than an eighth.</p>
+    <p><b>d.</b> There’s a deadlock exactly if both have taken their first lock. Say that A begins. Then the coin decides again. With A it takes its second lock, too, and B has to wait until A gives back the lock that B needs first. Then B goes on, waits at most until A gives back the other one, and all is well. With B it takes its first lock, and both are stuck. So the chance is <span class="nb"><span class="m">\frac12</span>.</span> In a real program, only a few nanoseconds lie between the two locks. The other thread has to come in exactly there, and that may happen once in a million runs. So one has to prove that there’s no deadlock. One can’t test it.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. A lock from nothing</h4>
+  <p>Can two threads build a lock with nothing but reading and writing? G. Peterson found a way in 1981.<a class="cite" href="#ref-14">[14]</a> Here <code>me</code> is 0 or 1.</p>
+<pre class="code"><code>std::atomic&lt;bool&gt; wants[2] = {false, false};
+std::atomic&lt;int&gt; turn = 0;
+
+void lock(int me) {
+    int other = 1 - me;
+    wants[me] = true;
+    turn = other;                                  // after you
+    while (wants[other] &amp;&amp; turn == other) {}
+}
+void unlock(int me) { wants[me] = false; }</code></pre>
+  <ol>
+    <li>Prove that both can never be inside at the same time.</li>
+    <li>Prove that nobody waits for ever, as long as the other one always leaves again. How often can the other one overtake?</li>
+    <li>What if one writes with <code>release</code> and reads with <code>acquire</code>? Which step of your proof fails?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> The steps are <code>seq_cst</code>, so there’s one common order. Suppose that both are inside. Both have written <code>turn</code>, one of them later. Call this one L, and the other one F. When L writes <code>turn</code>, it says “after F”. Nobody changes it while both are inside, because F has already written. And F had said <code>wants</code> before it wrote <code>turn</code>, so before L’s write, and it takes it back only when it leaves. So whenever L looks, F wants to go in, and it’s F’s turn. L stays in the loop, and that’s a contradiction.</p>
+    <p><b>b.</b> If only one of them wants to go in, it sees that the other one doesn’t, and goes. If both are waiting, <code>turn</code> has one of the two values, and the one whose turn it is gets in. Now let L wait while F is inside. F leaves. If L looks now, it gets in. If F is faster and wants to go in again, it writes “after L”, and then F has to wait until L was inside. So the other one can overtake at most once.</p>
+    <p><b>c.</b> The first proof needs that L sees F’s wish. It used the common order: F’s wish comes before L’s write, and that comes before L’s look. With <code>release</code> and <code>acquire</code> there’s no common order any more. Then the same can happen as with the two flags: each one raises its flag, looks at the other one, and sees nothing. On an Apple M1, two threads counted five million times each under this lock. With the strict order the result was 10,000,000 each time. With <code>release</code> and <code>acquire</code> it was 9,999,995, then 9,999,994, then 9,999,997. That’s the worst kind of mistake: five in ten million. For real work, take <code>std::mutex</code>.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. A stack without a lock</h4>
+  <p><code>top.compare_exchange_weak(old, wanted)</code> is one step that can’t be divided. If top is equal to old, it becomes wanted, and the answer is true. If not, old gets the present value of top, and the answer is false. With this one can build a stack for many threads, without any lock.<a class="cite" href="#ref-15">[15]</a></p>
+<pre class="code"><code>struct Node { char name; Node* next = nullptr; };
+std::atomic&lt;Node*&gt; top = nullptr;
+
+void push(Node* n) {
+    n-&gt;next = top;
+    while (!top.compare_exchange_weak(n-&gt;next, n)) {}
+}
+Node* pop() {
+    Node* n = top;
+    while (n &amp;&amp; !top.compare_exchange_weak(n, n-&gt;next)) {}
+    return n;
+}</code></pre>
+  <ol>
+    <li>Why is <code>push</code> right, however many threads push and pop at the same time?</li>
+    <li>In <code>pop</code> there’s a famous mistake. The stack is X, Y, Z from top to bottom. A begins to pop, reads X and its next Y, and falls asleep. Find steps of another thread after which A’s swap succeeds, and the stack is destroyed.</li>
+    <li>One cure is a counter beside the pointer that grows with each change, and both are swapped in one step. Show that this is right as long as the counter doesn’t come round. How long does a counter with 16 bits last at 20 million changes in a second, and one with 64 bits?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> If the swap succeeds, then at this very moment top was equal to <span class="nb"><code>n-&gt;next</code></span>. So the new node stands on top of the whole stack as it is now. It doesn’t matter what happened before. Nobody else knows n yet, so nobody else can change <span class="nb"><code>n-&gt;next</code></span>. If the swap fails, <span class="nb"><code>n-&gt;next</code></span> gets the present top, and it’s tried again.</p>
+    <p><b>b.</b> B pops X, pops Y, and pushes X again, perhaps with new contents. Now the stack is X, Z. A wakes up. Top is X, just as A expects, so the swap succeeds, and top becomes Y. But Y was taken out long ago, and perhaps it’s already given back. And Z is only reachable through Y, by luck. This is called the <b>ABA problem</b>: A saw the same value twice and concluded that nothing had happened.</p>
+    <p><b>c.</b> If the counter is the same, there was no change at all since A looked, so <span class="nb"><code>n-&gt;next</code></span> is still the node below. With 16 bits it comes round after 65,536 changes, and that’s 3.3 milliseconds. A thread can easily sleep that long, so this isn’t safe. With 64 bits it takes <span class="m">2^{64}/(2 \cdot 10^7)</span> seconds, about 29,000 years. (One more thing has to be solved. While A reads <span class="nb"><code>n-&gt;next</code></span>, another thread might give n back. So memory must not be given back while somebody may still look at it. There are several methods for that, and they’re the hard part of programs without locks.<a class="cite" href="#ref-16">[16]</a>)</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. A queue between two threads <span>in practice</span></h4>
+  <p>One thread prepares batches of training data, and another one feeds them to the graphics processor. Between them is a ring with <span class="m">N</span> boxes. Only the first thread calls <code>push</code>, and only the second one calls <code>pop</code>.</p>
+<pre class="code"><code>#include &lt;array&gt;
+#include &lt;atomic&gt;
+#include &lt;print&gt;
+#include &lt;thread&gt;
+#include &lt;utility&gt;
+
+template &lt;class T, std::size_t N&gt;
+class Queue {
+    std::array&lt;T, N&gt; box;
+    std::atomic&lt;std::size_t&gt; in = 0, out = 0;       // how many went in and out
+public:
+    bool push(T x) {
+        std::size_t i = in.load(std::memory_order_relaxed);
+        if (i - out.load(std::memory_order_acquire) == N) return false;  // full
+        box[i % N] = std::move(x);
+        in.store(i + 1, std::memory_order_release);
+        return true;
+    }
+    bool pop(T&amp; x) {
+        std::size_t o = out.load(std::memory_order_relaxed);
+        if (in.load(std::memory_order_acquire) == o) return false;      // empty
+        x = std::move(box[o % N]);
+        out.store(o + 1, std::memory_order_release);
+        return true;
+    }
+};
+
+int main() {
+    static Queue&lt;long, 64&gt; q;
+    const long n = 1'000'000;
+    long wrong = 0, x = 0;
+    std::jthread a([&amp;] { for (long i = 0; i &lt; n; i++) while (!q.push(i)) {} });
+    for (long i = 0; i &lt; n; i++) {
+        while (!q.pop(x)) {}
+        wrong += x != i;
+    }
+    std::println("{}", wrong);                      // 0
+}</code></pre>
+  <ol>
+    <li>Prove that <span class="m">0 \le \text{in} - \text{out} \le N</span> at every moment.</li>
+    <li>Prove that there’s no data race on the boxes, and that every element arrives exactly once and in the right order.</li>
+    <li>Why may each thread read its own counter with <code>relaxed</code>? Why isn’t that enough for the counter of the other one?</li>
+    <li>In a training run the queue is nearly always empty. What does that tell you?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> Only <code>push</code> raises in, and only by one, after it has seen a value of out with <span class="nb"><span class="m">\text{in} - \text{out} \ne N</span>.</span> The value that it sees may be old. But a thread never sees a number go back, so it’s at least as new as the one that it saw at the last push. By induction the difference is at most <span class="nb"><span class="m">N</span>,</span> so now it’s smaller than <span class="nb"><span class="m">N</span>.</span> In truth out may already be larger, and that only makes the difference smaller. So after the write it’s at most <span class="nb"><span class="m">N</span>.</span> In the same way, <code>pop</code> only raises out after it has seen that in is larger.</p>
+    <p><b>b.</b> Element <span class="m">k</span> goes into the box <span class="nb"><span class="m">k \bmod N</span>.</span> Two steps use the same box if they belong to elements <span class="m">k</span> and <span class="nb"><span class="m">k + jN</span>.</span> Look at three neighbours in this line.</p>
+    <ul>
+      <li><b>Putting <span class="m">k</span> in happens before taking <span class="m">k</span> out.</b> <code>push</code> fills the box, and then writes <span class="m">k + 1</span> into in with <code>release</code>. <code>pop</code> reads in with <code>acquire</code> before it goes to the box, and it has seen a value that isn’t <span class="nb"><span class="m">k</span>,</span> so at least <span class="nb"><span class="m">k + 1</span>.</span> If that’s the value from a later <code>push</code>, this one also comes after the filling, in the same thread. So by the rules, the box was filled before it’s emptied.</li>
+      <li><b>Taking <span class="m">k</span> out happens before putting <span class="m">k + N</span> in.</b> <code>pop</code> empties the box and then writes <span class="m">k + 1</span> into out with <code>release</code>. For the element <span class="nb"><span class="m">k + N</span>,</span> <code>push</code> has seen with <code>acquire</code> a value of out with <span class="nb"><span class="m">k + N - \text{out} &lt; N</span>,</span> as in part a. So this value was at least <span class="nb"><span class="m">k + 1</span>.</span></li>
+    </ul>
+    <p>So all steps with one box stand in a line: fill, empty, fill, empty. No two of them can happen at the same time. Each filling is emptied once, by the element with the same number, and the numbers go up one by one.</p>
+    <p><b>c.</b> Nobody else writes this counter, so the thread always sees its own last value. (Rule 1.) The other counter also says that something has happened to a box. Only <code>acquire</code> makes sure that this is visible, too. With <code>relaxed</code> the second thread could see the new number, and still find the old content in the box. That’s the letter without the parcel.</p>
+    <p><b>d.</b> The graphics processor waits for the data. Preparing them takes longer than calculating with them, so use more threads or do less work for each picture. If the queue is always full, it’s the other way round, and all is well. (Lamport used such a buffer in 1977 to show how one proves programs with several processes right.<a class="cite" href="#ref-17">[17]</a> Under the same test with 50 million numbers, a pair of push and pop took 35 nanoseconds.)</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. Shapes that the compiler checks</h4>
+  <ol>
+    <li>Write a matrix type whose numbers of rows and columns are part of the type, so that a product with wrong shapes doesn’t even compile.</li>
+    <li>For a product of several matrices, the order of the brackets can change the price enormously. Let the matrices have the shapes <span class="nb"><span class="m">d_0 \times d_1</span>,</span> <span class="nb"><span class="m">d_1 \times d_2</span>,</span> and so on. Prove that the smallest number of multiplications <span class="m">c(i, j)</span> for the matrices from <span class="m">i</span> to <span class="m">j</span> (without <span class="nb"><span class="m">j</span>)</span> fulfils <span class="m">c(i, i + 1) = 0</span> and
+    <div class="eq">c(i, j) = \min_{i &lt; k &lt; j}\bigl(c(i, k) + c(k, j) + d_id_kd_j\bigr).</div>
+    </li>
+    <li>Let the compiler calculate it. What does this have to do with attention?</li>
+  </ol>
+  <details><summary>Solution</summary>
+<pre class="code"><code>#include &lt;array&gt;
+#include &lt;print&gt;
+
+template &lt;int R, int C&gt;
+struct Matrix {
+    std::array&lt;float, R * C&gt; x{};
+    float&amp; operator()(int i, int j) { return x[i * C + j]; }
+    float operator()(int i, int j) const { return x[i * C + j]; }
+};
+
+template &lt;int A, int B, int C&gt;                       // the B must be the same
+Matrix&lt;A, C&gt; operator*(const Matrix&lt;A, B&gt;&amp; p, const Matrix&lt;B, C&gt;&amp; q) {
+    Matrix&lt;A, C&gt; r;
+    for (int i = 0; i &lt; A; i++)
+        for (int k = 0; k &lt; B; k++)
+            for (int j = 0; j &lt; C; j++) r(i, j) += p(i, k) * q(k, j);
+    return r;
+}
+
+template &lt;std::size_t N&gt;                             // N - 1 matrices
+constexpr long cheapest(std::array&lt;long, N&gt; d) {
+    std::array&lt;std::array&lt;long, N&gt;, N&gt; c{};
+    for (std::size_t len = 2; len &lt; N; len++)
+        for (std::size_t i = 0; i + len &lt; N; i++) {
+            long best = -1;
+            for (std::size_t k = i + 1; k &lt; i + len; k++) {
+                long now = c[i][k] + c[k][i + len] + d[i] * d[k] * d[i + len];
+                if (best &lt; 0 || now &lt; best) best = now;
+            }
+            c[i][i + len] = best;
+        }
+    return c[0][N - 1];
+}
+static_assert(cheapest(std::array{1000L, 64L, 1000L, 64L}) == 8'192'000);
+
+int main() {
+    Matrix&lt;2, 3&gt; a;
+    Matrix&lt;3, 4&gt; b;
+    a(1, 2) = 5;
+    b(2, 3) = 7;
+    auto c = a * b;                                   // b * a wouldn't compile
+    std::println("{} {}", c(1, 3), c.x.size());       // 35 8
+}</code></pre>
+    <p><b>a.</b> In the product, the compiler has to find one number for <code>B</code> that fits both factors. For <span class="nb"><code>b * a</code></span> it says “deduced conflicting values for parameter 'B' (4 vs. 2)”. This costs nothing when the program runs. For small matrices, as in robotics, it even helps, because the loops have fixed lengths. In a neural network the size of the batch is only known at run time. So types such as <code>std::mdspan</code> allow both: some sizes in the type, and others as variables.</p>
+    <p><b>b.</b> Some product is calculated last. It joins the matrices from <span class="m">i</span> to <span class="m">k</span> with those from <span class="m">k</span> to <span class="nb"><span class="m">j</span>,</span> for some <span class="m">k</span> in between. The left factor has the shape <span class="m">d_i \times d_k</span> and the right one <span class="nb"><span class="m">d_k \times d_j</span>,</span> so the last product takes <span class="m">d_id_kd_j</span> multiplications. Before that, both sides were calculated, and neither knows anything of the other one. So for this <span class="nb"><span class="m">k</span>,</span> the best is to take the cheapest way on each side. The minimum over all <span class="m">k</span> is the answer. The program goes from short products to long ones, so everything that it needs is already there.</p>
+    <p><b>c.</b> The example is <span class="m">QK\T V</span> with 1,000 words and vectors of length 64. The cheapest order needs 8.2 million multiplications: first <span class="nb"><span class="m">K\T V</span>,</span> a small table of <span class="nb"><span class="m">64 \times 64</span>,</span> and then <span class="m">Q</span> times this table. The usual order makes a table of <span class="m">1{,}000 \times 1{,}000</span> first, and needs 128 million. Attention has to do that, because the softmax stands between the two products. Without it, one can move the brackets, and that’s the idea of linear attention.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. Twenty-three letters in twenty-four bytes <span>in practice</span></h4>
+  <p>A text needs a pointer, a length and a capacity, so 24 bytes. The letters lie on the heap, with a zero byte behind them, so that functions in C can read them. But most texts are short. So good libraries write short texts right into the 24 bytes, and never go to the heap.</p>
+  <ol>
+    <li>The library of Clang gets 22 letters into its 24 bytes. What are the other two bytes for?</li>
+    <li>Find a way for 23 letters. Hint: write into the last byte not the length, but the room that’s left.</li>
+    <li>How can one tell a short text from a long one? Where in a long one could one find a free bit?</li>
+    <li>A text with 22 letters was made and dropped in 0.7 nanoseconds here, and one with 23 letters in 27. Where does the difference come from? And which new trap do short texts bring for a <code>std::string_view</code>?</li>
+  </ol>
+  <details><summary>Solution</summary>
+    <p><b>a.</b> One byte is the zero at the end, and one holds the length, together with a bit that says “short”.</p>
+    <p><b>b.</b> For a text with <span class="m">L \le 23</span> letters, put them into the bytes 0 to <span class="nb"><span class="m">L - 1</span>,</span> a zero into byte <span class="m">L</span> if <span class="nb"><span class="m">L &lt; 23</span>,</span> and the number <span class="m">23 - L</span> into byte 23. The length can be calculated from the last byte. And if <span class="nb"><span class="m">L = 23</span>,</span> this byte is <span class="nb"><span class="m">23 - 23 = 0</span>,</span> just the zero that has to stand behind the text. So one byte has two jobs, and it fits. (The library folly by Facebook does this.<a class="cite" href="#ref-18">[18]</a>)</p>
+    <p><b>c.</b> The last byte of a short text is at most 23, so its two highest bits are always 0. In a long text, the last eight bytes hold the capacity. On our processors the last byte is the highest one of this number. No text is longer than <span class="nb"><span class="m">2^{62}</span>,</span> so its two highest bits are free. Set one of them to 1 for long texts. Whoever wants to know the capacity has to remove it again.</p>
+    <p><b>d.</b> The long text needs a trip to the heap and back, and that’s the 25 nanoseconds from the section on lifetimes. The trap: the letters of a short text lie inside the object itself. If the object moves, they move. A <code>string_view</code> into a long text survives a move of the text, because the block on the heap stays where it is. Into a short one, it dangles. The same holds for a vector of texts that grows. A program can run well with long names in all tests, and fail with short ones.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<p>Stroustrup invented the language, and has written a short tour of it. That’s a good way to go on.<a class="cite" href="#ref-19">[19]</a> Then keep the Core Guidelines at hand, a free collection of rules with reasons.<a class="cite" href="#ref-20">[20]</a> For threads there’s a whole book by Williams.<a class="cite" href="#ref-21">[21]</a> And Drepper’s long article explains the memory better than anything else.<a class="cite" href="#ref-22">[22]</a> What exactly a function of the library promises stands on cppreference.com. The times in this chapter were measured by us, on an Apple M1 with Clang 21.</p>
+<ol class="references">
+  <li id="ref-1">National Vulnerability Database. CVE-2009-1897, a null pointer in the tun driver of the Linux kernel. 2009. <a href="https://nvd.nist.gov/vuln/detail/CVE-2009-1897">nvd.nist.gov</a></li>
+  <li id="ref-2">X. Wang, N. Zeldovich, M. F. Kaashoek and A. Solar-Lezama. Towards Optimization-Safe Systems: Analyzing the Impact of Undefined Behavior. SOSP 2013. <a href="https://pdos.csail.mit.edu/papers/stack%3Asosp13.pdf">pdos.csail.mit.edu</a></li>
+  <li id="ref-3">Microsoft Security Response Center. A Proactive Approach to More Secure Code. 2019. <a href="https://www.microsoft.com/en-us/msrc/blog/2019/07/a-proactive-approach-to-more-secure-code">microsoft.com</a></li>
+  <li id="ref-4">The Chromium Projects. Memory Safety. <a href="https://www.chromium.org/Home/chromium-security/memory-safety/">chromium.org</a></li>
+  <li id="ref-5">Google Security Blog. Retrofitting Spatial Safety to Hundreds of Millions of Lines of C++. 2024. <a href="https://security.googleblog.com/2024/11/retrofitting-spatial-safety-to-hundreds.html">security.googleblog.com</a></li>
+  <li id="ref-6">The Clang documentation, with one page for each sanitiser. <a href="https://clang.llvm.org/docs/AddressSanitizer.html">clang.llvm.org</a></li>
+  <li id="ref-7">H.-J. Boehm and S. V. Adve. Foundations of the C++ Concurrency Memory Model. PLDI 2008.</li>
+  <li id="ref-8">L. Lamport. How to Make a Multiprocessor Computer That Correctly Executes Multiprocess Programs. IEEE Transactions on Computers C-28(9), 1979.</li>
+  <li id="ref-9">P. Sewell, S. Sarkar, S. Owens, F. Zappa Nardelli and M. O. Myreen. x86-TSO: A Rigorous and Usable Programmer’s Model for x86 Multiprocessors. Communications of the ACM 53(7), 2010.</li>
+  <li id="ref-10">llama.cpp. Tensor Encoding Schemes. <a href="https://github.com/ggml-org/llama.cpp/wiki/Tensor-Encoding-Schemes">github.com</a></li>
+  <li id="ref-11">S. Ma, H. Wang, L. Ma, et al. The Era of 1-bit LLMs: All Large Language Models Are in 1.58 Bits. 2024. <a href="https://arxiv.org/abs/2402.17764">arXiv:2402.17764</a></li>
+  <li id="ref-12">PyTorch. The source code of torch/csrc/autograd/function.h. <a href="https://docs.pytorch.org/cppdocs/api/program_listing_file_torch_csrc_autograd_function.h.html">docs.pytorch.org</a></li>
+  <li id="ref-13">K. Serebryany, D. Bruening, A. Potapenko and D. Vyukov. AddressSanitizer: A Fast Address Sanity Checker. USENIX Annual Technical Conference 2012.</li>
+  <li id="ref-14">G. L. Peterson. Myths About the Mutual Exclusion Problem. Information Processing Letters 12(3), 1981.</li>
+  <li id="ref-15">R. K. Treiber. Systems Programming: Coping with Parallelism. IBM Research Report RJ 5118, 1986.</li>
+  <li id="ref-16">M. M. Michael. Hazard Pointers: Safe Memory Reclamation for Lock-Free Objects. IEEE Transactions on Parallel and Distributed Systems 15(6), 2004.</li>
+  <li id="ref-17">L. Lamport. Proving the Correctness of Multiprocess Programs. IEEE Transactions on Software Engineering SE-3(2), 1977.</li>
+  <li id="ref-18">Facebook. folly, a library for C++. The class fbstring. <a href="https://github.com/facebook/folly/blob/main/folly/docs/FBString.md">github.com</a></li>
+  <li id="ref-19">B. Stroustrup. <i>A Tour of C++</i>. Third edition, Addison-Wesley, 2022.</li>
+  <li id="ref-20">B. Stroustrup and H. Sutter (editors). C++ Core Guidelines. <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines">isocpp.github.io</a></li>
+  <li id="ref-21">A. Williams. <i>C++ Concurrency in Action</i>. Second edition, Manning, 2019.</li>
+  <li id="ref-22">U. Drepper. What Every Programmer Should Know About Memory. 2007. <a href="https://lwn.net/Articles/250967/">lwn.net</a></li>
+</ol>
 <section class="known" data-chapter="systems/cpp">
-<p class="unwritten">This chapter isn’t written yet. It will cover the sections below. Tick the ones you already know by heart.</p>
+<h2>What do you know by heart?</h2>
 <ul class="outline">
-  <li id="compiling-and-types"><input type="checkbox" class="tick" id="known-1" data-part="systems/cpp/compiling-and-types"><div><label for="known-1">Compiling and types.</label> C++ compilation, linking and header files; Integer overflow, signedness and type conversions; Bit masks, shifts and packed integer fields</div></li>
-  <li id="pointers-and-memory"><input type="checkbox" class="tick" id="known-2" data-part="systems/cpp/pointers-and-memory"><div><label for="known-2">Pointers and memory.</label> C++ references, pointers and pass-by-value; Const correctness and pointer qualifiers in C++; Stack and heap storage and object lifetimes in C++; Pointer arithmetic and contiguous arrays in C++; Row-major and column-major indexing of flat buffers; Strided and noncontiguous multidimensional arrays</div></li>
-  <li id="layout"><input type="checkbox" class="tick" id="known-3" data-part="systems/cpp/layout"><div><label for="known-3">Layout.</label> Byte alignment, padding and struct layout in C++; Array of structures versus structure of arrays</div></li>
-  <li id="staying-safe"><input type="checkbox" class="tick" id="known-4" data-part="systems/cpp/staying-safe"><div><label for="known-4">Staying safe.</label> Undefined behaviour, bounds checking and sanitisers</div></li>
-  <li id="ownership"><input type="checkbox" class="tick" id="known-5" data-part="systems/cpp/ownership"><div><label for="known-5">Ownership.</label> C++ resource management with RAII; Ownership with unique_ptr and shared_ptr; Move semantics and avoiding copies in C++</div></li>
-  <li id="lambdas-and-templates"><input type="checkbox" class="tick" id="known-6" data-part="systems/cpp/lambdas-and-templates"><div><label for="known-6">Lambdas and templates.</label> Lambda expressions and captures in C++; Templates and compile-time specialisation in C++</div></li>
-  <li id="threads"><input type="checkbox" class="tick" id="known-7" data-part="systems/cpp/threads"><div><label for="known-7">Threads.</label> Threads, data races and mutexes in C++; Atomic operations and memory ordering in C++</div></li>
+  <li><input type="checkbox" class="tick" id="known-1" data-part="systems/cpp/compiling-and-types"><div><label for="known-1">Compiling and types.</label> C++ compilation, linking and header files; Integer overflow, signedness and type conversions; Bit masks, shifts and packed integer fields</div></li>
+  <li><input type="checkbox" class="tick" id="known-2" data-part="systems/cpp/pointers-and-memory"><div><label for="known-2">Pointers and memory.</label> C++ references, pointers and pass-by-value; Const correctness and pointer qualifiers in C++; Stack and heap storage and object lifetimes in C++; Pointer arithmetic and contiguous arrays in C++; Row-major and column-major indexing of flat buffers; Strided and noncontiguous multidimensional arrays</div></li>
+  <li><input type="checkbox" class="tick" id="known-3" data-part="systems/cpp/layout"><div><label for="known-3">Layout.</label> Byte alignment, padding and struct layout in C++; Array of structures versus structure of arrays</div></li>
+  <li><input type="checkbox" class="tick" id="known-4" data-part="systems/cpp/staying-safe"><div><label for="known-4">Staying safe.</label> Undefined behaviour, bounds checking and sanitisers</div></li>
+  <li><input type="checkbox" class="tick" id="known-5" data-part="systems/cpp/ownership"><div><label for="known-5">Ownership.</label> C++ resource management with RAII; Ownership with unique_ptr and shared_ptr; Move semantics and avoiding copies in C++</div></li>
+  <li><input type="checkbox" class="tick" id="known-6" data-part="systems/cpp/lambdas-and-templates"><div><label for="known-6">Lambdas and templates.</label> Lambda expressions and captures in C++; Templates and compile-time specialisation in C++</div></li>
+  <li><input type="checkbox" class="tick" id="known-7" data-part="systems/cpp/threads"><div><label for="known-7">Threads.</label> Threads, data races and mutexes in C++; Atomic operations and memory ordering in C++</div></li>
 </ul>
 <p class="tally" aria-live="polite"></p>
 </section>
@@ -83,7 +1837,7 @@
       <li><a href="https://scholar.google.com/citations?hl=en&user=58uDMx8AAAAJ">Google Scholar</a></li>
       <li><a href="https://x.com/blindlamp">X</a></li>
     </ul>
-    <p class="foot-state"><span>37 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
+    <p class="foot-state"><span>38 of 50 chapters written.</span> <span>Last updated December 2026.</span></p>
   </div>
 </footer>
 </body>
