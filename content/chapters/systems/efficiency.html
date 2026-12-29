@@ -1,0 +1,919 @@
+<p class="lede"><strong>In short</strong> <b>You have 136 KiB of memory. You can keep the last 544 words of a message clearly, or all 2,048 a little blurred. Which would you choose?</b> In a small experiment, keeping everything gave 625 more correct answers. We changed where the answer could be. Now keeping the end gave 59 more. The memory budget stayed exactly the same.</p>
+<p>Our “words” were random vectors and our reader was one attention head. We’ll build the experiment from first principles. It will take us from two numbers sharing a byte to an uncomfortable question for anyone serving a language model. What are we willing to let the machine forget?</p>
+<p>There are also ways of spending less without changing the answer at all. We’ll prove one for a random sampler, count where its time goes and find a case where a very accurate guess slows it down.</p>
+<div class="statement">
+  <details>
+    <summary>What you need from before</summary>
+    <p>We’ll use the dot product and the <a href="../../foundations/eigenvalues-and-svd/#what-the-svd-solves">singular value decomposition</a>, the softmax in <a href="../../modelling/sequence-models-and-attention/#attention">attention</a>, and the distinction between arithmetic and memory traffic from <a href="../gpu-programming/">GPU programming</a>. <a href="../training-at-scale/">Training at scale</a> follows the same matrices through a backward pass.</p>
+    <p>A byte is eight bits. KB, MB and GB use powers of 1,000. KiB, MiB and GiB use powers of 1,024. We count one multiply and add as two operations. The retrieval counts and the last timing figure come from CPU runs. The large-model rates and energy budgets are calculations with specified inputs.</p>
+  </details>
+</div>
+
+<h2 id="quantisation">Quantisation</h2>
+<h3 data-covers="Uniform quantisation, scale factors and zero points">What does the integer 3 mean?</h3>
+<p>It could mean a weight of one. Give the machine a positive <span class="term" data-term="scale">step size</span> $s=0.5$ and an integer <span class="term" data-term="zero">zero point</span> $z=1$. The grid then reads</p>
+$$\begin{array}{c|rrrrrrrr}
+q&amp;0&amp;1&amp;2&amp;3&amp;4&amp;5&amp;6&amp;7\\
+\hline
+\hat x&amp;-0.5&amp;0&amp;0.5&amp;1&amp;1.5&amp;2&amp;2.5&amp;3
+\end{array}$$
+<p>In general, to store a real number we round to a grid point. To use it again we decode that point. For integer limits $l,u$ our convention is</p>
+$$q(x)=\operatorname{clip}_{[l,u]}\!\left(\operatorname{round}(x/s)+z\right),\qquad
+\hat x=\term{scale}{s}\left(q-\term{zero}{z}\right).$$
+<p>Round to the nearest integer, breaking ties towards the even integer <em>before</em> adding the zero point. At $x=1.25$ this gives $2+1=3$. Rounding $2.5+1$ instead gives 4. Even two implementations that agree on the grid can disagree on ties. Padding a convolution by real zeros requires filling with the code $z$. Filling with the integer zero here pads the image with $-0.5$. <a class="cite" href="#ref-1">[1]</a></p>
+
+<figure class="fig" data-figure="fixedgrid">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Grid"><button type="button" data-value="affine">Affine</button><button type="button" data-value="sym">Symmetric</button></div><label class="slider"><span>Bits</span> <input type="range" min="2" max="5" step="1" value="3"> <output></output></label><label class="slider"><span>Value</span> <input type="range" min="-350" max="350" step="5" value="125"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Uniform representable points and the result of mapping one real number to the nearest allowed integer code."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 1.</b> Fit a grid to the interval from minus 0.5 to 3. Move the input beyond the calibration endpoints. Blue marks a real value, amber its reconstruction. The symmetric version uses an equal number of positive and negative steps.</figcaption>
+</figure>
+
+<h3 data-covers="Symmetric versus asymmetric integer quantisation">Who gets the negative half?</h3>
+<p>Suppose a calibration interval is $[a,b]$ with $a\le 0\le b$ and $b&gt;a$. There are $u-l+1$ codes but only $u-l$ gaps. Fitting the endpoints first and then insisting on an exact zero gives</p>
+$$s=\frac{b-a}{u-l},\qquad z=\operatorname{clip}_{[l,u]}\big(\operatorname{round}(l-a/s)\big).$$
+<p>Rounding $z$ can shift both endpoints together by as much as half a step. Extend a one-sided calibration range to include zero first. For an all-zero tensor we can simply choose $s=1$ and store $z$ everywhere.</p>
+<p>For signed weights it is convenient to choose $z=0$, $u=2^{b_{\rm bits}-1}-1$, $l=-u$ and $s=\max(|a|,|b|)/u$. This symmetric convention leaves one bit pattern unused. On our interval the three-bit symmetric step is 1. The affine step is 0.5. A strictly positive activation could spend every gap above zero with an unsigned grid. Centred weights often gain little from the extra offset, which also costs arithmetic. State the integer range as well as the bit width. <a class="cite" href="#ref-2">[2]</a></p>
+
+<h3 data-covers="Per-tensor, per-channel and groupwise quantisation">Whose step is it?</h3>
+<p>One exceptional weight can set the resolution for a million quiet ones. Take a matrix $W$ with one output per row, $y_i=\sum_j W_{ij}x_j$. A single step for the whole tensor is cheap to store. One per output channel gives every row a separate ruler. Both allow us to pull the weight scale outside each dot product. Split each row into consecutive groups of $g$ input features and we have instead, for zero-centred codes and a single activation scale,</p>
+$$\hat y_i=s_x\sum_G s_{iG}\underbrace{\sum_{j\in G} q^w_{ij}q^x_j}_{\text{integer partial sum}}.$$
+<p>Integer partial sums from two groups can have different units. Adding them first and multiplying by the average scale generally gives the wrong answer. Small groups give the large weight fewer neighbours to hurt and leave the kernel with more scales to fetch and apply.</p>
+
+<figure class="fig" data-figure="splitgrid">
+  <div class="fig-controls"><label class="slider"><span>Group size</span> <input type="range" min="1" max="4" step="1" value="4"> <output></output></label><label class="slider"><span>Clip at</span> <input type="range" min="50" max="800" step="10" value="700"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Sixteen weights before and after sharing one four-bit scale over different groups."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 2.</b> Blue is the original, amber the reconstruction. Each group uses the smaller of the clip threshold and its largest magnitude. A two-byte scale is charged to every group. See which weights disappear when the last weight shares their scale.</figcaption>
+</figure>
+
+<h3 data-covers="Quantisation calibration and clipping outliers">Should the largest weight survive?</h3>
+<p>Take the clip threshold below 6.8. The last value gets worse. Fifteen others may improve. Inside the grid the error magnitude is at most $s/2$. For a density approximately flat within each rounding cell the mean square within a full cell is</p>
+$$\frac1s\int_{-s/2}^{s/2}t^2\,dt=\frac{s^2}{12}.$$
+<p>That familiar number says nothing about saturation. If the symmetric endpoints are $\pm c$, a useful high-resolution approximation for a continuous random input $X$ is</p>
+$$D(c)\simeq \Pr(|X|\le c)\frac{c^2}{12u^2}
++\mathbb E\!\left[(|X|-c)^2\,\mathbf 1_{\{|X|&gt;c\}}\right].$$
+<p>The first term rises as the grid widens. The second falls. At four bits the approximation can be poor. For example, an atom at zero has exactly zero error. We can evaluate the actual rounded values on calibration samples for several thresholds instead. Min–max, percentile clipping and minimum empirical squared error solve different problems.</p>
+<p>We have the weights. To calibrate activations we need inputs. Include long generations as well as prompts, rare tokens as well as frequent ones and the languages and domains we expect to serve. Record clipping frequency <em>and</em> the size and location of the errors. Freeze the chosen scales before evaluating held-out requests. A dynamic per-token scale can adapt to a new range, at the cost of a reduction and a scale computation in the forward pass.</p>
+
+<h3 data-covers="Post-training quantisation and rounding error">Which direction does the error point?</h3>
+<p>Post-training quantisation starts with a trained model. Rounding each weight to its nearest point minimises the squared distance to that grid, coordinate by coordinate. The next layer sees a different distance. Put $N$ calibration vectors in the columns of $X$ and let $E=\hat W-W$. Then</p>
+$$\frac1N\norm{EX}_F^2=\operatorname{tr}(E C E^\top),\qquad C=\frac{XX^\top}{N}.$$
+<p>$C$ is a second moment. Subtracting the mean would lose the error on a constant feature. For one row with errors $e,f$ and unit-variance, zero-mean inputs of correlation $\rho$, we pay $e^2+f^2+2\rho ef$. If the inputs are copies, errors $0.4$ and $-0.4$ disappear in the output. With the same signs the cost is $0.64$.</p>
+
+<figure class="fig" data-figure="outputrisk">
+  <div class="fig-controls"><label class="slider"><span>Correlation</span> <input type="range" min="-100" max="100" step="5" value="90"> <output></output></label><label class="slider"><span>Second error</span> <input type="range" min="-100" max="100" step="5" value="40"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Expected squared output errors of two quantised rows whose weight errors can point in different directions."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 3.</b> Two zero-mean input channels have unit variance. The first rounding error is 0.4. The other is adjustable. Compare the actual input-weighted error with the calculation that assumes independent channels.</figcaption>
+</figure>
+
+<div class="statement">
+  <p><b>Paying for a forced change.</b> Force coordinate $j$ of one weight row to move by $\delta$. Allow the others to move freely. For positive definite $C$, the cheapest compensating vector and its cost are</p>
+  $$e_*=\frac{\delta C^{-1}e_j}{(C^{-1})_{jj}},\qquad
+  e_*^\top C e_*=\frac{\delta^2}{(C^{-1})_{jj}}.$$
+  <details>
+    <summary>Derive the compensation</summary>
+    <p>Here $e_j$ is the $j$th unit vector. Minimise $e^\top Ce-2\lambda(e_j^\top e-\delta)$. Stationarity gives $Ce=\lambda e_j$. The constraint fixes $\lambda=\delta/(C^{-1})_{jj}$. Substitution gives the stated cost. Any other feasible vector is $e_*+v$ with $v_j=0$. Its cross term vanishes and $v^\top Cv\ge0$. <span class="end"></span></p>
+  </details>
+</div>
+<p>This calculation is local. A real quantiser fixes more coordinates, the remaining ones must eventually land on grids, and errors travel through nonlinear layers. GPTQ exploits related second-order compensation, processing groups of columns efficiently. Limited calibration data can make $C$ singular. Damping with $C+\lambda I$ charges for large compensating weights as well as output error. It changes the objective. <a class="cite" href="#ref-3">[3]</a></p>
+
+<h3 data-covers="Quantisation-aware training and straight-through estimators">How does one train through a staircase?</h3>
+<p>Keep a floating-point shadow weight $w$. Use its rounded reconstruction $Q(w)$ in the forward computation. Even a tiny learning rate can then accumulate changes in the shadow weight across many steps. But $Q$ is constant on each open cell. Differentiation gives zero almost everywhere and no ordinary derivative on a boundary.</p>
+<p>Quantisation-aware training often supplies a <b>straight-through estimator</b> for the backward calculation. For fixed scales one choice pretends the rounding is the identity within the representable range, with zero derivative outside. For a scalar target 1.3 and loss $\tfrac12(Q(w)-1.3)^2$ this gives <a class="cite" href="#ref-4">[4]</a> <a class="cite" href="#ref-1">[1]</a></p>
+$$w_{t+1}=w_t-\eta\big(Q(w_t)-1.3\big)\,\mathbf 1_{\{|w_t|\le 2\}}.$$
+<figure class="fig" data-figure="stesteps">
+  <div class="fig-controls"><label class="slider"><span>Initial</span> <input type="range" min="-300" max="300" step="10" value="10"> <output></output></label><label class="slider"><span>Rate</span> <input type="range" min="1" max="50" step="1" value="20"> <output></output></label><label class="slider"><span>Updates</span> <input type="range" min="1" max="50" step="1" value="24"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A full precision shadow weight moves while the fake-quantised forward value changes only at integer boundaries."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 4.</b> The target is 1.3. The visible codes range from minus two to two. Blue is the shadow parameter, amber the nearest integer in the forward pass. The backward approximation passes gradients inside the range and stops them outside it.</figcaption>
+</figure>
+<p>At code 1 the shadow moves up by $0.3\eta$. At code 2 it moves down by $0.7\eta$. It can cross the same boundary repeatedly even though code 1 is the best possible answer. Start at 2.5 and it never moves in this example. This biased derivative is a training choice. Evaluate the exported integer path too, including its saturation and bias rules.</p>
+
+<h3 data-covers="Activation outliers and quantisation difficulty">Move the outlier across the product</h3>
+<p>A token can produce an enormous activation in one channel that recurs across many inputs. With a shared step, that channel dictates the precision of the rest. We can change coordinates. For any invertible positive diagonal $D$,</p>
+$$Wx=(WD)(D^{-1}x).$$
+<p>Divide a difficult input channel by eight, multiply the corresponding weight column by eight. Before rounding this is an identity. Afterwards the smaller activation competes with a larger weight for precision.</p>
+
+<figure class="fig" data-figure="channelgain">
+  <div class="fig-controls"><label class="slider"><span>Rescale</span> <input type="range" min="0" max="8" step="1" value="3"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Effect of dividing one activation channel and multiplying its matching weight by the same factor, before quantisation."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 5.</b> The dot product uses inputs 64 and 1 and weights one eighth and 1. Each vector gets one symmetric four-bit scale. The exact dot product stays nine. Look for the best rounded product as the outlier moves from activations to weights.</figcaption>
+</figure>
+<p>With no rescaling the activation 1 rounds to zero and the weight $1/8$ rounds to $1/7$. The output becomes $64/7$, accidentally close to nine. At a factor of eight the weights are both one and the second activation becomes $8/7$. Again we see $64/7$, for a different reason. One output alone conceals which channel is damaged.</p>
+<p>SmoothQuant uses calibration statistics to move difficulty from activations into weights for low-precision products. AWQ uses activation information to protect salient weights in weight-only quantisation. LLM.int8() isolates outlier features for a higher-precision product. These choices place different demands on kernels. To fold a rescaling into an earlier normalisation layer, track every consumer of its output, including branches sharing one input. <a class="cite" href="#ref-5">[5]</a> <a class="cite" href="#ref-6">[6]</a> <a class="cite" href="#ref-7">[7]</a></p>
+
+<h3 data-covers="Low-bit weight packing and dequantisation overhead">Put two weights in a byte</h3>
+<p>A nibble is four bits. Take unsigned codes $a,b\in[0,15]$. The byte $a+16b$ stores $a$ in the low nibble. Mask with 15 to recover it and shift right four places to recover $b$. Signed codes need a convention too. In our cache experiment we store $q+7$ for $q=-7,\ldots,7$. Decoding those bits as four-bit two’s complement would corrupt the vectors.</p>
+
+<figure class="fig" data-figure="nibblepair">
+  <div class="fig-controls"><label class="slider"><span>First code</span> <input type="range" min="0" max="15" step="1" value="10"> <output></output></label><label class="slider"><span>Next code</span> <input type="range" min="0" max="15" step="1" value="3"> <output></output></label><label class="slider"><span>Group</span> <input type="range" min="3" max="8" step="1" value="6"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two four-bit integer codes inside one byte, with an accounting of effective bits per weight."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 6.</b> The first code occupies the low nibble. The second occupies the high nibble. Use unsigned codes here. The cost includes a two-byte scale per full group and no extra zero point.</figcaption>
+</figure>
+<p>For $N$ four-bit weights, tightly packed with a binary16 scale per group of $g$, the payload in bytes is</p>
+$$\left\lceil\frac N2\right\rceil+2\left\lceil\frac Ng\right\rceil.$$
+<p>With whole groups of 64 this costs 4.25 bits per weight, a factor $16/4.25=3.76$ against binary16. Restarting groups at row boundaries, padding tiles, storing zero points or preserving some layers at higher precision all change the bill.</p>
+<p>Follow a byte through the implementation. A naive path reads it, expands it to two floats, writes those to memory and reads them back for the multiplication. A fused kernel can unpack a tile close to the arithmetic units and consume it before writing any expanded matrix out. Bit extraction, conversion, rescaling and register pressure still cost time. We’ll time the first path at the end.</p>
+
+<h3 data-covers="Integer matrix multiplication and requantisation">The accumulator has units</h3>
+<p>Weight-only compression can keep activations and multiplication in floating point. For a fully integer dot product take fixed scales $s_x,s_w$, zero points $z_x,z_w$ and bias $b$. Accumulate into a wider signed integer. An integer step here means $s_xs_w$ units of the real output.</p>
+$$A=\sum_{j=1}^n(q^x_j-z_x)(q^w_j-z_w)+\operatorname{round}\!\left(\frac{b}{s_xs_w}\right).$$
+<p>Expanding the sum gives an ordinary integer dot product, minus $z_x\sum q^w_j$ and $z_w\sum q^x_j$, plus $nz_xz_w$. The weight sums can be precomputed. With $z_w=0$ the input-dependent correction disappears. The next layer expects its own scale and zero point, so we <b>requantise</b>.</p>
+$$q_y=\operatorname{clip}_{[l_y,u_y]}\left(z_y+\operatorname{round}\!\left(A\frac{s_xs_w}{s_y}\right)\right).$$
+<p>In a fixed-point implementation approximate the positive ratio by an integer multiplier times a power of two. Use a sufficiently wide intermediate, a specified rounded shift and saturation. For symmetric signed inputs bounded by 127, an accumulator without bias can safely sum $\lfloor(2^{31}-1)/127^2\rfloor=133{,}144$ worst-case positive products in signed 32 bits. A nonzero bias or larger centred range eats into that bound. <a class="cite" href="#ref-1">[1]</a></p>
+
+<figure class="fig" data-figure="codeproduct">
+  <div class="fig-controls"><label class="slider"><span>Input zero</span> <input type="range" min="0" max="10" step="1" value="2"> <output></output></label><label class="slider"><span>Weight zero</span> <input type="range" min="0" max="10" step="1" value="4"> <output></output></label><label class="slider"><span>Output step</span> <input type="range" min="1" max="50" step="1" value="5"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A three-term integer dot product with two zero points and a requantised output."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 7.</b> Input codes 3, 6, 1 and weight codes 6, 3, 5 have steps 0.25 and 0.5. Bias is 0.25. Output codes run from 0 to 15 with zero point 8. Compare the accumulator to a direct product of the decoded values.</figcaption>
+</figure>
+<p>At the starting values the centred codes are $(1,4,-1)$ and $(2,-1,1)$. Their dot product is $-3$. Bias supplies two accumulator units. We get $-1$, or $-0.125$ in real units. Dividing by $0.05$ gives the tie $-2.5$. Rounding to $-2$ and adding eight gives code 6, which represents $-0.10$. The loss of precision happened after an exact integer sum.</p>
+
+<h2 id="pruning-and-sparsity">Pruning and sparsity</h2>
+<h3 data-covers="Magnitude pruning and sparsity masks">When is the smallest weight the right one to remove?</h3>
+<p>Rounding chose a nearby code. Pruning forces some weights to the particular value zero. Write the result as $\tilde W=M\odot W$, with a binary mask $M$ and exactly $k$ ones. The squared Frobenius loss is the sum of squares at discarded positions. If a kept weight is smaller in magnitude than a discarded one, exchange them. This decreases the loss. Continue until the largest $k$ survive. That is a proof of optimality for one specific objective.</p>
+<p>Now take one output $y=0.1x_1+2x_2$. Suppose the first input has root mean square 100 and the second has root mean square 1. Removing the first term costs 100 in expected squared output error. Removing the second costs four. The smaller weight carries the larger signal.</p>
+<p>Under a diagonal second moment, the cost of dropping entry $ij$ is $W_{ij}^2 C_{jj}$. The ordering is the one given by $|W_{ij}|\norm{X_{j,:}}_2$ on a fixed calibration set. Wanda uses this activation-aware score with selection within output rows. Allow other entries to compensate and the constrained quadratic calculation above applies with $\delta=-W_{ij}$. SparseGPT uses approximate second-order reconstruction while choosing and applying masks. <a class="cite" href="#ref-8">[8]</a> <a class="cite" href="#ref-9">[9]</a></p>
+<p>During fine-tuning, multiplying by a fixed mask in the forward pass also masks the ordinary weight gradient. A stored parameter can still change through old momentum or weight decay. Keep the mask active, or enforce it on parameters and relevant optimiser state before exporting. To let connections grow back one needs a separate rule to score missing connections.</p>
+
+<figure class="fig" data-figure="sparsemask">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Pattern"><button type="button" data-value="free">Global</button><button type="button" data-value="two">2 of 4</button></div><label class="slider"><span>Keep</span> <input type="range" min="1" max="8" step="1" value="4"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Magnitudes of eight weights retained by a global mask or a two-in-four structured mask."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 8.</b> The dotted separator divides adjacent groups of four. Blue weights survive. The count slider applies to the global mask. Compare both at four retained entries.</figcaption>
+</figure>
+
+<h3 data-covers="Structured versus unstructured pruning">Delete a neuron all the way through</h3>
+<p>For $y=W_2\,\sigma(W_1x+b_1)+b_2$, removing hidden unit $j$ lets us remove row $j$ of $W_1$, entry $j$ of $b_1$ and column $j$ of $W_2$. With an elementwise activation this exactly implements a zero mask on that hidden activation. The two surviving matrices are smaller dense matrices, with unchanged external shapes. A gated block needs the corresponding rows in both input branches. A normalisation across the pruned dimension can change every survivor.</p>
+<p>This is structured pruning. Channels, heads or blocks go together. An unstructured mask can choose individual entries and often gives a better reconstruction at a fixed count. But a conventional dense multiplication still performs the zero products. Even a smaller dense shape can run poorly if it breaks a tile boundary. Compare the exported shapes and the kernels actually selected.</p>
+
+<h3 data-covers="Semi-structured 2:4 sparsity and sparse acceleration">Two places in every four</h3>
+<p>A middle ground is to require two stored slots per consecutive group of four along a specified reduction axis. There are $\binom42=6$ possible pairs. An independent fixed-length description needs at least three bits per group. An illustrative layout uses two two-bit positions. Four half-precision values then shrink from 64 bits to $32+4=36$ bits. The exact metadata format and supported orientations depend on the accelerator. <a class="cite" href="#ref-10">[10]</a></p>
+<p>In the figure, keeping four globally discards squared mass $0.075$. Forcing two in each group discards $0.525$. We gave up a weight of magnitude 0.7 to retain one of magnitude 0.2. The difference $0.7^2-0.2^2=0.45$ is the price here of making a predictable pattern.</p>
+<p>Specialised hardware can use those positions to select matching inputs and perform only the two surviving products. It needs an eligible datatype, layout, shape and a compressed operand. If 60% of a request is spent in these products, even halving that time gives a speed ratio of $1/(0.4+0.6/2)\simeq1.43$. Packing on every request can erase the gain.</p>
+
+<h3 data-covers="Sparse matrix multiplication and indexing overhead">What do the addresses cost?</h3>
+<p>For compressed sparse row storage, concatenate the nonzero values row by row. Store a column index beside each. A third array points to the start of each row, with a final pointer one past the end. Empty rows have equal consecutive pointers. With $m$ rows, $n$ columns, $k$ entries, $b$ bytes per value and four-byte indices,</p>
+$$B_{\rm CSR}=k(b+4)+4(m+1),\qquad B_{\rm dense}=mnb.$$
+<p>The break-even density $k/(mn)$ is just under $b/(b+4)$ for wide matrices. At two bytes per value we must already discard roughly two thirds to save any storage. At one byte the threshold falls to a fifth retained. A block format can pay one address per tile while doing extra arithmetic on zeros inside each tile.</p>
+
+<figure class="fig" data-figure="sparsebytes">
+  <div class="fig-controls"><label class="slider"><span>Density</span> <input type="range" min="1" max="100" step="1" value="25"> <output></output></label><label class="slider"><span>Value bytes</span> <input type="range" min="1" max="4" step="1" value="2"> <output></output></label><label class="slider"><span>Width</span> <input type="range" min="3" max="12" step="1" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Compressed sparse row storage compared to a dense matrix including row pointers and column indices."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 9.</b> There are 1,024 rows. Each column index and row pointer takes four bytes. The calculation rounds the number of retained entries. It excludes allocator alignment and kernel workspaces.</figcaption>
+</figure>
+
+<p>To compute output row $i$ of $WX$, loop between its two pointers. An entry in column $j$ scales row $j$ of $X$ and adds it to the output. The pointer tells us where to look in $W$. It cannot make those rows of $X$ adjacent. With one input vector the gathers can dominate. With many columns of $X$ the same index buys a whole vector of work. Uneven row lengths can still leave workers idle. Measure the distribution of row lengths alongside density.</p>
+
+<h2 id="low-rank-and-distillation">Low rank and distillation</h2>
+<h3 data-covers="Compressing neural network weights with truncated SVD">Which intermediate quantity can be smaller?</h3>
+<p>Imagine a matrix with no zeros whose rows are multiples of one row $v^\top$. The whole calculation is one scalar $v^\top x$ followed by scaling that scalar into each output. This is rank one. For a general $m\times n$ matrix with singular values in decreasing order, replace it by</p>
+$$W_r=U_r\Sigma_r V_r^\top=AB,\qquad A=U_r\Sigma_r,\quad B=V_r^\top.$$
+<p>Compute $B x$ first. The intermediate has $r$ entries. We store $r(m+n)$ numbers and perform that many multiply–accumulates per vector. We save only when $r&lt;mn/(m+n)$. Rank below full is too weak a requirement. A square matrix needs rank below half its width.</p>
+
+<figure class="fig" data-figure="rankprice">
+  <div class="fig-controls"><label class="slider"><span>Rank</span> <input type="range" min="1" max="8" step="1" value="3"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A singular spectrum of an eight by eight matrix and the fraction of squared norm retained at a chosen rank."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 10.</b> Singular values are 9, 6, 4, 3, 2, 1, 0.5, 0.25. Blue bars survive. The storage count absorbs the singular values into one factor. Compare the reconstruction error with the number of stored scalars.</figcaption>
+</figure>
+
+<p>The omitted singular vectors are orthogonal in the Frobenius inner product, so the squared error is $\sum_{j&gt;r}\sigma_j^2$. The largest possible output error over unit inputs is $\sigma_{r+1}$. The <a href="../../foundations/eigenvalues-and-svd/#what-the-svd-solves">best approximation theorem</a> tells us both are optimal among rank-$r$ matrices for their respective norms. At rank three in the figure, retaining just over 90% of the squared norm still permits an error of three on one unit vector.</p>
+<div class="statement">
+  <p><b>Best rank for the inputs we actually see.</b> Suppose the input second moment $C$ is positive definite. A rank-at-most-$r$ approximation minimising expected squared output error is</p>
+  $$\tilde W=(WC^{1/2})_r C^{-1/2}.$$
+  <details>
+    <summary>Change the coordinates</summary>
+    <p>The objective is $\norm{(W-\tilde W)C^{1/2}}_F^2$. Right multiplication by the invertible square root preserves rank and is a bijection. We can choose the best rank-$r$ matrix in the new coordinates by truncation, then undo the transformation. If $C$ is singular, inputs leave some directions untested. Work on its support or add damping and state which objective you chose. <span class="end"></span></p>
+  </details>
+</div>
+<p>For $W=\operatorname{diag}(3,1)$ and $C=\operatorname{diag}(1,100)$, the ordinary rank-one truncation keeps the first coordinate. The weighted matrix has singular values 10 and 3. Keeping the second coordinate instead cuts expected squared output error from 100 to nine. As with pruning, a good reconstruction depends on who will use it.</p>
+
+<h3 data-covers="Low-rank adaptation and merging LoRA weights">A small change to a large map</h3>
+<p>Low-rank adaptation (LoRA) places the rank constraint on the <em>change</em> to a frozen matrix $W_0$. For output dimension $m$ and input dimension $n$ take $A\in\mathbb R^{r\times n}$, $B\in\mathbb R^{m\times r}$ and a fixed multiplier $\gamma$, often $\alpha/r$. <a class="cite" href="#ref-11">[11]</a></p>
+$$y=W_0x+\gamma B(Ax),\qquad W_{\rm merged}=W_0+\gamma BA.$$
+<p>The base can have full rank throughout. With upstream derivative $g$, the gradients for one example are $\gamma g(Ax)^\top$ for $B$ and $\gamma B^\top g x^\top$ for $A$. Starting $B$ at zero and $A$ random gives an unchanged initial function and a path for $B$ to start learning. Starting both at zero stalls both gradients.</p>
+
+<figure class="fig" data-figure="attachrank">
+  <div class="fig-controls"><label class="slider"><span>Width</span> <input type="range" min="8" max="14" step="1" value="12"> <output></output></label><label class="slider"><span>Rank</span> <input type="range" min="0" max="8" step="1" value="4"> <output></output></label><label class="slider"><span>Adapters</span> <input type="range" min="1" max="16" step="1" value="4"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Size of a shared square base matrix plus several rank adapters compared with storing several separate merged copies."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 11.</b> Store all values in two bytes. Each adapter uses two thin factors. The first option shares one frozen base among tasks. The second has one merged model per task, without retaining an extra frozen copy.</figcaption>
+</figure>
+
+<p>At width 4,096 and rank 16 the update has 131,072 parameters, compared with 16,777,216 in the base. Several users can share that base. For one fixed adapter, merging once can remove two products from every inference, leaving a dense matrix of the original shape. This identity assumes the adapter’s training dropout is off and the scaling matches.</p>
+<p>If the base is four-bit, let $Q$ include dequantisation. Applying $Q(W_0)x+\gamma BAx$ and exporting $Q(Q(W_0)+\gamma BA)x$ can differ. On a step of 0.5, a change of 0.1 to an exactly represented weight disappears on merging. Keep an unmodified master for repeated merges and evaluate the final exported model.</p>
+
+<h3 data-covers="Knowledge distillation, soft targets and temperature">Teach a different machine</h3>
+<p>Suppose a tiny student has an architecture too different for the teacher’s weights to fit. On the same input collect teacher logits $a$ and student logits $b$. The label tells the student which class won. The teacher can also say which alternatives were plausible. With temperature $T&gt;0$, write $p_T=\operatorname{softmax}(a/T)$ and $q_T=\operatorname{softmax}(b/T)$. One common objective is <a class="cite" href="#ref-12">[12]</a></p>
+$$\mathcal L=(1-\lambda)\,\mathrm{CE}(y,q_1)+\lambda T^2\,D_{\rm KL}(p_T\Vert q_T).$$
+
+<figure class="fig" data-figure="softtargets">
+  <div class="fig-controls"><label class="slider"><span>Temperature</span> <input type="range" min="25" max="500" step="25" value="200"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Probabilities of three classes under teacher and student logits at a common temperature."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 12.</b> Teacher logits are 4, 2, 0. Student logits are 3, 0, 1. Both predict the first class. Blue shows teacher probabilities, amber student probabilities. Raising the temperature reveals disagreement about the alternatives.</figcaption>
+</figure>
+
+<div class="statement">
+  <p><b>Why multiply by $T^2$?</b> One power compensates for dividing the logits by $T$. The other compensates for the probabilities getting closer.</p>
+  <details>
+    <summary>Take the high temperature limit</summary>
+    <p>Hold the teacher fixed. Differentiating the unscaled KL with respect to $b_i$ gives $(q_{T,i}-p_{T,i})/T$. For $K$ classes, expanding each exponential around zero gives</p>
+    $$q_{T,i}=\frac1K+\frac{b_i-\bar b}{KT}+O(T^{-2}).$$
+    <p>The constant terms cancel. The gradient of the scaled loss tends to $\big((b_i-\bar b)-(a_i-\bar a)\big)/K$. This is the gradient of squared error on <em>centred</em> logits with factor $1/(2K)$. Softmax cannot see a common shift. Finite temperatures still weight alternatives differently. <span class="end"></span></p>
+  </details>
+</div>
+<p>In language modelling a tokenwise KL needs comparable output events and a shared prefix. Different tokenisers can make a token-by-token comparison meaningless. One alternative is to decode whole teacher responses and train on their text under the student tokeniser. A sampled response hides the other probabilities, and teacher mistakes become training examples. Compare against a student trained for the same budget on the original data. Include teacher inference in the cost of making the student.</p>
+
+<h2 id="the-kv-cache">The KV cache</h2>
+<h3 data-covers="Key–value caching and memory per token">What can the next word reuse?</h3>
+<p>Read “the cup is on the”. At a causal attention layer the hidden representation of “cup” could depend on “the” and “cup”. Appending “table” cannot change that prefix. The same argument applies layer by layer. With fixed weights, positions, masking and inference settings, the old keys and values can be reused exactly in real arithmetic.</p>
+<p>At position $t$ form $q_t,k_t,v_t$, append the new key and value, and compute</p>
+$$o_t=\sum_{i=1}^t p_i v_i,\qquad
+p_i=\frac{\exp(q_t^\top k_i/\sqrt d)}{\sum_{j=1}^t\exp(q_t^\top k_j/\sqrt d)}.$$
+<p>The new query looks backwards. No future query needs the old queries for this operation. Storing the old scores would do little good either, since $q_t$ changes. A cached full-attention step still visits $t$ positions. Across a generation the growing sum of visits remains quadratic in generated length. We saved repeated computation of the entire prefix through the network.</p>
+<p>For $L$ layers with $H_{kv}$ key–value heads each, equal key and value width $d$, $b$ bytes per coordinate and $T$ tokens per sequence,</p>
+$$B_{\rm seq}=\underbrace{2LH_{kv}db}_{\text{bytes per token}}\,T.$$
+<p>Here 32 layers, eight KV heads, width 128 and binary16 give 131,072 bytes per token, or 128 KiB. A single 32,768-token sequence takes 4 GiB. Seven billion ideal four-bit weights occupy 3.5 GB, about 3.26 GiB. One reader’s conversation can already outweigh the book shared by all readers.</p>
+
+<figure class="fig" data-figure="kvhowmuch">
+  <div class="fig-controls"><label class="slider"><span>KV heads</span> <input type="range" min="0" max="5" step="1" value="3"> <output></output></label><label class="slider"><span>Tokens</span> <input type="range" min="10" max="20" step="1" value="15"> <output></output></label><label class="slider"><span>Sequences</span> <input type="range" min="1" max="16" step="1" value="1"> <output></output></label><label class="slider"><span>Bytes</span> <input type="range" min="1" max="4" step="1" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="KV cache memory for conventional multi-head, grouped-query and multi-query attention."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 13.</b> Use 32 layers, 32 query heads and head width 128. The first slider controls only the middle design. Count keys and values but omit pages, scales, workspaces and the initial weights.</figcaption>
+</figure>
+
+<h3 data-covers="Multi-query and grouped-query attention">Why can four queries share a key?</h3>
+<p>In ordinary multi-head attention (MHA), each query head has its own key and value projections. Multi-query attention (MQA) uses a single key and value head for every query head. Grouped-query attention (GQA) lies between them. For $H_q=32$ queries and $H_{kv}=8$ evenly sized groups, query head $h$ uses KV head $\lfloor h/4\rfloor$ when numbering from zero. It still produces its own scores and mixture. <a class="cite" href="#ref-13">[13]</a> <a class="cite" href="#ref-14">[14]</a></p>
+<p>This reduces the persistent cache by four relative to MHA at equal widths. The $32$ query heads still perform $32$ score and value products. A kernel can reuse a loaded tile across four heads. Materialising repeated copies of keys and values first can lose much of the traffic advantage. Tying the projections changes the family of functions. Converting a trained MHA model by pooling heads generally needs further training and evaluation.</p>
+
+<h3 data-covers="Paged KV caches and memory fragmentation">Where can the next token go?</h3>
+<p>Suppose every new request reserves 32,768 contiguous positions just in case. A short conversation can tie up gigabytes of unused space. Growing contiguous buffers instead can require copying or leave holes too small for a later allocation. A paged cache assigns fixed-size blocks on demand. A per-sequence table translates logical block indices into physical blocks. For page size $P$, logical token $i$ is at offset $i\bmod P$ in block number $\lfloor i/P\rfloor$. The attention kernel follows that table. <a class="cite" href="#ref-15">[15]</a></p>
+<p>With one private sequence of length $T$ we waste $P\lceil T/P\rceil-T$ slots, at most $P-1$. Uniform remainders give mean waste $(P-1)/2$. Smaller blocks reduce this internal fragmentation but need more entries and more address lookups.</p>
+
+<figure class="fig" data-figure="fillpages">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Prefix sharing"><button type="button" data-value="share">Share</button><button type="button" data-value="private">Private</button></div><label class="slider"><span>Prefix</span> <input type="range" min="0" max="96" step="1" value="35"> <output></output></label><label class="slider"><span>Page size</span> <input type="range" min="2" max="6" step="1" value="4"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Logical and physical KV pages for two requests with a common prefix and different suffix lengths."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 14.</b> The private tails have five and twelve tokens. Only complete prefix pages are shared here. Each coloured rectangle is one page. Grey space within a page is unused. The page table itself consumes extra memory.</figcaption>
+</figure>
+
+<p>Two requests share the first 35 tokens and add five and twelve each. With pages of 16 they need three logical pages each. The first two pages can be shared, leaving four physical pages, 64 slots. We store 32 positions once, then eight and fifteen separately. Nine slots are empty. Three shared tokens were copied into both private tails. Sharing a partially filled page requires a copy before one writer diverges.</p>
+<p>Reusing a prefix requires equality of everything that determines its keys and values, including model revision, adapter, token IDs, positions and relevant mask settings. Two strings that look identical in a chat window can have different token histories. A page lookup may change where exact attention reads its inputs without changing which inputs participate.</p>
+
+<h3 data-covers="KV cache compression by eviction and quantisation">Would you keep fewer positions or fewer bits?</h3>
+<p>Now we deliberately change the inputs. Eviction removes positions. A sliding suffix bets on recency. H2O tracks heavy hitters using accumulated attention. SnapKV uses attention from an observation window near the end of the prompt to select earlier positions per head. StreamingLLM keeps initial positions that can absorb attention, alongside recent ones. A useful sink need not contain the answer. Earlier attention can also miss a passage that first becomes important after a later question. <a class="cite" href="#ref-16">[16]</a> <a class="cite" href="#ref-17">[17]</a> <a class="cite" href="#ref-18">[18]</a></p>
+<p>Quantisation keeps positions while perturbing the vectors. For fixed scores, value errors contribute $\sum_i p_i\Delta v_i$. Key errors change the scores by $q^\top\Delta k_i/\sqrt d$. Using $\partial p_i/\partial s_j=p_i(\mathbf 1_{i=j}-p_j)$, the first-order change is</p>
+$$\Delta o\simeq\sum_i p_i\Delta v_i+\sum_i p_i(v_i-o)\frac{q^\top\Delta k_i}{\sqrt d}.$$
+<p>A common shift of all scores cancels. A small differential shift between two competing positions with opposite values can change the decision. Keys and values need not prefer the same grouping. KIVI quantises keys per channel and values per token, retaining a recent residual region at higher precision. The simple experiment below uses one scale per vector for both, so it tests a different, fully specified rule. <a class="cite" href="#ref-19">[19]</a></p>
+
+<div class="statement">
+  <p><b>The 136 KiB experiment.</b> Pick a position, hide a random sign in its value and construct a noisy query from its key. Can one attention head report that sign?</p>
+  <details>
+    <summary>Reproduce one trial</summary>
+    <ol>
+      <li>Draw independent standard normal key and value coordinates, width 64, round to binary16, then work in float32. Replace the first coordinate of every value by its sign, taking zero as positive.</li>
+      <li>Choose $j$ uniformly from the entire sequence or from its last 16 positions. Form $q=0.6k_j+0.8\epsilon$ with independent standard normal noise. Score by $2q^\top k_i/\sqrt{64}$. The factor two sets the sharpness. Take the sign of coordinate one of the softmax-weighted output.</li>
+      <li>Use all the binary16 vectors for the reference. For the suffix use only the newest $17T/64$ positions. For four-bit storage use all positions. For each key and each value round its maximum magnitude divided by seven to binary16, with a positive floor of $2^{-24}$. Round the scaled coordinates to nearest even and clamp to $[-7,7]$. Offset by seven and pack neighbouring codes into bytes.</li>
+      <li>Decode before computing scores and values. All methods use the same query on each trial. Repeat 2,048 times per length and placement. At each length reuse the random draws for the two placement rules, mapping the same uniform number to their different ranges. Random keys, values and noise are fresh across trials.</li>
+    </ol>
+    <p>The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/efficient/cache.py">CPU experiment</a> runs with <code>python tools/efficient/cache.py</code> from the repository root. We used PyTorch 2.8.0 with one computation thread and no model downloads. The figure uses recorded counts. We compare stored payload, excluding the query, temporary decoded tensors and allocator overhead.</p>
+  </details>
+</div>
+<p>A reference token costs $2\cdot64\cdot2=256$ bytes. The packed token costs $2(32+2)=68$ bytes including both scales. Thus 2,048 packed positions and 544 binary16 positions each take 139,264 bytes. The reference takes 512 KiB. All three read the same underlying trial.</p>
+
+<figure class="fig" data-figure="keptanswers">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Target position"><button type="button" data-value="0">Uniform</button><button type="button" data-value="1">Last 16</button></div><label class="slider"><span>Length</span> <input type="range" min="0" max="2" step="1" value="2"> <output></output></label><div class="seg" role="radiogroup" aria-label="Measure"><button type="button" data-value="2">Correct</button><button type="button" data-value="1">Top one</button><button type="button" data-value="0">Retained</button><button type="button" data-value="3">Changed</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Results from 2,048 planted queries under full FP16, a shorter FP16 suffix, and a four-bit cache at matched payload."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 15.</b> Full is the uncompressed reference. Suffix and four-bit use exactly the same payload including scales. Changed counts answers different from Full. Retention, highest score and answer correctness measure different events.</figcaption>
+</figure>
+
+<p>Set the length to 2,048 and the target to uniform. The suffix contains the target in 550 of 2,048 trials. It has the largest score in 527. The answer is correct in 1,301. How can correctness exceed retention? Once the position disappears, the sign is independent of what remains, so even a guess is right half the time in expectation. A benchmark reporting just this accuracy could hide catastrophic forgetting.</p>
+<p>The packed method gets 1,926 correct, seven fewer than the 1,933 reference answers. Yet 35 predictions change. For binary outcomes that means 21 losses and 14 gains, since their difference is seven and their sum is 35. To measure uncertainty, score each trial $+1$ for a packed gain, $-1$ for a loss and zero otherwise. For $n=2{,}048$ independent trials the sample mean is $\bar d=-7/n$. Since 35 squared differences are one, the paired standard error is $\sqrt{(35/n-\bar d^2)/(n-1)}$, about 0.29 percentage points. The observed gap is 0.34 points. This run alone gives little reason to claim a precise small penalty.</p>
+<p>Move the target to the last 16. The suffix now keeps every answer and removes 1,504 distractors. It gets 1,990 correct against 1,931 for packed and 1,937 for full. We changed the distribution of questions. A trained model with multiple layers, correlated text, position encodings and a long generation can behave differently. To test a real policy, vary evidence position, number of supporting passages, distractors, length and task, and measure against full attention on the same examples.</p>
+
+<div class="statement">
+  <p><b>What can dropping attention mass guarantee?</b> Drop total probability $m&lt;1$ and renormalise the rest. With fixed scores on survivors and $\norm{v_i}\le R$, the output moves by at most $2mR$.</p>
+  <details>
+    <summary>Find the worst case</summary>
+    <p>Let $u$ and $v$ be the conditional means of the kept and removed values. For $m&gt;0$ the old output is $(1-m)u+mv$ and the new one is $u$. The distance is $m\norm{u-v}\le 2mR$ by convexity and the triangle inequality. Take opposite endpoints of a diameter to attain equality. For $m=0$ the change is zero. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="attentionmass">
+  <div class="fig-controls"><label class="slider"><span>Mass lost</span> <input type="range" min="0" max="99" step="1" value="30"> <output></output></label><label class="slider"><span>Kept mean</span> <input type="range" min="-100" max="100" step="5" value="100"> <output></output></label><label class="slider"><span>Lost mean</span> <input type="range" min="-100" max="100" step="5" value="-100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="One coordinate of an attention output before and after tokens are dropped and the retained weights renormalised."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> All values lie between minus one and one. The kept and dropped sets have separate weighted means. The bound assumes unchanged attention scores on surviving tokens.</figcaption>
+</figure>
+
+<p>The bound needs the mass for <em>this query</em>. Looking up all discarded keys to measure it would defeat part of the saving. Nor does one head’s small change bound the final answer without information on the remaining network and the decision margin.</p>
+
+<h2 id="sparse-and-linear-attention">Sparse and linear attention</h2>
+<h3 data-covers="Sliding-window, sparse and latent attention">Change the edges or change what crosses them?</h3>
+<p>Imagine an edge from each query to every position it can read. Full causal attention has $T(T+1)/2$ such pairs. A local window of $w$ including the present position gives, for $T\ge w$,</p>
+$$\sum_{t=1}^T\min(t,w)=\frac{w(w-1)}2+w(T-w+1)=Tw-\frac{w(w-1)}2.$$
+<p>Each layer can move information back by at most another $w-1$ positions along a dependency path. After $L$ local layers the final token has a receptive field of at most $1+L(w-1)$ positions, capped by sequence length. For a trained local model the old KV entries outside that layer’s window are unnecessary. Imposing the same window at inference on a full-attention model changes its function.</p>
+
+<figure class="fig" data-figure="spanwindow">
+  <div class="fig-controls"><label class="slider"><span>Length</span> <input type="range" min="6" max="16" step="1" value="12"> <output></output></label><label class="slider"><span>Window</span> <input type="range" min="2" max="12" step="1" value="8"> <output></output></label><label class="slider"><span>Layers</span> <input type="range" min="1" max="64" step="1" value="8"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Direct and indirect reach of local causal attention compared with the full context."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 17.</b> The window includes the present token. The first bar shows direct coverage at the last position and the second the largest possible reach after stacking layers. A path alone does not guarantee that information survives.</figcaption>
+</figure>
+
+<p>Longformer combines local connectivity with selected global positions. In a causal decoder a global summary can only read information available up to its own time. A beginning-of-text token cannot summarise a future paragraph. Content-dependent approaches can instead estimate relevant positions from a subset of features, then fetch full vectors for those candidates, as in SparQ. Count the selection pass and irregular reads too. A dense product followed by a mask still performs the dense product. <a class="cite" href="#ref-20">[20]</a> <a class="cite" href="#ref-21">[21]</a></p>
+<p>Another option leaves every edge in place but stores a smaller <b>latent</b> vector at each position. In a simplified multi-head latent attention layer, let $c_i=D h_i$ have width $r$ and write a head’s keys and values as $U_Kc_i$ and $U_Vc_i$. Then</p>
+$$q^\top U_Kc_i=(U_K^\top q)^\top c_i,\qquad
+\sum_i p_i U_V c_i=U_V\left(\sum_i p_i c_i\right).$$
+<p>Project the query once and lift the weighted sum once. The cache can hold $c_i$ shared across heads. Keep the model’s original score scaling when moving the product. A position-dependent rotation $R_i U_K$ gets in the way because a single transformed query cannot absorb every $R_i$. DeepSeek-V2 separates positional and content terms, caching extra positional key information. If that shared part has width $d_R$, the ideal per-layer count becomes $r+d_R$ scalars per token for this design. Count the extra query work as well. <a class="cite" href="#ref-22">[22]</a></p>
+
+<h3 data-covers="Linear attention and state-space models such as Mamba">Can the entire past be one running sum?</h3>
+<p>Replace the exponential similarity by a kernel $K(q,k)=\phi(q)^\top\phi(k)$ with nonnegative features of width $r$. For a nonzero denominator, associativity gives an exact recurrence for this kernel. <a class="cite" href="#ref-23">[23]</a></p>
+$$S_t=S_{t-1}+\phi(k_t)v_t^\top,\qquad z_t=z_{t-1}+\phi(k_t),$$
+$$o_t=\frac{\phi(q_t)^\top S_t}{\phi(q_t)^\top z_t}.$$
+<p>Start both accumulators at zero. Expanding the numerator gives a sum of values weighted by the kernel and expanding the denominator gives the normaliser. The state has $r(d_v+1)$ entries, independent of length. Each step touches a matrix of this size. For $r=d_v=128$ that is 16,512 numbers per head, which may be expensive for a short prefix.</p>
+<p>Why not just reassociate ordinary softmax attention? The exponential is applied separately to each pair before summation. Even in one dimension the functions $e^{qk_i}$ for distinct $k_i$ are linearly independent. If a combination vanished for every $q$, its first $n$ derivatives starting at order zero at $q=0$ would give a Vandermonde system with nonzero determinant. A fixed finite feature map therefore cannot represent that kernel exactly for arbitrary keys. We must choose a different kernel, approximate it, or restrict the inputs.</p>
+<p>A state-space layer starts from another idea. Keep a hidden state and let the current input decide what to write, retain and read. In a simplified single-channel recurrence,</p>
+$$h_t=\bar A_t h_{t-1}+\bar B_t x_t,\qquad y_t=C_t h_t+D x_t.$$
+<p>For the scalar continuous system $\dot h=ah+bx$ and constant input over a step $\Delta_t$, direct integration gives $\bar a_t=e^{a\Delta_t}$ and $\bar b_t=b(e^{a\Delta_t}-1)/a$, with limit $b\Delta_t$ at $a=0$. For $a&lt;0$, increasing the step decreases retention. A past write at time $i$ is multiplied by $\prod_{j=i+1}^t\bar a_j$ before readout. One gate can sharply change its survival.</p>
+
+<figure class="fig" data-figure="decaystate">
+  <div class="fig-controls"><label class="slider"><span>Keep %</span> <input type="range" min="0" max="100" step="1" value="95"> <output></output></label><label class="slider"><span>Delay</span> <input type="range" min="1" max="100" step="1" value="40"> <output></output></label><label class="slider"><span>Gate step</span> <input type="range" min="1" max="100" step="1" value="20"> <output></output></label><label class="slider"><span>Gate keep</span> <input type="range" min="0" max="100" step="1" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Fate of a unit impulse through a scalar state-space recurrence, with and without an input-dependent change in the retention factor."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 18.</b> Both states start at one. There are no later inputs. Blue has fixed retention, amber replaces it for one step. This illustrates the behaviour of a single state coordinate.</figcaption>
+</figure>
+
+<p>Mamba makes parameters including the step and input and output projections depend on the input. A fixed convolution kernel no longer describes all sequences. There is still an efficient parallel training route. Once the coefficients are known, represent a step by the affine map $(A,b)$. Applying step 1 and then step 2 gives <a class="cite" href="#ref-24">[24]</a></p>
+$$(A_2,b_2)\circ(A_1,b_1)=(A_2 A_1,A_2b_1+b_2).$$
+<p>Function composition is associative. A parallel prefix scan can therefore compute all prefix maps, while streaming generation needs only the carried state for the recurrence. Structure in $A$ matters for the cost. Expanding the recurrence gives a lower-triangular mixing matrix with block entries $C_t\bar A_t\cdots\bar A_{i+1}\bar B_i$ for $i\le t$, apart from the direct term. Structured state-space duality exploits this view to use matrix products within chunks and pass state across them. <a class="cite" href="#ref-25">[25]</a></p>
+<p>A running state has a fixed capacity and no direct lookup table of old tokens. It buys a different scaling law. Whether it remembers an identifier buried in a document is still an empirical question.</p>
+
+<h2 id="serving">Serving</h2>
+<h3 data-covers="Autoregressive inference prefill versus decoding">Why does the first word feel different?</h3>
+<p>During <b>prefill</b> all prompt tokens are known. A layer can project many token rows with one matrix multiplication and reuse a tile of weights across them. The causal mask still applies. The pass fills the cache and the final prompt logits can produce the first output token. A response of $N$ tokens then normally requires $N-1$ further decoding steps, assuming no extra scoring pass.</p>
+<p>During <b>decoding</b> a single request contributes one new row at a time. A large weight matrix may be read for one dot product per row of weights. Several independent requests can reuse that same matrix. Their private caches grow separately.</p>
+<p>Consider an illustrative decoder with $P=7\cdot10^9$ multiply-active matrix weights, four bits each before metadata, and the 32-layer grouped-query cache above. Suppose $B$ sequences attend to $T$ positions each. We idealise a step as one read of the shared weights plus one read of each sequence’s keys and values. The two attention products each cost about $2d$ operations per query head and position.</p>
+$$M\simeq\term{shared}{P/2}+\term{private}{2BLH_{kv}dbT},\qquad
+F\simeq\term{dense}{2BP}+\term{scores}{4BLH_qdT}.$$
+<p>The <span class="term" data-term="shared">weight bytes</span> are shared. The <span class="term" data-term="private">cache bytes</span> are private. Both <span class="term" data-term="dense">dense work</span> and <span class="term" data-term="scores">attention work</span> grow with batch size. We omit writes, scale reads, other activations, softmax and sampling. With bandwidth $\beta$ and an applicable arithmetic rate $\pi$, even perfect overlap takes at least the larger of $M/\beta$ and $F/\pi$ under this traffic model.</p>
+
+<figure class="fig" data-figure="bytebound">
+  <div class="fig-controls"><label class="slider"><span>Batch</span> <input type="range" min="0" max="7" step="1" value="0"> <output></output></label><label class="slider"><span>Context</span> <input type="range" min="8" max="17" step="1" value="13"> <output></output></label><label class="slider"><span>GB/s</span> <input type="range" min="100" max="2000" step="50" value="800"> <output></output></label><label class="slider"><span>TFLOP/s</span> <input type="range" min="10" max="500" step="10" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Bandwidth and compute time floors for a stylised single decode iteration."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 19.</b> Seven billion four-bit weights without metadata. Cache uses 32 layers, eight KV heads and head width 128 at two bytes. There are 32 query heads. Assume one shared weight read per iteration and one streaming pass over each private cache.</figcaption>
+</figure>
+
+<p>At batch one and context 8,192, the cache contributes 1 GiB to 3.5 GB of weights. At 800 GB/s the memory time is 5.72 ms. At 100 trillion operations per second the arithmetic time is about 0.183 ms. Doubling arithmetic peak alone barely touches the constraint. These are ideal times under the stated assumptions. A measured run can move more bytes, use cached data, or reach a different fraction of either peak.</p>
+<p>Divide $M$ by $B$. Weight traffic per emitted token falls like $1/B$. Cache traffic per emitted token stays fixed. At this context, four independent caches already contribute more bytes than the weights. Buying another bit of weight compression and buying another bit of cache compression no longer have the same payoff.</p>
+
+<h3 data-covers="Inference throughput versus tail latency">A fast machine and a long wait</h3>
+<p>Eight users submit together. A server finishes all eight in two seconds. Its throughput over that interval is four requests per second. It could finish them one every quarter of a second or all at the last instant. The mean completion times would be 1.125 and two seconds. The same throughput can hide different experiences.</p>
+<p>For generation, report input and output tokens separately, together with the distributions of prompt and response lengths. Define a deadline, count requests satisfying all the conditions per second and obtain <b>goodput</b>. For example, if 920 of 1,000 submitted requests finish within both streaming deadlines in a 100-second test, the observed goodput is 9.2 requests/s. Count failed and timed-out requests in the denominator when reporting success. A server can look excellent if we silently drop the people who gave up. <a class="cite" href="#ref-26">[26]</a></p>
+<p>A percentile is an order statistic. Under a nearest-rank convention, sort $n$ observations and take rank $\lceil0.95n\rceil$ for p95. With 20 examples this is the 19th. With fewer than 100 a p99 can simply be the maximum. Report sample size, repeated runs and uncertainty, especially in the tail.</p>
+
+<h3 data-covers="Time to first token and inter-token latency">Keep the timestamps</h3>
+<p>Let $a$ be the arrival time and $t_i$ the instant output token $i$ becomes visible at the measurement boundary. For $N\ge2$,</p>
+$$\mathrm{TTFT}=t_1-a,\qquad \mathrm{ITL}_i=t_i-t_{i-1}\quad(i\ge2),$$
+$$t_N-a=\mathrm{TTFT}+\sum_{i=2}^N\mathrm{ITL}_i,\qquad
+\mathrm{TPOT}=\frac{t_N-t_1}{N-1}.$$
+<p>Time to first token includes waiting, prompt processing and any network and buffering between the chosen endpoints. Inter-token latency is a gap. Time per output token here averages the gaps after the first. A one-token answer has no such gaps. A stream delivering several tokens in a chunk lets a client observe chunk times, which can differ from model emission times.</p>
+<p>Suppose arrival is at zero and tokens arrive at 300, 320, 340 and 600 ms. TTFT is 300 ms. The mean gap is 100 ms. No gap actually lasted 100 ms. One lasted 260 ms. Pool all gaps and a long answer contributes many more observations than a short one. For a per-reader deadline, compute the statistic for each request before aggregating. Adding p95 TTFT to p95 decoding time does not in general give p95 end-to-end latency.</p>
+
+<h3 data-covers="Request queuing, concurrency and saturation">Where did the extra second come from?</h3>
+<p>Let $L(t)$ count requests waiting or in service. Draw one horizontal line from arrival to completion for each request. The area under $L(t)$ is the sum of those lengths, with the two observation boundaries clipped. Divide by the observation time. In a stable system, with negligible boundary contributions and consistent accounting, this gives Little’s law <a class="cite" href="#ref-27">[27]</a></p>
+$$\bar L=\lambda\,\mathbb E[W].$$
+<p>At eight completed requests per second and mean residence time 2.5 s there are 20 requests in the system on average. That includes those waiting for admission. Multiplying 20 by the longest allowed cache size gives a very different number from measuring the caches of the requests currently decoding.</p>
+<div class="statement">
+  <p><b>An exactly soluble warning.</b> Assume Poisson arrivals at rate $\lambda$, independent exponential service times with rate $\mu$, one first-come first-served worker and an unlimited waiting room. For $\rho=\lambda/\mu&lt;1$ the stationary time $W$ from arrival through completion satisfies <a class="cite" href="#ref-28">[28]</a></p>
+  $$\Pr(W&gt;t)=e^{-(\mu-\lambda)t},\qquad \mathbb E[W]=\frac{1}{\mu-\lambda}.$$
+  <details>
+    <summary>Derive the whole tail</summary>
+    <p>Balance flow between counts $n$ and $n+1$. The stationary probabilities obey $\pi_n\lambda=\pi_{n+1}\mu$, so $\pi_n=(1-\rho)\rho^n$. Independent Poisson arrivals see these time proportions because the arrival probability in the next short interval is independent of the current count.</p>
+    <p>Seeing $n$ jobs means waiting through $n+1$ independent exponential durations including one’s own, by memorylessness. One such duration has Laplace transform $\mu/(\mu+s)$. Mixing the products gives</p>
+    $$\mathbb E[e^{-sW}]=\sum_{n\ge0}(1-\rho)\rho^n\left(\frac{\mu}{\mu+s}\right)^{n+1}=\frac{\mu-\lambda}{\mu-\lambda+s}.$$
+    <p>This is the exponential law of rate $\mu-\lambda$. At or above unit load the stationary probabilities can no longer sum to one. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="rhoqueue">
+  <div class="fig-controls"><label class="slider"><span>Load %</span> <input type="range" min="1" max="99" step="1" value="80"> <output></output></label><label class="slider"><span>Service ms</span> <input type="range" min="1" max="50" step="1" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Mean and 95th percentile of total time in an ideal single-server queue with exponential service and Poisson arrivals."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 21.</b> A queueing model with no batches. The vertical axis is logarithmic in milliseconds. Blue is the mean, amber the 95th percentile. The total time includes service. The model illustrates saturation and does not predict a particular inference server.</figcaption>
+</figure>
+
+<p>At mean service time 10 ms and 80% load the mean total time is 50 ms and p95 is about 150 ms. At 99% load the mean is one second and p95 nearly three. A batched model server has variable service rates, correlated lengths and sometimes separate prompt workers. The curve explains why testing at one light load misses saturation. It cannot set a production deadline for us.</p>
+<p>Replay a trace at externally scheduled arrivals to test overload. If each client waits for completion before sending again, a slow server causes the offered rate to drop precisely when we want to see the queue grow. Both experiments are useful. Report which one was run and whether the backlog drained.</p>
+
+<h3 data-covers="Dynamic and continuous batching for inference">Give back a seat when a sentence ends</h3>
+<p>Dynamic batching can wait briefly for more requests before launching a batch. A fixed group of variable-length generations still leaves slots unused as shorter requests finish. Continuous batching reconsiders admission between iterations. A newly prepared request can take a freed slot while its neighbour continues generating. Orca describes iteration-level scheduling for these models. <a class="cite" href="#ref-29">[29]</a></p>
+
+<figure class="fig" data-figure="tickqueue">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Scheduling"><button type="button" data-value="continuous">Continuous</button><button type="button" data-value="static">Fixed groups</button></div><label class="slider"><span>Slots</span> <input type="range" min="1" max="4" step="1" value="2"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Token emission rounds for eight already prepared requests under fixed groups or continuous admission."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 20.</b> All requests arrive together with prompts already processed. A round emits one token per active sequence. Numbers are request identifiers. Empty cells are idle. The toy clock gives every round the same duration.</figcaption>
+</figure>
+
+<p>The eight outputs require $8,1,1,2,6,1,2,1$ tokens. With two slots, fixed pairs take $8+2+6+2=18$ rounds. Refilling at each boundary takes 11. There are 22 tokens, so at two per round the latter schedule reaches the lower bound. It cannot shorten the first eight-token response below eight rounds. In a real batch, the duration of a round changes with active lengths and memory traffic.</p>
+<p>Admitting a long prompt in one pass can pause every reader already waiting for the next token. Chunked prefill gives some work to prompt tokens each round alongside decoding. Small chunks can protect streaming gaps but increase scheduling overhead or delay first tokens. Sarathi-Serve explores that trade. Running prefill and decode on separate workers can isolate contention but then the cache must travel. A 4 GiB cache on a 50 GB/s link alone needs about 86 ms for one ideal transfer. <a class="cite" href="#ref-30">[30]</a> <a class="cite" href="#ref-26">[26]</a></p>
+
+<h3 data-covers="Speculative decoding and acceptance probability">How can a wrong guess preserve the distribution?</h3>
+<p>One target-model pass may be able to score several consecutive positions for little extra time when reading weights dominates. A small draft model proposes $k$ tokens in order. The target evaluates the conditional distribution at each proposed prefix and one more position. A causal mask ensures that a position cannot look ahead at the answer it is scoring. Verification now proceeds from left to right. <a class="cite" href="#ref-31">[31]</a> <a class="cite" href="#ref-32">[32]</a></p>
+<p>At a verified prefix let $p$ be the desired next-token distribution and $q$ the draft distribution on the same events. These include any temperature, masking and sampling filters in effect. Draw $x\sim q$. Accept with probability $\min(1,p(x)/q(x))$. A proposed event necessarily has $q(x)&gt;0$. If rejected, draw once from</p>
+$$r(y)=\frac{[p(y)-q(y)]_+}{\sum_z[p(z)-q(z)]_+}.$$
+<p>Discard later guesses at the first rejection. They condition on a prefix we no longer have. Roll back the tentative cache entries accordingly. If all $k$ are accepted, sample one bonus token from the target. Stop at a terminal token or the requested length.</p>
+<div class="statement">
+  <p><b>Exact sampling.</b> This procedure has the target distribution even if the draft assigns zero probability to a target event.</p>
+  <details>
+    <summary>Account for each outcome</summary>
+    <p>The probability of proposing and accepting $y$ is $\min(p(y),q(y))$. Sum to get</p>
+    $$\alpha=\sum_y\min(p(y),q(y))=1-\tfrac12\norm{p-q}_1.$$
+    <p>Rejection has probability $1-\alpha=\sum_y[p(y)-q(y)]_+$. After multiplying by that probability, the correction contributes exactly $[p(y)-q(y)]_+$. Adding accepted mass gives $p(y)$ for every event. At $\alpha=1$ we never need the undefined correction. At a verified prefix the same conditional argument applies again. The chain rule gives the joint target law. <span class="end"></span></p>
+  </details>
+</div>
+
+<figure class="fig" data-figure="draftlaw">
+  <div class="fig-controls"><label class="slider"><span>Draft A</span> <input type="range" min="0" max="100" step="1" value="70"> <output></output></label><label class="slider"><span>Draft length</span> <input type="range" min="1" max="12" step="1" value="4"> <output></output></label><label class="slider"><span>Draft cost</span> <input type="range" min="1" max="50" step="1" value="10"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Target, draft and accepted token probability mass for a three-symbol speculative sampler."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 22.</b> Blue shows the target (0.5, 0.3, 0.2). Amber shows the draft, which splits its remaining mass equally. Green shows accepted mass. Acceptance uses the full distributions. The speed calculation assumes constant conditional acceptance, a unit-cost verification pass and a draft cost per proposed token.</figcaption>
+</figure>
+
+<p>At the initial setting the target is $(0.5,0.3,0.2)$ and the draft $(0.7,0.15,0.15)$. Both prefer A. Accepting every A would oversample it. We accept A with probability $5/7$ given it was proposed. The rejected mass of 0.2 must be sent to B and C in proportions 0.75 and 0.25. Sampling from the original target again on rejection would give A another 0.1.</p>
+<p>How far does a pass take us? Ignoring stopping and length limits, let $G$ be the number of emitted tokens, counting the correction or bonus. The tail-sum identity gives</p>
+$$\mathbb E[G]=1+\sum_{i=1}^k\Pr(\text{first }i\text{ accepted}).$$
+<p>If the conditional acceptance probability after each accepted prefix is always $\alpha$, this becomes $1+\alpha+\cdots+\alpha^k$. At $0.8$ with four guesses it is 3.3616. A verification costing one ordinary target step plus four drafts at 0.1 steps each gives an ideal ratio $3.3616/1.4\simeq2.40$. If verification instead costs three steps the ratio falls below one.</p>
+<p>In practice measure accepted prefix lengths, verification time, draft time, cache updates and throughput at the intended concurrency. A busy server may already reuse weights across many independent requests. The equality proved above concerns the sampling distribution in exact arithmetic. It does not promise the same string for a particular random seed, or the distribution of an uncompressed model if the verifier itself was compressed.</p>
+
+<h2 id="small-devices">Small devices</h2>
+<h3 data-covers="On-device inference under memory and power constraints">Can it finish the conversation?</h3>
+<p>Give our decoder a usable memory budget of 6 GiB. Charge 4.25 bits each for seven billion weights, including one binary16 scale per 64, and reserve 1 GiB for runtime, temporary tensors and everything except weights and KV. How long a conversation fits?</p>
+$$B_W=7\cdot10^9\frac{4.25}{8}=3{,}718{,}750{,}000\ \text{bytes},$$
+$$T_{\max}=\left\lfloor\frac{5\cdot2^{30}-B_W}{131{,}072}\right\rfloor=12{,}588.$$
+<p>That limit includes prompt and generated positions for a single sequence. Whole pages of 16 round it down to 12,576. Another simultaneous user has to share the same remaining slots. A long prompt can exhaust temporary memory even if the final cache fits. The 1 GiB reserve is a hypothesis to check with a peak memory trace.</p>
+<p>At each point in execution, sum the tensors that must still be alive and any scratch space. The maximum over time is more informative than the sum of every intermediate ever allocated. On a microcontroller model weights may sit in flash while live activations must fit in a much smaller SRAM. Tiling a convolution reduces the live patch but overlapping borders may be recomputed. On a phone, a backend lacking one operation can require copies or a fallback to a different processor. MCUNet illustrates how model and inference engine design interact under tight device limits. <a class="cite" href="#ref-33">[33]</a></p>
+<p>Suppose the sustained memory bandwidth available to one decoder is 40 GB/s and every step streams all 3.719 GB of weights. Even ignoring KV traffic, this is about 93 ms per token, at most 10.8 tokens/s. A requirement of 20 tokens/s permits at most 2 GB read per token at this bandwidth. We must change a premise, perhaps the active weight count, data reuse or hardware. Freeing space for a larger prompt alone will not meet that rate.</p>
+
+<h3 data-covers="Measuring energy per inference at fixed accuracy">Which machine drains the battery first?</h3>
+<p>A watt is a joule per second. A low-power device can stay busy long enough to spend more energy. For an interval $[t_0,t_1]$ containing $N$ completed inferences with the same workload boundary, measure</p>
+$$E_{\rm total}=\int_{t_0}^{t_1}P(t)\,dt,\qquad
+E_{\rm per\ request}=\frac{E_{\rm total}}{N}.$$
+<p>Under steady operation this is mean power divided by completed requests per second. If we also want incremental energy above idle, subtract $P_{\rm idle}(t_1-t_0)$ before dividing. Report both, with the same boundary. Battery life includes background consumption. Incremental cost helps attribute the extra drain to the work.</p>
+
+<figure class="fig" data-figure="howgreen">
+  <div class="fig-controls"><label class="slider"><span>Watts</span> <input type="range" min="1" max="80" step="1" value="24"> <output></output></label><label class="slider"><span>Idle watts</span> <input type="range" min="0" max="20" step="1" value="6"> <output></output></label><label class="slider"><span>Tokens/s</span> <input type="range" min="1" max="250" step="1" value="60"> <output></output></label><label class="slider"><span>Accuracy</span> <input type="range" min="1" max="100" step="1" value="90"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Total and incremental energy per token under a sustained stream at fixed indicated power."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 23.</b> Power and throughput are hypothetical steady averages on the same time interval. Compare only settings meeting the required task quality, here at least 90 per cent. An idle draw above total power is inconsistent with this simple baseline.</figcaption>
+</figure>
+
+<p>At 24 W and 60 output tokens/s we spend 0.4 J/token. Subtract 6 W idle and the incremental figure is 0.3. Another setting at 18 W and 30 tokens/s spends 0.6 J/token total. Before ranking the two, require the same quality threshold on the same test cases, comparable prompt and answer lengths, and the same latency requirements. A model that stops early can have low energy per request simply by omitting the answer.</p>
+<div class="statement">
+  <p><b>A measurement another lab could repeat.</b> Publish the workload, the boundary and the raw counters. <a class="cite" href="#ref-34">[34]</a> <a class="cite" href="#ref-35">[35]</a></p>
+  <ol>
+    <li>Fix the prompts, decoding rule, output limits, quality metric, minimum acceptable score and arrival process. Reserve evaluation data separate from calibration. Report paired changes and uncertainty on the tasks that matter.</li>
+    <li>Specify whether the meter covers a chip, board, device or wall socket. Include host work and transfers for a whole-system claim. A board energy counter measures only its documented domain.</li>
+    <li>Measure cold start separately. Warm the device, run long enough to observe temperature and clock changes, and synchronise asynchronous work at the interval boundaries. Drain the queue or account for outstanding work.</li>
+    <li>Subtract initial from final joules if a suitable cumulative counter is available. Otherwise integrate time-stamped samples, for example with the trapezoidal rule. A single power reading cannot resolve a short burst. Repeat many requests across several sampling intervals.</li>
+    <li>Vary test order, repeat runs and report spread, thermal conditions, power mode, software versions, failures and tail times. Eliminate configurations that fail the quality or latency requirement before comparing energy.</li>
+  </ol>
+</div>
+
+<h3 data-covers="Hardware-aware comparison of FLOP counts and measured latency">The smaller file that ran more slowly</h3>
+<p>We timed two separate pairs of CPU implementations on an Apple M1 with PyTorch 2.8.0, float32 multiplication and one intra-op thread. Both use 1,024 by 1,024 maps. For one input row there are $2\cdot1{,}024^2$ dense multiply and add operations under our counting convention. The first question is how much it costs to <em>deliver</em> the weights for those operations.</p>
+<ul>
+  <li><b>Decoded and Expand.</b> Pack four-bit weights in groups of 64. Either unpack once before timing and retain a 4 MiB float32 matrix, or start each call with the 544 KiB packed representation, unpack the whole matrix and multiply. We checked that the outputs agreed with zero absolute and relative tolerance. The latter needs temporary space for the decoded matrix and intermediate operations.</li>
+  <li><b>Merged and Factors.</b> Generate a separate pair of thin matrices $U,V$ of inner width 128. Either precompute $UV$ and evaluate $X(UV)$, or do $(XU)V$. The latter uses one quarter of the dense multiply–accumulates and writes an intermediate. The two orders agree within floating-point tolerance. We chose an exactly factorised map, so this comparison pays no rank approximation penalty.</li>
+</ul>
+
+<figure class="fig" data-figure="hotpath">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Input rows"><button type="button" data-value="0">One row</button><button type="button" data-value="1">64 rows</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Measured CPU times for unpacking a four-bit matrix before multiplication and for evaluating a rank factorisation."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 24.</b> The first pair uses identical decoded weights. The second compares a rank-128 product with its own merged matrix. Bars show median microseconds on a logarithmic scale starting at one. Short ticks delimit the middle half of 31 timed blocks.</figcaption>
+</figure>
+
+<p>With one input row, reusing decoded weights took a median 30.01 microseconds. Expanding every call and multiplying took 2,244.17. The two paths performed the same dense matrix multiplication. Timing just that operation would have hidden almost all the cost. With 64 rows, the medians were 123.19 and 2,361.83 microseconds. More rows spread the decoding cost over more outputs.</p>
+<p>The second pair tells a different story. With one row the factors took 18.79 microseconds against 30.34 merged. With 64 rows they took 44.74 against 123.10. A fourfold reduction in multiply–accumulates gave different speed ratios for the two shapes. The intermediate, cache behaviour, library kernels and launch overhead are part of what the timer sees. These timings alone cannot tell us how much each contributed.</p>
+<details>
+  <summary>Repeat the timing experiment</summary>
+  <p>Run <code>python tools/efficient/latency.py</code> from the repository root with PyTorch installed. The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/efficient/latency.py">script</a> warms each path eight times and randomises the order of the four paths in each of 31 blocks. Each block averages 20 calls per path except the much slower full expansion, timed once. We plot the median and inclusive quartiles of these per-call times. Model creation, initial packing, merging and the initial decode in the reuse case are outside the timer.</p>
+  <p>These small, warm, single-process measurements include Python dispatch. They do not measure a fused low-bit kernel, accelerator throughput, a cold mobile application or energy. Compare an actual fused implementation on the target device before choosing a format. For a one-off inference, include setup time too.</p>
+</details>
+<p>Now return to the 136 KiB decision. If the product promises to remember an arbitrary earlier fact, a recent suffix fails by construction. If every question is about the last few entries, older vectors may be expensive distractors. Write down the promise, build a test that would expose its violation and hold it fixed while changing the implementation. Only then does a number like “four bits” tell us anything useful about efficiency.</p>
+
+<h2 id="by-heart">By heart</h2>
+<p>Give each answer before opening it. The <a href="../../progress/">progress page</a> will bring these questions back.</p>
+<div class="recall">
+<details data-about="quantisation">
+  <summary>What do the step and zero point tell you?</summary>
+  <p>Adjacent codes are $s$ apart. Code $z$ means exactly zero. Decode $q$ as $s(q-z)$.</p>
+</details>
+<details data-about="quantisation">
+  <summary>Why can two implementations disagree at a tie?</summary>
+  <p>Adding an odd zero point before nearest-even rounding changes which neighbour is even. The order must be specified.</p>
+</details>
+<details data-about="quantisation">
+  <summary>Which correction disappears with symmetric weights?</summary>
+  <p>The input-dependent term $-z_w\sum_j q^x_j$ vanishes when $z_w=0$.</p>
+</details>
+<details data-about="quantisation">
+  <summary>Why can group scales complicate a dot product?</summary>
+  <p>Each integer partial sum has its own unit. Rescale the partial sums into common units before combining.</p>
+</details>
+<details data-about="quantisation">
+  <summary>When does the familiar rounding variance fail?</summary>
+  <p>$s^2/12$ assumes approximately uniform residuals within cells. Exact zeros, coarse grids and saturation can all break it.</p>
+</details>
+<details data-about="quantisation">
+  <summary>Which matrix weights reconstruction errors?</summary>
+  <p>For calibration inputs stored in columns it is the uncentred second moment $XX^\top/N$. Correlated features couple different errors.</p>
+</details>
+<details data-about="quantisation">
+  <summary>How does a shadow weight cross a rounding boundary?</summary>
+  <p>Floating-point updates accumulate using a surrogate derivative, even when several forward passes use the same code.</p>
+</details>
+<details data-about="quantisation">
+  <summary>How can an activation outlier move into a weight?</summary>
+  <p>Divide its channel by a positive factor and multiply the corresponding weight column by the same factor. The exact product survives and the two rounding errors change.</p>
+</details>
+<details data-about="quantisation">
+  <summary>Why do four-bit weights cost more than four bits?</summary>
+  <p>Scales, offsets, padding and exceptional values can add storage. A two-byte scale per 64 codes alone adds 0.25 bits each.</p>
+</details>
+<details data-about="quantisation">
+  <summary>In what units does the integer bias live?</summary>
+  <p>One accumulator unit is $s_xs_w$. Round the bias in those units and rescale the final accumulator to the output step.</p>
+</details>
+<details data-about="pruning-and-sparsity">
+  <summary>What does magnitude pruning optimise exactly?</summary>
+  <p>For a fixed count with unchanged survivors, it minimises squared weight error by retaining the largest magnitudes.</p>
+</details>
+<details data-about="pruning-and-sparsity">
+  <summary>Which parameters disappear with a hidden unit?</summary>
+  <p>Its incoming row and bias and its outgoing column for an ordinary two-layer map with elementwise activation.</p>
+</details>
+<details data-about="pruning-and-sparsity">
+  <summary>Why can a two-in-four mask cost more accuracy?</summary>
+  <p>The pattern forces a quota within each group, so a small magnitude can survive at the expense of a larger one elsewhere.</p>
+</details>
+<details data-about="pruning-and-sparsity">
+  <summary>When can sparse storage exceed dense storage?</summary>
+  <p>When the indices and row pointers cost more than the discarded values saved. A four-byte index is expensive beside a one-byte value.</p>
+</details>
+<details data-about="low-rank-and-distillation">
+  <summary>When do two thin factors actually save parameters?</summary>
+  <p>When $r(m+n)&lt;mn$, assuming the singular values are absorbed into a factor.</p>
+</details>
+<details data-about="low-rank-and-distillation">
+  <summary>What changes if input directions have different scales?</summary>
+  <p>For positive definite second moment $C$, truncate $WC^{1/2}$ and undo the coordinate change. This minimises expected squared output error.</p>
+</details>
+<details data-about="low-rank-and-distillation">
+  <summary>What rank is constrained in LoRA?</summary>
+  <p>The update has rank at most $r$. The base and the merged map can both have full rank.</p>
+</details>
+<details data-about="low-rank-and-distillation">
+  <summary>Where do the two powers of temperature come from?</summary>
+  <p>One from differentiating divided logits. The difference between teacher and student probabilities also falls like $1/T$ at high temperature.</p>
+</details>
+<details data-about="the-kv-cache">
+  <summary>Which past tensors does a causal head need?</summary>
+  <p>It reuses past keys and values. Only the current query is needed for the new row, provided the prefix computation remains valid.</p>
+</details>
+<details data-about="the-kv-cache">
+  <summary>What does grouping query heads save?</summary>
+  <p>Fewer stored key and value projections. Query-specific attention distributions and their arithmetic remain.</p>
+</details>
+<details data-about="the-kv-cache">
+  <summary>How much internal waste can one final page have?</summary>
+  <p>Up to $P-1$ slots for a private sequence with page size $P$. A full last page wastes none.</p>
+</details>
+<details data-about="the-kv-cache">
+  <summary>Why can cache retention and answer accuracy disagree?</summary>
+  <p>A retained key may receive little attention. Other values can outweigh it. A lost binary answer may still be guessed correctly.</p>
+</details>
+<details data-about="the-kv-cache">
+  <summary>What controls the local error from eviction?</summary>
+  <p>With unchanged survivor scores and value norms at most $R$, removing attention mass $m&lt;1$ changes the mixture by at most $2mR$.</p>
+</details>
+<details data-about="sparse-and-linear-attention">
+  <summary>How far can stacked local layers reach?</summary>
+  <p>At most $1+L(w-1)$ positions including the present, capped by context length. A path does not guarantee a useful signal.</p>
+</details>
+<details data-about="sparse-and-linear-attention">
+  <summary>How can latent attention leave all positions visible?</summary>
+  <p>Store a compact shared code. Move a fixed key projection onto the query and a value projection outside the weighted sum, handling position dependence separately.</p>
+</details>
+<details data-about="sparse-and-linear-attention">
+  <summary>What state normalises causal linear attention?</summary>
+  <p>The running sum of key features, contracted with the current query feature. The numerator uses a running sum of feature–value outer products.</p>
+</details>
+<details data-about="sparse-and-linear-attention">
+  <summary>Why can a selective recurrence be scanned in parallel?</summary>
+  <p>Once coefficients are known, each step is an affine map. Composition of these maps is associative.</p>
+</details>
+<details data-about="serving">
+  <summary>Where does the first generated token come from?</summary>
+  <p>The last prompt logits in prefill can produce it. A normal $N$-token response then needs $N-1$ further decode steps.</p>
+</details>
+<details data-about="serving">
+  <summary>Which read shrinks per token as the batch grows?</summary>
+  <p>The shared weight read amortises across independent rows. Private cache reads remain per sequence.</p>
+</details>
+<details data-about="serving">
+  <summary>How can fast throughput coexist with a bad p95?</summary>
+  <p>A server can keep devices busy by accumulating a queue or large batches while individual requests wait a long time.</p>
+</details>
+<details data-about="serving">
+  <summary>Why can mean time per output token hide pauses?</summary>
+  <p>It averages all gaps after the first token. A long pause can sit between many short gaps. Record individual emission times.</p>
+</details>
+<details data-about="serving">
+  <summary>What does Little’s law count?</summary>
+  <p>Mean population equals throughput times mean residence time in a stable system, with consistent boundaries including waiting.</p>
+</details>
+<details data-about="serving">
+  <summary>What is continuous batching?</summary>
+  <p>Reconsider admission between decoding iterations, so a freed slot can serve another request immediately.</p>
+</details>
+<details data-about="serving">
+  <summary>Where does rejected draft mass go?</summary>
+  <p>Sample from the normalised positive part of $p-q$. Accepted mass plus this correction gives exactly $p$.</p>
+</details>
+<details data-about="small-devices">
+  <summary>Why can a model load successfully and still fail later?</summary>
+  <p>The cache grows with context and concurrency, and peak temporary tensors can exceed the space left after loading weights.</p>
+</details>
+<details data-about="small-devices">
+  <summary>How do we compare energy at fixed quality?</summary>
+  <p>Hold workload and service requirements fixed, filter by quality and integrate power over the same boundary and interval as the completed work.</p>
+</details>
+<details data-about="small-devices">
+  <summary>Why might a smaller matrix file give a slower call?</summary>
+  <p>Unpacking and writing an expanded copy every time can dominate the product. Check the full implementation on the intended device.</p>
+</details>
+</div>
+
+<h2 id="problems">Problems</h2>
+<p>Track what is stored, what is computed and what quality must survive. The problems marked “in practice” ask about a measurement or deployment decision.</p>
+
+<h3>Easy</h3>
+<p>A piece of paper and a calculator will do for these.</p>
+
+<div class="problem">
+  <h4>1. A real zero</h4>
+  <p>An unsigned three-bit grid covers $[-2,5]$ with endpoints exact. Find the step, zero point and reconstructions of $-1.5$, $2.5$ and $8$. Round to nearest even before adding the offset.</p>
+  <details><summary>Solution</summary>
+    <p>Seven gaps span seven units, so $s=1$ and $z=2$. The rounded integers are $-2,2,8$. Adding two and clipping gives codes $0,4,7$. They decode to $-2,2,5$. The last error is saturation, which can be larger than half a step.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>2. A byte read backwards</h4>
+  <p>The byte is hexadecimal 3A. The earlier code is in the low nibble. Both codes represent integers offset by seven with step 0.25. What are the two values in order?</p>
+  <details><summary>Solution</summary>
+    <p>The byte is $3\cdot16+10=58$. Its low nibble is 10, its high nibble 3. Subtract seven to get $3,-4$, then multiply by a quarter to get $0.75,-1$. Swapping the nibble order would keep the same histogram and corrupt a dot product.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>3. The final group <span>in practice</span></h4>
+  <p>Store 130 four-bit values in one row with one two-byte scale per group of at most 64. Compare tight packing with a kernel requiring every group padded to 64 codes.</p>
+  <details><summary>Solution</summary>
+    <p>There are three groups. Tight packing uses $65+6=71$ bytes. The padded layout needs $3(32+2)=102$ bytes. That is $816/130\simeq6.28$ bits per useful value. Metadata and the last tile matter most for short rows.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>4. A small weight on a large feature</h4>
+  <p>A row is $(0.25,1)$ and its input coordinates have root mean squares 8 and 1. Exactly one weight is set to zero and the other stays fixed. Which choice minimises mean squared output error? Do we need the correlation?</p>
+  <details><summary>Solution</summary>
+    <p>Removing the first costs $(0.25\cdot8)^2=4$. Removing the second costs one. Keep the first. A single deletion gives only one nonzero error coordinate, so its square contains no cross term. Correlation would matter when adjusting the survivor.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>5. The hidden width</h4>
+  <p>A dense map has 768 inputs and 3,072 outputs. Does a rank-512 factorisation save parameters? Find the greatest integer rank that saves any.</p>
+  <details><summary>Solution</summary>
+    <p>The dense count is $768\cdot3{,}072=2{,}359{,}296$. The factors cost $512(768+3{,}072)=1{,}966{,}080$, saving one sixth. The break-even rank is $2{,}359{,}296/3{,}840=614.4$, so 614 is the largest integer rank that saves.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>6. Two requests of different length</h4>
+  <p>A decoder uses 24 layers, four KV heads, width 64 and two bytes per coordinate. With no sharing or padding, find the cache for sequences of 1,024 and 3,072 tokens. What if we double only the number of query heads?</p>
+  <details><summary>Solution</summary>
+    <p>Each token needs $2\cdot24\cdot4\cdot64\cdot2=24{,}576$ bytes, or 24 KiB. The total is $4{,}096\cdot24$ KiB, or 96 MiB. The query count does not enter this cache size. More queries do increase the attention work if their width is unchanged.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>7. A stalled stream <span>in practice</span></h4>
+  <p>The client sends at 50 ms and receives tokens at 250, 270, 290, 410 and 430 ms on the same clock. Compute time to first token, mean gap, largest gap and total elapsed time.</p>
+  <details><summary>Solution</summary>
+    <p>The first delay is 200 ms. Gaps are $20,20,120,20$ ms, averaging 45 ms. The largest is 120 ms. Total elapsed time is $200+4\cdot45=380$ ms. A 60 ms deadline on every gap fails even though the mean passes.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>8. Pay for the whole interval <span>in practice</span></h4>
+  <p>A device averages 12 W over 30 seconds while finishing 90 identical requests. Idle power is 3 W. Each response contains 40 tokens. Report total and incremental joules per request and total joules per output token.</p>
+  <details><summary>Solution</summary>
+    <p>Total energy is 360 J. Idle would consume 90 J, leaving 270 J incremental. The two per-request figures are 4 J and 3 J. The 3,600 output tokens cost 0.1 J each on the full boundary, including prompt work in that interval.</p>
+  </details>
+</div>
+
+<h3>Medium</h3>
+<p>Work out at least one limiting case before opening the solution.</p>
+
+<div class="problem">
+  <h4>9. The integer kernel <span>in practice</span></h4>
+  <p>Inputs have codes $(4,1,5)$ and zero point 3. Weights have codes $(3,5,1)$ and zero point 2. Steps are 0.2 and 0.5. Bias is 0.4. The output is unsigned four-bit with step 0.2 and zero point 8. Find the output code twice, once by centring and once by expanding the product.</p>
+  <details><summary>Solution</summary>
+    <p>Centred vectors are $(1,-2,2)$ and $(1,3,-1)$. Their product sum is $1-6-2=-7$. The raw sum is $12+5+5=22$. The correction gives $22-3(9)-2(10)+3(3)(2)=-7$ as required.</p>
+    <p>Bias contributes $0.4/0.1=4$ accumulator units. The biased sum is $-3$. Rescale by $0.1/0.2$ to $-1.5$. Nearest even is $-2$. Adding eight gives code 6, which decodes to $-0.4$. The unrounded biased product is $-0.3$.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>10. Nearest is worse</h4>
+  <p>Inputs satisfy $x_1=x_2$ with second moment one. The weight row is $(0.4,0.4)$ and the step is one with zero point zero. Compare nearest rounding against rounding the second weight up. For which correlation does the latter win if the two inputs instead have zero mean and unit variance?</p>
+  <details><summary>Solution</summary>
+    <p>Nearest gives $(0,0)$ with output loss $0.8^2=0.64$ for identical features. Rounding up gives $(0,1)$ with loss $0.2^2=0.04$.</p>
+    <p>Generally the losses are $0.32+0.32\rho$ and $0.52-0.48\rho$. The second wins for $\rho&gt;0.25$. At zero correlation the nearest choice wins. A calibration distribution can therefore change the optimal choice on the same grid.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>11. The missing row pointers <span>in practice</span></h4>
+  <p>A $1{,}024\times1{,}024$ matrix uses two bytes per value. CSR uses four-byte pointers and column indices. Find the largest number of nonzeros for which it is strictly smaller than dense. How much storage is needed at one-quarter density?</p>
+  <details><summary>Solution</summary>
+    <p>Dense takes 2,097,152 bytes. The strict inequality is $6k+4{,}100&lt;2{,}097{,}152$. Thus $k&lt;348{,}842$, and 348,841 is the largest. At 262,144 nonzeros the total is $1{,}576{,}964$ bytes, roughly 75.2% of dense. Seventy-five per cent zeros saved only about a quarter of the bytes.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>12. Which adapter library fits?</h4>
+  <p>A square base of width 2,048 serves eight tasks with rank-32 adapters. Use binary16 throughout. Count the shared and fully merged layouts. Now suppose a single task stays resident, its adapter never changes and there is no need to keep an unmerged base on the device. Which layout is smaller there?</p>
+  <details><summary>Solution</summary>
+    <p>One base costs $2\cdot2{,}048^2=8$ MiB. Each adapter costs $2\cdot2\cdot2{,}048\cdot32=0.25$ MiB. The shared library is 10 MiB against 64 MiB for eight merged maps. For a fixed resident task the merged map is 8 MiB against 8.25 MiB and also saves the extra products. The answer depends on what must coexist.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>13. Paired changes <span>in practice</span></h4>
+  <p>At length 2,048 and recent placement, full attention gets 1,937 correct and the suffix gets 1,990. The two binary predictions differ on 75 trials. Fill in the two-by-two table of correct and wrong answers.</p>
+  <details><summary>Solution</summary>
+    <p>Let $g$ count suffix gains and $l$ losses relative to full. Then $g-l=53$ and $g+l=75$, so $g=64$ and $l=11$. Both are correct on $1{,}937-11=1{,}926$. Both are wrong on $2{,}048-1{,}926-64-11=47$. If the task had three classes, predictions could also differ when both were wrong.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>14. Two children of a prefix</h4>
+  <p>A 50-token prompt branches into responses of lengths two and 17. A page holds 16 tokens and only complete prefix pages are shared. Count physical pages, duplicated prefix tokens, unused slots and memory saved at 128 KiB per slot.</p>
+  <details><summary>Solution</summary>
+    <p>Lengths 52 and 67 need four and five pages. The prefix has three full pages. Allocate $4+5-3=6$ physical pages. The two tokens after the shared 48 appear in both private tails. There are $52+67-48=71$ occupied slots, hence $96-71=25$ unused slots. The three saved pages free $48\cdot128$ KiB, or 6 MiB.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>15. An unreachable clue</h4>
+  <p>A causal decoder uses only windows of 128 tokens, including the query token. It has 16 layers. Can the answer at position 2,048 depend on position one? How many pairs per layer does each head evaluate if it skips all masked positions?</p>
+  <details><summary>Solution</summary>
+    <p>The most distant possible path reaches back $16(128-1)=2{,}032$ steps. It reaches position 16, falling short of position one. At least $\lceil2{,}047/127\rceil=17$ local layers are needed. Each head evaluates $2{,}048\cdot128-128\cdot127/2=254{,}016$ pairs per layer. This assumes no other cross-token operation.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>16. Reserve enough time <span>in practice</span></h4>
+  <p>An ideal single-server queue has exponential service with mean 20 ms. Poisson arrivals must see p95 total latency at most 200 ms. Find the largest arrival rate. At that boundary find the mean number of requests in the system.</p>
+  <details><summary>Solution</summary>
+    <p>The service rate is $50$ per second. Require $\log(20)/(50-\lambda)\le0.2$, hence $\lambda\le 50-5\log(20)\simeq35.02$ requests/s. At the boundary the mean time is $1/(5\log(20))\simeq0.0668$ s. Little’s law gives about 2.34 requests. The mean is far below the tail deadline.</p>
+  </details>
+</div>
+
+<h3>Tough</h3>
+<p>These problems ask when a saving changes the mathematical answer and when it only moves the bottleneck.</p>
+
+<div class="problem">
+  <h4>17. One coordinate must go</h4>
+  <p>The input second moment is $C=\bm{4&amp;1\\1&amp;1}$. A weight row is $(1,3)$. Prune exactly one entry, allowing the other to take any real value. Which row is optimal? Compare with freezing the surviving entry.</p>
+  <details><summary>Solution</summary>
+    <p>Use the output distortion $4e_1^2+2e_1e_2+e_2^2$. Removing the first gives $e_1=-1$ and loss $3+(e_2-1)^2$. The best row is $(0,4)$ with loss three.</p>
+    <p>Removing the second gives $e_2=-3$ and loss $4(e_1-3/4)^2+27/4$. The best row is $(1.75,0)$ with loss $6.75$. Choose the first deletion. If we freeze the survivors the losses are four and nine. Compensation exploits correlation without making a weight reappear at the pruned position.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>18. A direction the data never visits</h4>
+  <p>Let every calibration input be a multiple of $(1,1)^\top$ and let $W$ be the two-dimensional identity. Find a rank-one replacement with zero calibration error. Construct a second such replacement with arbitrarily large error on $(1,-1)^\top$. What would isotropic damping favour?</p>
+  <details><summary>Solution</summary>
+    <p>The orthogonal projector $P=\tfrac12\bm{1&amp;1\\1&amp;1}$ fixes every calibration input. More generally take</p>
+    $$A_t=\bm{1\\1}\bm{1/2+t&amp;1/2-t}.$$
+    <p>Every $A_t$ fixes $(1,1)^\top$, yet $A_t(1,-1)^\top=(2t,2t)^\top$. The squared error on that unseen input is $8t^2+2$. Damping adds $\lambda\norm{I-A_t}_F^2=\lambda(1+4t^2)$ and favours $t=0$ in this family. Zero calibration error alone cannot guarantee behaviour off the observed subspace.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>19. Does the class count matter?</h4>
+  <p>A teacher has logits $(2,0,-2)$ and a student $(4,1,1)$. Compute the limiting gradient of $T^2D_{\rm KL}(p_T\Vert q_T)$ with respect to the student logits as $T$ grows. Why is its sum zero? What happens after adding 100 to all student logits?</p>
+  <details><summary>Solution</summary>
+    <p>The means are zero and two. The centred logits are $(2,0,-2)$ and $(2,-1,-1)$. The scaled gradient is $T(q_T-p_T)$, so the first-order softmax expansion gives $(0,-1/3,1/3)$. The division by three comes from the uniform limiting class probability. The gradient sums to zero even at finite temperature, because both distributions sum to one. A common shift cancels exactly from softmax.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>20. Which eviction can flip a decision?</h4>
+  <p>All value norms are at most two. After attention a binary decision uses the sign of $w^\top o+b$ with $\norm w=3$. The original absolute margin is 0.6. Give a sufficient condition on lost mass for an unchanged sign. Can equality be dangerous? Assume survivor scores stay fixed.</p>
+  <details><summary>Solution</summary>
+    <p>The change in logit magnitude is bounded by $\norm w\,2mR=12m$. A sufficient strict bound is $m&lt;0.05$. To see what happens at equality, choose a unit vector $u$, $w=3u$, kept mean $-2u$ and removed mean $2u$. The old mixture is $-1.8u$, the new one $-2u$. Taking $b=6$ gives logits $0.6$ and zero. A tie can matter. The bound gives no such guarantee after arbitrary later layers.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>21. A two-step scan</h4>
+  <p>For scalar states, let three successive affine maps be $(1/2,2)$, $(1/4,-1)$ and $(2,3)$ acting on $h_0=4$. Compose left to right in time, then combine the last two first. If the input at step one changes its additive term by $\delta$, what reaches the final state? Why is swapping maps invalid?</p>
+  <details><summary>Solution</summary>
+    <p>The first two combine to $(1/8,-1/2)$. Applying the last yields $(1/4,2)$, hence $h_3=3$. The last two combine to $(1/2,1)$, which after the first also gives $(1/4,2)$. A change in the first write reaches the end multiplied by $(1/4)\cdot2=1/2$. Association can change while order stays fixed. Swapping the first two instead gives $(1/8,3/2)$ for that pair, a different additive term.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>22. The batch that cannot reach peak <span>in practice</span></h4>
+  <p>Use the chapter’s decode model with 8,192 context tokens, 800 GB/s and 100 TFLOP/s. Find the arithmetic intensity as a function of batch size and its limit. Can any batch make compute the larger of the two time floors? Repeat with 256 context tokens and find the first integer batch where compute wins. Ignore capacity.</p>
+  <details><summary>Solution</summary>
+    <p>Write $F=Bf$ and $M=3.5\cdot10^9+Bm$. Compute is limiting when $F/M&gt;\pi/\beta=125$ operations per byte. At 8,192 tokens $f=18{,}294{,}967{,}296$ and $m=1{,}073{,}741{,}824$. Intensity is $Bf/(3.5\cdot10^9+Bm)$, increasing to only $f/m\simeq17.04$. No batch gets there.</p>
+    <p>At 256 tokens $f=14{,}134{,}217{,}728$ and $m=33{,}554{,}432$. Solve $B(f-125m)&gt;125(3.5\cdot10^9)$ to get $B&gt;44.01$ approximately. The first integer is 45. Workspaces, realised rates and the device memory budget can make even this threshold irrelevant in a real run.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>23. A draft with missing support</h4>
+  <p>Take $p=(0.4,0.4,0.2)$ and $q=(0.5,0.5,0)$. Derive the correction law. For a three-token draft suppose acceptance conditional on surviving so far is 0.8, then 0.5, then 0.25. Find expected progress. Verification costs 1.35 ordinary steps and each draft token 0.2. Should we add a fourth proposal with conditional acceptance 0.9 if verification cost stays fixed?</p>
+  <details><summary>Solution</summary>
+    <p>Accepted masses are $(0.4,0.4,0)$. Rejection probability is 0.2 and the correction is concentrated on the third symbol. An event the draft can never propose still has its exact target probability.</p>
+    <p>Progress is $1+0.8+0.8(0.5)+0.8(0.5)(0.25)=2.3$ tokens, so the ratio is $2.3/1.95\simeq1.18$. A fourth guess adds only $0.8(0.5)(0.25)(0.9)=0.09$ expected tokens because few prefixes reach it. The ratio falls to $2.39/2.15\simeq1.11$. Decline the extra proposal.</p>
+  </details>
+</div>
+
+<div class="problem">
+  <h4>24. Choose a deployment <span>in practice</span></h4>
+  <p>A device has 2 GiB for the cache after every other allocation. Its 32 layers each have eight KV heads of width 128. It must serve four simultaneous sequences of 8,192 positions each, including outputs. Candidate A uses binary16. B uses a four-bit code and one two-byte scale per 64 coordinates, for both keys and values. C uses binary16 and keeps only the final 4,096 positions. Ignore padding. Held-out accuracies are 96%, 94% and 89%. The requirement is 93%. B uses 18 W at 45 output tokens/s and C uses 14 W at 56 tokens/s. Which qualifies, and what still needs testing?</p>
+  <details><summary>Solution</summary>
+    <p>A costs $4\cdot8{,}192\cdot128$ KiB, or 4 GiB, and fails capacity. B costs $4(4.25/16)=1.0625$ GiB. C costs 2 GiB exactly but misses the accuracy requirement. B alone clears both nominal thresholds. Its total energy is $18/45=0.4$ J/token. C’s $14/56=0.25$ J/token cannot compensate for failing the quality constraint.</p>
+    <p>Measure uncertainty around B’s one-point quality margin, check rare tasks and evidence locations, and verify actual peak memory during prefill and decoding. Include any temporary decompression buffers. Measure first-token and gap tails under sustained load, then repeat the power measurement over the full workload boundary. The arithmetic alone establishes a candidate.</p>
+  </details>
+</div>
+
+<h2 id="references">References</h2>
+<ol class="references">
+  <li id="ref-1">B. Jacob and others. <a href="https://arxiv.org/abs/1712.05877">Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference</a>. 2018.</li>
+  <li id="ref-2">M. Nagel and others. <a href="https://arxiv.org/abs/2106.08295">A White Paper on Neural Network Quantization</a>. 2021.</li>
+  <li id="ref-3">E. Frantar and others. <a href="https://arxiv.org/abs/2210.17323">GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers</a>. 2023.</li>
+  <li id="ref-4">Y. Bengio and others. <a href="https://arxiv.org/abs/1308.3432">Estimating or Propagating Gradients Through Stochastic Neurons for Conditional Computation</a>. 2013.</li>
+  <li id="ref-5">G. Xiao and others. <a href="https://arxiv.org/abs/2211.10438">SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models</a>. 2023.</li>
+  <li id="ref-6">J. Lin and others. <a href="https://arxiv.org/abs/2306.00978">AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration</a>. 2024.</li>
+  <li id="ref-7">T. Dettmers and others. <a href="https://arxiv.org/abs/2208.07339">LLM.int8(): 8-bit Matrix Multiplication for Transformers at Scale</a>. 2022.</li>
+  <li id="ref-8">M. Sun and others. <a href="https://arxiv.org/abs/2306.11695">A Simple and Effective Pruning Approach for Large Language Models</a>. 2024.</li>
+  <li id="ref-9">E. Frantar and D. Alistarh. <a href="https://arxiv.org/abs/2301.00774">SparseGPT: Massive Language Models Can Be Accurately Pruned in One-Shot</a>. 2023.</li>
+  <li id="ref-10">A. Mishra and others. <a href="https://arxiv.org/abs/2104.08378">Accelerating Sparse Deep Neural Networks</a>. 2021.</li>
+  <li id="ref-11">E. Hu and others. <a href="https://arxiv.org/abs/2106.09685">LoRA: Low-Rank Adaptation of Large Language Models</a>. 2022.</li>
+  <li id="ref-12">G. Hinton and others. <a href="https://arxiv.org/abs/1503.02531">Distilling the Knowledge in a Neural Network</a>. 2015.</li>
+  <li id="ref-13">N. Shazeer. <a href="https://arxiv.org/abs/1911.02150">Fast Transformer Decoding: One Write-Head is All You Need</a>. 2019.</li>
+  <li id="ref-14">J. Ainslie and others. <a href="https://arxiv.org/abs/2305.13245">GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints</a>. 2023.</li>
+  <li id="ref-15">W. Kwon and others. <a href="https://arxiv.org/abs/2309.06180">Efficient Memory Management for Large Language Model Serving with PagedAttention</a>. 2023.</li>
+  <li id="ref-16">Z. Zhang and others. <a href="https://arxiv.org/abs/2306.14048">H2O: Heavy-Hitter Oracle for Efficient Generative Inference of Large Language Models</a>. 2023.</li>
+  <li id="ref-17">Y. Li and others. <a href="https://arxiv.org/abs/2404.14469">SnapKV: LLM Knows What You are Looking for Before Generation</a>. 2024.</li>
+  <li id="ref-18">G. Xiao and others. <a href="https://arxiv.org/abs/2309.17453">Efficient Streaming Language Models with Attention Sinks</a>. 2024.</li>
+  <li id="ref-19">Z. Liu and others. <a href="https://arxiv.org/abs/2402.02750">KIVI: A Tuning-Free Asymmetric 2bit Quantization for KV Cache</a>. 2024.</li>
+  <li id="ref-20">I. Beltagy and others. <a href="https://arxiv.org/abs/2004.05150">Longformer: The Long-Document Transformer</a>. 2020.</li>
+  <li id="ref-21">L. Ribar and others. <a href="https://arxiv.org/abs/2312.04985">SparQ Attention: Bandwidth-Efficient LLM Inference</a>. 2023.</li>
+  <li id="ref-22">DeepSeek-AI. <a href="https://arxiv.org/abs/2405.04434">DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model</a>. 2024.</li>
+  <li id="ref-23">A. Katharopoulos and others. <a href="https://arxiv.org/abs/2006.16236">Transformers are RNNs: Fast Autoregressive Transformers with Linear Attention</a>. 2020.</li>
+  <li id="ref-24">A. Gu and T. Dao. <a href="https://arxiv.org/abs/2312.00752">Mamba: Linear-Time Sequence Modeling with Selective State Spaces</a>. 2023.</li>
+  <li id="ref-25">T. Dao and A. Gu. <a href="https://arxiv.org/abs/2405.21060">Transformers are SSMs: Generalized Models and Efficient Algorithms Through Structured State Space Duality</a>. 2024.</li>
+  <li id="ref-26">Y. Zhong and others. <a href="https://arxiv.org/abs/2401.09670">DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving</a>. 2024.</li>
+  <li id="ref-27">J. Little. <a href="https://doi.org/10.1287/opre.9.3.383">A Proof for the Queuing Formula L = λW</a>. 1961.</li>
+  <li id="ref-28">MIT 1.041. <a href="https://web.mit.edu/1.041/spring2023/lectures/L8-queuing-models-2023sp.pdf">Queuing models</a>. 2023.</li>
+  <li id="ref-29">G. Yu and others. <a href="https://www.usenix.org/system/files/osdi22-yu.pdf">Orca: A Distributed Serving System for Transformer-Based Generative Models</a>. 2022.</li>
+  <li id="ref-30">A. Agrawal and others. <a href="https://arxiv.org/abs/2403.02310">Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve</a>. 2024.</li>
+  <li id="ref-31">Y. Leviathan and others. <a href="https://arxiv.org/abs/2211.17192">Fast Inference from Transformers via Speculative Decoding</a>. 2023.</li>
+  <li id="ref-32">C. Chen and others. <a href="https://arxiv.org/abs/2302.01318">Accelerating Large Language Model Decoding with Speculative Sampling</a>. 2023.</li>
+  <li id="ref-33">J. Lin and others. <a href="https://arxiv.org/abs/2007.10319">MCUNet: Tiny Deep Learning on IoT Devices</a>. 2020.</li>
+  <li id="ref-34">A. Tschand and others. <a href="https://arxiv.org/abs/2410.12032">MLPerf Power: Benchmarking the Energy Efficiency of Machine Learning Systems from Microwatts to Megawatts for Sustainable AI</a>. 2024.</li>
+  <li id="ref-35">NVIDIA. <a href="https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html">NVML API, device queries</a>.</li>
+</ol>
