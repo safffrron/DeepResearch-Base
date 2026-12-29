@@ -335,8 +335,23 @@ A_bar, b_bar = solve_backward(A, x, x - t)
 e = np.zeros((4, 4)); e[1, 2] = 1e-6          # nudge one entry of A
 slope = (loss(A + e, b) - loss(A - e, b)) / 2e-6
 np.isclose(slope, A_bar[1, 2])                # True</code></pre>
-<p>The same works for every equation $g(z, \theta) = 0$ whose solution $z$ depends on parameters $\theta$. By the implicit function theorem $dz/d\theta = -(\partial g/\partial z)^{-1}\,\partial g/\partial\theta$. It doesn’t matter how the solution was found or how many steps that took. Only the solution itself is needed, so nothing has to be stored along the way. A deep equilibrium model makes a layer out of this. Its output is the point $z = f(z, x)$ at which applying the layer once more changes nothing, as if the network were infinitely deep, and it can still be trained with constant memory.<a class="cite" href="#ref-5">[5]</a></p>
+<p>The same argument works locally for a continuously differentiable equation $g(z,\theta)=0$ at a solution where the square Jacobian with respect to $z$ is invertible. By the implicit function theorem $dz/d\theta = -(\partial g/\partial z)^{-1}\,\partial g/\partial\theta$. On a chosen solution branch the formula depends on the solution and the equation. It needs no history of the solver. A deep equilibrium model makes a layer out of this. Its output is the point $z = f(z, x)$ at which applying the layer once more changes nothing, as if the network were infinitely deep, and its backward pass can solve another linear system without storing a separate activation for each forward iteration.<a class="cite" href="#ref-5">[5]</a></p>
 
+<p><b>An exact answer with the wrong slope.</b> Solve $ax=1$ near $a=1$. The solution is $x_*(a)=1/a$. A program starts with the constant $x_0=1$ and takes one step $x_1=x_0+(1-ax_0)/4$. At $a=1$ it gives exactly the right answer. Its derivative is $-1/4$. The solution’s derivative is $-1$. Both calculations are correct. They answer different questions about what will happen when $a$ moves.</p>
+<p>Let the program take exactly $K$ steps. Differentiate each step, keeping the initial value fixed. With $g_k=dx_k/da$ we get</p>
+$$g_0=0,\qquad g_{k+1}=(1-a/4)g_k-x_k/4.$$
+<p>At $a=1$ every $x_k=1$, so the derivative sums a geometric series. It is $g_K=-1+(3/4)^K$. A perfect residual at this one input tells us nothing about how fast that residual changes nearby.</p>
+
+<figure class="fig" data-figure="solverfork" id="try-solverfork">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Starting value"><button type="button" data-value="1">Start at 1</button><button type="button" data-value="0">Start at 0</button></div><label class="slider"><span>Coefficient a</span> <input type="range" min="50" max="200" value="100" step="1"> <output></output></label><label class="slider"><span>Steps K</span> <input type="range" min="0" max="48" value="1" step="1"> <output></output></label><button type="button" class="button">One step at 1</button><button type="button" class="button">Step once</button><button type="button" class="button">Take 48</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two curves show the output after a chosen number of solver steps and the reciprocal. Local tangent segments reveal different derivatives at their intersection."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Make the answers agree and the slopes disagree.</b> Drag the blue point horizontally to change $a$. With the start at 1, choose one step at $a=1$. Follow the blue tangent as you take more steps. Now start at zero. Why does the first blue curve become horizontal everywhere?</figcaption>
+</figure>
+
+<p>There is a useful test even when the exact answer is unavailable. For an approximate solution $\hat x$ set $r=b-A\hat x$. Differentiate this identity and subtract the equation for the exact derivative, using primes for a scalar parameter. You get</p>
+$$ A(\hat x'-x_*')=A'(x_*-\hat x)-r',\qquad x_*-\hat x=A^{-1}r.$$
+<p>Thus an inverse with large norm can amplify either kind of error. In the one-step example $r=0$ and $r'=-3/4$. That second term explains the whole gap. To check a derivative of a fixed loop, perturb its input and run the same number of steps. To check an implicit derivative, solve the perturbed equations accurately on the same branch. An adaptive stopping rule can even change the number of steps between the two evaluations.</p>
 <h2 id="integrals-and-vector-fields">Integrals and vector fields</h2>
 <p>So far we took functions apart. Now we put them back together, over areas, along curves and through surfaces. The fundamental theorem of calculus says that the change of a function is the sum of its small changes. Everything in this section is a version of that sentence.</p>
 
@@ -395,11 +410,25 @@ $$q\big(\varphi(u)\big) = \frac{p(u)}{|\det J_\varphi(u)|}.$$
 <p><b>Proof.</b> Call the right side $G(t)$. Integrate it from $t_0$ to $t$ and change the order of integration:</p>
 $$\int_{t_0}^tG(s)\,ds = \int_a^b\!\int_{t_0}^t\pd{f}{s}(x, s)\,ds\,dx = \int_a^bf(x, t)\,dx - \int_a^bf(x, t_0)\,dx.$$
 <p>Differentiate both sides with respect to $t$.<span class="end"></span></p>
-<p>On an infinite range you also need a function that doesn’t depend on $t$, stays above $|\partial f/\partial t|$, and has a finite integral. Then the tails can’t cause trouble. For example, start from $\int e^{-ax^2}dx = \sqrt{\pi/a}$ and differentiate with respect to $a$. Without any further work, $\int x^2e^{-ax^2}dx = \frac12\sqrt\pi\,a^{-3/2}$.</p>
-<p>In machine learning the integral is usually an expectation, and the parameter sits in the distribution. How does $\E[f(x)]$ change when $x$ is drawn from a density $p_\theta$ and $\theta$ moves? There are two ways to take the derivative inside.<a class="cite" href="#ref-9">[9]</a></p>
+<p>On an infinite range a useful sufficient condition, with the original integral finite at the point of interest, is a single integrable bound on $|\partial f/\partial t|$ throughout a neighbourhood of that point. Then the tails can’t cause trouble. For example, start from $\int e^{-ax^2}dx = \sqrt{\pi/a}$ and differentiate with respect to $a$. Near any $a_0>0$ with $a\ge a_0/2$, the absolute derivative is bounded by $x^2e^{-a_0x^2/2}$, which is integrable by exponential decay. Thus $\int x^2e^{-ax^2}dx = \frac12\sqrt\pi\,a^{-3/2}$.</p>
+<p><b>Can a whole derivative slip past every fixed point?</b> Even $[0,1]$ has room. Fix $f(x,0)=0$. For $0&lt;|t|\le1/4$ let $s=|t|$ and put</p>
+$$\phi(u)=\max(0,1-|u-2|),\qquad f(x,t)=\frac{t}{s}\phi(x/s).$$
+<p>The tent $\phi$ has base $[1,3]$, height 1 and area 1. At any fixed $x>0$ the scaled tent has gone past you as soon as $s&lt;x/3$. It never touches $x=0$. So $\partial_t f(x,0)=0$ at <em>every</em> point. But substitution $x=su$ gives $\int_0^1 f(x,t)\,dx=t$. The derivative outside is 1.</p>
+<p>Look at what the derivative actually integrates. The difference quotient $Q_t=f(x,t)/t$ has height $1/s$ over a base of width $2s$. Its area stays 1. A bound on $f$ alone cannot control this quotient.</p>
+
+<figure class="fig" data-figure="passingpeak" id="try-passingpeak">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Family"><button type="button" data-value="escaping">Original</button><button type="button" data-value="bounded">Multiply by |t|</button></div><label class="slider"><span>Absolute t</span> <input type="range" min="2" max="9" value="3" step="1"> <output></output></label><label class="slider"><span>Fixed x</span> <input type="range" min="0" max="1024" value="256" step="1"> <output></output></label><button type="button" class="button">Catch peak</button><button type="button" class="button">Halve width</button><button type="button" class="button">Widen</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A narrow triangular difference quotient moves past a draggable fixed point. A magnified view keeps the entire support visible. A second family has the same width but bounded height."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Set a trap for the moving tent.</b> Place the probe on the peak and halve the width twice without moving it. Compare the reading at that point with the area. The upper plot keeps the horizontal axis fixed and labels its changing vertical scale. The lower one magnifies the support. Repeat with the extra factor $|t|$.</figcaption>
+</figure>
+
+<p>Why can no single integrable $G$ dominate these quotients? The integral of $|G|$ over $[0,3s]$ must tend to zero as this interval shrinks. It would have to be at least 1. A repair now suggests itself. Multiply $f$ by $|t|$. The new quotient is $\phi(x/s)$, bounded by 1, with pointwise limit zero. Dominated convergence gives zero for the derivative outside as well. Direct integration confirms it since the new integral is $t|t|$.</p>
+<p>The general check is to dominate the <em>difference quotients</em> near the target parameter by an integrable function of $x$ and verify their almost-everywhere limit. A uniform bound on nearby parameter derivatives is one way to get that check, by the mean value theorem along each slice.</p>
+<p>In machine learning the integral is usually an expectation, and the parameter sits in the distribution. How does $\E[f(x)]$ change when $x$ is drawn from a density $p_\theta$ and $\theta$ moves? Here are two ways to move the derivative inside, when the interchange is justified.<a class="cite" href="#ref-9">[9]</a></p>
 <ul>
-  <li><b>Differentiate the density.</b> Since $\nabla_\theta p_\theta = p_\theta\,\nabla_\theta\log p_\theta$, the gradient is $\E\big[f(x)\,\nabla_\theta\log p_\theta(x)\big]$. This needs no derivative of $f$, so it works for rewards, for words, for anything. It is the basis of REINFORCE. The price is a lot of noise.</li>
-  <li><b>Move the samples.</b> Write $x = \varphi_\theta(\varepsilon)$ with noise $\varepsilon$ that doesn’t depend on $\theta$. Then the gradient is the average of the gradients of $f(\varphi_\theta(\varepsilon))$. This is the reparametrisation trick of variational autoencoders. It is much less noisy, but it needs a smooth $f$.</li>
+  <li><b>Differentiate the density.</b> Since $\nabla_\theta p_\theta = p_\theta\,\nabla_\theta\log p_\theta$, the gradient is $\E\big[f(x)\,\nabla_\theta\log p_\theta(x)\big]$. This needs no derivative of $f$. The displayed rule assumes the support stays fixed and the density is positive there. For a uniform draw on $[0,\theta]$ the interior score is $-1/\theta$. Applied alone to $f=1$ it predicts a nonzero derivative of total probability. The moving upper endpoint contributes the missing $1/\theta$. It is the basis of REINFORCE. The price is a lot of noise.</li>
+  <li><b>Move the samples.</b> Write $x = \varphi_\theta(\varepsilon)$ with noise $\varepsilon$ that doesn’t depend on $\theta$. Then the gradient is the average of the gradients of $f(\varphi_\theta(\varepsilon))$. This is the reparametrisation trick of variational autoencoders. It can reduce variance when the pathwise derivative exists and the limit can pass through the expectation.</li>
 </ul>
 <p>The second way fails silently when $f$ jumps. Let $f(x)$ be 1 for $x > 0$ and 0 otherwise, and $x = \theta + \varepsilon$. The slope of $f$ is 0 wherever it exists, so the average slope is 0. But $\E[f(x)]$ is the probability that $\varepsilon > -\theta$, and it certainly changes with $\theta$. The theorem didn’t fail. Its condition did.</p>
 
@@ -471,6 +500,18 @@ $$\iint_Sg\,dS = \iint g(r(u, v))\,\norm{r_u \times r_v}\,du\,dv.$$
 $$\iint_SF \cdot n\,dS = \iint F(r(u, v))\T(r_u \times r_v)\,du\,dv.$$
 <p>For a sphere of radius $R$, described by the angle $\varphi$ from the north pole and the longitude $\theta$, the factor is $R^2\sin\varphi$, and the area comes out as $\int_0^{2\pi}\!\int_0^\pi R^2\sin\varphi\,d\varphi\,d\theta = 4\pi R^2$. The field $x/\norm{x}^3$ has length $1/R^2$ on this sphere and points straight out. So its flux is $4\pi$, whatever the radius. Gravity and electric fields fall off with the square of the distance for this reason: nothing gets lost on the way.</p>
 
+<p><b>A roof and its shadow.</b> Tilt a square by lifting each point to $r(u,v)=(u,v,su)$, keeping $-1/2\le u,v\le1/2$. Then $r_u=(1,0,s)$ and $r_v=(0,1,0)$. In that order they give the upward vector area</p>
+$$r_u\times r_v=(-s,0,1),\qquad dS=\sqrt{1+s^2}\,du\,dv.$$
+<p>A litre of paint covers less of this roof as $|s|$ grows. But a constant vertical flow $F=(0,0,1)$ goes through at exactly one unit per second for every tilt. Its normal component falls to $1/\sqrt{1+s^2}$ and the two factors cancel. A horizontal flow $F=(1,0,0)$ has signed flux $-s$. A flow along the roof, $(1,0,s)$, gives zero even though it can be moving quite fast.</p>
+
+<figure class="fig" data-figure="tiltflux" id="try-tiltflux">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Field"><button type="button" data-value="up">Up</button><button type="button" data-value="right">Right</button><button type="button" data-value="along">Along roof</button></div><div class="seg" role="radiogroup" aria-label="Orientation"><button type="button" data-value="1">Upward normal</button><button type="button" data-value="-1">Downward normal</button></div><label class="slider"><span>Slope</span> <input type="range" min="-10" max="10" value="7" step="1"> <output></output></label><button type="button" class="button">Move drops</button><button type="button" class="button">Flat</button><button type="button" class="button">Slope −1</button><button type="button" class="button">Slope +1</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A draggable wire grid above a fixed square footprint. Amber arrows follow flow lines and a green arrow gives the chosen unit normal. Reversing it reverses the signed flux."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Tilt the roof under the flow.</b> Drag the blue corner vertically. Set the slope to 1 and send the drops to the right. Predict which of the three readings will change sign when you reverse the normal. Switch to flow along the roof and follow a drop. The grey square below is the horizontal footprint.</figcaption>
+</figure>
+
+<p>For a constant field, flux divided by the field’s speed is the signed area projected onto a plane perpendicular to the field. Only a vertical field uses the horizontal shadow. For a varying field apply the rule patch by patch. For example, with $F=(0,0,1+x^2)$ the upward flux is $\int_{-1/2}^{1/2}(1+u^2)\,du=13/12$, still independent of $s$. Reversing the order of the cross product reverses every signed contribution and leaves the paint bill unchanged.</p>
 <h3 data-covers="Gauss’s divergence theorem">What flows out was made inside</h3>
 <div class="statement">
   <p><b>Theorem (Gauss).</b> Let $V$ be a bounded region whose boundary $\partial V$ is made of smooth pieces, with the unit normal $n$ pointing outwards. If $F$ is $C^1$ on $V$ and its boundary, then</p>
@@ -538,6 +579,19 @@ $$df = \tr(E\T dE) = \tr(E\T dW\,X) = \tr(X E\T dW), \qquad\text{so}\quad \nabla
 </div>
 <p>Some books write the transpose of all this and call it the derivative. Both conventions are in use, and papers rarely say which one they follow. Here the gradient always has the shape of the variable, as in PyTorch.</p>
 
+<p><b>Which quantity have you promised to move?</b> Hold $x$ fixed in $f=x\T Ax$. If each entry of $A$ has its own control, $df=x\T(dA)x=\tr(xx\T dA)$ and the gradient with respect to $A$ is $xx\T$. Take $x=(2,-3)\T$ and put ones on the diagonal. Write $a=A_{12}$ and $b=A_{21}$. Multiplication gives</p>
+$$ f=13-6a-6b.$$
+<p>A change in the top right entry alone has derivative $-6$. Suppose instead that the code sets $a=b=t$. The same scalar is used twice. The derivative with respect to $t$ is $-12$. You can recover it from the matrix gradient by taking its inner product with the direction actually used, $E_{12}+E_{21}$, where $E_{ij}$ has a single 1 at entry $(i,j)$.</p>
+
+<figure class="fig" data-figure="sharepair" id="try-sharepair">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Parameter direction"><button type="button" data-value="first">Top right</button><button type="button" data-value="second">Bottom left</button><button type="button" data-value="shared">Shared</button><button type="button" data-value="skew">Opposite</button><button type="button" data-value="unit">Unit shared</button></div><label class="slider"><span>Parameter t</span> <input type="range" min="-10" max="10" value="6" step="1"> <output></output></label><button type="button" class="button">−1</button><button type="button" class="button">Zero</button><button type="button" class="button">+1</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A point in the plane of the two off-diagonal entries moves along one axis, a shared diagonal or a skew direction. The linked cells of a matrix change with it."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Wire one control to two entries.</b> Drag along the dashed line. The amber arrow points uphill and the faint parallel lines are contours. Couple the two entries with opposite signs and try to change the output. Then compare a shared step with a shared step of unit length. They follow the same line. Why do their slopes differ?</figcaption>
+</figure>
+
+<p>The matrix $E_{12}+E_{21}$ has Frobenius norm $\sqrt2$. A unit move in that same direction has derivative $-12/\sqrt2$. There is no missing factor in $xx\T$. One derivative is per unit of stored parameter, the other per unit of matrix distance. More generally if $A=A_0+\sum_j t_jB_j$ and the unrestricted gradient is $G$, then $\partial f/\partial t_j=\tr(G\T B_j)$. For symmetric perturbations only $(G+G\T)/2$ contributes. For a single stored off-diagonal parameter the two corresponding entries of $G$ still <em>add</em>.</p>
+<p>Check the opposite wiring independently. If $K\T=-K$, the scalar $x\T Kx$ equals its own transpose $-x\T Kx$, so it must vanish. This is why the skew direction follows a contour for every $x$.</p>
 <h3 data-covers="Derivatives of a matrix inverse">The inverse</h3>
 <p>Differentiate $XX^{-1} = I$ with the product rule: $dX\,X^{-1} + X\,d(X^{-1}) = 0$. So</p>
 $$d(X^{-1}) = -X^{-1}\,dX\,X^{-1}.$$
@@ -686,6 +740,19 @@ $$\bar a_l = \sigma'(a_l) \odot \bar h_l, \qquad \bar W_l = \bar a_l\,h_{l-1}\T,
 <p>That is <b>backpropagation</b>, complete. It is reverse mode, applied to a network.<a class="cite" href="#ref-16">[16]</a> Every weight matrix gets error times input, as before.</p>
 <p>There is one price. The local derivatives depend on the values of the forward run, and they are needed in the opposite order. So all of them have to be kept. That is why training a model takes so much more memory than using it. Problem 16 is about ways to pay less.</p>
 
+<p><b>A smooth answer built from two corners.</b> Set $R(x)=\max(0,x)$. One program returns $x$. Another returns $R(x)-R(-x)$. For positive $x$ only the first branch contributes. For negative $x$ only the second does. At zero both vanish. The two programs compute the same function everywhere, so its derivative is 1 everywhere.</p>
+<p>Now send a unit adjoint backwards. The top path contributes $R'(x)$. The bottom path has a minus sign from subtraction and another from negating the input, so it contributes $+R'(-x)$. Away from zero their sum is exactly 1. At zero neither local derivative exists. Suppose a backward rule returns the value $q$ for each occurrence at the corner. The program returns $2q$.</p>
+
+<figure class="fig" data-figure="kinkpaths" id="try-kinkpaths">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Local rule at zero"><button type="button" data-value="0">Return 0</button><button type="button" data-value="0.5">Return ½</button><button type="button" data-value="1">Return 1</button></div><label class="slider"><span>Input x</span> <input type="range" min="-10" max="10" value="0" step="1"> <output></output></label><button type="button" class="button">Just left</button><button type="button" class="button">At zero</button><button type="button" class="button">Just right</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A straight blue identity function and a short amber segment with the slope returned by backpropagation. Two backward paths merge at the input with their contributions shown."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Trace the two minus signs.</b> Drag through the origin. The blue graph is the output and the amber segment uses the slope reported by the graph of operations. At zero, change the local rule without touching the function. Move one tick to either side. Which path carries the unit signal now?</figcaption>
+</figure>
+
+<p>Choosing $q=1/2$ happens to work here. It is no universal repair. Consider $R(R(x))-R(-x)$. The forward value is still $x$. With that same choice at every corner the new slope is $q^2+q=3/4$. There is no single $q$ that satisfies both $2q=1$ and $q^2+q=1$. The ordinary chain rule needs derivatives at the intermediate values. Smoothness of the final function alone cannot supply them.</p>
+<p>There is also a geometric reason that choosing zero twice fails. Approaching from the right activates only the first branch. Approaching from the left activates only the second. No nearby nonzero input switches <em>both</em> off. Independent local choices can describe a combination of branches the input can never reach.</p>
+<p>To investigate a discrepancy, compare the two one-sided slopes of the entire function, inspect which intermediate values hit a corner, and repeat at a nearby smooth input. For this identity the centred difference is 1 for every positive step in exact arithmetic. Reducing the step cannot fix the local rule.</p>
 <h3 data-covers="Hessian–vector products without forming the Hessian">Curvature without the Hessian</h3>
 <p>The Hessian of a model with a million parameters has $10^{12}$ entries, 4 terabytes in 32-bit numbers. But often you only need $Hv$ for some vector $v$, and that is a derivative of the gradient in one direction:</p>
 $$Hv = \frac{d}{dt}\nabla f(x + tv)\Big|_{t=0} = \nabla\big(\nabla f(x)\T v\big).$$
@@ -751,6 +818,10 @@ hvp(landscape, bottom, torch.tensor([1.0, -1.0]))      # tensor([ 9., -9.])</cod
     <summary>$x$ solves $Ax = b$, and a loss has the gradient $\bar x$ with respect to $x$. What are its gradients with respect to $b$ and $A$?</summary>
     <p>Solve $A\T u = \bar x$. They are $u$ and $-ux\T$.</p>
   </details>
+  <details data-about="inverse-and-implicit-functions">
+    <summary>If $b-A\hat x=0$ at the test input, must differentiating the solver agree with differentiating the equation?</summary>
+    <p>No. At that input $A(\hat x^\prime-x_*^\prime)=-r^\prime$, with $r=b-A\hat x$. A residual can vanish at one input and still have a slope.</p>
+  </details>
   <details data-about="integrals-and-vector-fields">
     <summary>A random $u$ has density $p$. What is the density of $x = \varphi(u)$?</summary>
     <p>$p(u)/|\det J_\varphi(u)|$ at the point $x = \varphi(u)$, if $\varphi$ is one-to-one.</p>
@@ -767,6 +838,14 @@ hvp(landscape, bottom, torch.tensor([1.0, -1.0]))      # tensor([ 9., -9.])</cod
     <summary>State the theorem of Gauss, and why it is true.</summary>
     <p>The integral of the divergence over a region is the flux through its boundary. Cut the region into pieces. What leaves one piece enters the next, so only the outer boundary is left.</p>
   </details>
+  <details data-about="integrals-and-vector-fields">
+    <summary>A function is bounded by 1 and its parameter derivative vanishes pointwise at zero. Why could its integral still have slope 1?</summary>
+    <p>The difference quotient can concentrate unit area on a shrinking interval. A single integrable bound on those quotients would forbid that concentration. A bound on the original function does not.</p>
+  </details>
+  <details data-about="integrals-and-vector-fields">
+    <summary>For $z=sx$ above a unit square, what do paint, vertical flow and horizontal flow measure?</summary>
+    <p>Paint measures area $\sqrt{1+s^2}$. Unit flows along $+z$ and $+x$ give upward fluxes 1 and $-s$ because the oriented area vector is $(-s,0,1)$.</p>
+  </details>
   <details data-about="matrix-calculus">
     <summary>How do you read a gradient off a differential?</summary>
     <p>Bring $df$ into the form $\tr(G\T dX)$. Then $G$ is the gradient. For $\frac12\norm{WX - Y}_F^2$ it is $(WX - Y)X\T$.</p>
@@ -779,6 +858,10 @@ hvp(landscape, bottom, torch.tensor([1.0, -1.0]))      # tensor([ 9., -9.])</cod
     <summary>How fast does a simple eigenvalue of a symmetric matrix move, and what makes its eigenvector move fast?</summary>
     <p>$d\lambda = q\T dS\,q$. The eigenvector moves fast when another eigenvalue is close, because the differences of eigenvalues are in the denominators.</p>
   </details>
+  <details data-about="matrix-calculus">
+    <summary>If one number fills both $A_{12}$ and $A_{21}$, do you add or average their gradients?</summary>
+    <p>Add them. For a unit change in that number both entries move by one. Averaging gives one entry of the symmetric projection of a matrix gradient, a different quantity.</p>
+  </details>
   <details data-about="automatic-differentiation">
     <summary>What do forward and reverse mode compute, and when is each one cheap?</summary>
     <p>$J\dot x$ and $J\T\bar y$. One forward run is needed for each input direction and one reverse run for each output. For a single loss and many parameters, that means reverse mode.</p>
@@ -790,6 +873,10 @@ hvp(landscape, bottom, torch.tensor([1.0, -1.0]))      # tensor([ 9., -9.])</cod
   <details data-about="automatic-differentiation">
     <summary>How do you multiply a vector by a Hessian that doesn’t fit into memory?</summary>
     <p>$Hv$ is the gradient of $\nabla f\T v$, or the derivative of the gradient in the direction $v$. Both cost a few gradients.</p>
+  </details>
+  <details data-about="automatic-differentiation">
+    <summary>Why might two programs that both return $x$ give slopes 1 and 0 at zero?</summary>
+    <p>The second may evaluate $R(x)-R(-x)$ and use a local value of zero at both corners. Neither local classical derivative exists there. The derivative of the assembled function is still 1.</p>
   </details>
 </div>
 
@@ -847,7 +934,7 @@ hvp(landscape, bottom, torch.tensor([1.0, -1.0]))      # tensor([ 9., -9.])</cod
 
 <div class="problem">
   <h4>4. The gradient check that said zero <span>in practice</span></h4>
-  <p>You have written a backward rule and compare it with a difference quotient. In 32-bit numbers, with the step $h = 10^{-8}$, the quotient is exactly 0. What went wrong, and which step is best?</p>
+  <p>You have written a backward rule and compare it with a difference quotient. In 32-bit numbers, with the step $h = 10^{-8}$, the quotient is exactly 0. Assume a smooth function at unit scale with a nonzero derivative. What might have gone wrong, and how would you choose a step? Now suppose the centred quotient of $R(R(x))-R(-x)$ at zero is 1, but reverse mode returns $3/4$. Can a different step reconcile the two in exact arithmetic?</p>
   <details><summary>Solution</summary>
     <p>Close to 1, neighbouring 32-bit numbers are about $10^{-7}$ apart. So $x + h$ is rounded back to $x$, and you compared $f$ with itself.</p>
     <p>But a tiny step is not the goal anyway. The quotient $\big(f(x + h) - f(x - h)\big)/2h$ has two errors. The formula itself is off by about $h^2$, and the rounding of $f$ adds about $\varepsilon/h$, where $\varepsilon$ is $10^{-16}$ for 64-bit numbers. The sum is smallest where the two are about equal, near $h = \varepsilon^{1/3} \approx 10^{-5}$.</p>
@@ -860,7 +947,8 @@ round(error(1e-8, np.float32), 2)                       # 0.54, all of it
 for k in (1, 3, 5, 7, 9, 11):
     print(f"{error(10.0 ** -k, np.float64):.0e}", end=" ")
 # 9e-04 9e-08 1e-11 2e-10 3e-09 1e-06</code></pre>
-    <p>So check gradients in 64 bits, with $h$ around $10^{-5}$, and expect about ten digits to agree. If only two or three do, there is a mistake.</p>
+    <p>For a smooth, well-scaled example start in 64 bits near $h=10^{-5}$ and sweep several steps in both directions. Look for a range of agreement before rounding takes over. Scaling, curvature and conditioning all affect the attainable digits.</p>
+    <p>The nested rectifier is the identity. The centred quotient is $(h-(-h))/(2h)=1$ for every $h>0$. With local values $1/2$ at zero, the two paths instead contribute $1/4$ and $1/2$. Changing the step cannot resolve this discrepancy.</p>
   </details>
 </div>
 
