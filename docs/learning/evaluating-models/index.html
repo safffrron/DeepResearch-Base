@@ -144,6 +144,36 @@ float(error(True)), float(error(False))   # (0.04, 0.42)</code></pre>
   <figcaption><b>Figure 3.</b> Fifty people in two groups (blue and amber), and columns of pure noise, of which the ten best are kept. The first picture shows the two best ones for one of the five parts. The people of this part are ringed. The second picture shows the measured error for more and more columns, if one chooses before the split (rose) or inside of each part (green). The truth is one half.</figcaption>
 </figure>
 
+<p><b>What counts as a new question?</b> Suppose two prompts ask for the same number from the same paragraph. One asks in English, the other uses a table. A string comparison calls them different. A model that saw the paragraph and answer during training may already have done most of the work.<a class="cite" href="#ref-42">[42]</a></p>
+<p>Here is a simulated comparison of A and B. Twelve source documents each supply two questions and a paraphrase of each. Give every prompt a source ID, a question-family ID and a template ID. Before tuning, decide what will be unfamiliar at deployment. To test unfamiliar sources, join cousins from the same source. To require unfamiliar templates too, also join prompts sharing those templates. Take connected components before splitting. If the whole corpus becomes one component, this dataset cannot test both kinds of novelty at once.</p>
+<p>On these 48 development prompts, use two equal folds. Predict each prompt from the opposite fold exactly once per model and run. Change which relatives must stay together, keeping the evaluation prompts and five paired runs fixed. B has a simulated advantage when it has seen a relative. A separate collection of later documents stays outside this exercise.</p>
+
+<figure class="fig" data-figure="foldkin" id="try-foldkin">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Keep together"><button type="button" data-value="row">Random rows</button><button type="button" data-value="pair">Paraphrases</button><button type="button" data-value="source">Whole sources</button></div><div class="seg" role="radiogroup" aria-label="Sensitivity"><button type="button" data-value="keep">All sources</button><button type="button" data-value="omit">Omit flagged</button></div><label class="slider"><span>Run</span> <input type="range" min="0" max="5" value="0" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Each row contains four prompt cards from one source. Two colours identify test folds. A dot marks a source straddling folds. A paired bootstrap interval appears below."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>What survives a stricter split?</b> The first two cards and last two cards form paraphrase pairs. Choose how to group them. Watch the rose dots disappear. Select one run or average five. Asterisks flag two uncertain sources. Omitting them changes only the evaluation set. The dashed line marks no improvement.</figcaption>
+</figure>
+
+<div class="table"><table>
+  <caption>Simulated accuracy gap B minus A in percentage points. Five runs averaged within source.</caption>
+  <thead><tr><th scope="col">Test rule</th><th scope="col">Gap</th><th scope="col">Paired 95% interval</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Random rows</th><td>20.42</td><td>[13.75, 28.33]</td></tr>
+    <tr><th scope="row">Paraphrase pairs</th><td>6.25</td><td>[−2.92, 15.83]</td></tr>
+    <tr><th scope="row">Whole sources</th><td>2.50</td><td>[−5.42, 11.67]</td></tr>
+    <tr><th scope="row">Whole sources, omit flagged</th><td>−2.50</td><td>[−8.50, 3.50]</td></tr>
+  </tbody>
+</table></div>
+<details>
+  <summary>Reproduce the comparison</summary>
+  <p>For each document draw a baseline chance uniformly between .42 and .77 and a B adjustment uniformly between −.175 and .075. Add .14 to B if a sibling from the document is in training and another .13 if the matching paraphrase is there. Documents D3 and D10 get a further .28 adjustment for B. Compare the same uniform draw with A’s and B’s thresholds for each prompt and seed. A threshold above one always wins. The random numbers stay fixed across splits. The construction simulates familiarity, and does not measure any deployed model.</p>
+  <p>Let <span class="m">b_{djr},a_{djr}</span> indicate correct answers on prompt <span class="m">j</span> from document <span class="m">d</span> at run <span class="nb"><span class="m">r</span>.</span> Compute the paired document difference</p>
+  <div class="eq">D_d=\frac{100}{4\cdot5}\sum_{j=1}^4\sum_{r=1}^5 (b_{djr}-a_{djr}).</div>
+  <p>Average over retained documents. For each of 999 bootstrap draws, sample that many document IDs with replacement. Each ID carries both models, all four prompts and the five runs. Take the 25th and 975th ordered means. This is the paired version of the <a href="../../uncertainty/statistics/#try-pairbench">shared benchmark calculation</a>. If document sizes differ, weighting every document equally and weighting every prompt equally answer different questions.</p>
+</details>
+<p>With whole sources held out, the five gaps range from −6.25 to +8.33. The interval describes variation across the observed document bundles with these predictions held fixed. Twelve sources are few. Shared training folds can also correlate errors. The interval does not account for refitting on entirely new corpora or choosing the best seed. For those targets repeat training in the outer procedure.</p>
+<p><b>Freeze the decision.</b> Record the grouping rules, model versions, prompts, decoding settings, seeds, grader, metric and suspected-overlap flags before looking at the comparison. Search exact copies, normalised passages and candidate paraphrases, then review likely matches. A hit can have an innocent source and a miss cannot prove a private training corpus was clean. Dropping flagged documents changes the population. The sign change shows how sensitive the comparison is to these documents. It cannot establish their training history. See <a href="../../modelling/reasoning-retrieval-and-agents/#evaluating-language-models">the language-model case</a>. After choosing the protocol, run it once on the reserved documents. Do not return their failures to this round of tuning.</p>
 <h3 id="clean-splits-the-same-scale-for-all">The same scale for all</h3>
 <p>The units of a feature are an accident. But nearest neighbours, ridge regression, the lasso, support vector machines and networks notice them (Supervised learning, Problem 9). So one <b>standardises</b>: <span class="nb"><span class="m">z = \frac{x - m}s</span>,</span> with the mean <span class="m">m</span> and the standard deviation <span class="m">s</span> of each feature. Both are learned from the training part. After that they are fixed, and every new example gets the same two numbers.</p>
 <p>There is one more reason. The number of steps that gradient descent needs grows with the condition number <span class="m">\kappa</span> of the problem (<a href="../../foundations/optimisation/">Optimisation</a>). For least squares with standardised features, this is the <span class="m">\kappa</span> of their correlation matrix. Could some cleverer choice of units do much better?</p>
@@ -223,6 +253,21 @@ float(error(True)), float(error(False))   # (0.04, 0.42)</code></pre>
   <figcaption><b>Figure 7.</b> A year of forecasts, sorted by the probability of a storm (blue). Drag the threshold. The curve in the second picture is the <span class="m">F_1</span> score that it gives (green), and the straight line is twice the threshold. The curve has its top exactly where it meets this line.</figcaption>
 </figure>
 
+<p><b>Who gets a vote in the score?</b> Partition binary decisions into two disjoint populations. A common group has 90 true positives, 10 false positives and no missed positives. A rare group has ten positive cases and the classifier misses all ten, with no false alarms there. We count the positive class within each group.</p>
+<ul>
+  <li><b>Macro.</b> Compute an <span class="m">F_1</span> per group, then average them equally. Here the result is <span class="nb"><span class="m">(180/190+0)/2=.474</span>.</span></li>
+  <li><b>Micro.</b> Add the confusion counts first. The result is <span class="nb"><span class="m">180/(180+10+10)=.900</span>.</span></li>
+  <li><b>Support weighted.</b> Weight each score by its share of actual positives. Here that is <span class="nb"><span class="m">.9(180/190)+.1(0)=.853</span>.</span> A weighting by the total number of people would need the true negatives too.</li>
+</ul>
+
+<figure class="fig" data-figure="rareledger" id="try-rareledger">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Rare group"><button type="button" data-value="none">Miss all ten</button><button type="button" data-value="rare">Find four</button></div><label class="slider"><span>Common copies</span> <input type="range" min="1" max="25" value="1" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two rows of cards show hits, misses and false alarms. Increase the size of the common group or recover four rare positives at the cost of one new false alarm."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Ten missed cases in a high-scoring system.</b> Read the units under each row. The multiplier replicates only the common group. Try improving the rare detector, then grow the common population without changing either group’s performance. Which headline hides the misses?</figcaption>
+</figure>
+
+<p>Why do the averages differ? Write <span class="nb"><span class="m">d_g=2\,\mathrm{TP}_g+\mathrm{FP}_g+\mathrm{FN}_g</span>.</span> Then micro <span class="m">F_1</span> equals <span class="nb"><span class="m">\sum_g d_g F_{1,g}/\sum_g d_g</span>.</span> Its implicit weights count actual <em>plus predicted</em> positives. Changing false alarms changes the weights. With no actual or predicted positives in a group the ratio is undefined. State whether such groups are excluded or assigned a convention, and publish the counts. If the rare cases are critical, a separate minimum recall may express the goal more directly than any average.</p>
 <h3 id="judging-a-classifier-all-thresholds-at-once">All thresholds at once</h3>
 <p>Most classifiers give a score, and somebody else has to say from which score on it counts as a yes. Go through all thresholds from the top, and draw recall over false alarm rate. This is the <b>ROC curve</b>. We have met it in Statistics, as the power of a test over its level. The area under it has a simple meaning.</p>
 <div class="statement">
@@ -344,6 +389,22 @@ float(error(True)), float(error(False))   # (0.04, 0.42)</code></pre>
   <figcaption><b>Figure 13.</b> Isotonic regression. Forty days, sorted by their score, with a storm (above) or without (below). At first every day has its own step. Neighbours that are in the wrong order are merged, and get their common share, until the staircase rises. The second picture counts the storms from the left. The result is a string that is pulled tight below this curve, and its slope is the new forecast.</figcaption>
 </figure>
 
+<p><b>How uncertain is one dot?</b> Five forecasts all said .8. Three succeeded. The calibration gap is .2. The same gap appears for 300 successes in 500. The dilemma is whether the data can distinguish an underlying success probability of .8 from the observed .6.</p>
+<p>Assume independent binary outcomes at the same score with common success probability <span class="nb"><span class="m">q</span>.</span> Invert the approximate binomial score test. A candidate <span class="m">q</span> survives when</p>
+<div class="eq">n(\hat q-q)^2\le z^2q(1-q),\qquad z=1.96.</div>
+<p>Move everything to the left and solve the quadratic. It gives the <b>Wilson interval</b></p>
+<div class="eq">\frac{\hat q+z^2/(2n)\ \pm\ z\sqrt{\hat q(1-\hat q)/n+z^2/(4n^2)}}{1+z^2/n}.</div>
+<p>The uncertainty uses each candidate’s variance. Even five successes out of five leave plausible values below one. Plugging the observed variance into a symmetric interval would give a width of zero.</p>
+
+<figure class="fig" data-figure="binproof" id="try-binproof">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Trials"><button type="button" data-value="5">5</button><button type="button" data-value="50">50</button><button type="button" data-value="500">500</button></div><div class="seg" role="radiogroup" aria-label="Top bin"><button type="button" data-value="fixed">Same 60%</button><button type="button" data-value="sim">Simulate</button></div><button type="button" class="button">Fresh bins</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A binomial interval is compared with the claimed 80 percent success rate. Each line below shows a new bin from a perfectly calibrated forecaster and highlights misses."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>How often does a calibrated bin look wrong?</b> Keep the fraction at 60% and change the number of trials. Then draw the top row from the same calibrated model as the 120 below. The amber guide is the truth. Rose lines miss it. Look for the discrete jumps in coverage.</figcaption>
+</figure>
+
+<p>Three of five gives about <span class="nb"><span class="m">[.231,.882]</span>.</span> Three hundred of five hundred gives <span class="nb"><span class="m">[.556,.642]</span>.</span> The Brier score in either fixed example is <span class="nb"><span class="m">.6(.2)^2+.4(.8)^2=.28</span>.</span> Neither the gap nor the average loss contains the sample size. At five trials, under <span class="nb"><span class="m">q=.8</span>,</span> the Wilson interval misses .8 for two or fewer successes, with probability <span class="nb"><span class="m">.05792</span>.</span> An approximate 95% interval need not cover exactly 95%.</p>
+<p>Fix bin boundaries before looking at outcomes. For a broad bin with distinct calibrated probabilities <span class="nb"><span class="m">p_i</span>,</span> the conditional count has variance <span class="m">\sum_i p_i(1-p_i)</span> under independence. Simulate each forecast separately to check that null. For repeated questions from a document, keep the document together in a bootstrap. A separate 95% interval per bin does not give 95% simultaneous coverage of the whole diagram.<a class="cite" href="#ref-43">[43]</a></p>
 <h3 id="judging-a-classifier-one-in-a-thousand">One in a thousand</h3>
 <p>Storms are rare, and so are frauds and many diseases. One often hears that classifiers can’t learn from such data. What happens is mostly harmless. All probabilities are small, as they should be. None of them is above one half, so with this threshold the answer is always no. That isn’t a fault of the classifier. It’s the wrong threshold.</p>
 <p>Two cures are popular. Give the rare examples more weight, or repeat them until both classes are equally large.</p>
@@ -465,6 +526,26 @@ round(float(error[tried].min() - error.min()), 3)         # 0.0</code></pre>
 
 <p>Networks have learning curves, too. Over a wide range many of them follow a power, error <span class="nb"><span class="m">\approx e_\infty + a\,n^{-b}</span>.</span><a class="cite" href="#ref-26">[26]</a> This can be measured with small <span class="nb"><span class="m">n</span>,</span> and then one knows what ten times the data would bring, before one pays for them. With <span class="nb"><span class="m">b = 0.3</span>,</span> ten times the data halve the part of the error that can be learned away. And one can read the picture sideways. How many examples does a method need for a given error? This is its <b>sample efficiency</b>.</p>
 
+<p><b>Twice as efficient at what error?</b> To compare data requirements, draw a horizontal line at a prespecified acceptable error <span class="nb"><span class="m">t</span>.</span> Let <span class="m">N_A(t)</span> be the smallest training size at which A reaches it in expectation. Comparing <span class="m">N_A(t)/N_B(t)</span> makes sense only at a named target, under a common data and evaluation protocol.</p>
+<div class="table"><table>
+  <caption>A constructed validation record, with training size doubling at each step. Entries are error percentages.</caption>
+  <thead><tr><th scope="col">Size</th><th scope="col">100</th><th scope="col">200</th><th scope="col">400</th><th scope="col">800</th><th scope="col">1,600</th><th scope="col">3,200</th><th scope="col">6,400</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">A</th><td>27</td><td>20</td><td>15</td><td>12</td><td>10</td><td>9.1</td><td>9</td></tr>
+    <tr><th scope="row">B</th><td>40</td><td>28</td><td>20</td><td>14</td><td>9.8</td><td>7</td><td>5</td></tr>
+  </tbody>
+</table></div>
+<p>At 18%, the first observed sizes meeting the target are 400 and 800. At 8%, B gets there with 3,200 and A has yet to get there. This is all the grid establishes directly. For a finer estimate, one might fit a line to log error against log size. If <span class="m">e(n)=a n^{-b}</span> with <span class="nb"><span class="m">b&gt;0</span>,</span> then <span class="nb"><span class="m">N(t)=(a/t)^{1/b}</span>.</span> A small error in a nearly flat slope can become an enormous error after inversion.</p>
+
+<figure class="fig" data-figure="targetrace" id="try-targetrace">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Fit range"><button type="button" data-value="all">All sizes</button><button type="button" data-value="early">First four</button><button type="button" data-value="late">Last four</button></div><label class="slider"><span>Error %</span> <input type="range" min="6" max="25" value="10" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two learning curves are fitted on different subsets of seven measurements. Drag a horizontal target across the curves to compare the training sizes each fit predicts."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Slide the finish line.</b> Blue is A, amber is B. Only filled observations enter the log fit. Try 10% using the first four sizes and then all seven. Look for a fitted crossing that no measured run achieved. Each horizontal step doubles training size.</figcaption>
+</figure>
+
+<p>At 10%, fitting the first four sizes estimates about 1,204 for A and 1,568 for B. Fit all seven and the estimates become 2,380 and 1,575. The ranking reverses while the measurements stay fixed. A flattening curve suggests trying a floor, <span class="nb"><span class="m">e(n)=c+a n^{-b}</span>.</span> Now the inverse uses <span class="m">t-c</span> in place of <span class="nb"><span class="m">t</span>,</span> and there is no finite solution for <span class="nb"><span class="m">t\le c</span>.</span> A short stretch of data may poorly identify <span class="nb"><span class="m">c</span>.</span><a class="cite" href="#ref-44">[44]</a></p>
+<p>Fit on smaller sizes and check predictions on withheld larger ones. Use the same data subsets for both methods, repeat complete learning curves over seeds, and propagate uncertainty through the crossing. If some curves never cross, report how often. Averaging only successful crossings flatters the method that often fails.</p>
 <h3 id="validation-and-search-tomorrows-newspaper">Tomorrow’s newspaper</h3>
 <p>Days aren’t drawn independently. Tomorrow resembles today. If one mixes all days and splits them at random, then nearly every day of the test has its neighbours in the training part, the day before and the day after.</p>
 <div class="statement">
@@ -481,6 +562,19 @@ round(float(error[tried].min() - error.min()), 3)         # 0.0</code></pre>
   <p class="readout" aria-live="polite"></p>
   <figcaption><b>Figure 20.</b> A series of days. The model may use the pale days, and is judged on the amber ones (rose: its predictions). With mixed days it looks at the neighbours on both sides, and the test is easy. In the order of time it has to predict several days ahead, as in real life.</figcaption>
 </figure>
+<p><b>Three clocks in one row.</b> Issue a prediction at the end of day <span class="m">t</span> for the total over days <span class="m">t+1</span> through <span class="nb"><span class="m">t+h</span>.</span> Reports arrive <span class="m">d</span> days after that window closes. A row dated <span class="m">t</span> therefore has a label available at <span class="nb"><span class="m">t+h+d</span>.</span> A model fitted at the end of day <span class="m">T</span> may use this row only if</p>
+<div class="eq">t+h+d\le T.</div>
+<p>With <span class="nb"><span class="m">T=20,h=4,d=2</span>,</span> the last legal origin is day 14. The target for day 16 ends on day 20, just before the new forecast window begins. It still cannot train the model because its report arrives on day 22. A row dated 18 is worse. Its target includes days 21 and 22, which belong to the validation period.</p>
+
+<figure class="fig" data-figure="asofclock" id="try-asofclock">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Input snapshot"><button type="button" data-value="fresh">Same-day field</button><button type="button" data-value="lag">Latest available</button></div><label class="slider"><span>Issue day</span> <input type="range" min="11" max="23" value="20" step="1"> <output></output></label><label class="slider"><span>Horizon</span> <input type="range" min="1" max="6" value="4" step="1"> <output></output></label><label class="slider"><span>Report lag</span> <input type="range" min="0" max="4" value="2" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Ten training origins are drawn on a calendar. Each solid segment is its target horizon, with a dashed extension to the report date. A blue band shows the validation horizon."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Which rows existed at forecast time?</b> The blue line marks the issue time. Rose labels overlap the future window. Amber ones are complete but unpublished. Green ones are usable. Move the forecast origin or change the two delays. Then inspect a separate feature published two days late.</figcaption>
+</figure>
+
+<p>Purging those labels solves only half the problem. If a predictor dated day 20 is published on day 22, then the newest value available at prediction time is from day 18, assuming a two-day delay. Rebuild <em>each historical feature row</em> with the version published by its own origin, including revisions. Filtering the whole table just once at day 20 would still allow future values into earlier training rows.</p>
+<p>For each rolling fold record the issue time, target interval, label availability and feature publication time. Fit imputers, scalers and the model using eligible training rows only. A row may become legal in the next fold. Overlapping validation horizons also make the losses dependent, even after leakage has been removed. For uncertainty use blocks long enough to preserve important dependence.</p>
 <h2 id="when-the-data-shifts">When the data shifts</h2>
 <p>Until now the future looked like the past. But a model is built in one harbour and used in another one, or in the next year. Then even an honest test says nothing about the place where the model works.</p>
 
@@ -542,6 +636,26 @@ round(float(error[tried].min() - error.min()), 3)         # 0.0</code></pre>
   <figcaption><b>Figure 24.</b> A quantity that drifts (pale), daily measurements with noise (dots), and the mean of the last days (blue). The second picture shows the mean squared error for every length of the memory, as it is expected (line) and as it was in this year (dots). It has two parts, the noise (falling) and the delay (rising).</figcaption>
 </figure>
 
+<p><b>Can a drift detector certify the accuracy?</b> Suppose <span class="m">X</span> is a fair binary feature and the prediction is <span class="nb"><span class="m">\hat Y=X</span>.</span> Consider three worlds. The numbers in each pair below are <span class="m">P(Y=1\mid X=0)</span> and <span class="nb"><span class="m">P(Y=1\mid X=1)</span>.</span></p>
+<div class="table"><table>
+  <caption>The input distribution and even the overall positive rate stay fixed.</caption>
+  <thead><tr><th scope="col">World</th><th scope="col">Conditional probabilities</th><th scope="col">Accuracy</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Original</th><td>(.2, .8)</td><td>80%</td></tr>
+    <tr><th scope="row">Erased signal</th><td>(.5, .5)</td><td>50%</td></tr>
+    <tr><th scope="row">Reversal</th><td>(.8, .2)</td><td>20%</td></tr>
+  </tbody>
+</table></div>
+
+<figure class="fig" data-figure="sameinputs" id="try-sameinputs">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="World"><button type="button" data-value="same">Original</button><button type="button" data-value="erase">Erased</button><button type="button" data-value="reverse">Reversed</button></div><button type="button" class="button">Two labels</button><button type="button" class="button">Reveal all</button><button type="button" class="button">Conceal</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The same twenty binary inputs are scored in three worlds. Outcomes can be concealed and revealed in pairs. The feature and prediction counts are unchanged as accuracy moves from eighty to twenty percent."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>A silent failure.</b> Change worlds while the labels are hidden. Reveal the full table to see which errors move. Cards are arranged by label within each row to make the final counts easy to check. The first cards are therefore a biased sample.</figcaption>
+</figure>
+
+<p>Write the pair as <span class="nb"><span class="m">(a,b)</span>.</span> The positive rate is <span class="m">(a+b)/2</span> and accuracy is <span class="nb"><span class="m">(1-a+b)/2</span>.</span> Every unlabelled input sequence has exactly the same probability in the three worlds. Any statistic of those inputs and a fixed model’s predictions therefore has the same distribution too. Even a census of the <em>number</em> of positive outcomes adds nothing in this example. You need labels matched to their inputs or a defensible restriction on how the mechanism can change.</p>
+<p>For instance, select a random sample within each prediction stratum, estimate the two conditional error rates, then combine them using deployment shares. If labels are returned only when an alert fires, the silent errors in the other stratum remain unidentified. Log the sampling probabilities and obtain some independent audits there. A label-shift correction would require stable class-conditional input laws, which the reversal violates.</p>
 <h3 id="when-the-data-shifts-the-model-changes-the-world">The model changes the world</h3>
 <p>There is a fourth way, and it is the model’s own doing. The warning was right, the ships stayed in, and nobody was hurt. In the logbook this looks like a false alarm. A model that learns from this logbook will stop warning. In the same way, a bank only learns about those to whom it has lent money, and a feed only about the posts that it has shown.</p>
 <p>So write down what the model advised, and not only what happened. If it can be afforded, leave a small share of the decisions to a coin. Then the data can still say what would have happened without the model (Experiments and causality). And if one trains again and again on data that the last model has shaped, does this come to rest? If the world reacts weakly enough, yes (Problem 24).<a class="cite" href="#ref-29">[29]</a></p>
@@ -594,6 +708,10 @@ round(float(error[tried].min() - error.min()), 3)         # 0.0</code></pre>
     <summary>How can one fill holes without losing anything?</summary>
     <p>Fill in a constant, and add a flag that says where the holes were. A flexible model can read from both exactly what was seen.</p>
   </details>
+  <details data-about="clean-splits">
+    <summary>Why might keeping paraphrases together still leave a test contaminated?</summary>
+    <p>Other questions can reveal the same passage or template. Define which relatives must be unseen, group them transitively, and reserve a separate final collection. Report overlap sensitivity separately from the primary result.</p>
+  </details>
   <details data-about="judging-a-classifier">
     <summary>What are precision and recall? Which one changes when positive examples get rarer?</summary>
     <p>Precision is the share of the warnings that are right, recall the share of the positive examples that are found. Precision falls. Recall and false alarm rate stay.</p>
@@ -630,6 +748,14 @@ round(float(error[tried].min() - error.min()), 3)         # 0.0</code></pre>
     <summary>What does the weight <span class="m">\omega</span> for the positive class do to a probability <span class="nb"><span class="m">p</span>?</span></summary>
     <p>It multiplies the odds by <span class="nb"><span class="m">\omega</span>.</span> So it does the same as the threshold <span class="nb"><span class="m">\frac1{1 + \omega}</span>,</span> and it breaks the calibration.</p>
   </details>
+  <details data-about="judging-a-classifier">
+    <summary>What weights turn the group scores into micro F1?</summary>
+    <p>Use actual plus predicted positives in each group. Multiplication cancels each denominator and leaves the summed true-positive numerator. Weighting only by actual positives generally differs.</p>
+  </details>
+  <details data-about="judging-a-classifier">
+    <summary>What information disappears when a reliability plot shows only a dot for each bin?</summary>
+    <p>The number and dependence of the observations. Three of five and three hundred of five hundred land at the same height. Their intervals provide very different evidence against a forecast of .8.</p>
+  </details>
   <details data-about="validation-and-search">
     <summary>What does <span class="m">K</span>-fold cross-validation estimate?</summary>
     <p>The mean error of models that the recipe makes from <span class="m">n - \frac nK</span> examples. Not the error of one particular model.</p>
@@ -654,6 +780,14 @@ round(float(error[tried].min() - error.min()), 3)         # 0.0</code></pre>
     <summary>Why must days not be mixed before the split?</summary>
     <p>Then the test days have neighbours in the training part, before and after them. The measured error belongs to filling a gap, and not to a forecast.</p>
   </details>
+  <details data-about="validation-and-search">
+    <summary>What does an unreached target tell you about sample efficiency?</summary>
+    <p>The measured grid gives no observed crossing for that method. Report it as unreached. An extrapolated crossing requires a model and can disappear when a nonzero error floor is allowed.</p>
+  </details>
+  <details data-about="validation-and-search">
+    <summary>When does a four-day label from day 16 become legal if it takes two more days to publish?</summary>
+    <p>At the end of day 22. Its horizon ends on day 20. The absence of overlap with a forecast issued that evening does not make the report available.</p>
+  </details>
   <details data-about="when-the-data-shifts">
     <summary>What stays the same in a covariate shift, a label shift and a concept drift?</summary>
     <p><span class="m">p(y \mid x)</span> in the first, <span class="m">p(x \mid y)</span> in the second. In the third, <span class="m">p(y \mid x)</span> is what changes.</p>
@@ -665,6 +799,10 @@ round(float(error[tried].min() - error.min()), 3)         # 0.0</code></pre>
   <details data-about="when-the-data-shifts">
     <summary>How can a classifier that makes mistakes count the classes in a new place?</summary>
     <p>If <span class="m">p(x \mid y)</span> is the same, the shares of its answers are <span class="nb"><span class="m">\mu = C\nu</span>,</span> with its confusion matrix <span class="nb"><span class="m">C</span>.</span> So <span class="nb"><span class="m">\nu = C^{-1}\mu</span>.</span></p>
+  </details>
+  <details data-about="when-the-data-shifts">
+    <summary>Could every unlabelled dashboard stay unchanged while accuracy drops from 80% to 20%?</summary>
+    <p>Yes. Reverse the relation between a balanced binary input and its label while preserving both marginals. Only paired outcome information or an additional identifying assumption can distinguish these worlds.</p>
   </details>
 </div>
 
@@ -1203,6 +1341,9 @@ round(float(abs(E).sum() / T), 3), round(float(brier / T), 3)   # (0.002, 0.25)<
   <li id="ref-39">S. Raschka. Model Evaluation, Model Selection, and Algorithm Selection in Machine Learning. 2018. <a href="https://arxiv.org/abs/1811.12808">arXiv:1811.12808</a></li>
   <li id="ref-40">M. Hardt and B. Recht. Patterns, Predictions, and Actions: Foundations of Machine Learning. Princeton University Press, 2022. <a href="https://arxiv.org/abs/2102.05242">arXiv:2102.05242</a></li>
   <li id="ref-41">I. T. Jolliffe and D. B. Stephenson, editors. Forecast Verification: A Practitioner’s Guide in Atmospheric Science. Second edition, Wiley, 2012.</li>
+  <li id="ref-42"><a href="https://arxiv.org/abs/2311.04850">Rethinking Benchmark and Contamination for Language Models with Rephrased Samples</a>. 2023.</li>
+  <li id="ref-43">J. Nixon and others. <a href="https://arxiv.org/abs/1904.01685">Measuring Calibration in Deep Learning</a>. 2019.</li>
+  <li id="ref-44">T. Viering and M. Loog. <a href="https://arxiv.org/abs/2103.10948">The Shape of Learning Curves</a>. A review.</li>
 </ol>
 <section class="known" data-chapter="learning/evaluating-models">
 <h2>What do you know by heart?</h2>
