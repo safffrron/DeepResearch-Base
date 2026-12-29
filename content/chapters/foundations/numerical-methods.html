@@ -373,10 +373,28 @@ $$h_{ik} = q_i\T Aq_k \;\; (i \le k), \qquad w = Aq_k - \sum_{i \le k}h_{ik}q_i,
   </ol>
 </div>
 <p><b>Proof.</b> By induction, $q_k$ is $p(A)b$ with a polynomial of the degree $k - 1$, so $Aq_k$ is in $K_{k+1}$, and Gram–Schmidt gives the new direction. 1 is the definition of the $h_{ik}$, written with matrices. Multiply it by $Q_k\T$ for the second claim. 2. Then $AQ_k = Q_kH_k$. If $H_ky = \lambda y$, then $AQ_ky = \lambda Q_ky$. If $A$ is invertible, so is $H_k$, since $H_ky = 0$ would give $AQ_ky = 0$. With $H_ky = \norm b\,e_1$ we have $AQ_ky = Q_kH_ky = \norm b\,q_1 = b$.<span class="end"></span></p>
-<p>So $H_k$ is the huge matrix, seen through a small window. Its eigenvalues are soon very close to the outer eigenvalues of $A$. And for $Ax = b$ one takes the $x$ in $K_k$ with the smallest residual. This method is called <b>GMRES</b>. How good is it? Every $x$ in $K_k$ is $q(A)b$, and its residual is $b - Aq(A)b = p(A)b$ with $p(0) = 1$. If $A = V\Lambda V^{-1}$, then</p>
+<p>So $H_k$ is the huge matrix, seen through a small window. Its eigenvalues can approximate outer eigenvalues of $A$ early. How well this works depends on the matrix and the starting vector. And for $Ax = b$ one takes the $x$ in $K_k$ with the smallest residual. This method is called <b>GMRES</b>. How good is it? Every $x$ in $K_k$ is $q(A)b$, and its residual is $b - Aq(A)b = p(A)b$ with $p(0) = 1$. If $A = V\Lambda V^{-1}$, then</p>
 $$\frac{\norm{r_k}}{\norm b} \le \kappa(V)\,\min_{p(0) = 1}\,\max_i|p(\lambda_i)|,$$
 <p>where $p$ runs over all polynomials of a degree of at most $k$. So the question about a huge matrix has become a question about polynomials: how small can one be at all eigenvalues, if it must be 1 at 0?</p>
 
+<p><b>Finish a solve.</b> Take a starting guess $x_0$, residual $r_0=b-Ax_0$ and $\beta=\norm{r_0}>0$. Build Arnoldi from $q_1=r_0/\beta$. For a correction $Q_ky$, substitute the Arnoldi relation, then use the orthonormal columns of $Q_{k+1}$:</p>
+$$\norm{b-A(x_0+Q_ky)}=\norm{Q_{k+1}(\beta e_1-\bar H_k y)}
+=\norm{\beta e_1-\bar H_k y}.$$
+<p>So one solves a least squares problem with only $k+1$ rows. The last row matters. For an invariant space at breakdown, use the square relation instead. Try this example with $x_0=0$:</p>
+$$A=\bm{1&1\\0&1},\qquad b=e_2,\qquad q_1=e_2,\quad Aq_1=e_1+e_2,\quad q_2=e_1.$$
+<p>At step 1 the reduced column is $(1,1)\T$. Minimising $(1-y)^2+y^2$ gives $y=1/2$. Dropping the last row would have given 1. Hence $x_1=(0,1/2)\T$ and $r_1=(-1/2,1/2)\T$. The second product is $Aq_2=e_1$. There is no new direction, and in the ordered basis $(e_2,e_1)$ we solve</p>
+$$\bm{1&0\\1&1}y=\bm{1\\0},\qquad y=\bm{1\\-1},\qquad x_2=Q_2y=\bm{-1\\1}.$$
+<p>Now spend the same second product on a restart after step 1. Starting from $x_1$ allows only corrections $\alpha r_1$. The minimiser of $\norm{r_1-\alpha Ar_1}^2$ is $\alpha=(Ar_1)\T r_1/\norm{Ar_1}^2=1$, since $Ar_1=(0,1/2)\T$. The new residual is $(-1/2,0)\T$. Both runs used two products in their iterations. One solved the system and one left half the original residual.</p>
+
+<figure class="fig" data-figure="restartpath" id="try-restartpath">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Second product"><button type="button" data-value="drop">Restart</button><button type="button" data-value="keep">Keep basis</button></div><div class="seg" role="radiogroup" aria-label="Storage"><button type="button" data-value="full">Keep digits</button><button type="button" data-value="round">Store tenths</button></div><label class="slider"><span>Corner</span> <input type="range" min="50" max="180" value="100" step="1"> <output></output></label><label class="slider"><span>Correction</span> <input type="range" min="0" max="100" value="75" step="1"> <output></output></label><button type="button" class="button">First step</button><button type="button" class="button">Finish</button><button type="button" class="button">Corner 1</button><button type="button" class="button">Corner 1.04</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two paths from the first residual in a plane. Keeping both directions reaches zero. Restarting restricts the correction to a line. A stored solution can be rounded independently."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Spend your second product.</b> Drag the ring from the first residual towards the chosen second answer. Green keeps the basis. Amber restarts. The slider interpolates candidate solutions, so only its endpoints are the solver iterates. Then keep both directions, choose a corner of 1.04 and round the stored answer. Does the small problem still tell the whole story?</figcaption>
+</figure>
+
+<p>With the corner changed to $1.04$, the exact coordinates $(-1.04,1)$ become $(-1,1)$ when stored to tenths. The reduced residual before storage is zero, but $b-Ax=(-0.04,0)\T$ after storage. This deliberately coarse experiment isolates a single error source. In practice the Arnoldi relation and orthogonality can drift too. Recompute $\norm{b-Ax}$ before claiming convergence and count the extra verification product separately on both runs.</p>
+<p>Why ever restart? For vectors of length one million, saving 101 basis vectors in eight-byte numbers takes 808 MB before any work arrays. A cycle of 20 steps needs 21 such vectors, or 168 MB. Orthogonalising the next vector against the retained ones also costs more as the cycle grows. A restart keeps the current solution and gives up the freedom to revise all the old coefficients jointly.</p>
 <h3 data-covers="The conjugate gradient method for linear systems">Never the same way twice</h3>
 <p>Let $A$ be symmetric and positive definite. Then solving $Ax = b$ is the same as finding the bottom of the bowl $\varphi(x) = \frac12x\T Ax - b\T x$. Gradient descent runs to and fro in a narrow valley, because each step spoils a part of what the last ones have reached. The <b>conjugate gradient method</b> avoids this. It starts at $x_0 = 0$ with $p_0 = r_0 = b$, and repeats</p>
 $$\alpha = \frac{r_k\T r_k}{p_k\T Ap_k}, \quad x_{k+1} = x_k + \alpha p_k, \quad r_{k+1} = r_k - \alpha Ap_k,$$
@@ -414,7 +432,7 @@ $$\beta = \frac{r_{k+1}\T r_{k+1}}{r_k\T r_k}, \quad p_{k+1} = r_{k+1} + \beta p
   </ol>
 </div>
 <p><b>Proof.</b> 1. Take $p(\lambda) = \prod_j\big(1 - \frac\lambda{\mu_j}\big)$ over the different eigenvalues $\mu_j$. It is 0 at all of them. 2. Multiply this product for the $m$ large ones with the Chebyshev polynomial of the degree $k$ for the interval from $a$ to $b$. In this interval each factor $1 - \frac\lambda{\mu_j}$ lies between 0 and 1.<span class="end"></span></p>
-<p>So one large eigenvalue costs only one step. This suggests a trick. Find a matrix $M$ that is similar to $A$, but easy to invert, and solve $M^{-1}Ax = M^{-1}b$. If $M^{-1}A$ is close to $I$, all its eigenvalues lie close to 1. $M$ is called a <b>preconditioner</b>. (One needs a symmetric problem, but $L^{-1}A(L^{-1})\T$ with $M = LL\T$ has the same eigenvalues.) The simplest one is the diagonal of $A$. If the unknowns are measured in very different units, it does wonders. In an experiment with $\kappa = 10^8$, the number of steps fell from about 1,000 to 8 (Problem 14). Adam does something similar to a loss, with a diagonal that it estimates from the gradients.</p>
+<p>So this bound pays one extra step per large outlier. This suggests a trick. Find a symmetric positive definite matrix $M$ that approximates $A$ and is easy to solve with, and solve $M^{-1}Ax = M^{-1}b$. If $M^{-1}A$ is close to $I$, all its eigenvalues lie close to 1. $M$ is called a <b>preconditioner</b>. (One needs a symmetric problem, but $L^{-1}A(L^{-1})\T$ with $M = LL\T$ has the same eigenvalues.) The simplest one is the diagonal of $A$. If the unknowns are measured in very different units, it does wonders. In an experiment with $\kappa = 10^8$, the number of steps fell from about 1,000 to 8 (Problem 14). Adam does something similar to a loss, with a diagonal that it estimates from the gradients.</p>
 
 <figure class="fig" data-figure="spectra">
   <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Eigenvalues"><button type="button" data-value="even">Even</button><button type="button" data-value="clusters">Three clusters</button><button type="button" data-value="outliers">Two far away</button></div><label class="slider"><span>Steps</span> <input type="range" min="0" max="12" value="4"> <output></output></label></div>
@@ -423,6 +441,22 @@ $$\beta = \frac{r_{k+1}\T r_{k+1}}{r_k\T r_k}, \quad p_{k+1} = r_{k+1} + \beta p
   <figcaption><b>Figure 15.</b> The polynomial that conjugate gradients have found after some steps (blue). It is 1 at 0, and it tries to be small at all eigenvalues (dots). Drag them. If they lie in groups, a few steps are enough, however far the groups are apart.</figcaption>
 </figure>
 
+<p><b>Can nine steps lose to forty-two?</b> Consider $A=DTD$ with $D_{ii}=10^{2(i-1)/23}$ for $i=1,\ldots,24$. The symmetric tridiagonal $T$ has ones on the diagonal and $0.2$ on each neighbouring diagonal. With $M=\diag(A)=D^2$, the symmetrically scaled matrix is exactly $T$. Each off-diagonal pair contributes $0.4x_ix_{i+1}$ to $x\T Tx$. Use $2|uv|\le u^2+v^2$ and sum. The result is</p>
+$$0.6\norm x^2\le x\T Tx\le1.4\norm x^2.$$
+<p>So the scaled condition number is at most $7/3$. The first and last coordinate directions alone put the original condition number at least at $10^4$. Start at zero, set $b$ to all ones and stop both methods at the first freshly computed $\norm{b-Ax}/\norm b&lt;10^{-6}$. The implementation here takes 42 steps without scaling and 9 with it.</p>
+<p>To convert steps into a decision, let each ordinary step cost $c$, each application of the preconditioner add $a$ and its setup cost $S$ once. For $m$ right sides with iteration counts $k$ and $\ell$ per solve, the two time budgets are</p>
+$$T_0=mkc,\qquad T_M=S+m\ell(c+a).$$
+<p>With $c=1$ ms, $a=0.5$ ms and $S=60$ ms, each solve saves $42-9(1.5)=28.5$ ms after setup. Two solves save only 57 ms. Three pay back the setup. These are hypothetical costs chosen to expose the decision. A diagonal division on a tiny matrix is much cheaper.</p>
+
+<figure class="fig" data-figure="clocksolve" id="try-clocksolve">
+  <div class="fig-controls"><label class="slider"><span>Right sides</span> <input type="range" min="1" max="12" value="2" step="1"> <output></output></label><label class="slider"><span>Setup</span> <input type="range" min="0" max="120" value="60" step="5"> <output></output></label><label class="slider"><span>Extra per step</span> <input type="range" min="0" max="20" value="2" step="1"> <output></output></label><button type="button" class="button">Time this browser</button><button type="button" class="button">One solve</button><button type="button" class="button">Twelve solves</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two total time curves begin at different costs and grow at rates determined by actual conjugate gradient iteration counts. A separate button times the small example in the browser."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>When does setup pay for itself?</b> Drag along the blue line to reuse one setup across a batch. Amber uses ordinary CG. The dashed mark locates the first strictly cheaper scaled batch, if one fits. Raise the application cost until reuse cannot help. The time button measures the actual small solve in this browser separately from the adjustable cost model.</figcaption>
+</figure>
+
+<p>The optional timing warms up both routines, alternates their order and reports the median of five batches of 16 solves per method, divided by 16. It includes fresh residual checks and rebuilds the diagonal each solve. Clock resolution, allocation and compilation can dominate tiny runs. The graph instead holds counts fixed while you vary costs. For a real batch, time setup separately and sum each right side’s measured costs. Different initial residuals excite different eigendirections and need not take the same number of steps.</p>
+<p>Without positive savings per solve, no reuse count repays a positive setup. With positive savings the strict break-even test is $m>S/(kc-\ell(c+a))$. Check the residual of the original equation. Merely scaling a preconditioner by a large constant can make $\norm{M^{-1}r}$ arbitrarily small without changing $x$.</p>
 <h3 data-covers="Power iteration and eigenvalue gaps">The loudest direction</h3>
 <p>Now for eigenvalues. The simplest method multiplies by $A$ again and again, and scales the vector to the length 1 each time. Everything is stretched, and the direction with the largest eigenvalue wins.</p>
 <div class="statement">
@@ -443,7 +477,7 @@ $$\beta = \frac{r_{k+1}\T r_{k+1}}{r_k\T r_k}, \quad p_{k+1} = r_{k+1} + \beta p
   </ol>
 </div>
 <p><b>Proof.</b> 1. $H_k$ is symmetric, and it has zeros where $i > j + 1$. So it also has zeros where $j > i + 1$. 2. For $x = Q_ky$ with $\norm y = 1$, $x\T Ax = y\T H_ky$, and the largest value of this is the largest eigenvalue of $H_k$. The vector $A^{k-1}b$ is in $K_k$.<span class="end"></span></p>
-<p>The eigenvalues of $H_k$ are called <b>Ritz values</b>. They find the outer ends of the spectrum first, and the inside later. Rounding makes trouble here. As soon as a Ritz value has converged, the new vectors lose their orthogonality, and copies of eigenvalues that were already found appear again, like ghosts. One has to clean up from time to time.</p>
+<p>The eigenvalues of $H_k$ are called <b>Ritz values</b>. Extremes often converge early. With rounding, a new vector can pick up a small component along a direction already found. Continued multiplication can amplify it until copies of a converged eigenvalue appear again. One has to clean up from time to time.</p>
 <p>In this way one can look at things that are far too large to be written down. The Hessian of a network with 25 million weights has $6 \cdot 10^{14}$ entries. With some hundred products one still gets a picture of its whole spectrum: most eigenvalues are close to 0, and a few are very large.<a class="cite" href="#ref-8">[8]</a> Problem 21 shows how.</p>
 
 <figure class="fig" data-figure="ritz">
@@ -453,6 +487,21 @@ $$\beta = \frac{r_{k+1}\T r_{k+1}}{r_k\T r_k}, \quad p_{k+1} = r_{k+1} + \beta p
   <figcaption><b>Figure 16.</b> Lanczos for a matrix with 200 eigenvalues (marks on the left edge). Each column shows the Ritz values after one more step. The outer ones settle first. The rose line is the estimate of power iteration for the largest eigenvalue, with the same number of products.</figcaption>
 </figure>
 
+<p><b>Did the matrix have that eigenvalue twice?</b> Try a diagonal matrix with 39 distinct entries evenly spaced from 1 to 2 and just one entry at 12. Start from the normalised all-ones vector. In exact arithmetic the three-term recurrence reads</p>
+$$w=Aq_j-\beta_{j-1}q_{j-1}-\alpha_jq_j,\qquad
+ \alpha_j=q_j\T Aq_j,\quad \beta_j=\norm w,\quad q_{j+1}=w/\beta_j,$$
+<p>with the previous term omitted on the first step. Symmetry is what made the older inner products vanish in the proof. Once rounding breaks that induction, removing just the last two components no longer guarantees orthogonality to the rest. The isolated direction gets multiplied by 12, while vectors in the remaining subspace grow by at most 2 under $A$.</p>
+
+<figure class="fig" data-figure="ghostpair" id="try-ghostpair">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Orthogonalisation"><button type="button" data-value="0">Last two only</button><button type="button" data-value="1">Two full passes</button></div><label class="slider"><span>Steps</span> <input type="range" min="3" max="28" value="12" step="1"> <output></output></label><button type="button" class="button">Step 4</button><button type="button" class="button">Step 12</button><button type="button" class="button">Step 28</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A Gram matrix of the stored Lanczos vectors shows loss of orthogonality. Dots count Ritz values close to a single known eigenvalue at twelve. Two cleanup passes remove the duplicates."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Find the extra eigenvalues.</b> Drag across the steps. Each column counts estimates within 0.001 of 12. Green marks the first, rose marks extra copies. Compare step 12 with and without two passes against every saved vector. The blue diagonal in the other picture represents each vector against itself. Off-diagonal rose intensities scale logarithmically from $10^{-6}$ to 1.</figcaption>
+</figure>
+
+<p>This experiment rounds each newly stored basis entry to binary32. It accumulates inner products and computes the small tridiagonal eigenvalues in binary64. At step 12 the short recurrence gives two estimates near 12. The largest $|q_i\T q_j|$ for $i\ne j$ is about $0.93$. With two extra passes of orthogonalisation there is one such estimate and the overlap is about $10^{-8}$. We saved all vectors in both runs for inspection. Only the second uses that history to correct the recurrence.</p>
+<p>A repeated number is insufficient evidence for multiplicity. For each proposed Ritz vector $z$, form $u=Q_kz/\norm{Q_kz}$ when the denominator is nonzero, and recompute $\norm{Au-\theta u}$. Two small residuals can still belong to almost the same vector. Check $|u_1\T u_2|$ as well. In this example a unit vector with $\norm{Au-12u}\le\varepsilon$ has at most $\varepsilon/10$ of its length outside the last coordinate, by squaring the diagonal entries of $A-12I$. Two such accurate vectors cannot point in independent orthogonal directions.</p>
+<p>There is a second limitation even with perfect arithmetic. On an eigenspace with a repeated eigenvalue $\lambda$, the projection of $p(A)b$ is just $p(\lambda)$ times the projection of $b$. One starting vector can explore at most one direction there. Use independent starts or a block of starting vectors to investigate the dimension.</p>
 <h2 id="roots-slopes-and-areas">Roots, slopes and areas</h2>
 <p>Often one can’t look inside a function. One can only ask for its value at a place, and each question costs something. Where is it 0? How steep is it? How large is the area below it?</p>
 
@@ -524,7 +573,9 @@ $$e_{n+1} = e_n\Big(1 - \frac{f[x_n, r]}{f[x_n, x_{n-1}]}\Big) = e_ne_{n-1}\,\fr
   <p><b>Theorem (trapezoids and parabolas).</b> If the derivatives are continuous, there are points $\xi$ in $[a, b]$ with</p>
   $$\int_a^bf - T_h = -\frac{b - a}{12}\,h^2f''(\xi), \qquad \int_a^bf - S_h = -\frac{b - a}{180}\,h^4f''''(\xi).$$
 </div>
-<p><b>Proof.</b> By the theorem on interpolation, the error on one piece of the length $h$ is $\int\frac12f''(\xi_x)(x - x_i)(x - x_{i+1})\,dx$. The product has the same sign everywhere, and its integral is $-\frac{h^3}6$. So by the mean value theorem for integrals the error is $-\frac{h^3}{12}f''(\xi_i)$. Add up the $n = \frac{b - a}h$ pieces. The mean of the $f''(\xi_i)$ is itself a value of $f''$. For Simpson’s rule, look at two pieces round a middle point $m$. By symmetry, the rule is also exact for polynomials of degree 3. So one may replace the parabola by the cubic that has also the same slope as $f$ at $m$. Its error is $\frac{f''''(\xi_x)}{24}(x - m + h)(x - m)^2(x - m - h)$, with the same proof as before, where $m$ counts as a double zero. This product doesn’t change its sign either, and its integral is $-\frac{4h^5}{15}$. So each pair has the error $-\frac{h^5}{90}f''''(\xi_i)$, and there are $\frac{b - a}{2h}$ pairs.<span class="end"></span></p>
+<p><b>Proof.</b> By the theorem on interpolation, the error on one piece of the length $h$ is $\int\frac12f''(\xi_x)(x - x_i)(x - x_{i+1})\,dx$. The product has the same sign everywhere, and its integral is $-\frac{h^3}6$. So by the mean value theorem for integrals the error is $-\frac{h^3}{12}f''(\xi_i)$. Add up the $n = \frac{b - a}h$ pieces. The mean of the $f''(\xi_i)$ is itself a value of $f''$. For Simpson’s rule, look at two pieces round a middle point $m$. By symmetry, the rule is also exact for polynomials of degree 3. So one may replace the parabola by the cubic that has also the same slope as $f$ at $m$. The error is</p>
+$$\frac{f''''(\xi_x)}{24}(x - m + h)(x - m)^2(x - m - h).$$
+<p>This follows from the same proof as before, where $m$ counts as a double zero. This product doesn’t change its sign either, and its integral is $-\frac{4h^5}{15}$. So each pair has the error $-\frac{h^5}{90}f''''(\xi_i)$, and there are $\frac{b - a}{2h}$ pairs.<span class="end"></span></p>
 <p>Half the $h$, a quarter of the error for the one, and a sixteenth for the other. And there is a surprising connection: $S_{h/2} = \frac{4T_{h/2} - T_h}3$. If one knows how the error of a method depends on $h$, one can combine two results such that the main part of the error cancels. This is <b>Richardson’s extrapolation</b>, and it works for many other methods, too.</p>
 <p>For functions that repeat themselves, nothing beats the simple trapezoidal rule (Problem 15). And in many dimensions all such rules fail. With 10 places in each of 20 directions one needs $10^{20}$ values. There one takes random points (<a href="../../uncertainty/expectation-and-limits/">Expectation, limits and measure</a>).</p>
 
@@ -698,6 +749,18 @@ $$\norm{A - QQ\T A}_F^2 \le \norm{\Sigma_2}_F^2 + \norm{\Sigma_2\Omega_2\Omega_1
   <details data-about="iterative-methods">
     <summary>How fast is power iteration? And what does Lanczos do better?</summary>
     <p>Each step multiplies the error by $\left|\frac{\lambda_2}{\lambda_1}\right|$. Lanczos uses all vectors of the past, not only the last one, and finds the best answer in their span. For symmetric matrices it only has to keep the last two for this.</p>
+  </details>
+  <details data-about="iterative-methods">
+    <summary>Why does GMRES keep the bottom row of $\bar H_k$? What changes after a restart?</summary>
+    <p>The last row measures the component of the residual along $q_{k+1}$. Dropping it changes the objective. A restart keeps the current estimate but restricts the next correction to a new space grown from the current residual.</p>
+  </details>
+  <details data-about="iterative-methods">
+    <summary>When can a preconditioner cut the iteration count yet lose for every batch size?</summary>
+    <p>If each scaled solve costs at least as much as the original after including all applications of the preconditioner, there is no per-solve saving to repay setup. Use the same stopping test on the original residual.</p>
+  </details>
+  <details data-about="iterative-methods">
+    <summary>Why can two accurate Ritz pairs still fail to establish a double eigenvalue?</summary>
+    <p>Both vectors can approximate the same eigendirection after loss of basis orthogonality. Compute residuals in the original space and check the independence of the normalised vectors. A single exact Krylov sequence also sees at most one direction per eigenspace.</p>
   </details>
   <details data-about="roots-slopes-and-areas">
     <summary>Compare bisection, the secant method and Newton’s method.</summary>
@@ -1000,7 +1063,7 @@ round(float(direct), 3), round(variance(xs), 3)   # (0.0, 0.996)</code></pre>
   <ol>
     <li>Let $M = LL\T$. Show that $L^{-1}A(L^{-1})\T$ has the same eigenvalues as $M^{-1}A$.</li>
     <li>Change the units of the unknowns: replace $A$ by $SAS$ with a positive diagonal matrix $S$. Show that $B$ stays the same. What does this mean for conjugate gradients with the preconditioner $D$?</li>
-    <li>Write a program for this method. Compare it with the method without a preconditioner.</li>
+    <li>Write a program for this method. Compare it with the method without a preconditioner. If the setup costs 2,500 time units and a scaled step costs five ordinary steps, how many solves at the reported counts repay the setup?</li>
     <li>Adam divides each entry of the gradient by the root of an average of its squares. In which way is this the same idea? Where does the comparison end?</li>
   </ol>
   <details><summary>Solution</summary>
@@ -1027,6 +1090,7 @@ A = units[:, None] * (np.eye(300) + Z @ Z.T / 1000) * units
 b = A @ rng.normal(size=300)
 steps(A, b, 1.0), steps(A, b, np.diag(A))   # (1013, 8)</code></pre>
     <p>The condition number of $A$ is $10^8$, and that of $B$ about 2. By the theory, 300 steps should always be enough. With rounding errors they aren’t.</p>
+    <p>At those counts and with an ordinary step costing one unit, the saving is $1013-5\cdot8=973$ units per solve. Two save 1,946 and three save 2,919. For actual timing, check the true residual as well. The loop above monitors a recursively updated residual.</p>
     <p><b>d.</b> Both divide each coordinate by its own scale, so the units of the parameters don’t matter. But Adam doesn’t know the diagonal of the Hessian. It uses the size of the gradients, and takes a root. And neither of the two sees a valley that lies diagonally to the axes.</p>
   </details>
 </div>
