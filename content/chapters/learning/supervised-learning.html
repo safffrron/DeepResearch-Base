@@ -22,11 +22,11 @@
   <ol>
     <li>$w$ is the least-squares solution for the data from which the means have been taken off, and $b = \bar y - w\T\bar x$.</li>
     <li>The residuals have the mean 0. They are orthogonal to every feature and to the predictions.</li>
-    <li>$\sum(y_i - \bar y)^2 = \sum(f(x_i) - \bar y)^2 + \sum r_i^2$. The share $R^2 = 1 - \dfrac{\sum r_i^2}{\sum(y_i - \bar y)^2}$ is the square of the correlation between $y$ and the predictions.</li>
+    <li>$\sum(y_i - \bar y)^2 = \sum(f(x_i) - \bar y)^2 + \sum r_i^2$. The share $R^2 = 1 - \dfrac{\sum r_i^2}{\sum(y_i - \bar y)^2}$ is the square of the correlation between $y$ and the predictions when both have positive variance.</li>
   </ol>
 </div>
 <p><b>Proof.</b> 1. For a fixed $w$ the best $b$ is the mean of all $y_i - w\T x_i$. Put this in, and only centred data are left. 2. $r$ is orthogonal to every column of the matrix, so also to the ones, and to all combinations. 3. Write $y - \bar y = (f - \bar y) + r$. By 2. the two parts are orthogonal, so this is the theorem of Pythagoras. The mean of the predictions is $\bar y$. So the correlation is the cosine of the angle between $y - \bar y$ and $f - \bar y$, and its square is $\frac{\sum(f(x_i) - \bar y)^2}{\sum(y_i - \bar y)^2}$.<span class="end"></span></p>
-<p>“Linear” only means linear in the weights. One may put new features into the list, $x, x^2, \dots, x^d$, and the same calculation draws curves. This is a great freedom, and it has a price. With more features the error on the examples can only fall, because the space onto which one projects gets larger. With $n$ features it is 0. Is such a curve any good?</p>
+<p>“Linear” only means linear in the weights. One may put new features into the list, $x, x^2, \dots, x^d$, and the same calculation draws curves. This is a great freedom, and it has a price. With more features the error on the examples can only fall, because the space onto which one projects gets larger. With $n$ linearly independent columns for $n$ observations it is 0. Is such a curve any good?</p>
 <div class="statement">
   <p><b>Theorem (flattery).</b> Let $y = \mu + \varepsilon$ with independent noise of the variance $\sigma^2$, and let $\hat y = Hy$ with a fixed matrix $H$. Let $y' = \mu + \varepsilon'$ be new measurements at the same places. Then</p>
   $$\E\norm{y' - \hat y}^2 = \E\norm{y - \hat y}^2 + 2\sigma^2\tr H.$$
@@ -53,6 +53,38 @@ $$f(x) = \sum_ia_i(x)\,y_i.$$
   <figcaption><b>Figure 2.</b> Who votes? Drag the place $x$. The bars show how much each measurement counts for the prediction there, upwards (blue) or against it (rose). A line asks everybody. The last two methods are still to come. They ask the neighbours.</figcaption>
 </figure>
 
+<p><b>Where will the next example land?</b> The theorem about flattery made a quiet choice. The new measurements were made at the <em>same places</em>. A thermometer calibrated up to 100 degrees can give an excellent reading at 93 and a dreadful one at 130. Can a random test split tell you which will happen?</p>
+<p>Here is a contest we will return to at the end of the chapter. Train on 21 noisy readings at tenths from $-1$ to $1$. Set aside two tests. One has the twenty midpoints between adjacent readings. The other has ten inputs from 1.07 to 1.70 in steps of .07. The training points, the test points and their noise are shared by every contestant. Only the rule extending the curve changes.</p>
+
+<figure class="fig" data-figure="edgeblind" id="try-edgeblind">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Model"><button type="button" data-value="1">Line</button><button type="button" data-value="3">Cubic</button><button type="button" data-value="5">Degree five</button><button type="button" data-value="tree">Boosted trees</button><button type="button" data-value="rbf">RBF</button></div><button type="button" class="button">Higher</button><button type="button" class="button">Flat</button><button type="button" class="button">Lower</button><button type="button" class="button">Hide end</button><button type="button" class="button">Fresh sample</button><button type="button" class="button">Original sample</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A fitted curve stops at the last training input. Choose how it continues, then reveal two sets of held-out observations and their prediction errors."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Predict the missing end of the curve.</b> Compare the fitted value at 1.7 with the one at 1. Choose higher, flat or lower before revealing the data. The amber segments show each test error outside the training range. Switch models to cover the end again. A fresh sample redraws the noise for every model together.</figcaption>
+</figure>
+
+<details>
+  <summary>Reveal the generator</summary>
+  <p>Each reading is $.25+1.1x+.18\sin(4x)$ plus independent Gaussian noise with standard deviation .06. The polynomial fits include a constant. The tree model starts at the training mean and adds thirty one-split trees with step size .25. Kernel ridge uses the Gaussian radial basis function with width .35 and penalty .02 on the sum-loss convention, with no intercept. The later sections explain these last two fits.</p>
+  <div class="table"><table>
+    <caption>Root mean square errors on the original sample. Smaller is better.</caption>
+    <thead><tr><th scope="col">Fit</th><th scope="col">Train</th><th scope="col">Midpoints</th><th scope="col">Beyond 1</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Line</th><td>.132</td><td>.133</td><td>.175</td></tr>
+      <tr><th scope="row">Cubic</th><td>.049</td><td>.069</td><td>1.421</td></tr>
+      <tr><th scope="row">Degree five</th><td>.044</td><td>.060</td><td>.287</td></tr>
+      <tr><th scope="row">Boosted trees</th><td>.026</td><td>.090</td><td>.553</td></tr>
+      <tr><th scope="row">RBF</th><td>.040</td><td>.059</td><td>1.111</td></tr>
+    </tbody>
+  </table></div>
+  <p>On this draw the best midpoint score and the best extrapolation score belong to different models. The degree-five fit also beats the cubic outside. Noise, the underlying curve and the distance you travel all matter. Try a fresh sample before turning one ranking into a rule.</p>
+</details>
+<p>Why can a tiny change in training loss hide such a large difference? Take just three readings at $-1,0,1$. The quadratic through them predicts at $x$ by weighting the readings with</p>
+$$\left(\frac{x(x-1)}{2},\ 1-x^2,\ \frac{x(x+1)}2\right).$$
+<p>Each weight is one at its own input and zero at the other two, which proves the formula by uniqueness of quadratic interpolation. At $.5$ the weights are $(-.125,.75,.375)$. At 2 they are $(1,-3,3)$. An error of .1 in the middle reading shifts the first prediction up by .075 and the second down by .3. The negative weights enforce cancellation. The sum stays one even as the individual terms grow.</p>
+<p>For independent errors of variance $\sigma^2$, the prediction variance from those readings is the sum of squared weights times $\sigma^2$. The two multipliers are $.71875$ and 19. More generally, with full column rank and feature vector $\phi(x)$, the weights are $X(X^\top X)^{-1}\phi(x)$, so the multiplier is</p>
+$$\phi(x)^\top (X^\top X)^{-1}\phi(x).$$
+<p>This accounts for noise in the fitted mean. Predicting a fresh noisy reading adds another $\sigma^2$, and neither term accounts for using the wrong curve. Changing to a better conditioned basis can improve arithmetic while leaving the fitted polynomial and its extrapolation unchanged. If deployment lies beyond a boundary, leave an entire end interval out of training. Once you use it to choose the model, keep a further interval for the final check.</p>
 <h3 data-covers="Ridge regression as spectral shrinkage">Shrink a little</h3>
 <p>Two features often say nearly the same, like the length of a room in metres, measured by two people. Then many pairs of weights predict equally well, and noise decides between them. One gets huge weights with opposite signs. The remedy is to put a price on large weights:</p>
 $$\min_w\;\norm{y - Xw}^2 + \lambda\norm w^2.$$
@@ -76,7 +108,7 @@ $$w_\lambda = \sum_i\frac{s_i}{s_i^2 + \lambda}(u_i\T y)\,v_i, \qquad \hat y = \
 </figure>
 
 <h3 data-covers="Lasso regression and sparse feature selection">Most of it is zero</h3>
-<p>Ridge regression makes weights small, but never 0. Often one would like to know which features matter at all. Then take another price, the sum of the sizes:</p>
+<p>Ridge typically shrinks many coefficients without setting them exactly to zero. Often one would like to know which features matter at all. Then take another price, the sum of the sizes:</p>
 $$\min_w\;\tfrac12\norm{y - Xw}^2 + \lambda\norm w_1.$$
 <p>This is the <b>lasso</b>.<a class="cite" href="#ref-2">[2]</a> Its price has a kink at 0, and a weight stays there unless there is a good reason to leave.</p>
 <div class="statement">
@@ -103,6 +135,21 @@ $$\tfrac12\norm{X\Delta}^2 \le \varepsilon\T X\Delta + \lambda\norm{w^*}_1 - \la
   <figcaption><b>Figure 4.</b> The diabetes study. Each line is the weight of one feature, from a high price at the left to none at the right. With the lasso, the features come in one by one. With ridge regression all of them are there from the beginning, only small. The features have been brought to the same scale.</figcaption>
 </figure>
 
+<p><b>Did the feature matter, or did its twin lose by a hair?</b> First make two identical columns. If their fitted coefficients are nonnegative, moving any amount from one to the other while keeping both nonnegative leaves the fit and the penalty unchanged. The selected set of columns, called the <b>support</b>, can change even with the data fixed.</p>
+<p>Yet two lasso solutions on the same data must give identical fitted values. Otherwise averaging the coefficients would strictly decrease squared loss relative to the average of the two losses, by strict convexity in the fitted vector. Convexity of the penalty prevents it from undoing the improvement.<a class="cite" href="#ref-42">[42]</a> This says nothing yet about a new input where the columns cease to match.</p>
+<p>Make the columns just different enough to have a unique answer. Work in a two-dimensional orthonormal basis of the centred observation space. Put $c=\sqrt{1-s^2}$, take columns $(c,s)$ and $(c,-s)$, and let the response be $(1,e)$. Their correlation is $1-2s^2$. Put $\lambda=.2$. Write $u=w_1+w_2$ and $v=w_1-w_2$. In the nonnegative quadrant the objective is</p>
+$$\tfrac12(1-cu)^2+\tfrac12(e-sv)^2+.2u,\qquad |v|\le u.$$
+<p>Inside, the two derivatives give $u=(c-.2)/c^2$ and $v=e/s$. The sum hardly moves. The difference amplifies a small perturbation by $1/s$. When $|e|>su$ the interior solution is infeasible. For positive $e$ the optimum on the edge has $w_2=0$ and $w_1=c+se-.2$ by one-variable soft thresholding. For negative $e$ swap the roles. The inactive-column inequality above verifies these solutions over the displayed range.</p>
+
+<figure class="fig" data-figure="neartwin" id="try-neartwin">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Column separation"><button type="button" data-value=".01">Almost identical</button><button type="button" data-value=".05">Close</button><button type="button" data-value=".2">Distinct</button></div><label class="slider"><span>Perturbation</span> <input type="range" min="-80" max="80" value="10" step="1"> <output></output></label><button type="button" class="button">Reverse</button><button type="button" class="button">Centre</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two lasso coefficient pairs with opposite response perturbations move along a diagonal and reach different axes. Their fitted values and a prediction under a changed feature relationship are compared."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Move the answer a hundredth.</b> Drag the blue ring. Amber fits the opposite perturbation. Inside the green interval both variables are active. Outside, the two fits choose opposite variables. Compare distances in coefficient space and in fitted values, then try the more distinct columns.</figcaption>
+</figure>
+
+<p>With $s=.01$, moving from $e=-.01$ to $+.01$ changes the selected feature completely. The coefficient vectors are about 1.13 apart, yet their fitted vectors are only .016 apart. A future row $(1,1)$ sees <em>exactly</em> the same answer. A row $(1,-1)$ sees a gap of about 1.60. Agreement on the observed design does not guarantee agreement after the dependence between features changes.</p>
+<p>To audit a sparse fit, repeat the entire selection procedure on resampled training sets. Record how often each feature enters, how often either twin enters, and how much the predictions vary on the <em>same</em> validation rows. Look separately at rows where the twins disagree. A reliable prediction and a reliable claim about which variable matters demand different evidence.</p>
 <h2 id="classifiers">Classifiers</h2>
 <p>Now the answers are classes. Two kinds of mail, three kinds of flowers. Nearly every classifier first computes a number for each class, a <b>score</b>, and takes the class with the largest one. Where two scores are equal, there is a border. In this section the scores are linear, so the borders are straight. (With one exception.)</p>
 
@@ -389,6 +436,24 @@ round(float(np.abs(f(x) - np.sin(x)).mean()), 3)   # 0.024</code></pre>
   <figcaption><b>Figure 17.</b> The temperatures of a day once more, with more measurements. The sum of all trees so far (blue), what is left (dots below), and the tree that comes next (amber). The last picture shows the errors on the measurements (blue) and on new ones (rose).</figcaption>
 </figure>
 
+<p><b>Can the same tree take two different steps?</b> Give a regression tree ten binary responses, in increasing order of its single input,</p>
+$$0,\ 0,\ 1,\ 0,\ 1,\ 1,\ 0,\ 1,\ 1,\ 1.$$
+<p>Under half squared loss the best constant is .6. Under Bernoulli log loss write the score as a log odds $F$ and the loss as $\log(1+e^F)-yF$. Differentiating gives $p-y$ with $p=\sigma(F)$. The best initial score is $\log(.6/.4)$, which gives the same initial probabilities. The first negative gradients are identical for both fits.</p>
+<p>Fit a stump by least squares to those gradients. The best cut is after the first two observations. The left average is $-.6$, the right one $.75-.6=.15$. With a step size of one half, the right-side predictions after one tree are</p>
+$$\begin{aligned}
+\text{squared}&:\quad .6+.5(.15)=.675,\\
+\text{logistic}&:\quad \sigma(\log(1.5)+.075)\approx.618.
+\end{aligned}$$
+<p>The next residuals already differ. A small score increment $d$ changes a probability by approximately $p(1-p)d$. This particular algorithm fits raw negative gradients. A Newton update or a separate line search within each leaf gives different numbers.</p>
+
+<figure class="fig" data-figure="losswalk" id="try-losswalk">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Loss"><button type="button" data-value="square">Squared</button><button type="button" data-value="logit">Logistic</button></div><button type="button" class="button">Add tree</button><button type="button" class="button">Back</button><button type="button" class="button">Round 24</button><button type="button" class="button">Start over</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The upper plot shows a fitted staircase against ten binary responses. The lower plot shows the current negative gradients, the proposed cut and both fitted leaf averages."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Follow the next residual into a leaf.</b> Advance once under squared loss. Switch to logistic at the same round. Watch the next green tree refit the new residuals. The shaded region has no training points. Compare its value at 14 with the prediction at 10 after every update.</figcaption>
+</figure>
+
+<p>A finite sum of constant-leaf trees is constant to the right of the largest cut in this one-dimensional experiment. Every new point there answers every question the same way. Applying the sigmoid preserves that equality. More rounds can change the <em>height</em> of the last step, but cannot create a slope beyond it. That explains the flat extension in the opening contest. A separately fitted linear trend plus trees on its residuals would extrapolate the chosen trend.</p>
 <h3 data-covers="XGBoost, second-order boosting and histogram splits">Take the curvature, too</h3>
 <p>The programs that win competitions with tables add three things to this.<a class="cite" href="#ref-22">[22]</a> First, they also use the second derivative. Let $g_i$ and $h_i$ be the first and the second derivative of the loss of example $i$ with respect to its prediction. Second, they put a price on every leaf, $\gamma$ for being there, and $\frac\lambda2w^2$ for its value $w$.</p>
 <div class="statement">
@@ -399,7 +464,7 @@ round(float(np.abs(f(x) - np.sin(x)).mean()), 3)   # 0.024</code></pre>
 </div>
 <p><b>Proof.</b> By Taylor’s formula, the loss of example $i$ changes by $g_iw + \frac12h_iw^2$ if its prediction changes by $w$. All examples of one leaf get the same $w$. So every leaf has a parabola of its own, with the lowest value $-\frac{G^2}{2(H + \lambda)}$. Compare one leaf with two.<span class="end"></span></p>
 <p>For squared errors $h_i = 1$. Then the value of a leaf is the sum of its residuals, divided by their number plus $\lambda$, so a mean that is shrunk a little. For the logistic loss $g_i = p_i - y_i$ and $h_i = p_i(1 - p_i)$, and each leaf makes one step of Newton’s method.</p>
-<p>The third thing is speed. One rounds every feature once and for all to at most 256 bins. For the best question in a node one adds up $g$ and $h$ in every bin, and then goes through the bins and not through the examples. And of the two children, only the smaller one has to be counted. The other one is the parent minus its sibling.<a class="cite" href="#ref-23">[23]</a> If values are missing, one sends all of them to the left, then all of them to the right, and keeps what is better.</p>
+<p>The third thing is speed. A histogram implementation groups feature values into a limited number of bins, for example 256. For the best question in a node one adds up $g$ and $h$ in every bin, and then goes through the bins and not through the examples. And of the two children, only the smaller one has to be counted. The other one is the parent minus its sibling.<a class="cite" href="#ref-23">[23]</a> If values are missing, one sends all of them to the left, then all of them to the right, and keeps what is better.</p>
 <p>On tables of medium size, boosted trees are still what a neural network has to beat.<a class="cite" href="#ref-24">[24]</a> For small tables, a network that has been trained on millions of artificial ones has begun to win.<a class="cite" href="#ref-25">[25]</a></p>
 
 <figure class="fig" data-figure="gain">
@@ -409,6 +474,22 @@ round(float(np.abs(f(x) - np.sin(x)).mean()), 3)   # 0.024</code></pre>
   <figcaption><b>Figure 18.</b> How the best split is found. Above are the residuals $-g_i$ of 300 examples over one feature, with the values of the two new leaves (blue). Below are the sums of the residuals in each bin, and the gain at every border between two bins. With a high $\gamma$ no split pays, and with a large $\lambda$ small groups lose their influence. Even 8 bins hardly miss the best place.</figcaption>
 </figure>
 
+<p><b>What information is destroyed by a bin?</b> Sort eight distinct feature values. Give them unit Hessians, a leaf penalty $\lambda=1$ and gradients $(-2,-2,-2,2,2,2,2,2)$. There are seven candidate gaps. Put adjacent pairs in the same bin. Only the cuts after 2, 4 and 6 survive. The change of sign falls inside the second bin, whose stored gradient sum is zero.</p>
+
+<figure class="fig" data-figure="binstep" id="try-binstep">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Boundaries"><button type="button" data-value="coarse">Pairs</button><button type="button" data-value="shift">Shifted pairs</button><button type="button" data-value="fine">Every gap</button></div><label class="slider"><span>Cut after</span> <input type="range" min="1" max="7" value="3" step="1"> <output></output></label><label class="slider"><span>Leaf penalty</span> <input type="range" min="0" max="4" value="1" step="1"> <output></output></label><button type="button" class="button">Exact best</button><button type="button" class="button">Best allowed</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Eight ordered gradients are grouped into shaded bins. A movable cut selects one candidate. A curve marks available splits with filled dots and inaccessible splits with hollow dots."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Find the cut the histogram forgot.</b> Drag the cut through a bin. Compare the exact winner and the best permitted cut. Shift the boundaries one place without changing any gradient, then allow every gap. The numbers are gains before charging the extra leaf.</figcaption>
+</figure>
+
+<p>After 3, the two sums are $-6$ and 10. After 4, they are $-4$ and 8. The parent sum is 4 in both cases. Substitution in the gain formula gives</p>
+$$\begin{aligned}
+G(3)&=\tfrac12(36/4+100/6-16/9)\approx11.944,\\
+G(4)&=\tfrac12(16/5+64/5-16/9)\approx7.111.
+\end{aligned}$$
+<p>The other permitted gains are 6.349 and 1.778. Losing the third cut costs $29/6$ units of predicted improvement. With a fee $\gamma=8$ for the extra leaf the exact search grows a tree and the histogram search stops. For half squared loss the quadratic expansion is exact, so this can be an actual change in the optimum at this node.</p>
+<p>Summing the bin statistics is exact for every surviving cut. The approximation occurs when the candidate set shrinks. Exchanging the third and fourth gradients leaves <em>every</em> bin sum and count unchanged. The missing order cannot be recovered from those summaries. A finer grid containing all old boundaries cannot reduce the best training gain. Moving boundaries without retaining them has no such guarantee.</p>
 <h2 id="margins-and-kernels">Margins and kernels</h2>
 <p>We return to straight borders, with one question that the perceptron left open. And then a trick makes them bend.</p>
 
@@ -525,6 +606,26 @@ $$(1 + x\T x')^2 = 1 + 2\sum_jx_jx_j' + \sum_{i,j}x_ix_j\,x_i'x_j'$$
   <figcaption><b>Figure 23.</b> Kernel ridge regression for the temperatures of a day. Drag the place $x$. The bars show the votes. Near measurements count the most, and a little farther away the votes can even be negative. The readout gives the error on the measurements, and the one that one gets by leaving out each of them once.</figcaption>
 </figure>
 
+<p><b>How much of the kernel can you keep in 42 numbers?</b> Return to the 21 readings in the <a href="#try-edgeblind">opening contest</a>. An exact one-dimensional RBF predictor can store the 21 inputs and 21 coefficients. Compare it with a finite model under the same budget for stored scalar values. Both know the feature convention and kernel width. The budget excludes training workspace, shared constants and program code.</p>
+<p>Draw $m$ independent frequencies $\omega_j\sim N(0,\ell^{-2})$. Give each frequency two features, $\cos(\omega_j x)$ and $\sin(\omega_j x)$, each divided by $\sqrt m$. Their inner product is</p>
+$$\phi(x)^\top\phi(z)=\frac1m\sum_{j=1}^m\cos(\omega_j(x-z)).$$
+<p>By the characteristic function of a Gaussian, the expectation of a summand is $\exp(-(x-z)^2/(2\ell^2))$. The feature kernel has exactly the right diagonal since $\cos^2+\sin^2=1$. At a fixed pair of distinct points, averaging independent bounded terms gives standard deviation at most $1/\sqrt m$. This is the idea of <b>random Fourier features</b>.<a class="cite" href="#ref-43">[43]</a></p>
+<p>Fit ridge with the same summed squared loss and $\lambda=.02$. The finite predictor can discard the training locations once it has formed its primal weights. Store $m$ frequencies and $2m$ weights, so 14 frequency pairs fit in the 42 slots. With binary64 numbers that is 336 bytes of numerical payload on either side.</p>
+
+<figure class="fig" data-figure="featurebook" id="try-featurebook">
+  <div class="fig-controls"><label class="slider"><span>Frequency pairs</span> <input type="range" min="1" max="14" value="14" step="1"> <output></output></label><label class="slider"><span>Query</span> <input type="range" min="-10" max="20" value="15" step="1"> <output></output></label><button type="button" class="button">New frequencies</button><button type="button" class="button">Original draw</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two strips allocate 42 scalar slots to locations or frequencies and fitted coefficients. Curves compare exact and random-feature similarity and the two fitted functions. Drag a query through both plots."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Spend the same memory twice.</b> At the top, amber slots locate a basis function and blue slots store its coefficients. In the plots, blue is the exact kernel and amber is its finite approximation. Drag the query beyond the samples and redraw the frequencies while holding the data fixed.</figcaption>
+</figure>
+
+<p>For the original draw the midpoint errors are .059 for exact ridge and .058 for the finite model. Beyond the endpoint they are 1.111 and 1.318. Do not read the tiny midpoint advantage as a general benefit. Redraw only the frequencies to isolate approximation variability. The exact bumps decay towards zero far from the observations. A finite sum of sinusoids can oscillate far away. Neither model was told about the rising trend.</p>
+<details>
+  <summary>Where error is amplified</summary>
+  <p>Put $A=K+\lambda I$ and $\widetilde A=\widetilde K+\lambda I$, where $\widetilde K=\Phi\Phi^\top$. Multiplying out gives</p>
+  $$\widetilde A^{-1}-A^{-1}=\widetilde A^{-1}(K-\widetilde K)A^{-1}.$$
+  <p>Both Gram matrices are positive semidefinite. For $\lambda>0$ the inverse norms are at most $1/\lambda$. In spectral norm the coefficient error is therefore bounded by $\|K-\widetilde K\|\,\|y\|/\lambda^2$. Prediction also uses an approximate vector of similarities to the query. An unbiased kernel entry does not imply an unbiased inverse, nor does the storage budget determine the training cost.</p>
+</details>
 <p>Now we can say for every method whose vote counts, and what it takes for granted:</p>
 <div class="table words">
   <table>
@@ -571,7 +672,7 @@ $$(1 + x\T x')^2 = 1 + 2\sum_jx_jx_j' + \sum_{i,j}x_ix_j\,x_i'x_j'$$
   </details>
   <details data-about="linear-models">
     <summary>What is $R^2$?</summary>
-    <p>The share of the variance of $y$ that the model explains, $1 - \frac{\sum r_i^2}{\sum(y_i - \bar y)^2}$. It is the square of the correlation between $y$ and the predictions.</p>
+    <p>The share of the variance of $y$ that the model explains, $1 - \frac{\sum r_i^2}{\sum(y_i - \bar y)^2}$. For a least-squares fit with an intercept, it equals the squared correlation when both vectors have positive variance.</p>
   </details>
   <details data-about="linear-models">
     <summary>What does ridge regression do to the singular directions, and why does it help?</summary>
@@ -584,6 +685,14 @@ $$(1 + x\T x')^2 = 1 + 2\sum_jx_jx_j' + \sum_{i,j}x_ix_j\,x_i'x_j'$$
   <details data-about="linear-models">
     <summary>How does the error of the lasso depend on the number of features?</summary>
     <p>Only through $\sqrt{\ln p}$, if the true weights have a small sum of sizes.</p>
+  </details>
+  <details data-about="linear-models">
+    <summary>Why can the same quadratic fit be precise halfway between readings and unreliable just beyond them?</summary>
+    <p>The weights on the three readings sum to one in both places, but their squares can sum to much more outside. Noise is amplified by large cancelling weights. Check the actual region of deployment.</p>
+  </details>
+  <details data-about="linear-models">
+    <summary>Can two lasso solutions disagree about support and still make exactly the same fitted predictions?</summary>
+    <p>Yes. Identical columns can share a positive coefficient in many ways. Convexity forces a unique fitted vector under squared loss, but a new row separating the columns can distinguish the solutions.</p>
   </details>
   <details data-about="classifiers">
     <summary>State the perceptron theorem.</summary>
@@ -641,6 +750,14 @@ $$(1 + x\T x')^2 = 1 + 2\sum_jx_jx_j' + \sum_{i,j}x_ix_j\,x_i'x_j'$$
     <summary>What does each new tree fit in gradient boosting? And in XGBoost?</summary>
     <p>Minus the derivative of the loss with respect to the prediction, so for squared errors the residual. XGBoost uses the second derivative, too. A leaf gets the value $-\frac G{H + \lambda}$.</p>
   </details>
+  <details data-about="trees-and-ensembles">
+    <summary>How can two boosting runs fit the same first tree and then disagree?</summary>
+    <p>The first residuals can coincide. One model adds the update to its prediction, the other to its log odds. Applying the sigmoid changes the next residuals.</p>
+  </details>
+  <details data-about="trees-and-ensembles">
+    <summary>Why can a bin with gradient sum zero hide the most useful split?</summary>
+    <p>Opposite gradients cancel in a bin. Separating them could give large leaf improvements, but the histogram retains no internal order. A fee between the coarse and exact gains can change whether the node splits at all.</p>
+  </details>
   <details data-about="margins-and-kernels">
     <summary>What does a support vector machine minimise?</summary>
     <p>$\frac12\norm w^2 + C\sum_i\max(0, 1 - y_if(x_i))$. This makes the street between the classes as wide as possible, and lets some examples cross it for a price.</p>
@@ -656,6 +773,10 @@ $$(1 + x\T x')^2 = 1 + 2\sum_jx_jx_j' + \sum_{i,j}x_ix_j\,x_i'x_j'$$
   <details data-about="margins-and-kernels">
     <summary>Write down kernel ridge regression.</summary>
     <p>$f(x) = \sum_i\alpha_ik(x_i, x)$ with $\alpha = (K + \lambda I)^{-1}y$.</p>
+  </details>
+  <details data-about="margins-and-kernels">
+    <summary>At equal prediction storage, why can two nearly indistinguishable kernel fits separate far from the data?</summary>
+    <p>A Gaussian similarity decays with distance. A finite trigonometric approximation need not decay, and small errors in the Gram matrix can be amplified by an inverse with little regularisation. Test both the intended domain and several feature draws.</p>
   </details>
 </div>
 
@@ -1212,4 +1333,6 @@ len(winners), [share(d) for d in (10, 20, 50)]   # (16, [0.1, 0.71, 1.0])</code>
   <li id="ref-39">T. Hastie, R. Tibshirani and J. Friedman. The Elements of Statistical Learning. Second edition, Springer, 2009.</li>
   <li id="ref-40">S. Shalev-Shwartz and S. Ben-David. Understanding Machine Learning: From Theory to Algorithms. Cambridge University Press, 2014.</li>
   <li id="ref-41">K. P. Murphy. Probabilistic Machine Learning: An Introduction. MIT Press, 2022. The second volume is Advanced Topics, 2023.</li>
+  <li id="ref-42">R. J. Tibshirani. <a href="https://arxiv.org/abs/1206.0313">The Lasso Problem and Uniqueness</a>. Electronic Journal of Statistics, 2013.</li>
+  <li id="ref-43">A. Rahimi and B. Recht. <a href="https://papers.nips.cc/paper_files/paper/2007/hash/013a006f03dbc5392effeb8f18fda755-Abstract.html">Random Features for Large-Scale Kernel Machines</a>. NeurIPS, 2007.</li>
 </ol>
