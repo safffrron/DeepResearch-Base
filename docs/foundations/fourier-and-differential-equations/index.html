@@ -406,6 +406,21 @@ bool(np.allclose(fft(x), np.fft.fft(x)))   # True</code></pre>
   <figcaption><b>Figure 14.</b> A loud note, and a soft one that lies 9 bins higher. The spectrum is drawn in decibels: 20 dB less means a tenth of the strength. If the loud note lies on a bin, both are clearly visible. Between two bins its leak covers the soft one, unless one fades in and out.</figcaption>
 </figure>
 
+<p><b>Two different jobs for the same window.</b> First measure one amplitude. Record a unit complex sinusoid on <span class="m">[-1/2,1/2]</span> whose frequency is <span class="m">k+\delta</span> bins. At bin <span class="m">k</span> the integer turns cancel. What remains is</p>
+<div class="eq">\int_{-1/2}^{1/2} w(t)e^{2\pi i\delta t}\,dt=\widehat w(-\delta).</div>
+<p>Even an exactly centred tone gives only <span class="m">1/2</span> with the Hann fade. Divide by <span class="m">\widehat w(0)=\int w</span> to calibrate it. For samples, divide the unnormalised transform by <span class="nb"><span class="m">\sum_n w_n</span>.</span> This removes the loss on a bin. It cannot put a tone back on a bin when the frequency is wrong.</p>
+<p>Use the two continuous transforms just proved. At a half-bin offset, the nearest bin reads <span class="m">2/\pi\approx0.637</span> with the box and <span class="m">8/(3\pi)\approx0.849</span> with the calibrated Hann. This residual dependence on where the frequency falls is called <b>scalloping loss</b>. These numbers concern one complex exponential. A real cosine has two frequency components, whose window responses can overlap near zero.</p>
+
+<figure class="fig" data-figure="binhunt" id="try-binhunt">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Window"><button type="button" data-value="box">Box</button><button type="button" data-value="hann">Hann</button></div><label class="slider"><span>Offset</span> <input type="range" min="-50" max="50" value="50" step="1"> <output></output></label><label class="slider"><span>Spacing</span> <input type="range" min="1" max="40" value="12" step="1"> <output></output></label><button type="button" class="button">On a bin</button><button type="button" class="button">Halfway</button><button type="button" class="button">1.2 bins</button><button type="button" class="button">3 bins</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A draggable tone moves across fixed frequency bins. A second experiment superposes two power responses with adjustable spacing and marks the midpoint."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Slide a tone off its bin.</b> In the first experiment the blue peak has true amplitude 1. Only the amber dots are sampled. Move halfway between bins, then change the window. In the second experiment the grey curves are the individual powers, and blue is their sum. Set the spacing to 1.2 bins. Does the window that reads the amplitude more accurately also show the deeper dip?</figcaption>
+</figure>
+
+<p>The second job is to separate a pair. Suppose their phases are independent and uniform. When we square the magnitude of a sum, the cross term averages to zero. With <span class="m">W=\widehat w/\widehat w(0)</span> and a separation <span class="nb"><span class="m">d</span>,</span> the expected power, in units of one centred tone, is</p>
+<div class="eq">P(x)=|W(x-d/2)|^2+|W(x+d/2)|^2.</div>
+<p>One test for a dip is <span class="nb"><span class="m">P(0)&lt;P(d/2)</span>.</span> At <span class="m">d=1.2</span> the ratio is about <span class="m">0.497</span> for the box and <span class="m">1.104</span> for Hann. The window that lost less amplitude fails this test. It spread both main lobes over the middle. This is an explicit criterion for these two equal tones. A single record retains its phase cross term, and other criteria give different thresholds. Padding with zeros samples the same curve more densely. Recording longer increases the spacing in bins for a fixed physical separation.</p>
 <h2 id="systems-and-filters">Systems and filters</h2>
 <p>A microphone, a room, a blurred lens, the average of the last seven days: something goes in as a function of time, and something else comes out. If the system adds up fairly and doesn’t look at the clock, one single experiment tells you everything about it.</p>
 
@@ -456,7 +471,8 @@ bool(np.allclose(fft(x), np.fft.fft(x)))   # True</code></pre>
 </figure>
 
 <h3 id="systems-and-filters-the-colour-of-noise">The colour of noise</h3>
-<p>Noise has a spectrum, too, but another recording of the same noise gives other coefficients. What stays the same is the average of their squares. Let <span class="m">X_n</span> be random numbers with the mean 0 whose <b>autocovariance</b> <span class="m">\gamma(h) = \E[X_{n+h}X_n]</span> doesn’t depend on <span class="nb"><span class="m">n</span>.</span> Such a sequence is called stationary.</p>
+<p>Noise has a spectrum, too, but another recording of the same noise gives other coefficients. What stays the same is the average of their squares. Let <span class="m">X_n</span> be random numbers with the mean 0 whose <b>autocovariance</b> <span class="m">\gamma(h) = \E[X_{n+h}X_n]</span> doesn’t depend on <span class="nb"><span class="m">n</span>.</span> With finite second moments this is <b>weak stationarity</b> in the zero-mean case. In general the mean must be constant and we subtract it before taking the covariance.</p>
+<p><b>Strict stationarity</b> requires the joint law of every finite list to survive a common shift of its indices. It implies the weak condition when second moments exist. To see why the converse can fail, draw independent standard normal values at even times and independent fair signs at odd times, with all draws independent. Every variance is 1 and every nonzero-lag covariance is zero. A single observation still reveals parity almost surely. A sign is exactly <span class="m">1</span> or <span class="nb"><span class="m">-1</span>,</span> an event of probability zero under the normal law. The spectrum below sees only the second moments.</p>
 <div class="statement">
   <p><b>Theorem (Wiener and Khinchin).</b> Let <span class="nb"><span class="m">\sum_h|\gamma(h)| &lt; \infty</span>.</span> Then the <b>power spectral density</b></p>
   <div class="eq">S(\xi) = \lim_{N \to \infty}\E\bigg[\frac1N\Big|\sum_{n=0}^{N-1}X_n\,e^{-2\pi i\xi n}\Big|^2\bigg]</div>
@@ -465,8 +481,8 @@ bool(np.allclose(fft(x), np.fft.fft(x)))   # True</code></pre>
   <p>If <span class="m">X</span> goes through a stable system with the frequency response <span class="nb"><span class="m">H</span>,</span> the output has the density <span class="nb"><span class="m">|H(\xi)|^2S(\xi)</span>.</span></p>
 </div>
 <p><b>Proof.</b> Multiply out the square. <span class="m">X_mX_n</span> comes with the factor <span class="nb"><span class="m">e^{-2\pi i\xi(m - n)}</span>,</span> and the difference <span class="m">h</span> occurs <span class="m">N - |h|</span> times. So the mean is <span class="nb"><span class="m">\sum_{|h| &lt; N}\big(1 - \frac{|h|}N\big)\gamma(h)e^{-2\pi i\xi h}</span>.</span> For <span class="m">N \to \infty</span> every term tends to <span class="nb"><span class="m">\gamma(h)e^{-2\pi i\xi h}</span>,</span> and the sum of all <span class="m">|\gamma(h)|</span> is finite, so the sum tends to the sum of the limits. The second formula gives the Fourier coefficients of a uniformly convergent series. For <span class="m">Y = X * a</span> with the impulse response <span class="nb"><span class="m">a</span>,</span> <span class="nb"><span class="m">\gamma_Y(h) = \sum_{j,k}a_ja_k\,\gamma(h - j + k)</span>.</span> The transform of this is <span class="nb"><span class="m">\big(\sum_ja_je^{-2\pi i\xi j}\big)\big(\sum_ka_ke^{2\pi i\xi k}\big)S(\xi) = H\,\bar H\,S</span>.</span><span class="end"></span></p>
-<p>For <span class="m">h = 0</span> the second formula says that the variance is <span class="nb"><span class="m">\int S(\xi)\,d\xi</span>.</span> So <span class="m">S</span> tells how the variance is divided among the frequencies. Noise without any memory has <span class="m">\gamma(h) = 0</span> for <span class="nb"><span class="m">h \neq 0</span>,</span> so <span class="m">S</span> is constant. All frequencies are equally strong, as in the light of the sun, and it is called <b>white noise</b>. If each value remembers the last one, <span class="nb"><span class="m">X_n = \varphi X_{n-1} + \varepsilon_n</span>,</span> the density is <span class="nb"><span class="m">\frac{\sigma^2}{|1 - \varphi e^{-2\pi i\xi}|^2}</span>,</span> and slow waves dominate.</p>
-<p>How does one measure <span class="nb"><span class="m">S</span>?</span> The obvious way is to take the transform of the recording, and look at <span class="nb"><span class="m">\frac1N|X_k|^2</span>.</span> This is called the periodogram, and it has a nasty property. It doesn’t get better if one records for a longer time. For white Gaussian noise, the real and the imaginary part of <span class="m">X_k</span> are independent normal variables with the variance <span class="m">\frac N2</span> each, so <span class="m">\frac1N|X_k|^2</span> has an exponential distribution. Its standard deviation is as large as its mean, for every <span class="nb"><span class="m">N</span>.</span> More data gives more bins, but no better ones. The remedy is to cut the recording into pieces and to take the mean of their periodograms. Then the resolution is smaller, and the noise, too (Problem 16).</p>
+<p>For <span class="m">h = 0</span> the second formula says that the variance is <span class="nb"><span class="m">\int S(\xi)\,d\xi</span>.</span> So <span class="m">S</span> tells how the variance is divided among the frequencies. Noise without any memory has <span class="m">\gamma(h) = 0</span> for <span class="nb"><span class="m">h \neq 0</span>,</span> so <span class="m">S</span> is constant. All frequencies are equally strong, as in the light of the sun, and it is called <b>white noise</b>. If each value remembers the last one, <span class="nb"><span class="m">X_n = \varphi X_{n-1} + \varepsilon_n</span>,</span> the density is <span class="nb"><span class="m">\frac{\sigma^2}{|1 - \varphi e^{-2\pi i\xi}|^2}</span>,</span> for white innovations and <span class="nb"><span class="m">|\varphi|&lt;1</span>.</span> Slow waves dominate for positive <span class="nb"><span class="m">\varphi</span>,</span> fast alternating waves for negative <span class="nb"><span class="m">\varphi</span>.</span></p>
+<p>How does one measure <span class="nb"><span class="m">S</span>?</span> The obvious way is to take the transform of the recording, and look at <span class="nb"><span class="m">\frac1N|X_k|^2</span>.</span> This is called the periodogram, and it has a nasty property. It doesn’t get better if one records for a longer time. For independent unit-variance Gaussian samples at an ordinary Fourier bin (excluding zero and the Nyquist bin), the real and the imaginary part of <span class="m">X_k</span> are independent normal variables with the variance <span class="m">\frac N2</span> each, so <span class="m">\frac1N|X_k|^2</span> has an exponential distribution. Its standard deviation is as large as its mean, for every <span class="nb"><span class="m">N</span>.</span> At zero, and at the Nyquist bin for even <span class="nb"><span class="m">N</span>,</span> the coefficient is real and the normalised square has a <span class="m">\chi^2_1</span> law instead. More data samples the frequency axis more finely while the variance at an ordinary bin stays at 1. The remedy is to cut the recording into pieces and to take the mean of their periodograms. Then the resolution is smaller, and the noise, too (Problem 16).</p>
 
 <figure class="fig" data-figure="hiss">
   <div class="fig-controls"><label class="slider"><span>Memory <span class="m">\varphi</span></span> <input type="range" min="-95" max="95" value="70"> <output></output></label><label class="slider"><span>Pieces</span> <input type="range" min="0" max="6" value="0"> <output></output></label><button type="button" class="button">New noise</button></div>
@@ -475,6 +491,26 @@ bool(np.allclose(fft(x), np.fft.fft(x)))   # True</code></pre>
   <figcaption><b>Figure 17.</b> Noise with a memory, its autocovariance, and its power spectral density: the true one (amber) and the measured one (blue). With a single piece the measurement jumps up and down wildly, however long the recording is. Cut it into pieces and take the mean.</figcaption>
 </figure>
 
+<p><b>Spend a fixed record twice.</b> Suppose you have 1,024 samples. First estimate the noise level at one frequency. Then try to distinguish two close tones. The estimator that wins the first task may lose the second.</p>
+<p>Take pieces of length <span class="m">L</span> starting at <span class="m">jH</span> for <span class="nb"><span class="m">j=0,\ldots,M-1</span>,</span> with hop <span class="m">H</span> between starts. Welch’s estimate averages the windowed powers.<a class="cite" href="#ref-26">[26]</a> In the two-sided convention above it is</p>
+<div class="eq">\widehat S(\xi)=\frac1M\sum_{j=0}^{M-1}
+  \frac{\left|\sum_{n=0}^{L-1}w_nX_{jH+n}e^{-2\pi i \xi n}\right|^2}
+       {\sum_{n=0}^{L-1}w_n^2}.</div>
+<p>Why a sum of <em>squares</em> this time? For independent centred noise of variance 1, all cross terms have mean zero. The expected numerator is <span class="nb"><span class="m">\sum w_n^2</span>.</span> A centred tone instead adds coherently before squaring. Confusing these two normalisations makes the apparent noise level change when the taper changes.</p>
+<p>For independent pieces with common power variance <span class="nb"><span class="m">v</span>,</span> averaging gives variance <span class="nb"><span class="m">v/M</span>.</span> Reusing samples changes the calculation. Write <span class="m">P_j</span> for the individual estimates. Then</p>
+<div class="eq">\operatorname{Var}\!\left(\frac1M\sum_jP_j\right)=
+\frac{v}{M}+\frac{2}{M^2}\sum_{j&lt;k}\operatorname{Cov}(P_j,P_k).</div>
+<p>A high overlap gives more terms to average, but a larger count by itself proves little. And a piece of length <span class="m">L</span> sees a separation of only <span class="m">L\Delta\xi</span> bins. The difference between the two tasks is now measurable.</p>
+
+<figure class="fig" data-figure="splitnoise" id="try-splitnoise">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Overlap"><button type="button" data-value="50">50%</button><button type="button" data-value="0">None</button><button type="button" data-value="75">75%</button></div><label class="slider"><span>Length</span> <input type="range" min="6" max="10" value="9" step="1"> <output></output></label><label class="slider"><span>Trial</span> <input type="range" min="1" max="128" value="1" step="1"> <output></output></label><button type="button" class="button">Next trial</button><button type="button" class="button">64 samples</button><button type="button" class="button">256 samples</button><button type="button" class="button">Full length</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Windows laid over a single fixed record, two estimates of its power, and paired noise-bin estimates for 128 repeat trials. Dragging across the trials selects a record."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Can you keep both peaks and calm the noise?</b> The amber curve uses the whole record with a box window. Blue uses the short Hann windows shown above. Drag through the dots to select the same trial for both curves. The labels below the dots are sample variances. Compare 512 and 64 samples with half overlap. Then try a larger overlap at fixed length. All frequencies are in cycles per full record.</figcaption>
+</figure>
+
+<p><b>Reproduce the comparison.</b> Each trial contains two cosines of amplitude <span class="m">0.85</span> at 128 and 136 cycles per record, both starting at their maximum, plus independent standard Gaussian noise. The simulation reuses the same 128 seeded noise records for every setting. It uses <span class="m">w_n=(1-\cos(2\pi n/L))/2</span> and evaluates both transforms on the same frequency grid. The blue estimate passes the dip test when its value at 132 is below <em>both</em> values at 128 and 136. This check uses known frequencies. Detecting unknown frequencies would require a separate decision rule.</p>
+<p>For a clean variance measurement we also keep the noise alone and estimate its power at 240 in each trial. The dashed line marks the population mean 1. With half overlap, length 512 yields three pieces and a sample variance of about <span class="nb"><span class="m">0.304</span>.</span> Length 64 yields 31 pieces and about <span class="nb"><span class="m">0.041</span>.</span> Yet the separation has fallen from four segment bins to half a bin. On trial 1 the first setting shows a dip and the second loses it. These numbers describe the displayed trials. They can fluctuate around their population values.</p>
 <h2 id="differential-equations">Differential equations</h2>
 <p>Many laws of nature don’t say what will happen. They only say what happens next: how fast something is changing now, given how things are now. Everything else has to follow from this.</p>
 
@@ -637,6 +673,23 @@ bool(np.allclose(fft(x), np.fft.fft(x)))   # True</code></pre>
 <div class="eq">x_{n+1} = x_n + \tfrac h6\,(k_1 + 2k_2 + 2k_3 + k_4).</div>
 <p>It has the order 4. To prove this, one compares the Taylor series up to <span class="nb"><span class="m">h^4</span>.</span> There are eight different terms, and each gives one condition on the weights. We don’t write them out here.<a class="cite" href="#ref-6">[6]</a> Two special cases are easy to check. If <span class="m">f</span> doesn’t depend on <span class="nb"><span class="m">x</span>,</span> it is Simpson’s rule for an integral. And for <span class="nb"><span class="m">x' = \lambda x</span>,</span> one step multiplies by <span class="m">1 + z + \frac{z^2}2 + \frac{z^3}6 + \frac{z^4}{24}</span> with <span class="nb"><span class="m">z = h\lambda</span>,</span> the first five terms of <span class="nb"><span class="m">e^z</span>.</span></p>
 <p>What does one gain? For <span class="m">x' = x</span> from 0 to 1, six correct digits take about a million steps with Euler’s method, 700 with the midpoint method, and 13 with Runge–Kutta. Good programs run two methods of different order side by side. Their difference shows how large the error is, and the program chooses the next step such that it stays below a given bound.</p>
+<p><b>Recover the order from a run.</b> Take <span class="nb"><span class="m">x'=x</span>,</span> <span class="nb"><span class="m">x(0)=1</span>.</span> Call the one-step multiplier <span class="nb"><span class="m">R(h)</span>.</span> For Euler, midpoint and classical Runge–Kutta it is the Taylor polynomial of <span class="m">e^h</span> through degree <span class="m">p=1,2,4</span> respectively. The first omitted term is <span class="nb"><span class="m">h^{p+1}/(p+1)!</span>.</span> Halve <span class="m">h</span> and the error in a single fresh step should shrink by a factor tending to <span class="nb"><span class="m">2^{p+1}</span>.</span></p>
+<p>For the error at time 1 the number of steps changes as well. Set <span class="nb"><span class="m">N=1/h</span>.</span> Factor the difference of powers:</p>
+<div class="eq">e-R(h)^N=(e^h-R(h))\sum_{j=0}^{N-1}e^{(N-1-j)h}R(h)^j.</div>
+<p>Here all <span class="m">N</span> terms are positive, bounded below by 1 and above by <span class="nb"><span class="m">e</span>.</span> That factor of order <span class="m">1/h</span> costs one power of <span class="nb"><span class="m">h</span>.</span> More precisely <span class="nb"><span class="m">R(h)e^{-h}=1-O(h^{p+1})</span>,</span> so even raising this ratio to any <span class="m">j\le N</span> changes it by only <span class="nb"><span class="m">O(h^p)</span>.</span> The terms approach <span class="m">e</span> uniformly. Thus the endpoint error is asymptotic to <span class="nb"><span class="m">eh^p/(p+1)!</span>.</span></p>
+
+<figure class="fig" data-figure="steporder" id="try-steporder">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Integrator"><button type="button" data-value="rk4">RK4</button><button type="button" data-value="midpoint">Midpoint</button><button type="button" data-value="euler">Euler</button></div><div class="seg" role="radiogroup" aria-label="Comparison"><button type="button" data-value="global">Fixed endpoint</button><button type="button" data-value="local">One fresh step</button></div><label class="slider"><span>Coarse h</span> <input type="range" min="0" max="6" value="3" step="1"> <output></output></label><button type="button" class="button">Double h</button><button type="button" class="button">Halve h</button><button type="button" class="button">Start coarse</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A logarithmic error plot follows one fresh step in amber and a full solve to time one in blue. A draggable pair of successive refinements measures the error ratio and its base-two logarithm."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Which slope belongs to the method?</b> Drag the ring to compare two consecutive step sizes. The amber curve starts afresh each time and ends at <span class="nb"><span class="m">h</span>.</span> The blue one always ends at 1. For Runge–Kutta, predict which comparison will give a ratio near 32 and which will give 16. The readout also estimates global order using only computed endpoints.</figcaption>
+</figure>
+
+<p>For <span class="m">h=1/8</span> and <span class="nb"><span class="m">1/16</span>,</span> the RK4 ratios are about <span class="m">32.34</span> locally and <span class="m">15.19</span> at the fixed endpoint. The observed exponent is <span class="nb"><span class="m">\log_2(E_h/E_{h/2})</span>.</span> It need not be an integer at a finite step size. In particular the endpoint exponent here is about <span class="nb"><span class="m">3.93</span>.</span></p>
+<p><b>What if nobody knows the solution?</b> Suppose the computed endpoint satisfies <span class="m">y_h=y_*+Ch^p+o(h^p)</span> with <span class="nb"><span class="m">C\ne0</span>.</span> Subtracting consecutive runs cancels <span class="nb"><span class="m">y_*</span>.</span> Then</p>
+<div class="eq">\log_2\left|\frac{y_h-y_{h/2}}{y_{h/2}-y_{h/4}}\right|\longrightarrow p,\qquad
+ |y_{h/2}-y_*|\ \approx\ \frac{|y_h-y_{h/2}|}{2^p-1}.</div>
+<p>Keep the endpoint and initial data fixed. Try another halving before trusting the estimate. A leading term can vanish on a special problem, an unstable coarse step can dominate the difference, and eventually rounding can make two endpoints identical. A zero denominator at that stage supplies no evidence for a higher order.</p>
 <p>In modern networks these methods are back. A residual network computes <span class="m">x_{l+1} = x_l + f_l(x_l)</span> in each layer. This is Euler’s method with the step 1, and with infinitely many thin layers it becomes a differential equation (Problem 22). A diffusion model makes a picture by solving a differential equation from noise to data, and each look at the arrow means one run through a large network. So one counts every look. With a method of order 2 and well-placed steps, 35 looks gave about the same quality as 256 before.<a class="cite" href="#ref-7">[7]</a></p>
 
 <figure class="fig" data-figure="planets">
@@ -709,6 +762,10 @@ bool(np.allclose(fft(x), np.fft.fft(x)))   # True</code></pre>
     <summary>Why does one fade a recording in and out before the transform?</summary>
     <p>The jumps at the ends make each note leak into all bins, like <span class="nb"><span class="m">\frac1x</span>.</span> With the Hann window it is <span class="nb"><span class="m">\frac1{x^3}</span>.</span> The price is a peak twice as wide.</p>
   </details>
+  <details data-about="sampling-and-the-fft">
+    <summary>Why divide by <span class="m">\sum w_n</span> when measuring a tone? What imperfection survives?</summary>
+    <p>The unnormalised bin of a centred unit complex tone is the sum of the weights. Dividing fixes that gain. An off-bin tone still leaves a rotating phase in the weighted sum, so the nearest bin can understate its amplitude.</p>
+  </details>
   <details data-about="systems-and-filters">
     <summary>Why does one clap tell you everything about a linear time-invariant system?</summary>
     <p>Every input is a sum of shifted single pulses. So the output is the sum of shifted impulse responses, a convolution.</p>
@@ -720,6 +777,10 @@ bool(np.allclose(fft(x), np.fft.fft(x)))   # True</code></pre>
   <details data-about="systems-and-filters">
     <summary>What is the power spectral density, and what is its connection with the autocovariance?</summary>
     <p>It says how the variance is divided among the frequencies. It is the Fourier transform of the autocovariance, by Wiener and Khinchin. A filter multiplies it by <span class="nb"><span class="m">|H|^2</span>.</span></p>
+  </details>
+  <details data-about="systems-and-filters">
+    <summary>What does a flat power spectrum miss? Why can 31 overlapping windows give fewer than 31 independent measurements?</summary>
+    <p>The spectrum only uses covariances. Even and odd times can have different distributions with the same first two moments. Overlapping windows reuse data, so their power estimates can have nonzero covariance.</p>
   </details>
   <details data-about="differential-equations">
     <summary>When does an initial value problem have exactly one solution? What is the idea of the proof?</summary>
@@ -748,6 +809,10 @@ bool(np.allclose(fft(x), np.fft.fft(x)))   # True</code></pre>
   <details data-about="solving-them-step-by-step">
     <summary>What does gradient descent have to do with all this?</summary>
     <p>It is the explicit Euler method for the gradient flow. The learning rate is the step size. So it must be below <span class="nb"><span class="m">\frac2{\lambda_{\max}}</span>.</span></p>
+  </details>
+  <details data-about="solving-them-step-by-step">
+    <summary>Halving the step cuts one error by 32 and another by 16. How can both observations agree with order four?</summary>
+    <p>The fresh single-step defect scales as <span class="m">h^5</span> in the convention here. On a fixed interval there are order <span class="m">1/h</span> steps, and under stable propagation the accumulated error is <span class="nb"><span class="m">O(h^4)</span>.</span></p>
   </details>
 </div>
 
@@ -809,7 +874,7 @@ bool(np.allclose(fft(x), np.fft.fft(x)))   # True</code></pre>
   </ol>
   <details><summary>Solution</summary>
     <p><b>a.</b> 400 samples. The bins are <span class="m">\frac{16{,}000}{400} = 40</span> Hz apart, and the highest frequency is 8,000 Hz.</p>
-    <p><b>b.</b> No. For a distance of 2 Hz the window must be half a second long, and with a Hann window a whole second, because its peaks are twice as wide.</p>
+    <p><b>b.</b> With the rough rule that one tone should lie at or beyond the first zero of the other, 26 Hz is below one 40 Hz bin. A 2 Hz separation suggests about half a second for a box and a second for a Hann window. This is a rule for resolving two simultaneous peaks. Estimating the pitch of a single clean tone can be much more precise than one bin.</p>
     <p><b>c.</b> No. Now the bins are 31.25 Hz apart, but they only show more points of the same blurred curve. There is another reason to do it. 512 is a power of 2, which is good for the fast Fourier transform.</p>
     <p><b>d.</b> Speech changes within hundredths of a second. By the uncertainty principle one has to choose between knowing when and knowing what.</p>
   </details>
@@ -1018,24 +1083,24 @@ multiply(2**2000, 3**1000) == 2**2000 * 3**1000   # True</code></pre>
   <h4>16. Is there a hidden rhythm? <span>in practice</span></h4>
   <p>A series of <span class="m">N</span> values contains a wave <span class="m">A\sin(2\pi\xi n)</span> and white Gaussian noise with the variance 1. One looks for the highest bar of the periodogram <span class="nb"><span class="m">\frac1N|X_k|^2</span>.</span></p>
   <ol>
-    <li>How high is the bar of the wave, if its frequency lies on a bin?</li>
-    <li>If there is only noise, how high is the highest of the <span class="m">\frac N2</span> bars, except in 1% of all cases? What is the smallest amplitude one can find for <span class="nb"><span class="m">N = 20{,}000</span>?</span></li>
+    <li>What is the expected height at a positive Fourier bin strictly below Nyquist when the wave is centred there?</li>
+    <li>For even <span class="m">N</span> and noise alone, give a threshold exceeded by any of the <span class="m">N/2-1</span> ordinary positive bins with probability at most 1%. What amplitude puts the signal contribution at this threshold for <span class="nb"><span class="m">N = 20{,}000</span>?</span></li>
     <li>Hide a wave with the amplitude 0.1 and the period 37 in such noise, and find it.</li>
     <li>What changes if the noise has a memory?</li>
   </ol>
   <details><summary>Solution</summary>
     <p><b>a.</b> <span class="nb"><span class="m">|X_k| \approx \frac{NA}2</span>,</span> so the bar has the height <span class="nb"><span class="m">\frac{NA^2}4</span>,</span> plus about 1 for the noise.</p>
-    <p><b>b.</b> Each bar is above <span class="m">z</span> with the probability <span class="nb"><span class="m">e^{-z}</span>.</span> <span class="m">\frac N2e^{-z} = 0.01</span> gives <span class="nb"><span class="m">z = \ln10^6 = 13.8</span>.</span> So one needs <span class="nb"><span class="m">A \ge \sqrt{4 \cdot 13.8/N} = 0.053</span>.</span> A wave that is twenty times smaller than the noise can be found, because it goes on for a long time.</p>
+    <p><b>b.</b> For <span class="m">m=N/2-1</span> ordinary positive bins the union bound gives <span class="nb"><span class="m">\operatorname{Pr}(\max_k P_k&gt;z)\le m e^{-z}</span>.</span> Thus <span class="m">z=\ln(m/0.01)\approx13.82</span> suffices here. For these independent Gaussian Fourier bins the exact exceedance probability is <span class="nb"><span class="m">1-(1-e^{-z})^m</span>.</span> Matching the signal contribution to the bound gives <span class="nb"><span class="m">A=2\sqrt{z/N}\approx0.0526</span>.</span> That gives an amplitude scale. The noise can add to or cancel the signal, and a specified detection probability needs the distribution under the alternative.</p>
     <p><b>c.</b></p>
     <pre class="code"><code>import numpy as np
 
 n = np.arange(20_000)
 x = 0.1 * np.sin(2 * np.pi * n / 37) + np.random.default_rng(0).normal(size=len(n))
 bars = np.abs(np.fft.rfft(x - x.mean()))**2 / len(n)
-k = int(bars.argmax())
+k = 1 + int(bars[1:-1].argmax())
 round(len(n) / k, 2), round(float(bars[k]), 1)   # (36.97, 20.3)</code></pre>
-    <p>In a picture of the series one can’t see anything. The bar is lower than 50, because the true frequency lies in the middle between two bins.</p>
-    <p><b>d.</b> Then the spectrum of the noise isn’t flat. A walk, for example, always has its highest bars at the lowest frequencies. So one must compare each bar with its neighbours, and not with a fixed bound. Many “cycles” in shares and in the climate were found by people who forgot this.</p>
+    <p>In a picture of the series one can’t see anything. The true frequency is <span class="m">20{,}000/37\approx540.54</span> bins. Its energy is spread between bins, and noise also changes the measured peak.</p>
+    <p><b>d.</b> Then the spectrum of the noise isn’t flat. For example, a stationary process with positive autoregressive feedback can have large low-frequency peaks under the null. Calibrate the search against a model for that background, including the number of bins searched. An ordinary random walk is itself nonstationary and needs separate treatment. Many “cycles” in shares and in the climate were found by people who forgot this.</p>
   </details>
 </div>
 
@@ -1217,6 +1282,7 @@ energy = np.diag(C @ K @ C.T) / 8
   <li id="ref-23">E. M. Stein and R. Shakarchi. Fourier Analysis: An Introduction. Princeton University Press, 2003.</li>
   <li id="ref-24">B. G. Osgood. Lectures on the Fourier Transform and Its Applications. American Mathematical Society, 2019.</li>
   <li id="ref-25">S. H. Strogatz. Nonlinear Dynamics and Chaos. Second edition, Westview Press, 2015.</li>
+  <li id="ref-26">P. D. Welch. The Use of Fast Fourier Transform for the Estimation of Power Spectra. IEEE Transactions on Audio and Electroacoustics, 1967. <a href="https://research.ibm.com/publications/the-use-of-fast-fourier-transform-for-the-estimation-of-power-spectra-a-method-based-on-time-averaging-over-short-modified-periodograms">IBM Research</a></li>
 </ol>
 <section class="known" data-chapter="foundations/fourier-and-differential-equations">
 <h2>What do you know by heart?</h2>
