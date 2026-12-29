@@ -304,6 +304,18 @@ $$\nabla f = J\T r, \qquad H = J\T J + \sum_ir_i\,\nabla^2r_i.$$
 <p>The first part of the Hessian needs no second derivatives, and it is always positive semidefinite. The second part is small when the residuals are small or nearly linear. <b>Gauss–Newton</b> drops it and solves $J\T Jh = -J\T r$. This is a linear least squares problem, $\min_h\norm{r + Jh}^2$: replace the model by its linearisation and fit that. With $J\T J + \lambda I$ it is called Levenberg–Marquardt, and by the last theorem it is a trust-region method.</p>
 <p>The idea carries over to networks. If the loss is $\ell(z)$ for the outputs $z(w)$, keep $J\T H_\ell J$, where $H_\ell$ is the Hessian of $\ell$ in the outputs. It is positive semidefinite for every convex $\ell$. For the cross-entropy it is the Fisher information of the model, which makes this step the <b>natural gradient</b>. K-FAC, from the first chapter, is a cheap approximation of exactly this matrix.</p>
 
+<p><b>What did we throw away?</b> Fit $w^2$ to the number 1. For $r(w)=w^2-1$ the loss is $f(w)=(w^2-1)^2/2$ and</p>
+$$f'=2w(w^2-1),\qquad f''=\underbrace{4w^2}_{J\T J}+\underbrace{2(w^2-1)}_{r\,r''}.$$
+<p>At a perfect fit $w=1$ the second term vanishes. At $w=1/4$ the first term is $1/4$ and the second is $-15/8$. Throwing it away changes the <em>sign</em> of the curvature. A Newton step solves $(-13/8)h=15/32$ and heads left towards the maximum at zero. The Gauss–Newton step solves $h/4=15/32$ and heads right, but all the way to $17/8$. The linearised residual predicts a perfect fit there. The actual loss rises from about $0.439$ to $6.18$.</p>
+
+<figure class="fig" data-figure="residualbend" id="try-residualbend">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Model"><button type="button" data-value="0">Gauss–Newton</button><button type="button" data-value="1">Add 1</button><button type="button" data-value="4">Add 4</button></div><label class="slider"><span>Current w</span> <input type="range" min="-120" max="120" value="25" step="1"> <output></output></label><button type="button" class="button">At zero</button><button type="button" class="button">A quarter</button><button type="button" class="button">Perfect fit</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A draggable point on a double-well loss. The exact quadratic Taylor model and the residual-based model bend in different directions near a maximum."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Will a perfect local fit help?</b> The dark curve is the actual loss. Amber keeps the full Hessian, blue uses the linearised residual with optional damping. Drag towards zero. At a quarter, add one unit of damping and check the proposed point in green. At zero, ask what information a step based only on the Jacobian has left.</figcaption>
+</figure>
+
+<p>Adding 1 to the approximate curvature gives $h=(15/32)/(5/4)=3/8$. The new point $5/8$ has loss about $0.186$. The point of damping is to limit how much we trust the linearisation. At zero itself $J=0$ and the undamped subproblem is flat. With damping its minimiser is zero, even though either nearby direction decreases the loss. A positive semidefinite model has lost the evidence of negative curvature.</p>
 <h2 id="kinks-and-constraints">Kinks and constraints</h2>
 <p>So far $f$ was smooth, and we could go anywhere. Now the function may have corners, and some places may be forbidden. Both can be handled by nearly the same methods, and with a surprise at the end: one of them will turn out to be softmax.</p>
 
@@ -331,6 +343,20 @@ $$\norm{x^+ - z}^2 = \norm{x - z}^2 - 2\eta\,g\T(x - z) + \eta^2\norm{g}^2 \le \
 <p>If only the points of a closed convex set $C$ are allowed, take the step and then return to the nearest allowed point: $x^+ = P(x - \eta g)$. Nothing changes in the theory. A projection never moves two points apart, and it leaves $x^*$ where it is. So $\norm{P(x - \eta g) - x^*} \le \norm{x - \eta g - x^*}$, and the distance inequality holds as before. The theorem above is true word for word.</p>
 <p>The method is practical whenever the projection is. For a ball it means rescaling, for a box clipping, and for the simplex a few lines of code that we will derive below. The standard attack on image classifiers is of this kind. It climbs the loss with steps $\operatorname{sign}(g)$, and after each step it clips the image back into the box of changes that nobody can see.<a class="cite" href="#ref-7">[7]</a></p>
 
+<p><b>How do you recognise arrival at a wall?</b> Minimise $f(x)=(x+2)^2/2$ over $x\ge0$. At the best point $x=0$, the gradient is 2. A stopping rule that waits for a small gradient will wait forever. For differentiable $f$ define the <b>projected gradient mapping</b></p>
+$$G_\eta(x)=\frac{x-P_C(x-\eta\nabla f(x))}{\eta},\qquad \eta>0.$$
+<p>In the interior, when the trial stays inside, this is exactly the ordinary gradient. At any feasible point, $G_\eta(x)=0$ means the trial projects back to $x$. Apply the projection theorem with $y=x-\eta\nabla f(x)$. Its test is $(y-x)\T(z-x)\le0$ for every $z\in C$. Dividing by $-\eta$ gives</p>
+$$\nabla f(x)\T(z-x)\ge0\quad\text{for all }z\in C.$$
+<p>This is precisely first-order stationarity. For convex $f$ it certifies a global minimum by the supporting-plane inequality. In a nonconvex problem it is only a first-order test.</p>
+
+<figure class="fig" data-figure="wallstep" id="try-wallstep">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Step size"><button type="button" data-value="0.25">η = ¼</button><button type="button" data-value="0.5">η = ½</button><button type="button" data-value="1">η = 1</button></div><label class="slider"><span>Current x</span> <input type="range" min="0" max="20" value="15" step="0.0001"> <output></output></label><button type="button" class="button">Take step</button><button type="button" class="button">Wall</button><button type="button" class="button">Right edge</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A parabola on a half-line with an unconstrained step and its projected return. At the wall the ordinary slope remains positive while the gradient mapping vanishes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Try to move past the optimum.</b> Drag the point through the green region. The amber step uses the ordinary negative gradient. Green returns to the feasible set. Move to the wall and change the step size. Then try a point just to its right. A small displacement alone can be misleading.</figcaption>
+</figure>
+
+<p>Here $G_\eta(x)=\min(x+2,x/\eta)$ on the half-line. For $\eta=1/4$ the iterates from 2 are $2,1,1/4,0,0$. Dividing by the step size avoids reporting success just because the learning rate was made tiny. For a tolerance test, keep a documented reference step on the scale of the curvature. A huge $\eta$ can also make $x/\eta$ deceptively small. Later we will certify the objective error directly.</p>
 <h3 data-covers="Proximal operators and proximal gradient descent">Proximal steps</h3>
 <p>Suppose that $F = f + h$, where $f$ is smooth and $h$ has corners but is simple, such as $\lambda\norm{w}_1$. Subgradient steps would waste the smoothness of $f$. A gradient step minimises the upper bowl of $f$ around $x$. So minimise that bowl plus $h$, exactly as it is. This gives</p>
 $$x^+ = \operatorname{prox}_{\eta h}\big(x - \eta\nabla f(x)\big), \qquad \operatorname{prox}_{\eta h}(v) = \arg\min_u\; h(u) + \tfrac{1}{2\eta}\norm{u - v}^2.$$
@@ -389,7 +415,11 @@ $$x_i^+ = \frac{x_i\,e^{-\eta g_i}}{\sum_jx_j\,e^{-\eta g_j}}.$$
   $$\frac1T\sum_{t=0}^{T-1}g_t\T(x_t - z) \le \frac{D(z, x_0)}{\eta T} + \frac{\eta G^2}{2}.$$
   <details>
     <summary>Proof</summary>
-    <p>At the minimum $x^+$ of the small problem, no direction inside $C$ leads down: $\big(\eta g + \nabla\psi(x^+) - \nabla\psi(x)\big)\T(z - x^+) \ge 0$. Multiply out the definitions to see that $\big(\nabla\psi(x^+) - \nabla\psi(x)\big)\T(z - x^+) = D(z, x) - D(z, x^+) - D(x^+, x)$. So</p>
+    <p>At the minimum $x^+$ of the small problem, no feasible direction leads down. For $z\in C$ this gives</p>
+    $$\big(\eta g+\nabla\psi(x^+)-\nabla\psi(x)\big)\T(z-x^+)\ge0.$$
+    <p>Expand the definitions to obtain</p>
+    $$\big(\nabla\psi(x^+)-\nabla\psi(x)\big)\T(z-x^+)=D(z,x)-D(z,x^+)-D(x^+,x).$$
+    <p>Substitution gives</p>
     $$\eta\,g\T(x^+ - z) \le D(z, x) - D(z, x^+) - D(x^+, x).$$
     <p>Add $\eta\,g\T(x - x^+) \le \eta G\,\norm{x - x^+}_a$ on both sides, and use $D(x^+, x) \ge \frac12\norm{x^+ - x}_a^2$. Since $\eta Gd - \frac12d^2 \le \frac12\eta^2G^2$ for every $d$,</p>
     $$\eta\,g\T(x - z) \le D(z, x) - D(z, x^+) + \tfrac12\eta^2G^2.$$
@@ -475,8 +505,20 @@ $$\mathcal L(x, \lambda) = f(x) + \sum_i\lambda_i\,g_i(x), \qquad \lambda_i \ge 
   <p><b>Theorem.</b> If $\lambda \ge 0$ and $q(\lambda) = p^*$, then $p(u) \ge p(0) - \lambda\T u$ for every $u$. So if $p$ is differentiable at 0, then $\lambda_i = -\partial p/\partial u_i$.</p>
 </div>
 <p><b>Proof.</b> Let $x$ satisfy $g_i(x) \le u_i$ for all $i$. Then $p(0) = q(\lambda) \le f(x) + \lambda\T g(x) \le f(x) + \lambda\T u$. This holds for the best such $x$ too. The function $p(u) + \lambda\T u$ is smallest at $u = 0$, so its derivative is zero there.<span class="end"></span></p>
-<p>So $\lambda_i$ is what you would gain if constraint $i$ were loosened by one unit. In economics it is called a shadow price. If a budget of GPU hours has the price 0.02, one more hour lowers your best loss by about 0.02. If the price is zero, more hours would not help.</p>
+<p>So $\lambda_i$ is the marginal gain per unit of relaxation at a differentiability point. In economics it is called a shadow price. If a budget of GPU hours has the price 0.02, one more hour lowers your best loss by about 0.02. If the price is zero, more hours would not help.</p>
 
+<p><b>When does a price expire?</b> Return to the wall, but allow $-x\le u$. Increasing $u$ moves the lower bound to the left. The best feasible point is the projection of $-2$ onto $[-u,\infty)$. For $u\ge0$ we get</p>
+$$x_*(u)=\max(-2,-u),\qquad p(u)=\tfrac12(2-u)_+^2,\qquad \lambda_*(u)=(2-u)_+,$$
+<p>where $a_+=\max(a,0)$. The price follows by differentiating $p$. At $u=0$ the price is 2. For $u=0.1$ the tangent predicts $1.8$ and the actual minimum is $1.805$. Until the wall releases, the discrepancy is exactly $u^2/2$.</p>
+
+<figure class="fig" data-figure="priceturn" id="try-priceturn">
+  <div class="fig-controls"><label class="slider"><span>Base u</span> <input type="range" min="0" max="40" value="0" step="1"> <output></output></label><label class="slider"><span>Test u</span> <input type="range" min="0" max="40" value="10" step="1"> <output></output></label><button type="button" class="button">Use test as base</button><button type="button" class="button">Small change</button><button type="button" class="button">Just tight</button><button type="button" class="button">Slack</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The value function flattens when a lower bound becomes inactive. A tangent at one budget predicts the value at a draggable second budget."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Move the wall past the unconstrained minimum.</b> Drag the blue point while the amber point keeps its original price. Choose a new base at the corner of the feasible regime, $u=2$. Compare tightening and loosening. The two first derivatives agree at the transition. What happens to the second derivative?</figcaption>
+</figure>
+
+<p>At $u=2$ the wall still touches the optimum, but its price is zero. The value and its first derivative join smoothly. Its second derivative jumps from 1 to 0, and $x_*(u)$ itself has a kink. Extending the original price all the way to $u=3$ predicts a negative loss. The theorem is safe because that extension is a <em>lower bound</em>. The marginal saving can shrink along the way.</p>
 <h3 data-covers="KKT conditions and complementary slackness">The conditions at the optimum</h3>
 <div class="statement">
   <p><b>Theorem (Karush, Kuhn and Tucker).</b> Let $f$ and the $g_i$ be convex and differentiable. A pair $x$, $\lambda$ satisfies $f(x) = q(\lambda)$ with an allowed $x$ and $\lambda \ge 0$, so that both are optimal, exactly when</p>
@@ -488,6 +530,20 @@ $$\mathcal L(x, \lambda) = f(x) + \sum_i\lambda_i\,g_i(x), \qquad \lambda_i \ge 
   </ol>
 </div>
 <p><b>Proof.</b> Let $f(x) = q(\lambda)$. In $q(\lambda) \le \mathcal L(x, \lambda) = f(x) + \sum_i\lambda_ig_i(x) \le f(x)$ both inequalities must then be equalities. The second one gives condition 3, because no term of the sum is positive. The first one says that $x$ minimises $\mathcal L(\cdot, \lambda)$, so its gradient is zero, and that is condition 4. For the converse, $\mathcal L(\cdot, \lambda)$ is convex, so by condition 4 $x$ minimises it. Then $q(\lambda) = \mathcal L(x, \lambda) = f(x)$ by condition 3.<span class="end"></span></p>
+<p><b>Test a proposed solution before solving again.</b> For the original wall $-x\le0$, the Lagrangian is $(x+2)^2/2-\lambda x$. Its unrestricted minimum occurs at $x=\lambda-2$, so $q(\lambda)=2\lambda-\lambda^2/2$. Test a reported pair $(x,\lambda)$ by computing four nonnegative errors in order:</p>
+$$(-x)_+,\qquad (-\lambda)_+,\qquad |x+2-\lambda|,\qquad |\lambda x|.$$
+<p>The pair $(1,3)$ has both signs right and zero derivative of the Lagrangian. It pays a price of 3 at a slack wall. The pair $(-1,1)$ has zero stationarity error too, but the proposed point is outside the feasible set. Neither pair is a certificate.</p>
+
+<figure class="fig" data-figure="certifypair" id="try-certifypair">
+  <div class="fig-controls"><label class="slider"><span>Point x</span> <input type="range" min="-10" max="20" value="10" step="1"> <output></output></label><label class="slider"><span>Price λ</span> <input type="range" min="-10" max="40" value="30" step="1"> <output></output></label><button type="button" class="button">Slack wall</button><button type="button" class="button">Outside</button><button type="button" class="button">Zero price</button><button type="button" class="button">Solve</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A point in the plane of the primal variable and multiplier. Two axes, a stationarity line, and a feasible quadrant locate the only pair that passes all four tests."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Can you make all four errors vanish?</b> Drag in both dimensions. Horizontal is $x$ and vertical is $\lambda$. Green satisfies both sign conditions, amber marks stationarity and the two blue axes are the possibilities for complementary slackness. Try the first three proposed pairs and diagnose the failure before revealing the solution.</figcaption>
+</figure>
+
+<p>For a feasible pair, completing the square gives a numerical certificate,</p>
+$$0\le f(x)-p^*\le f(x)-q(\lambda)=\tfrac12(x+2-\lambda)^2+\lambda x.$$
+<p>At $(0,2)$ every term vanishes. At $(0.01,2)$ the gap is $0.02005$, so this pair certifies a tolerance of $0.03$ but fails to certify $0.01$. If either sign is wrong, the algebraic identity remains true while the bound can fail. For several constraints, report feasibility, stationarity and complementarity separately, with tolerances scaled to their units.</p>
 <p>Complementary slackness says that you never pay for a wall you don’t touch. For each $i$, either the constraint is tight or its price is zero. This is often all you need to solve a problem by hand. Take the projection onto the simplex, which we still owe: minimise $\frac12\norm{x - v}^2$ with $x_i \ge 0$ and $\sum_ix_i = 1$. With prices $\lambda_i$ for the inequalities and $\nu$ for the equation, condition 4 is $x_i = v_i - \nu + \lambda_i$. Where $x_i > 0$ the price is zero, so $x_i = v_i - \nu$. Otherwise $x_i = 0$. Together $x_i = \max(v_i - \nu, 0)$. Pour water over the entries of $v$ until what sticks out adds up to 1:</p>
 <pre class="code"><code>def project_to_simplex(v):
     top = np.sort(v)[::-1]
@@ -573,6 +629,20 @@ $$x \leftarrow \operatorname{prox}_{f/\rho}(z - u), \qquad z \leftarrow \operato
   <p><b>Theorem.</b> If these three steps change nothing any more, and $f$ and $g$ are convex, then $x = z$ minimises $f + g$.</p>
 </div>
 <p><b>Proof.</b> The last step changes nothing, so $x = z$. The first step says that $\rho(z - u - x) = -\rho u$ is a subgradient of $f$ at $x$, and the second that $\rho(x + u - z) = \rho u$ is a subgradient of $g$ at $z$. Their sum is 0, and it is a subgradient of $f + g$.<span class="end"></span></p>
+<p><b>Two copies can agree too soon.</b> Split $f(x)=(x-3)^2/2$ and $g(z)=|z|$, with $x=z$. Complete the square in the first subproblem and use soft thresholding in the second. Write $S_a(v)=\operatorname{sign}(v)(|v|-a)_+$. The updates are</p>
+$$x^+=\frac{3+\rho(z-u)}{1+\rho},\qquad z^+=S_{1/\rho}(x^++u),\qquad u^+=u+x^+-z^+.$$
+<p>Start at $z=u=0$ with $\rho=1$. The first round gives $(x,z,u)=(1.5,0.5,1)$. The second gives $(1.25,1.25,1)$. The copies agree, yet the minimum of the original problem is at 2. Indeed at $1.25$ the derivative of the combined objective is $1.25-3+1=-0.75$.</p>
+
+<figure class="fig" data-figure="twocopies" id="try-twocopies">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Penalty"><button type="button" data-value="1">ρ = 1</button><button type="button" data-value="0.25">ρ = ¼</button><button type="button" data-value="4">ρ = 4</button></div><label class="slider"><span>Round</span> <input type="range" min="1" max="16" value="2" step="1"> <output></output></label><button type="button" class="button">First</button><button type="button" class="button">Back</button><button type="button" class="button">Next</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two paths approach the minimiser of a quadratic plus absolute value. The copies meet early. A second residual remains nonzero after their mismatch vanishes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Stop at the first agreement?</b> At unit penalty, step through the first two rounds. The red connector vanishes when $x=z$. Look at the change in $z$ before deciding to stop. Compare a stronger and a weaker penalty from the same start.</figcaption>
+</figure>
+
+<p>To see the missing test, put $\nu^+=\rho u^+$. The second subproblem gives $\nu^+\in\partial g(z^+)$. The first gives</p>
+$$0\in\partial f(x^+)+\nu^++\rho(z^+-z).$$
+<p>Thus $r=x^+-z^+$ measures feasibility and $s=\rho(z^+-z)$ measures the remaining stationarity discrepancy up to sign. In the two rounds their pairs are $(1,0.5)$ and $(0,0.75)$. Require both magnitudes to be small, with separate tolerances. Reversing the sign convention for $s$ leaves the norm test unchanged.</p>
 <p>And it always gets there, for all convex $f$ and $g$ on $\R^n$ whose sum has a minimum, and for every $\rho > 0$.<a class="cite" href="#ref-14">[14]</a> Here three hospitals fit one regression together. No patient record ever leaves its hospital. Only weights travel.</p>
 <pre class="code"><code>rng = np.random.default_rng(1)
 true = rng.normal(size=5)
@@ -608,13 +678,29 @@ np.allclose(z, np.linalg.lstsq(X, y, rcond=None)[0])     # True, the same weight
 </div>
 <p><b>Proof.</b> Let $e = w - w^*$ and $g = \nabla f(w)$. On average, $\norm{w^+ - w^*}^2$ is $\norm{e}^2 - 2\eta\,g\T e + \eta^2\norm{g}^2 + \eta^2\sigma^2$ or less, because the noise has mean zero. Strong convexity gives $g\T e \ge f(w) - f(w^*) + \frac\mu2\norm{e}^2$, and the descent lemma gives $\norm{g}^2 \le 2L\big(f(w) - f(w^*)\big)$. So the average is at most</p>
 $$(1 - \eta\mu)\,\norm{e}^2 - 2\eta(1 - \eta L)\big(f(w) - f(w^*)\big) + \eta^2\sigma^2 \le (1 - \eta\mu)\,\norm{e}^2 + \eta^2\sigma^2.$$
-<p>Repeat this $t$ times. The noise terms add up to at most $\eta^2\sigma^2\big(1 + (1 - \eta\mu) + (1 - \eta\mu)^2 + \cdots\big) = \eta\sigma^2/\mu$.<span class="end"></span></p>
+<p>Repeat this $t$ times. The geometric series bounds the sum of the noise terms.</p>
+$$\eta^2\sigma^2\sum_{j=0}^{\infty}(1-\eta\mu)^j=\frac{\eta\sigma^2}{\mu}.$$
+<p>This gives the claimed noise term.<span class="end"></span></p>
 <p>There are two terms and two phases. At first the distance shrinks as in plain gradient descent. Then it stops at a floor, and the weights dance around the minimum in a cloud whose size depends on $\eta$. Large steps arrive quickly but stay far out. Small steps get close but take for ever. So begin with large steps and make them smaller later. Every learning rate schedule does this.</p>
 
 <h3 data-covers="Minibatch size and gradient noise variance">How large a batch?</h3>
 <p>Average the gradients of $B$ examples that were drawn independently. Their errors are independent with mean zero, so all the mixed terms in the square of the sum vanish, and $\E\norm{\tilde g - \nabla f}^2$ falls from $\sigma^2$ to $\sigma^2/B$. The floor is now $\frac{\eta\sigma^2}{\mu B}$. It depends on $\eta$ and $B$ only through their quotient. Double the batch, double the learning rate, and the noise stays the same while you need half as many steps. This is the <b>linear scaling rule</b>, which made it possible to train an image classifier on 256 GPUs in an hour.<a class="cite" href="#ref-16">[16]</a></p>
 <p>It can’t go on for ever. The learning rate is also limited by the curvature, $\eta < 2/L$. Once you are there, a larger batch only makes the gradient more precise than it needs to be. Problem 9 computes where that begins.</p>
 
+<p><b>Eight examples, how many independent pieces of evidence?</b> Look along one coordinate of the gradient. Let the centred errors in a batch have common variance $\sigma^2$ and common pairwise correlation $c$. Expand the variance of the mean, counting $B$ diagonal and $B(B-1)$ off-diagonal terms:</p>
+$$\operatorname{Var}(\bar g)=\frac{\sigma^2}{B}\{1+(B-1)c\}.$$
+<p>Here is a way to obtain $c=1/2$. Toss one fair coin per batch. On heads, draw one example and copy it into every slot. On tails, sample each slot independently. Every slot has the correct marginal distribution. Each pair has covariance $\sigma^2$ half the time and zero half the time, conditional on the coin. An eight-slot average retains $9/16$ of the original variance.</p>
+
+<figure class="fig" data-figure="batchdeck" id="try-batchdeck">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Sampling rule"><button type="button" data-value="shared">Shared coin</button><button type="button" data-value="independent">Independent</button><button type="button" data-value="unique">No repeats</button></div><label class="slider"><span>Batch size</span> <input type="range" min="1" max="8" value="8" step="1"> <output></output></label><label class="slider"><span>Deal</span> <input type="range" min="1" max="200" value="1" step="1"> <output></output></label><button type="button" class="button">Deal again</button><button type="button" class="button">One slot</button><button type="button" class="button">Fill all</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A deck of four positive and four negative gradients feeds a row of batch slots. Connecting lines show which draws are reused. The exact variance and probability of a positive sweep change with the sampling rule."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Deal eight gradients three ways.</b> Deal until one card appears several times. Can the same thing happen without replacement? Fill all eight slots under each rule. The mean describes the current draw. The variance and probability below it use the complete sampling law, so they stay fixed when you draw again.</figcaption>
+</figure>
+
+<p>Without replacement, let the fixed $N$ centred numbers sum to zero and define $\sigma^2$ with divisor $N$. After observing the first draw $a$, the mean of those remaining is $-a/(N-1)$. Multiply by $a$ and average. The covariance of distinct draws is $-\sigma^2/(N-1)$, so the variance of the mean is</p>
+$$\frac{\sigma^2}{B}\frac{N-B}{N-1}.$$
+<p>A full pass has zero sampling variance at a fixed parameter. In the deck the probability of all eight signs being positive is zero without replacement, $1/256$ independently and $1/4+1/512$ under the coin rule. Unbiasedness survives all three schemes. The familiar variance reduction does not. During a shuffled training pass the parameter itself changes, so the fixed-parameter calculation alone does not describe a whole epoch.</p>
 <figure class="fig" data-figure="noise">
   <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Schedule"><button type="button" data-value="flat">Constant</button><button type="button" data-value="cosine">Cosine</button></div><label class="slider"><span>Step $\eta$</span> <input type="range" min="1" max="100" value="60"> <output></output></label><label class="slider"><span>Batch $B$</span> <input type="range" min="0" max="8" value="0"> <output></output></label></div>
   <div class="fig-body"><canvas role="img" aria-label="The path of stochastic gradient descent in a valley, ending in a cloud around the minimum, and the loss over the steps."></canvas></div>
@@ -643,6 +729,18 @@ $$A_{t,i} = \Big(\sum_{s \le t}g_{s,i}^2\Big)^{1/2}, \qquad w_{t+1,i} = w_{t,i} 
 $$v \leftarrow \beta v + (1 - \beta)\,g^2, \qquad w \leftarrow w - \frac{\eta}{\sqrt v + \varepsilon}\,g.$$
 <p>Written out, $v = (1 - \beta)\big(g_t^2 + \beta g_{t-1}^2 + \beta^2g_{t-2}^2 + \cdots\big)$. An old gradient counts less and less. The average looks back over about $1/(1 - \beta)$ steps: 10 for $\beta = 0.9$, and 1,000 for $\beta = 0.999$. The tiny $\varepsilon$ only keeps us from dividing by zero.</p>
 
+<p><b>Turn the scale up, then down.</b> Suppose a coordinate has long seen $g=1$, so $v_0=1$. For the next $m$ steps take $g=10$. Ignore $\varepsilon$ for these nonzero scales. Subtract 100 from the recursion and the discrepancy shrinks by $\beta$ each step:</p>
+$$v_j=100-99\beta^j\quad (1\le j\le m),\qquad v_{m+k}=1+(v_m-1)\beta^k$$
+<p>once the gradient returns to 1. With $\beta=0.9$ the first large gradient gives $v_1=10.9$. The update magnitude is $10\eta/\sqrt{10.9}\approx3.03\eta$. There is no first-moment accumulator in this example.</p>
+
+<figure class="fig" data-figure="scaleecho" id="try-scaleecho">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Memory"><button type="button" data-value="0.9">β = 0.9</button><button type="button" data-value="0.5">β = 0.5</button><button type="button" data-value="0.99">β = 0.99</button></div><label class="slider"><span>Burst length</span> <input type="range" min="1" max="30" value="10" step="1"> <output></output></label><label class="slider"><span>Time</span> <input type="range" min="0" max="40" value="11" step="1"> <output></output></label><button type="button" class="button">First large</button><button type="button" class="button">Last large</button><button type="button" class="button">First small</button><button type="button" class="button">Later</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A gradient pulse in amber, its root mean square memory in blue, and the resulting update size in green. A cursor connects the same time in both plots."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>How long does a burst last?</b> Drag along the blue curve or jump to the first ordinary gradient after the burst. Compare the steps just before and after that change. With a longer memory, which is larger, the first overshoot or the immediate suppression after a short burst?</figcaption>
+</figure>
+
+<p>After ten large gradients, $v_{10}\approx65.48$. On return to 1 we get $v_{11}\approx59.03$, hence a step of only $0.130\eta$. How long until it reaches $0.9\eta$? Solve $1+(v_{10}-1)\beta^k\le1/0.9^2$. For $\beta=0.9$ this takes 54 ordinary gradients. The half-life applies to the excess <em>square average</em>. The effective step is a nonlinear function of that average.</p>
 <h3 data-covers="Adam and moment bias correction">Adam</h3>
 <p><b>Adam</b> puts the pieces together, momentum for the direction and RMSProp for the size:<a class="cite" href="#ref-19">[19]</a></p>
 $$m \leftarrow \beta_1m + (1 - \beta_1)\,g, \qquad v \leftarrow \beta_2v + (1 - \beta_2)\,g^2, \qquad w \leftarrow w - \eta\,\frac{\hat m}{\sqrt{\hat v} + \varepsilon}.$$
@@ -691,12 +789,12 @@ $$w \leftarrow (1 - \eta\lambda)\,w - \eta\,\frac{\hat m}{\sqrt{\hat v} + \varep
 <p>To handle the turned valley, you need more than one number per coordinate. AdaGrad has a version with a full matrix, $M = \sum_tg_tg_t\T$ and the step $M^{-1/2}g$. But for a single weight matrix of size $4096 \times 4096$, the vector $g$ has 17 million entries and $M$ has $2.8 \cdot 10^{14}$.</p>
 <p>A weight matrix has structure, though, and so has its gradient $G$. <b>Shampoo</b> keeps two small matrices, one for the rows and one for the columns:<a class="cite" href="#ref-21">[21]</a></p>
 $$L \leftarrow L + GG\T, \qquad R \leftarrow R + G\T G, \qquad W \leftarrow W - \eta\,L^{-1/4}\,G\,R^{-1/4}.$$
-<p>By the rules for Kronecker products, this is a step with the full matrix $L \otimes R$ to the power $-\frac14$, computed without ever forming it. What does it do? As with Adam, look at a single step without memory.</p>
+<p>With column-stacked vectorisation, this is a step with the full matrix $R \otimes L$ to the power $-\frac14$, computed without ever forming it. What does it do? As with Adam, look at a single step without memory.</p>
 <div class="statement">
   <p><b>Theorem.</b> For an invertible $G = U\Sigma V\T$, with $L = GG\T$ and $R = G\T G$, the step is $L^{-1/4}GR^{-1/4} = UV\T$.</p>
 </div>
 <p><b>Proof.</b> $L = U\Sigma^2U\T$, so $L^{-1/4} = U\Sigma^{-1/2}U\T$, and in the same way $R^{-1/4} = V\Sigma^{-1/2}V\T$. The product is $U\Sigma^{-1/2}\,\Sigma\,\Sigma^{-1/2}V\T = UV\T$.<span class="end"></span></p>
-<p>All singular values become 1. That is precisely the step of <b>Muon</b>, which adds momentum and computes $UV\T$ with a few matrix products, as in Problem 22 of <a href="../eigenvalues-and-svd/#problems">Eigenvalues and the SVD</a>.<a class="cite" href="#ref-22">[22]</a> So the optimisers fit into one table. Each of them walks down the steepest slope. They differ in how they measure the size of a step.<a class="cite" href="#ref-23">[23]</a></p>
+<p>In this idealised step all singular values become 1. <b>Muon</b> works on a momentum update and uses a short matrix iteration aimed at orthogonalisation. Its finite output need not equal $UV\T$ exactly. For the underlying idea, see Problem 22 of <a href="../eigenvalues-and-svd/#problems">Eigenvalues and the SVD</a>.<a class="cite" href="#ref-22">[22]</a> The table compares idealised directions without accumulated history. Different norms on the step give different steepest directions. Actual trajectories also depend on the stored state.<a class="cite" href="#ref-23">[23]</a></p>
 <div class="table words">
   <table>
     <caption>Four optimisers, without their memory, as steepest descent.</caption>
@@ -709,12 +807,45 @@ $$L \leftarrow L + GG\T, \qquad R \leftarrow R + G\T G, \qquad W \leftarrow W - 
   </table>
 </div>
 
+<p><b>The rectangular case has a trap.</b> A weight gradient has two rows and three columns. Consider</p>
+$$G=\bm{3&4&0\\0&0&s},\quad
+ GG\T=\bm{25&0\\0&s^2},\quad
+ G\T G=\bm{9&12&0\\12&16&0\\0&0&s^2}.$$
+<p>Even if $s>0$, the right factor kills $(-4,3,0)\T$. Its ordinary inverse fourth root does not exist. The two visible right directions are $v_1=(3/5,4/5,0)\T$ and $v_2=(0,0,1)\T$. For $s\ge0$ their stretches are 5 and $s$. For a single step starting with $\delta I$ on each side, follow a singular direction of stretch $\sigma$ through the three factors:</p>
+$$\underbrace{(\sigma^2+\delta)^{-1/4}}_{\text{left}}\,
+\sigma\,\underbrace{(\sigma^2+\delta)^{-1/4}}_{\text{right}}
+=\frac{\sigma}{\sqrt{\sigma^2+\delta}}.$$
+<p>At zero damping take the limit from positive damping. It gives 1 on the nonzero singular directions and zero on the null space. This is the partial polar factor $U_rV_r\T$ from the compact SVD. When $s=1$ its rows are $(0.6,0.8,0)$ and $(0,0,1)$. A step of size $\eta$ subtracts $\eta$ times those rows from the weights.</p>
+
+<figure class="fig" data-figure="rectupdate" id="try-rectupdate">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Damping"><button type="button" data-value="0">Zero limit</button><button type="button" data-value="0.01">δ = 0.01</button><button type="button" data-value="1">δ = 1</button></div><label class="slider"><span>Second stretch</span> <input type="range" min="0" max="50" value="10" step="1"> <output></output></label><label class="slider"><span>Input angle</span> <input type="range" min="-180" max="180" value="65" step="1"> <output></output></label><button type="button" class="button">Second axis</button><button type="button" class="button">Erase</button><button type="button" class="button">Weak</button><button type="button" class="button">Restore</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A unit input in the plane of two singular vectors. One ellipse is the original image scaled down by five, the other is the update image after two inverse fourth roots."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Where does the third direction go?</b> Drag around the input circle. The left picture divides the gradient image by 5 to fit. The right uses actual update gains. Set the second stretch to 0.1, add damping and follow the weak direction. Then erase it entirely. The third input direction stays invisible in both pictures.</figcaption>
+</figure>
+
+<p>History changes the conclusion. Suppose the current stretch is 1 along both axes, but the preceding update contributed a squared stretch of 99 along the first and zero along the second, with the same singular vectors. Both accumulated factors now have eigenvalues 100 and 1 on the visible directions. In the zero-damping limit the update gains are $0.1$ and 1. Orthogonalising the current gradient alone would give 1 and 1. Momentum changes the matrix being orthogonalised as well.</p>
+<p>For an $m\times n$ layer, two dense accumulators take $m^2+n^2$ numbers. A dense preconditioner on all entries takes $m^2n^2$. For $1024\times4096$ the pair uses 68 MiB in four-byte numbers. A single momentum matrix uses 16 MiB. These are state counts, excluding weights, cached roots and workspace. Forming both Gram matrices and applying both dense factors each cost order $m^2n+mn^2$. Dense eigendecompositions to refresh the roots cost order $m^3+n^3$ per refresh. Refreshing every $k$ steps amortises that term by $k$ but uses older factors between refreshes. A fixed number of rectangular polar iterations instead uses matrix products and can form its square intermediate on the smaller side.</p>
 <h3 data-covers="Learning rate warmup and cosine decay">Warm up, then cool down</h3>
 <p>The noise floor explains why the learning rate has to fall. The most common way is half a <b>cosine</b>, from $\eta_{\max}$ to 0 over the whole run of $T$ steps:</p>
 $$\eta_t = \tfrac12\,\eta_{\max}\Big(1 + \cos\frac{\pi t}T\Big).$$
 <p>It stays high for a long time, falls quickly in the middle, and lands softly. Nothing is sacred about the cosine. A straight line down to zero is common too.</p>
 <p>At the other end there is <b>warmup</b>: let $\eta$ grow from 0 to $\eta_{\max}$ over the first few hundred or thousand steps. There are two reasons. The loss is often most sharply curved at the very beginning, and a full step would be beyond $2/L$. Small steps lead to flatter places, where large ones are safe.<a class="cite" href="#ref-24">[24]</a> And the averages in Adam have seen only a handful of gradients, so the divisor $\sqrt{\hat v}$ is still unreliable.<a class="cite" href="#ref-25">[25]</a></p>
 
+<p><b>A fair race for two schedules.</b> Use the same twelve scalar examples for both runs, starting from $w_0=2$. Example $t$ has loss $(w-a_t)^2/2$. A step is $w_t=(1-\eta_t)w_{t-1}+\eta_t a_t$. Substitute repeatedly to see where each example ends up:</p>
+$$w_T=w_0\prod_{t=1}^T(1-\eta_t)+
+\sum_{i=1}^T \eta_i a_i\prod_{t=i+1}^T(1-\eta_t).$$
+<p>Fix the total budget $B=\sum_t\eta_t$. For one schedule set every rate to $B/12$. For the other use weights $1/3,2/3,1$ at the start and $(1+\cos(\pi j/9))/2$ for $j=1,\ldots,9$. Multiply the weights by $B$ divided by their sum, which is 6. At $B=3$ the flat rate is $0.25$ and the warm peak is $0.5$. Matching peaks instead would silently change the budget.</p>
+
+<figure class="fig" data-figure="samebudget" id="try-samebudget">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Total rate"><button type="button" data-value="3">Budget 3</button><button type="button" data-value="1">Budget 1</button><button type="button" data-value="5">Budget 5</button></div><label class="slider"><span>Unusual step</span> <input type="range" min="0" max="12" value="6" step="1"> <output></output></label><label class="slider"><span>Inspect step</span> <input type="range" min="0" max="12" value="12" step="1"> <output></output></label><button type="button" class="button">No outlier</button><button type="button" class="button">Early</button><button type="button" class="button">Middle</button><button type="button" class="button">Last</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two schedules with identical total step size and the same ordered stream of example targets. A single unusual target can move from the beginning through the end."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Place one unusual example.</b> Every target is zero except the marked one, which is 3. The score to watch is distance to zero on a clean test example. Amber is flat and blue warms up then cools. Drag through the lower traces. Put the same unusual example in the middle for both runs, then at the end. Predict the winner before each move.</figcaption>
+</figure>
+
+<p>With budget 3 and all targets zero, the final values are about $0.0634$ and $0.0454$. Equal sums do not force equal products. The approximation $\log(1-\eta)\approx-\eta$ hides the next term $-\eta^2/2$. At step 6 the unusual example changes the final values to $0.1968$ and $0.5572$, so the flat run is closer to zero. At step 12 it gives $0.8134$ and $0.0454$. The last cosine rate is exactly zero.</p>
+<p>These trials isolate the timing of one update on a quadratic. In a training comparison also hold the initial parameters, data order, number of examples and optimiser settings fixed within each pair. Repeat across orders. Report the peak, total rate and the metric used to decide the winner. A late small rate can reject noise or miss useful new information.</p>
 <h3 data-covers="Gradient clipping by global norm">When a gradient explodes</h3>
 <p>Some losses have cliffs. One unlucky batch or one long sequence gives a gradient a thousand times larger than usual, and a single step throws the weights far away. <b>Clipping</b> limits the damage. Put the gradients of all weights together into one long vector $g$, and if it is longer than $c$, shorten it:</p>
 $$g \leftarrow g \cdot \min\Big(1,\; \frac{c}{\norm{g}}\Big).$$
@@ -760,6 +891,10 @@ $$g \leftarrow g \cdot \min\Big(1,\; \frac{c}{\norm{g}}\Big).$$
     <summary>How does the best step of a trust region depend on the radius?</summary>
     <p>It is $-(H + \lambda I)^{-1}g$. If $H$ is positive definite and the radius is large, $\lambda = 0$ gives Newton’s step. For a small one, $\lambda$ is large and the step is a short gradient step.</p>
   </details>
+  <details data-about="second-order-methods">
+    <summary>Can Gauss–Newton predict a perfect fit and increase the actual loss?</summary>
+    <p>Yes. For $r(w)=w^2-1$ at $w=1/4$, the linearised residual vanishes at $17/8$. The dropped residual curvature is $-15/8$. Far from a good fit the linear approximation can be poor even in a descent direction.</p>
+  </details>
   <details data-about="kinks-and-constraints">
     <summary>What is a subgradient, and when is a point a minimum?</summary>
     <p>A vector $g$ with $f(z) \ge f(x) + g\T(z - x)$ for all $z$. The point is a minimum exactly when 0 is a subgradient there.</p>
@@ -771,6 +906,10 @@ $$g \leftarrow g \cdot \min\Big(1,\; \frac{c}{\norm{g}}\Big).$$
   <details data-about="kinks-and-constraints">
     <summary>What does a step of mirror descent with the entropy look like?</summary>
     <p>Multiply each probability by $e^{-\eta g_i}$ and normalise. The error grows only with $\sqrt{\log n}$ in the number of choices.</p>
+  </details>
+  <details data-about="kinks-and-constraints">
+    <summary>Why does the projected gradient mapping vanish at the constrained minimum of $(x+2)^2/2$ over $x\ge0$?</summary>
+    <p>The optimum is zero. The trial $-2\eta$ projects back to zero for every positive step. The ordinary gradient 2 points in the direction of increasing loss throughout the feasible half-line.</p>
   </details>
   <details data-about="duality">
     <summary>What is the dual function, and why is it always a lower bound?</summary>
@@ -784,6 +923,14 @@ $$g \leftarrow g \cdot \min\Big(1,\; \frac{c}{\norm{g}}\Big).$$
     <summary>List the four KKT conditions. What does complementary slackness mean?</summary>
     <p>The point is allowed, the prices aren’t negative, $\lambda_ig_i(x) = 0$, and the gradient of the Lagrangian is zero. The third says that a constraint that isn’t tight has the price zero.</p>
   </details>
+  <details data-about="duality">
+    <summary>Can a tight constraint have zero price?</summary>
+    <p>Yes. At $u=2$ the constraint $x\ge-u$ touches the unconstrained minimum of $(x+2)^2/2$. Further relaxation gains nothing. Complementary slackness only forces zero price at a slack constraint.</p>
+  </details>
+  <details data-about="duality">
+    <summary>For a feasible primal and dual pair, what does a gap of 0.02 prove?</summary>
+    <p>The primal objective is at most 0.02 above the optimal value, by weak duality. It need not locate the variable within 0.02 of the optimiser.</p>
+  </details>
   <details data-about="linear-and-quadratic-programs">
     <summary>Where does a linear program have a solution?</summary>
     <p>At a vertex, if it has a solution at all and its polyhedron contains no straight line.</p>
@@ -791,6 +938,10 @@ $$g \leftarrow g \cdot \min\Big(1,\; \frac{c}{\norm{g}}\Big).$$
   <details data-about="linear-and-quadratic-programs">
     <summary>How far from the optimum is the point $x(\tau)$ on the central path?</summary>
     <p>At most $m/\tau$, for $m$ constraints. The barrier gives the prices $\lambda_i = -1/(\tau g_i(x))$, and weak duality does the rest.</p>
+  </details>
+  <details data-about="linear-and-quadratic-programs">
+    <summary>Why is $x=z$ insufficient for stopping ADMM?</summary>
+    <p>The first update used the previous $z$. Its remaining stationarity term has magnitude $\rho\norm{z^+-z}$. This may be large even when the new copies agree.</p>
   </details>
   <details data-about="stochastic-and-adaptive-methods">
     <summary>Why does SGD with a constant step not converge, and what sets how close it gets?</summary>
@@ -807,6 +958,22 @@ $$g \leftarrow g \cdot \min\Big(1,\; \frac{c}{\norm{g}}\Big).$$
   <details data-about="stochastic-and-adaptive-methods">
     <summary>Which norms belong to normalised gradient descent, Adam and Muon?</summary>
     <p>The length, the largest entry and the spectral norm. Each method is steepest descent when steps are measured by its norm.</p>
+  </details>
+  <details data-about="stochastic-and-adaptive-methods">
+    <summary>Can every slot in an eight-example batch be unbiased while the average keeps over half the single-example variance?</summary>
+    <p>Yes. With probability one half copy one random draw into every slot, otherwise use independent draws. The variance factor is $(1+7/2)/8=9/16$.</p>
+  </details>
+  <details data-about="stochastic-and-adaptive-methods">
+    <summary>If the gradient returns to 1 after a burst, what decays geometrically in RMSProp?</summary>
+    <p>The excess $v-1$ is multiplied by $\beta$ on each step. The step magnitude is $\eta/(\sqrt v+\varepsilon)$ and recovers nonlinearly.</p>
+  </details>
+  <details data-about="stochastic-and-adaptive-methods">
+    <summary>Why can a full-row-rank $2\times3$ update still break the inverse fourth-root formula?</summary>
+    <p>The right Gram matrix has dimension three and rank at most two. Damp the factors or specify the inverse powers on their supports. The single-step zero-damping limit leaves the null direction at zero.</p>
+  </details>
+  <details data-about="stochastic-and-adaptive-methods">
+    <summary>Why can two schedules with the same sum of rates weight one training example differently?</summary>
+    <p>On the unit quadratic, example $i$ carries its own rate times the product of all subsequent $1-\eta_t$. A fixed sum determines neither that product nor the rate of the example itself.</p>
   </details>
 </div>
 
@@ -909,12 +1076,13 @@ $$g \leftarrow g \cdot \min\Big(1,\; \frac{c}{\norm{g}}\Big).$$
   <h4>7. How long is the memory? <span>in practice</span></h4>
   <ol>
     <li>After how many steps has the weight of an old gradient fallen to a half, for $\beta = 0.9$, 0.99, 0.999 and 0.9999?</li>
-    <li>For a long time all gradients of a weight were 1. Now one gradient is 100. How large is this step of Adam, compared with the steps before? What happens in the steps after it?</li>
+    <li>For a long time all gradients of a weight were 1. Now one gradient is 100. How large is this step of Adam, compared with the steps before? What happens in the steps after it?</li><li>For RMSProp with $\beta=0.9$ and negligible $\varepsilon$, compare a single gradient of 100 after the same history. How long until an ordinary step again reaches half its original magnitude?</li>
   </ol>
   <details><summary>Solution</summary>
     <p><b>a.</b> $\ln 2/(-\ln\beta)$, which is 6.6, 69, 693 and 6,931.</p>
     <p><b>b.</b> $m = 0.9 + 0.1 \cdot 100 = 10.9$ and $v = 0.999 + 0.001 \cdot 100^2 \approx 11$. So the step is $10.9/\sqrt{11} \approx 3.3$ times the usual one, and not 100 times. However large the outlier is, the factor stays near $0.1/\sqrt{0.001} \approx 3.2$.</p>
-    <p>But $v$ remembers it. The gradients after it are divided by about 3.3, and it takes a few thousand steps until the weight moves at its old speed again. That is one more reason to clip outliers before Adam sees them.</p>
+    <p>After $k$ ordinary gradients, $m=1+9.9(0.9)^k$ and $v=1+9.999(0.999)^k$ in this long-history approximation. The numerator stays elevated at first. Once it returns near 1, the denominator can still suppress steps for thousands of updates.</p>
+    <p><b>c.</b> RMSProp has $v=0.9+0.1(100)^2=1000.9$ immediately, so the step is $100/\sqrt{1000.9}\approx3.16$ times normal. After $k$ ordinary gradients, $v=1+999.9(0.9)^k$. For $1/\sqrt v\ge1/2$ require $(0.9)^k\le3/999.9$, first true at $k=56$.</p>
   </details>
 </div>
 
