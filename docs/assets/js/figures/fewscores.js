@@ -1,3 +1,4 @@
+import { handle, setRange } from '../explore.js';
 // A positive key and seven distractors, all of unit length.
 import { arrow, color, num, say } from '../kit.js';
 import { dot } from '../plane.js';
@@ -10,6 +11,7 @@ export function contest(angle, temp, copies) {
   return { angles, p: s.map((v) => Math.exp(v - logsum)), loss: logsum - s[0] };
 }
 export default function (fig) {
+  const drag = handle(fig);
   exhibit(fig, (w) => w >= 480 ? 224 : 384, (c, w, h, [angle, t, copies]) => {
     const { angles, p, loss } = contest(angle, t / 100, copies);
     const wide = w >= 480, r = wide ? 88 : 74, x = wide ? 114 : w / 2, y = wide ? 112 : 88;
@@ -18,6 +20,8 @@ export default function (fig) {
     for (let i = angles.length - 1; i >= 0; i--) {
       const a = angles[i]; dot(c, [x + r * Math.cos(a), y - r * Math.sin(a)], color(i ? 'two' : 'one'), { r: i ? 4 : 6 });
     }
+    drag(c, [x + r * Math.cos(angles[0]), y - r * Math.sin(angles[0])], 'one',
+      (u, v) => setRange(fig, 0, Math.atan2(Math.max(0, y - v), u - x) * 180 / Math.PI));
     const left = wide ? 246 : 4, top = wide ? 21 : 190, span = w - left - 99;
     p.forEach((v, i) => {
       const pos = top + 24 * i;
