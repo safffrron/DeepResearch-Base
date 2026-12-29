@@ -493,7 +493,7 @@ np.allclose(U * s @ Vt, A)             # True
 
 B = np.random.default_rng(0).normal(size=(50, 20))
 np.allclose(svd(B)[1], np.linalg.svd(B)[1])     # True</code></pre>
-<p>The proof went through <span class="nb"><span class="m">A\T A</span>.</span> Your code should not. Forming <span class="m">A\T A</span> squares the singular values, and anything below about <span class="m">10^{-8}</span> of the largest one is then lost in the rounding of 64-bit numbers. Here is a matrix with a singular value of <span class="nb"><span class="m">10^{-8}</span>,</span> computed both ways:</p>
+<p>The proof went through <span class="nb"><span class="m">A\T A</span>.</span> For computation there’s a danger. Forming the product squares the singular values. A singular value around <span class="m">10^{-8}</span> of the largest one can then disappear in the rounding of 64-bit numbers. For instance, the tiny contribution to each diagonal entry below gets added to 1.</p>
 <pre class="code"><code>e = 1e-8
 M = np.array([[1, 1], [e, 0], [0, e]])
 
@@ -501,12 +501,23 @@ np.linalg.svd(M)[1][1]             # 1e-08, correct
 np.linalg.eigvalsh(M.T @ M)[0]     # 0.0, so the singular value is gone</code></pre>
 
 <h3 id="the-singular-value-decomposition-how-fast-they-decay">How fast they decay</h3>
-<p>In exact arithmetic, the rank is the number of singular values that are not zero. In a computer, or with noisy data, none of them is exactly zero, and that count is useless. The <b>numerical rank</b> counts the singular values above a tolerance. NumPy uses <span class="m">\sigma_1 \cdot \max(m, n) \cdot \varepsilon</span> with <span class="nb"><span class="m">\varepsilon \approx 2.2 \cdot 10^{-16}</span>,</span> which is about the size of the rounding errors in the computation. This is more than a convention. As the next section shows, <span class="m">\sigma_{k+1}</span> is exactly how far <span class="m">A</span> is from the nearest matrix of rank <span class="nb"><span class="m">k</span>.</span></p>
+<p>What is the rank of <span class="nb"><span class="m">A=\operatorname{diag}(1,10^{-8},0)</span>?</span> The first two columns are independent and the third is zero. So the answer is 2. And yet the same program gives two answers.</p>
+<pre class="code"><code>import numpy as np
+for dtype in (np.float32, np.float64):
+    A = np.diag(np.array([1, 1e-8, 0], dtype=dtype))
+    s = np.linalg.svd(A, compute_uv=False)
+    tol = s[0] * max(A.shape) * np.finfo(s.dtype).eps
+    print(dtype.__name__, s, f"{tol:.2e}", np.linalg.matrix_rank(A))
+# float32 [1.e+00 1.e-08 0.e+00] 3.58e-07 1
+# float64 [1.e+00 1.e-08 0.e+00] 6.66e-16 2</code></pre>
+<p>Both computations found the zero. Both even found the small value. They disagree about <em>counting</em> it. The <b>numerical rank</b> counts singular values strictly above a chosen tolerance. By default NumPy takes <span class="nb"><span class="m">\sigma_1\max(m,n)\varepsilon</span>,</span> where <span class="m">\varepsilon</span> is the gap from 1 to the next larger number in the precision of the singular values.<a class="cite" href="#ref-24">[24]</a> It is about <span class="m">1.19\cdot10^{-7}</span> in single precision and <span class="m">2.22\cdot10^{-16}</span> in double.</p>
+<p>Suppose instead that you measured <span class="nb"><span class="m">A</span>,</span> and the error in spectral norm may be as large as <span class="nb"><span class="m">10^{-6}</span>.</span> Changing the middle entry to zero costs only <span class="nb"><span class="m">10^{-8}</span>.</span> A matrix of rank 1 fits within the error of your instrument. More digits in the computer won’t settle this. In general the next section will show that the distance to rank <em>at most</em> <span class="m">k</span> is <span class="nb"><span class="m">\sigma_{k+1}</span>.</span></p>
+<p>And if you want to throw away a direction to save space, try the input <span class="nb"><span class="m">(0,10^8,0)\T</span>.</span> The second coordinate of the answer changes from 1 to 0. The useful rank depends on the inputs you expect and the error you can afford.</p>
 <p>Often there is no gap to cut at. The values just get smaller, and the question becomes how many dimensions a matrix really uses. There are several answers, called <b>effective ranks</b>, and they don’t agree:</p>
 <ul>
   <li>The <b>stable rank</b> <span class="m">\norm{A}_F^2/\norm{A}_2^2</span> compares all the energy with the largest value.</li>
   <li>The <b>entropy rank</b> is <span class="m">\exp\!\big(-\sum p_i\log p_i\big)</span> with <span class="nb"><span class="m">p_i = \sigma_i/\sum_j\sigma_j</span>.</span> It is the exponential of the entropy of the list.<a class="cite" href="#ref-5">[5]</a></li>
-  <li>The <b>rank for 90% of the energy</b> is the smallest <span class="m">k</span> for which <span class="m">\sigma_1^2 + \dots + \sigma_k^2</span> is 90% of the total.</li>
+  <li>The <b>rank for 90% of the energy</b> is the smallest <span class="m">k</span> for which <span class="m">\sigma_1^2 + \dots + \sigma_k^2</span> is at least 90% of the total.</li>
 </ul>
 <div class="table">
   <table>
@@ -523,8 +534,9 @@ np.linalg.eigvalsh(M.T @ M)[0]     # 0.0, so the singular value is gone</code></
 <p>So when a paper reports that the effective rank of some features has collapsed, find out which one it means. The second row could be reported as 7 or as 410.</p>
 
 <h3 id="the-singular-value-decomposition-signal-or-noise">Signal or noise?</h3>
-<p>Random matrices have singular values too, and they are far from random. Fill an <span class="m">m \times n</span> matrix with independent noise of mean 0 and variance <span class="nb"><span class="m">1/n</span>,</span> and let <span class="nb"><span class="m">c = m/n \le 1</span>.</span> For large matrices, all the singular values fall between <span class="m">1 - \sqrt c</span> and <span class="nb"><span class="m">1 + \sqrt c</span>,</span> and their histogram takes a fixed shape, the Marchenko–Pastur law. The weights of a network look like this before training. Training adds something, and the question is what you can see of it.</p>
-<p>Hide one direction in the noise, a matrix <span class="m">\theta uv\T</span> with unit vectors <span class="m">u</span> and <span class="m">v</span> and strength <span class="nb"><span class="m">\theta</span>.</span> Then there is a threshold.<a class="cite" href="#ref-6">[6]</a></p>
+<p>Fill an <span class="m">m\times n</span> matrix <span class="m">Z</span> with independent Gaussian numbers of mean 0 and variance <span class="nb"><span class="m">1/n</span>.</span> Let both dimensions grow with <span class="nb"><span class="m">m/n\to c</span>,</span> where <span class="nb"><span class="m">0 &lt; c \le 1</span>.</span> The histogram of the <b>squared</b> singular values, the eigenvalues of <span class="nb"><span class="m">ZZ\T</span>,</span> approaches the Marchenko–Pastur law. Its edges are <span class="m">(1-\sqrt c)^2</span> and <span class="nb"><span class="m">(1+\sqrt c)^2</span>.</span> Figure 9 shows the singular values themselves. Taking square roots moves the edges to <span class="m">1-\sqrt c</span> and <span class="nb"><span class="m">1+\sqrt c</span>.</span> To move the heights too, a strip of width <span class="m">ds</span> takes its mass from a strip of width <span class="m">2s\,ds</span> at <span class="nb"><span class="m">s^2</span>.</span><a class="cite" href="#ref-6">[6]</a></p>
+<p>Can a number stick out? Even a single Gaussian entry has a chance of exceeding the upper edge, and <span class="m">\sigma_1</span> is at least the absolute value of every entry. Also, changing one exceptional singular value changes a cumulative histogram by at most <span class="nb"><span class="m">1/m</span>.</span> So convergence of the histogram alone tells us little about the largest value. For this Gaussian model the largest value tends to the upper edge. With sufficiently heavy tails it can grow far beyond it even at the same variance.<a class="cite" href="#ref-25">[25]</a></p>
+<p>Now hide one direction in the Gaussian noise. Add <span class="m">\theta uv\T</span> with <span class="m">\theta&gt;0</span> fixed and unit vectors <span class="m">u,v</span> chosen independently of <span class="nb"><span class="m">Z</span>.</span> When can we see it?<a class="cite" href="#ref-6">[6]</a></p>
 <div class="statement">
   <p><b>Theorem (Benaych-Georges and Nadakuditi).</b> As the matrix grows with <span class="nb"><span class="m">m/n \to c</span>,</span> the largest singular value of noise plus signal tends to</p>
   <div class="eq">\frac{\sqrt{(1 + \theta^2)(c + \theta^2)}}{\theta} \;\text{ if } \theta &gt; c^{1/4}, \qquad\text{and to}\quad 1 + \sqrt c \;\text{ if not.}</div>
@@ -535,10 +547,10 @@ np.linalg.eigvalsh(M.T @ M)[0]     # 0.0, so the singular value is gone</code></
   <div class="fig-controls"><label class="slider"><span>Signal <span class="m">\theta</span></span> <input type="range" min="0" max="60" value="30"> <output></output></label><button type="button" class="button">New noise</button></div>
   <div class="fig-body"><canvas role="img" aria-label="A histogram of the singular values of a noisy matrix, the curve that pure noise follows, and one singular value outside it."></canvas></div>
   <p class="readout" aria-live="polite"></p>
-  <figcaption><b>Figure 9.</b> The singular values of a <span class="m">90 \times 180</span> matrix of noise with one hidden direction. The smooth curve is what pure noise does. Lower the signal slowly and watch it sink into the noise at <span class="nb"><span class="m">\theta \approx 0.84</span>,</span> long before it is zero.</figcaption>
+  <figcaption><b>Figure 9.</b> A <span class="m">90 \times 180</span> matrix with one hidden direction. The smooth curve is the limiting density for pure noise. Set the strength just above and just below <span class="m">0.84</span> and draw new noise several times. How sharp does the threshold look with only 90 singular values?</figcaption>
 </figure>
 
-<p>I give this theorem without proof, the only one in the chapter, because its consequences are worth knowing by heart. A weak signal leaves no trace in the singular values at all. A visible one looks stronger than it is, since the largest singular value is always above <span class="nb"><span class="m">\theta</span>.</span> And its singular vectors are still tilted by the noise. For a square matrix with noise of this size, the best place to cut is known: keep the singular values above <span class="nb"><span class="m">4/\sqrt3 \approx 2.31</span>,</span> although the noise ends at 2.<a class="cite" href="#ref-7">[7]</a></p>
+<p>Below the threshold the leading singular value has the same limit as for pure noise, and the leading vector loses its alignment with the signal. Above it the limiting value overstates the strength, and the vectors are still tilted. Even a clearly visible direction can be too expensive to keep at full size. For this square Gaussian model with a fixed number of signals, the asymptotically optimal <b>hard threshold</b> under squared Frobenius loss is <span class="nb"><span class="m">4/\sqrt3\approx2.31</span>.</span> A hard threshold keeps each value unchanged or sets it to zero. Problem 24 tries a third option, shrinking it.<a class="cite" href="#ref-7">[7]</a></p>
 
 <h2 id="what-the-svd-solves">What the SVD solves</h2>
 <p>Four problems that look nothing like each other: compress a matrix, solve equations that have no solution, find the nearest rotation, and line up two sets of points. The SVD solves all of them, each in a line or two.</p>
@@ -715,6 +727,14 @@ np.allclose(np.kron(R.T, P) @ X.flatten(), (P @ X @ R).flatten())        # False
   <details data-about="the-singular-value-decomposition">
     <summary>What does an SVD have that a diagonalisation may not?</summary>
     <p>It exists for every matrix, of any shape. Its values are real and not negative, and it has two orthonormal bases in place of one crooked one.</p>
+  </details>
+  <details data-about="the-singular-value-decomposition">
+    <summary>How can two SVDs agree on all the displayed digits and still give different numerical ranks?</summary>
+    <p>The tolerances depend on precision. A singular value can be above one cutoff and below the other. For measured data compare its size with the error in the measurements too.</p>
+  </details>
+  <details data-about="the-singular-value-decomposition">
+    <summary>Why can’t a limiting histogram alone rule out one very large singular value?</summary>
+    <p>One observation has mass <span class="nb"><span class="m">1/m</span>.</span> Its contribution to the cumulative histogram vanishes regardless of how large it is. The largest singular value needs its own bound.</p>
   </details>
   <details data-about="the-singular-value-decomposition">
     <summary>What is the stable rank, and why is it useful?</summary>
@@ -1090,15 +1110,15 @@ s.min().round(2), s.max().round(2)     # (0.68, 1.2)</code></pre>
 
 <div class="problem">
   <h4>24. Signal or noise? <span>in practice</span></h4>
-  <p>A <span class="m">1000 \times 1000</span> weight matrix was initialised with independent entries of mean 0 and variance <span class="nb"><span class="m">1/1000</span>.</span> After some training its largest singular value is 2.2, and the others end just below 2.0. Suppose training has added one direction, <span class="nb"><span class="m">\theta uv\T</span>.</span></p>
+  <p>A <span class="m">1000 \times 1000</span> matrix has largest singular value 2.2, and the others end just below 2.0. Your model is independent Gaussian noise with mean 0 and variance <span class="nb"><span class="m">1/1000</span>,</span> possibly plus one direction <span class="m">\theta uv\T</span> chosen independently of the noise. Use the large-matrix predictions for parts b to d.</p>
   <ol>
-    <li>Is the 2.2 noise?</li>
+    <li>How surprising is 2.2 for noise alone? You may use the bound for a square Gaussian noise matrix with variance <span class="m">1/n</span> per entry, <span class="m">\Pr(\sigma_1&gt;2+t/\sqrt n)\le 2e^{-t^2/2}</span> for <span class="nb"><span class="m">t\ge0</span>.</span><a class="cite" href="#ref-26">[26]</a></li>
     <li>How strong is the signal <span class="nb"><span class="m">\theta</span>?</span></li>
     <li>How well does the top right singular vector <span class="m">\hat v</span> match <span class="nb"><span class="m">v</span>?</span> (For a square matrix, <span class="m">\hat u</span> matches <span class="m">u</span> equally well.)</li>
     <li>You want to estimate the signal by <span class="nb"><span class="m">s\,\hat u\hat v\T</span>.</span> Which <span class="m">s</span> is best?</li>
   </ol>
   <details><summary>Solution</summary>
-    <p><b>a.</b> No. Here <span class="nb"><span class="m">c = 1</span>,</span> so noise alone ends at <span class="nb"><span class="m">1 + \sqrt c = 2</span>,</span> and for a matrix of this size the edge hardly moves.</p>
+    <p><b>a.</b> Take <span class="nb"><span class="m">t=0.2\sqrt{1000}</span>.</span> The chance of exceeding 2.2 for a single matrix under this noise model is at most <span class="nb"><span class="m">2e^{-20}\approx4.1\cdot10^{-9}</span>.</span> That is strong evidence against the model of noise alone. It doesn’t tell us the probability that the signal model is true. If we chose this matrix after inspecting many layers or if training correlated the entries, we would have a different problem.</p>
     <p><b>b.</b> For <span class="m">c = 1</span> the formula becomes <span class="nb"><span class="m">(1 + \theta^2)/\theta = 2.2</span>.</span> The solution above the threshold is <span class="nb"><span class="m">\theta \approx 1.56</span>.</span></p>
     <p><b>c.</b> The squared cosine is <span class="nb"><span class="m">1 - 1/\theta^2 \approx 0.59</span>,</span> so the cosine is 0.77 and the angle 40°. A singular value can stand out clearly while its vectors are still far off.</p>
     <p><b>d.</b> The error is <span class="nb"><span class="m">\norm{s\,\hat u\hat v\T - \theta uv\T}_F^2 = s^2 - 2s\theta\,(\hat u\T u)(\hat v\T v) + \theta^2</span>.</span> It is smallest for <span class="nb"><span class="m">s = \theta \cdot 0.59 \approx 0.92</span>.</span> So the honest estimate of a 2.2 is 0.92. Keeping it at 2.2 would even be worse than dropping it: the squared error is 3.2 against <span class="nb"><span class="m">\theta^2 \approx 2.4</span>.</span> That is why the best threshold, 2.31, lies above it.</p>
@@ -1136,6 +1156,9 @@ top[1][:2], abs(top[2][0] @ v)     # close to 2.2 and 2.0, and to 0.77</code></p
   <li id="ref-21">G. Strang. Introduction to Linear Algebra. Wellesley–Cambridge Press. His lectures are on <a href="https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/">MIT OpenCourseWare</a>.</li>
   <li id="ref-22">R. A. Horn and C. R. Johnson. Matrix Analysis. Second edition, Cambridge University Press, 2012.</li>
   <li id="ref-23">G. H. Golub and C. F. Van Loan. Matrix Computations. Fourth edition, Johns Hopkins University Press, 2013.</li>
+  <li id="ref-24">NumPy. <a href="https://numpy.org/doc/stable/reference/generated/numpy.linalg.matrix_rank.html">The tolerance in matrix_rank</a>.</li>
+  <li id="ref-25">A. Auffinger, G. Ben Arous and S. Péché. Poisson Convergence for the Largest Eigenvalues of Heavy Tailed Random Matrices. <a href="https://arxiv.org/abs/0710.3132">arXiv:0710.3132</a></li>
+  <li id="ref-26">R. Vershynin. Introduction to the Non-Asymptotic Analysis of Random Matrices. Corollary 5.35. <a href="https://arxiv.org/abs/1011.3027">arXiv:1011.3027</a></li>
 </ol>
 <section class="known" data-chapter="foundations/eigenvalues-and-svd">
 <h2>What do you know by heart?</h2>

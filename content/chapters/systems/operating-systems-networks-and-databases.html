@@ -695,24 +695,35 @@ plan(question)                    # 'SEARCH scores USING INDEX by_run (run=?)'</
 <p>With $2f + 1$ servers, $f$ of them may fail. Each decision costs a trip to half of the others and an <code>fsync</code>. So one uses it only for the few things that matter. Kubernetes, for example, keeps the state of whole data centres in such a group of three or five.</p>
 
 <h3 data-covers="Message queues, idempotency and backpressure">When too much comes in</h3>
-<p>A shop takes an order. Then there must be an invoice, a parcel and an email. If the shop waited for all of them, it would be as slow as all of them together, and it would stop if any of them stopped. So it writes a message into a <b>queue</b>, and it’s done. Others take the messages out when they have time. The queue is itself a log on several machines, so nothing in it gets lost.</p>
-<p>When may a message leave the queue? If it leaves when it’s handed out, it’s lost if the worker crashes. So it only leaves when the worker says “done”. But if the worker crashes after the work and before the word, the message comes again. You can have “at most once” or “at least once”, but never “exactly once”. Luckily it doesn’t matter.</p>
+<p>A shop takes an order. A worker must add ten points to a customer’s account and another one must send a receipt. The shop puts the work in a <b>queue</b>. Assume an accepted message survives the failures we’re considering, say the crash of one worker. A replicated log can survive some machine failures too. Its promise depends on which copies had to confirm the write and which can fail together.</p>
+<p>Order 47 has already earned its ten points when the worker crashes, just before it can say “done”. From the queue this looks exactly like a crash just <em>before</em> the update. If the queue discards the order it risks losing the points. If it hands it out again it risks giving twenty. How can it safely choose?</p>
+<p>Let it hand the order out again. The database knows something the queue doesn’t. It can keep a receipt for the work beside the work itself. There is one catch. Two workers can both read “47 is missing” before either writes. If each is allowed to add ten and record a receipt, two perfectly atomic transactions can still give twenty.</p>
 <div class="statement">
-  <p><b>Theorem (a second time does no harm).</b> Each message has a number, and comes at least once. The worker does the following in one transaction. It looks whether the number is on its list. If not, it does the work in the database and puts the number on the list. Then the database ends up as if each message had come exactly once.</p>
+  <p><b>Theorem (one committed effect).</b> Give every logical operation a stable key, say the pair (award points, 47). Keep a unique record of it for as long as a duplicate can arrive. In one database transaction, claim the key and do the update only if the claim succeeded. Roll back both on failure. Acknowledge the message only after commit. If committed writes survive and retries continue until one attempt succeeds, the database applies the update exactly once.</p>
 </div>
-<p><b>Proof.</b> A transaction that doesn’t end leaves no trace. The first one that ends for a message does both, the work and the number. All later ones find the number, and change nothing.<span class="end"></span></p>
-<p>How busy may the machines be? By the theorem on queues in <a href="../../uncertainty/stochastic-processes/">Stochastic processes</a>, at the load $\rho$ everything takes $\frac{1}{1 - \rho}$ times as long as on an empty machine. At 90% that’s 10 times, and at 99% it’s 100 times. Above 100% the queue grows without end. Then something strange happens.</p>
+<p>Here is the claim in PostgreSQL. The table has a primary key on the pair of columns. Run this inside the transaction, with the default Read Committed isolation.<a class="cite" href="#ref-39">[39]</a></p>
+<pre class="code"><code>INSERT INTO receipts (operation, order_id)
+VALUES ('award points', 47)
+ON CONFLICT (operation, order_id) DO NOTHING
+RETURNING order_id;</code></pre>
+<p>If a row comes back, increment the customer’s balance by ten in the same transaction. Check that exactly one account was updated, otherwise roll back. If no row comes back, the claim already belongs to a committed attempt. Commit without adding anything. If the outcome of a commit is uncertain, try again with the same key.</p>
+<p><b>Proof.</b> At most one transaction can commit the unique key. Only its owner may commit the increment. If the owner fails before commit, both changes disappear and another worker can win. If it fails after commit, both changes remain and the next attempt skips the increment. Thus at most one increment survives. Eventual success gives at least one.<span class="end"></span></p>
+<p>Did the customer also get exactly one email? Sending before commit can leave a sent email after a rollback. Sending after commit can leave a committed order with no email if the worker dies in between. We can put a request to send the email in the same database transaction, a <b>transactional outbox</b>. A relay can then retry it. For one accepted send the receiving service must also recognise the key or participate in the protocol. Kafka can commit a consumer’s position and its output records together, with consumers reading committed records. That guarantee stops at the participating systems.<a class="cite" href="#ref-40">[40]</a></p>
+<p>Now ask how long the work takes. The queue in <a href="../../uncertainty/stochastic-processes/#arrivals">Stochastic processes</a> has Poisson arrivals of rate $\lambda$, one server with independent exponential service times of mean $1/\mu$, and unlimited waiting room. In equilibrium with $\rho=\lambda/\mu<1$, the mean time including service is</p>
+$$\frac{1}{\mu-\lambda}=\frac{1}{\mu}\frac{1}{1-\rho}.$$
+<p>At 90% load that is ten service times, at 99% a hundred. The average hides the arrival pattern. A job taking exactly 9 ms arriving every 10 ms also gives 90% load, yet each job finishes in 9 ms without waiting. Above capacity there is no steady state in the unlimited queue. To see what happens, imagine the work flowing in evenly.</p>
 <div class="statement">
-  <p><b>Theorem (a queue that works for nobody).</b> Requests come in evenly at the rate $\lambda$. A server works on them at the lower rate $\mu$, in the order in which they came. Everybody leaves after the time $T$, but the server doesn’t know it. Then after the time $\frac{T}{1 - \mu/\lambda}$, every answer comes too late. If at most $\mu T$ requests may be in the queue, and all others are refused at once, every answer comes in time, and the server is always busy.</p>
+  <p><b>Theorem (a queue that works for nobody).</b> Start empty. Work flows in at a constant rate $\lambda>\mu$ and out at rate $\mu$, oldest first. Every customer gives up after $T$, but the server keeps working. In this continuous model every answer after time $T/(1-\mu/\lambda)$ is late. Limiting outstanding work to $\mu T$ and refusing the excess immediately keeps every accepted answer on time.</p>
 </div>
-<p><b>Proof.</b> By the time $t$, the server has worked off $\mu t$ requests. The next one came at the time $\frac{\mu t}{\lambda}$, so it has waited for $t(1 - \frac\mu\lambda)$. That’s more than $T$ as soon as $t &gt; \frac{T}{1 - \mu/\lambda}$. If at most $\mu T$ are in the queue, the last one has to wait for at most $T$. And as long as more come than go, the queue isn’t empty.<span class="end"></span></p>
+<p><b>Proof.</b> At time $t$ the server has finished $\mu t$ units. That much had arrived by time $\mu t/\lambda$. The delay is $t(1-\mu/\lambda)$, which exceeds $T$ at the stated threshold. With a limit, the server can finish all outstanding work in at most $\mu T/\mu=T$.<span class="end"></span></p>
+<p>For whole requests, count the service of the newly admitted job too. At 100 jobs a second with fixed service times, one second buys at most 100 jobs including the one in service. The next figure uses randomly spaced arrivals. Its slider counts waiting places, so 90 places allow at most 91 jobs in the system.</p>
 <figure class="fig" data-figure="latequeue">
   <div class="fig-controls"><label class="slider"><span>In the rush</span> <input type="range" min="80" max="300" step="10" value="160"> <output></output></label><label class="slider"><span>Places in the queue</span> <input type="range" min="0" max="6" value="6"> <output></output></label></div>
   <div class="fig-body"><canvas role="img" aria-label="For each second, the number of answers that came in time, that came too late, and of requests that were refused. Below, the length of the queue."></canvas></div>
   <p class="readout" aria-live="polite"></p>
-  <figcaption><b>Figure 17.</b> The server can answer 100 requests in a second, and everybody waits for at most one second. Before and after the rush, 80 come in a second.</figcaption>
+  <figcaption><b>Figure 17.</b> Each request takes 10 ms. The deadline is one second. The mean arrival rate outside the rush is 80 a second. Try 160 during the rush, first with no limit and then with 90 waiting places.</figcaption>
 </figure>
-<p>The rush only lasts for ten seconds. But without a limit, the server works in vain for 26 seconds, although it’s never been busier. In real life it’s worse, because whoever gets no answer asks again. So the load grows just when it should fall. Such a state can go on for hours after its cause has gone.<a class="cite" href="#ref-26">[26]</a> At least four of fifteen large outages of Amazon’s cloud in ten years were of this kind.<a class="cite" href="#ref-27">[27]</a></p>
+<p>In this run the rush lasts ten seconds. With no limit, 2,711 replies arrive late during the 40 seconds shown. With 90 waiting places, none do. Some requests were refused instead. In real life a caller may try again, so the load grows just when it should fall. Such a state can go on for hours after its cause has gone.<a class="cite" href="#ref-26">[26]</a> At least four of fifteen large outages of Amazon’s cloud in ten years were of this kind.<a class="cite" href="#ref-27">[27]</a></p>
 <p>So a queue needs a limit. And whoever stands before a full one must notice it. This is called <b>backpressure</b>. The shelf in the first section has it, because its producer has to wait. TCP has it with its window. A service has it if it says “too much” at once. To say no early is kinder than to say yes too late.</p>
 
 <h2 id="models-in-production">Models in production</h2>
@@ -850,7 +861,7 @@ plan(question)                    # 'SEARCH scores USING INDEX by_run (run=?)'</
   </details>
   <details data-about="networks">
     <summary>What does idempotent mean, and how does one get there?</summary>
-    <p>To do it twice is the same as to do it once. Give each order a number, and write down which numbers have been done.</p>
+    <p>Repeating the operation gives the same effect as doing it once. For a balance increment, give every retry the original key and commit the unique claim and increment together.</p>
   </details>
   <details data-about="databases">
     <summary>When may one cut a table into $(A, B)$ and $(A, C)$ without losing anything?</summary>
@@ -905,12 +916,16 @@ plan(question)                    # 'SEARCH scores USING INDEX by_run (run=?)'</
     <p>Two majorities share a server, and it votes only once in a term. That same server has the decided entry, and only votes for lists that aren’t older than its own.</p>
   </details>
   <details data-about="many-machines">
-    <summary>“Exactly once” can’t be had. What does one do?</summary>
-    <p>One sends at least once, and makes sure that a second time does no harm. The work and the note that it’s done belong into the same transaction.</p>
+    <summary>Two workers see the same order. What makes exactly one award of points possible? What about the email?</summary>
+    <p>Both can read an absent receipt. A unique claim committed with the update allows only one winner. Retries until success supply the other half of the guarantee. Sending an email is a separate effect requiring cooperation from its destination.</p>
+  </details>
+  <details data-about="many-machines">
+    <summary>At 90% utilisation, does a job stay for ten service times on average?</summary>
+    <p>Yes for the stationary single-server queue with Poisson arrivals, independent exponential service and unlimited room. With 9 ms of work arriving every 10 ms like clockwork, there is no wait at all.</p>
   </details>
   <details data-about="many-machines">
     <summary>Why is a very long queue dangerous?</summary>
-    <p>If more comes in than goes out, the server soon only works for people who have already left. A limit of $\mu T$ places keeps every answer in time, and the server is still busy.</p>
+    <p>The server can spend all its time on requests whose callers have left. In the constant-rate model, a cap of $\mu T$ on outstanding work keeps the delay within $T$. A variable service time requires its own analysis.</p>
   </details>
   <details data-about="models-in-production">
     <summary>What’s training–serving skew, and how does one find it?</summary>
@@ -1480,4 +1495,6 @@ x, pow(g, x, p) == y                    # (345, True)</code></pre>
   <li id="ref-36">M. Shapiro, N. Preguiça, C. Baquero and M. Zawirski. Conflict-Free Replicated Data Types. SSS 2011.</li>
   <li id="ref-37">M. Kleppmann and C. Riccomini. <i>Designing Data-Intensive Applications</i>. Second edition, O’Reilly, 2026.</li>
   <li id="ref-38">R. H. Arpaci-Dusseau and A. C. Arpaci-Dusseau. <i>Operating Systems: Three Easy Pieces</i>. Version 1.10, 2023. <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/">pages.cs.wisc.edu</a></li>
+  <li id="ref-39">PostgreSQL. <a href="https://www.postgresql.org/docs/current/sql-insert.html">INSERT and RETURNING</a> and <a href="https://www.postgresql.org/docs/current/transaction-iso.html">transaction isolation</a>.</li>
+  <li id="ref-40">Apache Kafka. <a href="https://kafka.apache.org/41/design/design/">Message delivery semantics and transactions</a>.</li>
 </ol>

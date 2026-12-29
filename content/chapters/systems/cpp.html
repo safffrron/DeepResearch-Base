@@ -210,21 +210,26 @@ const int** q = &amp;p;    // suppose that this were allowed
   <p><b>Rule (lifetimes).</b> A pointer or a reference must not live longer than the thing it leads to. If it does, it <b>dangles</b>, and to use it is forbidden.</p>
 </div>
 <figure class="fig" data-figure="lifetimes">
-  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The program"><button type="button" data-value="local">A local that’s gone</button><button type="button" data-value="grow">A vector that grows</button><button type="button" data-value="twice">Given back twice</button><button type="button" data-value="lost">Lost</button></div><label class="slider"><span>Step</span> <input type="range" min="0" max="3" value="2"> <output></output></label><button type="button" class="button">Next step</button></div>
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The program"><button type="button" data-value="local">A local that’s gone</button><button type="button" data-value="grow">Full vector</button><button type="button" data-value="spare">Spare room</button><button type="button" data-value="twice">Given back twice</button><button type="button" data-value="lost">Lost</button></div><label class="slider"><span>Step</span> <input type="range" min="0" max="3" value="2"> <output></output></label><button type="button" class="button">Next step</button></div>
   <div class="fig-body"><ol class="lines"></ol><canvas role="img" aria-label="The stack with the variables of the functions that are running, the heap with its blocks, and the pointers as arrows. Pointers that lead to nothing have another colour."></canvas></div>
   <p class="readout" aria-live="polite"></p>
-  <figcaption><b>Figure 6.</b> Four classic mistakes. Red arrows dangle. An amber block is still there, but nobody can reach it any more.</figcaption>
+  <figcaption><b>Figure 6.</b> Red arrows dangle. An amber block is still there, but nobody can reach it. Stop at step three and switch between the two vectors. Both have just gained a third number. Which arrow had to change?</figcaption>
 </figure>
-<p>The treacherous one is the second. Nobody wrote <code>delete</code>, and nothing looks dangerous. But every pointer, reference or iterator into a vector is lost as soon as the vector grows. The same happens with a <code>std::string_view</code> of a text that was only made for one line, and with a lambda that holds a reference to a variable that is gone. The mean thing is that it often seems to work. The old numbers are still there for a while, until somebody else gets the place.</p>
+<p>In the two vector pictures nobody wrote <code>delete</code>. Why does the first pointer go bad in only one picture? The <b>size</b> counts the elements that are alive. The <b>capacity</b> counts how many would fit in the current block. A vector of size 2 might have room for just those two numbers or for several more.</p>
+<div class="statement">
+  <p><b>Rule (inserting into a vector).</b> If the new size exceeds the old capacity, the vector reallocates. All old pointers, references and iterators into it are invalidated. Without reallocation the ones <em>before</em> the insertion point survive. Those at or after it, including the old <code>end()</code>, are invalidated.<a class="cite" href="#ref-23">[23]</a></p>
+</div>
+<p>For <code>push_back</code> every old element is before the insertion point. If you know the final size, call <code>reserve</code> <em>before</em> taking references. The call can itself reallocate. It changes no size and creates no elements. Even after <code>v.reserve(100)</code>, a vector of size 2 has no <code>v[2]</code>. And spare room won’t save a reference to the second element if you insert at the front.</p>
+<p>A <code>std::string_view</code> of a temporary text can dangle too, as can a lambda’s reference to a local variable. The old numbers can sit there long enough for a faulty program to look right.</p>
 
 <h3 data-covers="Pointer arithmetic and contiguous arrays in C++">Arithmetic with addresses</h3>
-<p>If p points to an element of an array, then <span class="nb"><code>p + 1</code></span> points to the next element. It’s not one byte further, but one element, however large that is. And <code>p[i]</code> is nothing but a short way to write <span class="nb"><code>*(p + i)</code></span>.</p>
+<p>If p points to an element of an array, <span class="nb"><code>p + 1</code></span> advances one element, however many bytes it occupies. From the last element this step lands just beyond the array. The expression <code>p[i]</code> means <span class="nb"><code>*(p + i)</code></span>.</p>
 <div class="statement">
   <p><b>Rule (pointers in an array).</b> Let an array have $n$ elements, and let p point to the first one.</p>
   <ul>
     <li><span class="nb"><code>p + i</code></span> has the address of p plus $i$ times <code>sizeof(*p)</code>. It’s allowed for $0 \le i \le n$.</li>
-    <li>One may read and write there only for $i &lt; n$. The place <span class="nb"><code>p + n</code></span>, just behind the end, is only good for comparing.</li>
-    <li>The difference of two pointers into the same array is the number of elements between them.</li>
+    <li>Only indices $0\le i<n$ name elements. You can form <code>p + n</code>, compare it with other positions in the array and step back from it. You cannot dereference it or go one step further.</li>
+    <li>Subtracting two positions in this array, including its one-past position, gives the signed difference of their indices if it fits in <code>std::ptrdiff_t</code>.<a class="cite" href="#ref-24">[24]</a></li>
   </ul>
 </div>
 <figure class="fig" data-figure="byteruler">
@@ -233,7 +238,14 @@ const int** q = &amp;p;    // suppose that this were allowed
   <p class="readout" aria-live="polite"></p>
   <figcaption><b>Figure 7.</b> The numbers below are addresses, and the numbers in the boxes count the elements.</figcaption>
 </figure>
-<p>This odd place behind the end is what makes loops simple. The standard library describes every range by its beginning and the place behind its end. Then <span class="nb"><code>end - begin</code></span> is the number of elements, an empty range has both equal, and the loop runs as long as they differ. An <b>iterator</b> is anything that can be used in this way, and a pointer is the simplest one.</p>
+<p>Take <code>int a[4] = {2, 3, 5, 7};</code> and let <code>p = a</code> and <code>q = p + 4</code>. Then <code>q - p</code> is 4 and <code>q[-1]</code> is 7. In the latter expression we move back to the last element <em>before</em> we read. Neither <code>*q</code> nor even forming <code>q + 1</code> is allowed.</p>
+<p>This is why a range includes its beginning and excludes its end. An <b>iterator</b> tells us where we are. A <b>sentinel</b> tells us when to stop. If they agree at the beginning, the range is empty. To walk the range we need to recognise the end. To subtract the two positions we need a further guarantee.<a class="cite" href="#ref-24">[24]</a></p>
+<pre class="code"><code>std::vector&lt;int&gt; v{2, 3, 5, 7};
+std::list&lt;int&gt;   l{2, 3, 5, 7};
+auto a = v.end() - v.begin();             // 4 in one subtraction
+auto b = std::distance(l.begin(), l.end()); // 4 by walking the links
+// l.end() - l.begin() is not a list iterator operation</code></pre>
+<p>In C++20 the concept <code>std::sized_sentinel_for</code> expresses that the two ends support a constant-time difference. The vector iterators do. A list can keep its own count and give <code>l.size()</code> at once even though the iterators alone have to walk.</p>
 <p>An array that’s handed to a function turns into a pointer to its first element, and forgets how long it is. That’s the reason for countless mistakes. Take a <code>std::span</code> instead. It’s a pointer and a length in one, it owns nothing, and it can be made from an array or a vector.</p>
 <pre class="code"><code>#include &lt;print&gt;
 #include &lt;span&gt;
@@ -423,15 +435,32 @@ struct Particles { std::vector&lt;float&gt; x, y, z, u, v, w, m, q; };</code></p
     <tr><th scope="row"><span class="nb"><code>-fsanitize=thread</code></span></th><td>two threads at the same place</td><td>5 to 15 times</td></tr>
   </tbody>
 </table></div>
-<p>The times come from the documentation of Clang.<a class="cite" href="#ref-6">[6]</a> Here’s the vector that grows, from Figure 6. It should print 1. Without a sanitiser, three runs printed 4493, 4 and 4493. With one, the program stops and tells the whole story.</p>
+<p>The times come from the documentation of Clang.<a class="cite" href="#ref-6">[6]</a> Before looking at the diagnostic from Figure 6, make both cases happen on purpose. This program never reads a dangling reference.</p>
+<pre class="code"><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+int main() {
+    std::vector&lt;int&gt; v = {1, 2, 3};
+    v.reserve(8);
+    const int&amp; first = v[0];
+    v.push_back(4);
+    std::cout &lt;&lt; first &lt;&lt; '\n';      // still 1
+
+    const auto room = v.capacity();
+    while (v.size() &lt; room) v.push_back(0);
+    v.push_back(5);                  // now the old block cannot hold it
+    std::cout &lt;&lt; room &lt;&lt; " -&gt; " &lt;&lt; v.capacity() &lt;&lt; '\n';
+    std::cout &lt;&lt; v.front() &lt;&lt; '\n';  // ask the vector again
+}</code></pre>
+<p>Here the capacities were 8 and 16. The increase is guaranteed on the last successful append. The factor of two is a choice of this library. Would that fourth element alone have caused trouble without <code>reserve</code>? The initialiser gives a size of 3 and leaves the capacity up to the implementation.</p>
+<p>Here is the original faulty program and an extract from one run with AddressSanitizer. In that run the initial capacity was 3. If you want to reproduce the reallocation reliably, use the loop above to fill the available room before the last append.</p>
 <pre class="code"><code>// grow.cpp
 #include &lt;print&gt;
 #include &lt;vector&gt;
 int main() {
     std::vector&lt;int&gt; v = {1, 2, 3};
     const int&amp; first = v[0];
-    v.push_back(4);               // the elements move
-    std::println("{}", first);    // and this looks into the old block
+    v.push_back(4);               // reallocates if the capacity was 3
+    std::println("{}", first);    // invalid in that case
 }</code></pre>
 <pre class="code"><code>ERROR: AddressSanitizer: heap-use-after-free on address 0x6020000000b0
 READ of size 4 at 0x6020000000b0 thread T0
@@ -565,15 +594,15 @@ int main() {
 <ul>
   <li>After <code>std::move(x)</code>, only give x a new value or let it die. It’s still a valid object, but don’t rely on what’s in it.</li>
   <li>Write <span class="nb"><code>return v;</code></span> and not <code>return std::move(v);</code>. The compiler can build v right at the place where the caller wants to have it, and then not even a move is needed. With <code>std::move</code> it may not.</li>
-  <li>Write <code>noexcept</code> behind the move constructor of your own class. It’s a promise that a move never fails.</li>
+  <li>Mark a move constructor <code>noexcept</code> when it really can promise that no exception will escape.</li>
 </ul>
 <figure class="fig" data-figure="movinghouse">
   <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="How the texts get to the new block"><button type="button" data-value="copy">Copy</button><button type="button" data-value="move">Move</button><button type="button" data-value="reserve">Reserve before</button></div><label class="slider"><span>Length</span> <input type="range" min="25" max="400" step="25" value="100"> <output></output></label></div>
   <div class="fig-body"><canvas role="img" aria-label="Four texts in an old and in a new block of memory, and a graph of the bytes that were written while 200 texts were added to a vector."></canvas></div>
   <p class="readout" aria-live="polite"></p>
-  <figcaption><b>Figure 15.</b> A vector of texts grows. Each time it’s full, it takes a block that’s twice as large, and all its texts have to get there.</figcaption>
+  <figcaption><b>Figure 15.</b> This model doubles the capacity each time a full vector needs another place. Compare copying, moving and reserving room before the first append.</figcaption>
 </figure>
-<p>The last rule matters more than it seems. Suppose that a vector grows, and the fifth move fails with an exception. Then four elements are already in the new block, and the old one is plundered. There’s no way back. With copies there is one, because the old block is still complete. So a vector only moves its elements if they promise that this can’t fail. This one word decides. To add a million texts with 100 letters took 55 milliseconds without <code>noexcept</code>, 30 with it, and 27 with <code>reserve</code>, which asks for enough room at the beginning.</p>
+<p>Suppose the fifth move during reallocation throws. Four old elements may already have given up their contents. Copying would have left the originals intact. So when moves can throw and copying is available, implementations commonly copy to preserve the old vector on failure. For a move-only type they may have to risk the move. If that move throws, the usual promise of no change need no longer hold.<a class="cite" href="#ref-23">[23]</a> To add a million texts with 100 letters took 55 milliseconds without <code>noexcept</code>, 30 with it, and 27 with <code>reserve</code>.</p>
 <h2 id="lambdas-and-templates">Lambdas and templates</h2>
 <p>Python decides everything while the program runs: which function is meant, which type a number has, how to multiply it. C++ can decide these things beforehand, and then they cost nothing. This section shows two tools for that.</p>
 
@@ -886,12 +915,12 @@ int main() {
     <p>The variables of the running functions lie on the stack. That costs nothing, but there’s little room, and all is gone when the function ends. On the heap one can ask for any size at any time, it costs about 25 nanoseconds, and somebody has to give it back.</p>
   </details>
   <details data-about="pointers-and-memory">
-    <summary>You have a pointer to an element of a vector. When does it become invalid?</summary>
-    <p>As soon as the vector grows and takes a new block, when the element is removed, and when the vector dies.</p>
+    <summary>What survives a successful <code>push_back</code> when the vector has room? What if it’s full?</summary>
+    <p>With spare capacity, pointers, references and iterators to existing elements survive. The old end iterator is invalid in either case. A full vector reallocates and invalidates all of them.</p>
   </details>
   <details data-about="pointers-and-memory">
     <summary>Where does <span class="nb"><code>p + i</code></span> point to, and which $i$ are allowed?</summary>
-    <p>To the address of p plus $i$ times the size of an element. For an array with $n$ elements, $i$ may go from 0 to $n$, but one may only read and write for $i &lt; n$.</p>
+    <p>From the first element you may advance by 0 through $n$. At $n$ you can subtract or step back within the array, but you can’t read an element there. A general iterator pair need not support subtraction at all.</p>
   </details>
   <details data-about="pointers-and-memory">
     <summary>A tensor has the shape $(n_1, \dots, n_d)$ and is stored by rows. Where does the entry $(i_1, \dots, i_d)$ lie?</summary>
@@ -922,6 +951,10 @@ int main() {
     <p>If the pointer was used before the check, the compiler concludes that it isn’t null, because otherwise the program would already have broken a rule. Then the check has only one answer.</p>
   </details>
   <details data-about="staying-safe">
+    <summary>Why might the same fourth append give a clean run on one machine and a use-after-free on another?</summary>
+    <p>Check the actual starting capacity. Reserve room before taking a reference for one test. For the other, fill all the places before appending. A clean run only covers the path that ran.</p>
+  </details>
+  <details data-about="staying-safe">
     <summary>Which sanitiser finds what?</summary>
     <p>Address: access outside, after the end of a life, giving back twice. Undefined: overflow, wrong shifts, null. Memory: reading what was never written. Thread: data races. They only see what really happens in this run.</p>
   </details>
@@ -946,8 +979,8 @@ int main() {
     <p>Nothing but say that x may be plundered. The move itself is done by the move constructor of the new object. For a vector it takes over three numbers, and leaves x empty.</p>
   </details>
   <details data-about="ownership">
-    <summary>Why should a move constructor be <code>noexcept</code>?</summary>
-    <p>A vector that grows has to be able to go back if something fails. If a move might fail in the middle, there’s no way back. So without this word the vector copies all elements.</p>
+    <summary>How can <code>noexcept</code> affect reallocation?</summary>
+    <p>A nonthrowing move lets a vector transfer elements without worrying about a failure halfway through. Otherwise a copyable type may be copied. A move-only type may still be moved, with weaker guarantees on failure.</p>
   </details>
   <details data-about="lambdas-and-templates">
     <summary>What does the compiler make of a lambda? When do you write <code>[&amp;]</code>, and when copies?</summary>
@@ -1737,4 +1770,6 @@ int main() {
   <li id="ref-20">B. Stroustrup and H. Sutter (editors). C++ Core Guidelines. <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines">isocpp.github.io</a></li>
   <li id="ref-21">A. Williams. <i>C++ Concurrency in Action</i>. Second edition, Manning, 2019.</li>
   <li id="ref-22">U. Drepper. What Every Programmer Should Know About Memory. 2007. <a href="https://lwn.net/Articles/250967/">lwn.net</a></li>
+  <li id="ref-23">C++ working draft. Vector <a href="https://eel.is/c++draft/vector.capacity">capacity</a> and <a href="https://eel.is/c++draft/vector.modifiers">modifiers</a>.</li>
+  <li id="ref-24">C++ working draft. <a href="https://eel.is/c++draft/expr.add">Pointer arithmetic</a>, <a href="https://eel.is/c++draft/iterator.concept.sizedsentinel">sized sentinels</a> and <a href="https://eel.is/c++draft/iterator.operations">iterator operations</a>.</li>
 </ol>

@@ -388,16 +388,34 @@ round(float(change / (np.sum(dw * u) + np.sum(dx * v))), 4)      # 1.0</code></p
 <p>Boats cover only 5% of our pixels. A program that always says “water” is right for 95% of them, and finds nothing. So one doesn’t count right pixels. One measures the overlap between the true set <span class="m">A</span> and the predicted set <span class="nb"><span class="m">B</span>,</span> with one of two numbers,</p>
 <div class="eq">J = \frac{|A \cap B|}{|A \cup B|} \qquad\text{and}\qquad D = \frac{2\,|A \cap B|}{|A| + |B|},</div>
 <p>the <b>intersection over union</b> (or Jaccard index) and the <b>Dice score</b>. The water that both agree on doesn’t appear in either of them.</p>
+<p>What if there is no boat? An invented boat earns zero. If both masks are empty, both fractions read <span class="nb"><span class="m">0/0</span>.</span> For the examples here count two empty masks as a perfect match. This choice matters. On 99 empty pictures and one harbour, always saying “water” now earns a mean of 0.99. Show the score on nonempty pictures and the false alarms on empty ones separately. If you omit empty pairs, report how many you dropped.</p>
 <div class="statement">
   <p><b>Theorem (two scores and what they ask for).</b></p>
   <ol>
-    <li><span class="nb"><span class="m">D = \frac{2J}{1 + J}</span>.</span> So both put any two predictions in the same order. And <span class="m">D</span> is the F1 score of the pixels.</li>
+    <li>For one pair of masks, <span class="nb"><span class="m">D = 2J/(1+J)</span>.</span> Thus on one picture both scores rank predictions in the same order. <span class="m">D</span> is the F1 score of the pixels.</li>
     <li>Let pixel <span class="m">i</span> belong to a boat with the probability <span class="nb"><span class="m">q_i</span>,</span> and let the prediction be <span class="m">p_i</span> between 0 and 1. The mean of the cross entropy is lowest for <span class="nb"><span class="m">p_i = q_i</span>.</span></li>
-    <li>The soft Dice score <span class="m">\frac{2\sum_ip_iq_i}{\sum_ip_i + \sum_iq_i}</span> is largest for a prediction of zeros and ones. If <span class="m">D^*</span> is its largest value, <span class="m">p_i = 1</span> where <span class="nb"><span class="m">q_i &gt; \frac{D^*}2</span>,</span> and <span class="m">p_i = 0</span> where <span class="nb"><span class="m">q_i &lt; \frac{D^*}2</span>.</span></li>
+    <li>For <span class="nb"><span class="m">\sum_i q_i&gt;0</span>,</span> consider the soft Dice score with the <em>mean labels</em>, <span class="nb"><span class="m">2\sum_i p_i q_i/(\sum_i p_i+\sum_i q_i)</span>.</span> There is a maximiser made of zeros and ones. At the maximum <span class="m">D^*</span> we must set <span class="m">p_i=1</span> if <span class="m">q_i&gt;D^*/2</span> and <span class="m">p_i=0</span> if <span class="nb"><span class="m">q_i&lt;D^*/2</span>.</span> Either choice works at equality.</li>
   </ol>
 </div>
-<p><b>Proof.</b> 1. <span class="nb"><span class="m">|A| + |B| = |A \cup B| + |A \cap B|</span>.</span> Divide both parts of <span class="m">D</span> by <span class="nb"><span class="m">|A \cup B|</span>.</span> With precision <span class="m">\frac{|A \cap B|}{|B|}</span> and recall <span class="nb"><span class="m">\frac{|A \cap B|}{|A|}</span>,</span> the second claim is the definition of F1. 2. This is Gibbs’ inequality for each pixel (Information theory). 3. For all <span class="m">p</span> we have <span class="nb"><span class="m">2\sum_ip_iq_i - D^*\big(\sum_ip_i + \sum_iq_i\big) \le 0</span>,</span> and the best <span class="m">p</span> reaches 0. The left side is linear in every <span class="nb"><span class="m">p_i</span>,</span> with the factor <span class="nb"><span class="m">2q_i - D^*</span>.</span> So where this is positive, <span class="m">p_i</span> has to be 1, and where it is negative, 0.<span class="end"></span></p>
-<p>(In 3 the labels were replaced by their means. For a picture with many pixels this makes little difference.) To use the second score for training, one takes <span class="m">1 - D</span> with the probabilities of the network as a loss.<a class="cite" href="#ref-20">[20]</a> It asks for the right thing. And if one computes it for each picture, a picture with one small boat counts as much as one with a ferry. But by the third part it doesn’t ask how sure the network is. It wants a yes or a no, and in case of doubt a yes, because <span class="nb"><span class="m">\frac{D^*}2 \le \frac12</span>.</span> So one shouldn’t read these numbers as probabilities. The cross entropy gives probabilities, but it is dominated by the many easy pixels. Many people simply add both.<a class="cite" href="#ref-21">[21]</a> Here is what the two losses do for our boats, as the mean of four runs each.</p>
+<p><b>Proof.</b> 1. Write <span class="m">|A|+|B|=|A\cup B|+|A\cap B|</span> and divide by <span class="m">|A\cup B|</span> when it is positive. The formula still holds for the empty pair by our convention. Counting true positives twice in the numerator and adding false positives and false negatives in the denominator gives exactly F1. 2. Apply Gibbs’ inequality separately to each pixel (Information theory). 3. For every <span class="nb"><span class="m">p</span>,</span></p>
+<div class="eq">2\sum_i p_i q_i-D^*\left(\sum_i p_i+\sum_i q_i\right)\le0.</div>
+<p>The maximum of this expression is zero. Each <span class="m">p_i</span> enters linearly with coefficient <span class="nb"><span class="m">2q_i-D^*</span>.</span> So a positive coefficient forces 1 and a negative one forces 0. A zero coefficient leaves us free to choose.<span class="end"></span></p>
+<p><b>Which model wins?</b> Each of two pictures contains five boat pixels. One network finds all five on the first picture and none on the second. Another finds two on each. Neither invents a pixel. Give each picture one vote.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Pixels found</th><th scope="col">IoUs</th><th scope="col">Mean IoU</th><th scope="col">Dice scores</th><th scope="col">Mean Dice</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">5 and 0</th><td>1, 0</td><td><b>0.50</b></td><td>1, 0</td><td>0.50</td></tr>
+    <tr><th scope="row">2 and 2</th><td>0.4, 0.4</td><td>0.40</td><td><span class="nb"><span class="m">4/7</span>,</span> <span class="m">4/7</span></td><td><b>0.57</b></td></tr>
+  </tbody>
+</table></div>
+<p>The winner changes. The curve <span class="m">2J/(1+J)</span> is steeper at low overlap, so an improvement there counts for more. If instead we pool the pixel counts before dividing, there is again just one pair of masks. The Dice scores become <span class="m">10/15</span> and <span class="nb"><span class="m">8/14</span>.</span> Both scores now favour the first network. Write down <em>what you average</em> beside the number.</p>
+<p><b>May we put the mean inside the fraction?</b> Imagine that the camera sometimes sees only the deck and sometimes only water, equally often. We always predict deck everywhere. Dice is 1 or 0, so its mean is <span class="nb"><span class="m">1/2</span>.</span> Yet every pixel has <span class="nb"><span class="m">q_i=1/2</span>.</span> Substituting those probabilities in part 3 gives <span class="nb"><span class="m">2/3</span>,</span> however many pixels we buy.</p>
+<p>There’s a way to tell when the substitution is safe. Hold the prediction fixed. Let <span class="m">Y_i</span> be the random labels, <span class="m">T=\sum_i(p_i+Y_i)</span> the denominator, and <span class="m">D</span> the score on the realised labels. Then <span class="nb"><span class="m">DT=2\sum_i p_iY_i</span>.</span> The score with mean labels is therefore <span class="m">\E[DT]/\E[T]</span> when <span class="nb"><span class="m">\E[T]&gt;0</span>.</span> Subtract it from the mean score.</p>
+<div class="eq">\left|\E[D]-\frac{\E[DT]}{\E[T]}\right|
+=\left|\E\!\left[D\left(1-\frac{T}{\E[T]}\right)\right]\right|
+\le\frac{\sqrt{\Var(T)}}{\E[T]}.</div>
+<p>The last step uses <span class="m">0\le D\le1</span> and Cauchy–Schwarz. A small relative fluctuation of the denominator suffices. In the deck example every pixel changes together. Doubling the resolution leaves the relative fluctuation exactly as it was.</p>
+<p>For training, take <span class="m">1-D</span> with the network’s soft predictions and the observed labels.<a class="cite" href="#ref-20">[20]</a> Part 3 helps explain why one can get very definite answers. Its threshold belongs to the mean-label objective. Cross entropy rewards calibrated probabilities but many easy pixels can dominate the sum. Many people add the two losses.<a class="cite" href="#ref-21">[21]</a> Here is what the two losses do for our boats, as the mean of four runs each.</p>
 <div class="table"><table>
   <thead><tr><th scope="col">Loss for the training</th><th scope="col">Overlap</th><th scope="col">Log loss for each pixel</th><th scope="col">Pixels between 5% and 95%</th></tr></thead>
   <tbody>
@@ -614,11 +632,11 @@ round(average_precision(np.array([1, 0, 1, 1, 0, 0]), 4), 3)     # 0.604</code><
   </details>
   <details data-about="segmentation">
     <summary>How do Dice and the intersection over union belong together?</summary>
-    <p><span class="nb"><span class="m">D = \frac{2J}{1 + J}</span>,</span> so both order any two predictions in the same way. <span class="m">D</span> is the F1 score of the pixels.</p>
+    <p>For one mask pair <span class="nb"><span class="m">D=2J/(1+J)</span>,</span> and <span class="m">D</span> is pixel F1. Pooling counts keeps this identity. Averaging scores per picture can reverse the ranking because the transformation is nonlinear.</p>
   </details>
   <details data-about="segmentation">
-    <summary>What does the Dice loss want from the network, and what does the cross entropy want?</summary>
-    <p>Cross entropy wants the true probability of each pixel. Dice wants a yes or a no, with a yes from the probability <span class="m">\frac{D^*}2</span> on.</p>
+    <summary>Which Dice objective gives the threshold <span class="nb"><span class="m">D^*/2</span>?</span> What does cross entropy ask for?</summary>
+    <p>With mean labels, maximising the ratio forces a yes above the threshold and a no below it. Expected Dice on random masks can differ because the denominator fluctuates. Expected pixel cross entropy asks for the true pixel probabilities.</p>
   </details>
 
   <details data-about="detection">

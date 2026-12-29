@@ -482,15 +482,28 @@ round(float(slow), 8)                                            # 0.03929967</c
 <h3 id="attention-what-nobody-may-see">What nobody may see</h3>
 <p>A language model must not look ahead. In training the whole text is there, and without care every token would simply look at its right neighbour. So one covers part of the table. Set the score to <span class="m">-\infty</span> where a token must not look. Then the softmax gives this place the weight 0.</p>
 <div class="statement">
-  <p><b>Theorem (masks).</b></p>
+  <p><b>Theorem (masks).</b> Consider layers in which only attention mixes information across positions, starting from token and position embeddings.</p>
   <ol>
     <li>With the <b>causal mask</b>, where <span class="m">i</span> sees only <span class="nb"><span class="m">j \le i</span>,</span> the answer at the place <span class="m">i</span> depends only on the first <span class="m">i</span> tokens. This remains true for any number of layers. So a single run gives the guesses for all beginnings of a text at once.</li>
-    <li>If texts with different lengths are filled up to the same length, and nobody may look at the filling (the <b>padding mask</b>), each token gets the same answer as if its text were alone.</li>
-    <li>It isn’t enough to set the weights to 0 after the softmax. Then the hidden tokens still change the answers.</li>
+    <li>With a <b>padding mask</b>, the real tokens give the same answers as when run alone if they keep the same inputs, position information and allowed real keys. Every real query must see at least one key. Compare in exact arithmetic with randomness off and with all other operations independent of the padding.</li>
+    <li>Setting weights to zero after the softmax, without renormalising, can let hidden tokens influence the answers.</li>
   </ol>
 </div>
-<p><b>Proof.</b> 1. In one layer it holds by construction. For several layers use induction: the place <span class="m">i</span> of the next layer only uses the places <span class="nb"><span class="m">j \le i</span>,</span> and these only depend on the first <span class="m">j</span> tokens. 2. In each row, the hidden places contribute 0 to the sum in the softmax and to the answer. 3. The sum below the fraction still contains <span class="m">e^{s_{ij}}</span> for the hidden <span class="nb"><span class="m">j</span>.</span><span class="end"></span></p>
-<p>Here is the whole layer, with several heads and the causal mask. If one changes the fourth token, only the answers from there on change.</p>
+<p><b>Proof.</b> 1. In one layer the claim follows by construction. For several layers use induction. The place <span class="m">i</span> only uses places <span class="m">j\le i</span> in the preceding layer, and these depend only on the first <span class="m">j</span> tokens. 2. Pair each real token with its copy in the padded text. The inputs agree. If corresponding states agree at one layer, so do the queries, the allowed keys, their scores and the values. For a real query with allowed set <span class="m">S_i</span> the answer is</p>
+<div class="eq">y_i=\frac{\sum_{j\in S_i}e^{s_{ij}}v_j}{\sum_{j\in S_i}e^{s_{ij}}}.</div>
+<p>Both sums are unchanged and the denominator is positive. The remaining operations on real tokens agree too, so the argument repeats. 3. With a late mask, hidden terms still enter the denominator. One visible value of 6 and one hidden value, with equal scores, give 3 instead of 6.<span class="end"></span></p>
+<p><b>A perfect mask and a wrong answer.</b> Suppose the two words have zero content vectors and their places add the numbers 0 and 1. The next place would add 3. This is a tiny version of the position codes in the next section.<a class="cite" href="#ref-21">[21]</a> Set all query and key vectors to zero, so the last real token takes a plain mean of the two allowed values.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Text</th><th scope="col">Positions of the words</th><th scope="col">Values read</th><th scope="col">Answer</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">the cat</th><td>0, 1</td><td>0, 1</td><td>0.5</td></tr>
+    <tr><th scope="row">the cat ∅</th><td>0, 1</td><td>0, 1</td><td>0.5</td></tr>
+    <tr><th scope="row">∅ the cat</th><td>1, 2</td><td>1, 3</td><td>2</td></tr>
+    <tr><th scope="row">∅ the cat, counting words only</th><td>0, 1</td><td>0, 1</td><td>0.5</td></tr>
+  </tbody>
+</table></div>
+<p>The empty place had weight zero throughout. It moved the words. When testing a model, run the same text alone and with filling on either side. Number the real tokens from zero, compare only their outputs and allow for rounding. For the first empty query on the left, a causal mask may forbid every key. The formula then gives <span class="nb"><span class="m">0/0</span>.</span> Skip that row or define a safe output for it before normalising. Discard its prediction and keep its key masked in every layer.</p>
+<p>Here is the whole attention layer with several heads and a causal mask for a text without filling. If one changes the fourth token, only the answers from there on can change.</p>
 <pre class="code"><code>import numpy as np
 
 def attention(x, Wq, Wk, Wv, Wo, heads):          # x: tokens x d
@@ -515,7 +528,7 @@ np.abs(z - y).max(1).round(1).tolist()           # [0.0, 0.0, 0.0, 21.5, 1.0, 0.
   <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Mask"><button type="button" data-value="none">No mask</button><button type="button" data-value="causal">Causal</button><button type="button" data-value="padding">Padding</button><button type="button" data-value="both">Both</button><button type="button" data-value="late">Zero after the softmax</button></div></div>
   <div class="fig-body"><canvas role="img" aria-label="Two texts filled up to the same length, the table of who may see whom, and which answers change if one token is changed."></canvas></div>
   <p class="readout" aria-live="polite"></p>
-  <figcaption><b>Figure 16.</b> A text of five tokens, filled up with three empty ones. Click on a token to change it, and see which answers change with it (rose). With the causal mask only places from there on change. With the padding mask nobody notices the filling. And with zeros that come too late, the secret gets out.</figcaption>
+  <figcaption><b>Figure 16.</b> Five tokens with three empty places on the right. Click a token and watch which answers change (rose). Change an empty token with the padding mask on. The real answers stay put. Now try setting the weights to zero too late.</figcaption>
 </figure>
 
 <h2 id="transformers">Transformers</h2>
@@ -837,6 +850,10 @@ choose(p, k=2)                          # [0.714, 0.286, 0.0, 0.0, 0.0]</code></
   <details data-about="attention">
     <summary>How is a mask applied, and what does the causal one bring?</summary>
     <p>Set the scores of hidden places to <span class="m">-\infty</span> before the softmax. With the causal mask one run gives the guesses for all beginnings of a text.</p>
+  </details>
+  <details data-about="attention">
+    <summary>Left padding changes the answer although no real query sees a padding key. What would you check?</summary>
+    <p>Check the position numbers of real tokens and which real keys they can see. Disable randomness, handle empty query rows safely, and check for any operation that mixes in padding. Compare corresponding real tokens only.</p>
   </details>
 
   <details data-about="transformers">

@@ -332,16 +332,34 @@ $$\frac1{C'} + \frac1{k^2}.$$
 <p>Boats cover only 5% of our pixels. A program that always says “water” is right for 95% of them, and finds nothing. So one doesn’t count right pixels. One measures the overlap between the true set $A$ and the predicted set $B$, with one of two numbers,</p>
 $$J = \frac{|A \cap B|}{|A \cup B|} \qquad\text{and}\qquad D = \frac{2\,|A \cap B|}{|A| + |B|},$$
 <p>the <b>intersection over union</b> (or Jaccard index) and the <b>Dice score</b>. The water that both agree on doesn’t appear in either of them.</p>
+<p>What if there is no boat? An invented boat earns zero. If both masks are empty, both fractions read $0/0$. For the examples here count two empty masks as a perfect match. This choice matters. On 99 empty pictures and one harbour, always saying “water” now earns a mean of 0.99. Show the score on nonempty pictures and the false alarms on empty ones separately. If you omit empty pairs, report how many you dropped.</p>
 <div class="statement">
   <p><b>Theorem (two scores and what they ask for).</b></p>
   <ol>
-    <li>$D = \frac{2J}{1 + J}$. So both put any two predictions in the same order. And $D$ is the F1 score of the pixels.</li>
+    <li>For one pair of masks, $D = 2J/(1+J)$. Thus on one picture both scores rank predictions in the same order. $D$ is the F1 score of the pixels.</li>
     <li>Let pixel $i$ belong to a boat with the probability $q_i$, and let the prediction be $p_i$ between 0 and 1. The mean of the cross entropy is lowest for $p_i = q_i$.</li>
-    <li>The soft Dice score $\frac{2\sum_ip_iq_i}{\sum_ip_i + \sum_iq_i}$ is largest for a prediction of zeros and ones. If $D^*$ is its largest value, $p_i = 1$ where $q_i > \frac{D^*}2$, and $p_i = 0$ where $q_i &lt; \frac{D^*}2$.</li>
+    <li>For $\sum_i q_i>0$, consider the soft Dice score with the <em>mean labels</em>, $2\sum_i p_i q_i/(\sum_i p_i+\sum_i q_i)$. There is a maximiser made of zeros and ones. At the maximum $D^*$ we must set $p_i=1$ if $q_i>D^*/2$ and $p_i=0$ if $q_i<D^*/2$. Either choice works at equality.</li>
   </ol>
 </div>
-<p><b>Proof.</b> 1. $|A| + |B| = |A \cup B| + |A \cap B|$. Divide both parts of $D$ by $|A \cup B|$. With precision $\frac{|A \cap B|}{|B|}$ and recall $\frac{|A \cap B|}{|A|}$, the second claim is the definition of F1. 2. This is Gibbs’ inequality for each pixel (Information theory). 3. For all $p$ we have $2\sum_ip_iq_i - D^*\big(\sum_ip_i + \sum_iq_i\big) \le 0$, and the best $p$ reaches 0. The left side is linear in every $p_i$, with the factor $2q_i - D^*$. So where this is positive, $p_i$ has to be 1, and where it is negative, 0.<span class="end"></span></p>
-<p>(In 3 the labels were replaced by their means. For a picture with many pixels this makes little difference.) To use the second score for training, one takes $1 - D$ with the probabilities of the network as a loss.<a class="cite" href="#ref-20">[20]</a> It asks for the right thing. And if one computes it for each picture, a picture with one small boat counts as much as one with a ferry. But by the third part it doesn’t ask how sure the network is. It wants a yes or a no, and in case of doubt a yes, because $\frac{D^*}2 \le \frac12$. So one shouldn’t read these numbers as probabilities. The cross entropy gives probabilities, but it is dominated by the many easy pixels. Many people simply add both.<a class="cite" href="#ref-21">[21]</a> Here is what the two losses do for our boats, as the mean of four runs each.</p>
+<p><b>Proof.</b> 1. Write $|A|+|B|=|A\cup B|+|A\cap B|$ and divide by $|A\cup B|$ when it is positive. The formula still holds for the empty pair by our convention. Counting true positives twice in the numerator and adding false positives and false negatives in the denominator gives exactly F1. 2. Apply Gibbs’ inequality separately to each pixel (Information theory). 3. For every $p$,</p>
+$$2\sum_i p_i q_i-D^*\left(\sum_i p_i+\sum_i q_i\right)\le0.$$
+<p>The maximum of this expression is zero. Each $p_i$ enters linearly with coefficient $2q_i-D^*$. So a positive coefficient forces 1 and a negative one forces 0. A zero coefficient leaves us free to choose.<span class="end"></span></p>
+<p><b>Which model wins?</b> Each of two pictures contains five boat pixels. One network finds all five on the first picture and none on the second. Another finds two on each. Neither invents a pixel. Give each picture one vote.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Pixels found</th><th scope="col">IoUs</th><th scope="col">Mean IoU</th><th scope="col">Dice scores</th><th scope="col">Mean Dice</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">5 and 0</th><td>1, 0</td><td><b>0.50</b></td><td>1, 0</td><td>0.50</td></tr>
+    <tr><th scope="row">2 and 2</th><td>0.4, 0.4</td><td>0.40</td><td>$4/7$, $4/7$</td><td><b>0.57</b></td></tr>
+  </tbody>
+</table></div>
+<p>The winner changes. The curve $2J/(1+J)$ is steeper at low overlap, so an improvement there counts for more. If instead we pool the pixel counts before dividing, there is again just one pair of masks. The Dice scores become $10/15$ and $8/14$. Both scores now favour the first network. Write down <em>what you average</em> beside the number.</p>
+<p><b>May we put the mean inside the fraction?</b> Imagine that the camera sometimes sees only the deck and sometimes only water, equally often. We always predict deck everywhere. Dice is 1 or 0, so its mean is $1/2$. Yet every pixel has $q_i=1/2$. Substituting those probabilities in part 3 gives $2/3$, however many pixels we buy.</p>
+<p>There’s a way to tell when the substitution is safe. Hold the prediction fixed. Let $Y_i$ be the random labels, $T=\sum_i(p_i+Y_i)$ the denominator, and $D$ the score on the realised labels. Then $DT=2\sum_i p_iY_i$. The score with mean labels is therefore $\E[DT]/\E[T]$ when $\E[T]>0$. Subtract it from the mean score.</p>
+$$\left|\E[D]-\frac{\E[DT]}{\E[T]}\right|
+=\left|\E\!\left[D\left(1-\frac{T}{\E[T]}\right)\right]\right|
+\le\frac{\sqrt{\Var(T)}}{\E[T]}.$$
+<p>The last step uses $0\le D\le1$ and Cauchy–Schwarz. A small relative fluctuation of the denominator suffices. In the deck example every pixel changes together. Doubling the resolution leaves the relative fluctuation exactly as it was.</p>
+<p>For training, take $1-D$ with the network’s soft predictions and the observed labels.<a class="cite" href="#ref-20">[20]</a> Part 3 helps explain why one can get very definite answers. Its threshold belongs to the mean-label objective. Cross entropy rewards calibrated probabilities but many easy pixels can dominate the sum. Many people add the two losses.<a class="cite" href="#ref-21">[21]</a> Here is what the two losses do for our boats, as the mean of four runs each.</p>
 <div class="table"><table>
   <thead><tr><th scope="col">Loss for the training</th><th scope="col">Overlap</th><th scope="col">Log loss for each pixel</th><th scope="col">Pixels between 5% and 95%</th></tr></thead>
   <tbody>
@@ -558,11 +576,11 @@ round(average_precision(np.array([1, 0, 1, 1, 0, 0]), 4), 3)     # 0.604</code><
   </details>
   <details data-about="segmentation">
     <summary>How do Dice and the intersection over union belong together?</summary>
-    <p>$D = \frac{2J}{1 + J}$, so both order any two predictions in the same way. $D$ is the F1 score of the pixels.</p>
+    <p>For one mask pair $D=2J/(1+J)$, and $D$ is pixel F1. Pooling counts keeps this identity. Averaging scores per picture can reverse the ranking because the transformation is nonlinear.</p>
   </details>
   <details data-about="segmentation">
-    <summary>What does the Dice loss want from the network, and what does the cross entropy want?</summary>
-    <p>Cross entropy wants the true probability of each pixel. Dice wants a yes or a no, with a yes from the probability $\frac{D^*}2$ on.</p>
+    <summary>Which Dice objective gives the threshold $D^*/2$? What does cross entropy ask for?</summary>
+    <p>With mean labels, maximising the ratio forces a yes above the threshold and a no below it. Expected Dice on random masks can differ because the denominator fluctuates. Expected pixel cross entropy asks for the true pixel probabilities.</p>
   </details>
 
   <details data-about="detection">

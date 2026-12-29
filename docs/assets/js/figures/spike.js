@@ -1,5 +1,5 @@
-// A random matrix with one direction hidden in it. Its singular values fill a fixed range, and the hidden direction
-// only shows once it is strong enough.
+// A random matrix with one direction hidden in it. The limiting bulk has fixed edges, and the top singular value
+// separates in the limit once the signal is strong enough.
 
 import { $, clamp, color, num, onCanvas, slider } from '../kit.js';
 import { dot, matrix, normal, svd } from '../linalg.js';
@@ -29,8 +29,8 @@ export default function (fig) {
     c.fillStyle = color('ink-2'); c.font = '13px "IBM Plex Sans", sans-serif'; c.textAlign = 'center'; c.fillText('what pure noise does', x(0.98), 10);
     if (shows) { const a = x(expected(strength)); c.strokeStyle = amber; c.lineWidth = 1.5; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(a, y(0)); c.lineTo(a, y(0.42)); c.stroke(); c.setLineDash([]); c.fillStyle = amber; c.textAlign = a > w - 90 ? 'right' : a < x(EDGE[1]) + 50 ? 'left' : 'center'; c.fillText('the signal', a, y(0.42) - 12); }
     const angle = Math.round((Math.acos(clamp(Math.abs(dot(found.v[0], v)), 0, 1)) * 180) / Math.PI);
-    out.innerHTML = shows ? `A signal of strength ${num(strength)} makes the largest singular value <b>${num(top)}</b>, where theory says ${num(expected(strength))}. That is more than the signal itself, and its singular vector is still <b>${angle}°</b> away from the hidden one.`
-      : `A signal of strength ${num(strength)} is below the threshold of ${num(THRESHOLD)}. The largest singular value, <b>${num(top)}</b>, is one that noise alone would give, and its vector is <b>${angle}°</b> away from the hidden one.`;
+    out.innerHTML = shows ? `A signal of strength ${num(strength)} gives a largest singular value of <b>${num(top)}</b>, against a limiting prediction of ${num(expected(strength))}. The top right singular vector is <b>${angle}°</b> away from the hidden one.`
+      : `A signal of strength ${num(strength)} is below the threshold of ${num(THRESHOLD)}. The largest singular value, <b>${num(top)}</b>, has the same limit as for noise alone. Its vector is <b>${angle}°</b> away from the hidden one.`;
   }, (w) => (w >= 560 ? 290 : 260));
 
   slider($('.slider', fig), (t) => { strength = t / 20; stale = true; redraw(); }, (t) => num(t / 20));
