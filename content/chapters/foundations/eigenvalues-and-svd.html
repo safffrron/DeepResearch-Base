@@ -150,6 +150,19 @@ $$A = \bm{\rho & c \\ 0 & \rho}, \qquad A^k = \bm{\rho^k & kc\rho^{k-1} \\ 0 & \
 
 <p>This is no curiosity. A linear recurrent network $h_{t+1} = Wh_t$ with such a $W$ passes every eigenvalue check, and still blows a signal up nineteenfold in nine steps. Eigenvalues describe what happens on each line by itself. They are silent about how the lines lie to each other, and in this matrix the two lines have collapsed into one. To see the hump coming you need singular values.</p>
 
+<p><b>Which signal grows?</b> Put $\rho=0.9$ and $c=5$. The first coordinate forgets a tenth of its old value at each step, but keeps receiving a copy of the second. Start with $e_2$. A copy sent at step $j$ has decayed for $j-1$ steps before the transfer and for $k-j$ steps afterwards. Its contribution at step $k$ is always $5(0.9)^{k-1}$. All $k$ copies arrive with the same sign. Start with $e_1$ and nothing gets sent.</p>
+<p>Write $d=0.9^k$ and $b=5k(0.9)^{k-1}$. A unit input at angle $\theta$ ends at $(d\cos\theta+b\sin\theta,d\sin\theta)$. Its squared length is</p>
+$$d^2+\tfrac12 b^2-\tfrac12 b^2\cos 2\theta+bd\sin 2\theta.$$
+<p>As the angle turns, the last two terms have maximum $\sqrt{b^4/4+b^2d^2}$. Take the square root of the whole expression at that maximum and simplify. The worst gain is $(\sqrt{b^2+4d^2}+b)/2$. This gives the blue curve in Figure 3 without searching over inputs. Each point on that curve may choose its own input.</p>
+
+<figure class="fig" data-figure="signalturn" id="try-signalturn">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Pass"><button type="button" data-value="forward">Forward</button><button type="button" data-value="back">Backward</button></div><label class="slider"><span>Input angle</span> <input type="range" min="-180" max="180" value="0" step="0.1"> <output></output></label><label class="slider"><span>Step</span> <input type="range" min="0" max="60" value="9" step="1"> <output></output></label><button type="button" class="button">First axis</button><button type="button" class="button">Second axis</button><button type="button" class="button">Aim for the maximum</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A draggable unit vector and its length over sixty steps, compared with the largest possible gain. Transposing the matrix exchanges the sensitive axes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Find a signal that escapes the hump.</b> Start on the first axis. Switch from sending a state forward to sending a gradient back through the very same steps. The amber envelope stays put. Why does the blue path change? Try to touch the envelope at step 1, then at step 9. The angle control rounds to a tenth of a degree.</figcaption>
+</figure>
+
+<p>The backward map is $(A^k)\T$. In the formula above this exchanges the roles of the axes. Its largest gain is identical, but the input which attains it need not be. For a length budget of ten, the single test $e_2$ at step 9 already disproves safety in the forward pass. To certify a budget for <em>every</em> unit signal through time $T$, check $\max_{0\le k\le T}\norm{A^k}_2$. An endpoint check can miss the entire excursion.</p>
 <h3 data-covers="The Cayley–Hamilton theorem">A matrix satisfies its own equation</h3>
 <div class="statement">
   <p><b>Theorem (Cayley–Hamilton).</b> Put a matrix into its own characteristic polynomial and the result is zero: $p_A(A) = 0$.</p>
@@ -232,6 +245,21 @@ L.round(4)                       # [[4.1231, 0], [0.7276, 2.9104]]
 2 * np.log(np.diag(L)).sum()     # 4.9698, the log-determinant: log(144)</code></pre>
 <p>It costs about $n^3/3$ operations, half as many as Gaussian elimination, and it needs no row exchanges, because the entries of row $i$ of $L$ can’t outgrow $\sqrt{s_{ii}}$. That makes it the usual way to solve equations with a positive definite matrix, to compute $\log\det S$ in a Gaussian likelihood without overflow, and to draw samples: if $z$ is standard normal, then $\mu + Lz$ has covariance $S$.</p>
 
+<p><b>What failed at a zero pivot?</b> Two instruments report the very same standardised reading. Their covariance has all four entries equal to 1. The code finds $L_{11}=1$, $L_{21}=1$, then stops at $1-1^2=0$. Yet $(Z,Z)$ is easy to sample. A single column $(1,1)\T$ times its transpose gives the covariance. The second instrument brings no fresh randomness.</p>
+<p>To tell this case from an impossible covariance, change the off-diagonal entry to $r$ and add $j\ge0$ to the diagonal. Write $d=1+j$. Matching the lengths and dot product of the two rows gives</p>
+$$S=\bm{d&r\\r&d},\qquad L=\bm{\sqrt d&0\\r/\sqrt d&\sqrt p},\qquad
+p=d-\frac{r^2}{d}=\frac{(d-r)(d+r)}d.$$
+<p>The second pivot $p$ is the variance left after subtracting $(r/d)X_1$ from $X_2$. Expand that variance to check it. If $p=0$, the centred readings obey an exact linear relation almost surely. If $p&lt;0$, a variance would have to be negative. No change of factorisation can produce such data.</p>
+
+<figure class="fig" data-figure="pivotfloor" id="try-pivotfloor">
+  <div class="fig-controls"><label class="slider"><span>Entry r</span> <input type="range" min="65" max="120" value="98" step="1"> <output></output></label><label class="slider"><span>Shift j</span> <input type="range" min="0" max="30" value="0" step="1"> <output></output></label><button type="button" class="button">Duplicate</button><button type="button" class="button">Impossible</button><button type="button" class="button">Just touch</button><button type="button" class="button">Open a gap</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The second Cholesky row must meet both a circle and a vertical line. The image of a unit circle collapses to a line or becomes impossible at the covariance boundary."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Try to complete the second row.</b> Drag the foot of the amber line. Its horizontal location fixes the dot product with the first row. The circle fixes the length. Follow the upper intersection as the two meet, then miss. The second picture maps evenly spaced directions by $L$. Each dot corresponds to a fixed input angle.</figcaption>
+</figure>
+
+<p>For $r=1.10$ the variance along $(1,-1)/\sqrt2$ starts at $-0.10$. A shift of $0.10$ gets it to zero. The strict Cholesky routine still refuses it. A shift of $0.11$ gives variances $0.01$ and $2.21$ along the two diagonals. It changes <em>both</em> directions. If the original covariance was valid, adding $jI$ models independent extra noise of variance $j$ on each channel. For an impossible input it is a repair of the proposed matrix. There was no original distribution to add noise to.</p>
+<p>In larger matrices, a zero pivot gives a further test. Inspect the remaining column. For a positive semidefinite remainder $R$, every two-coordinate restriction gives $R_{ij}^2\le R_{ii}R_{jj}$. Hence a zero diagonal forces its whole row and column to vanish. A nonzero entry there rules out semidefiniteness. In floating point, compare a small computed pivot with the scale and uncertainty of the data before inferring an exact constraint.</p>
 <h3 data-covers="The Rayleigh quotient and the Courant–Fischer theorem">The Rayleigh quotient</h3>
 <p>How large can $x\T Sx$ get on the unit sphere? For any $x \neq 0$ divide by $x\T x$. The result is the <b>Rayleigh quotient</b></p>
 $$R(x) = \frac{x\T Sx}{x\T x} = \frac{\lambda_1y_1^2 + \dots + \lambda_ny_n^2}{y_1^2 + \dots + y_n^2}.$$
@@ -250,7 +278,21 @@ $$R(x) = \frac{x\T Sx}{x\T x} = \frac{\lambda_1y_1^2 + \dots + \lambda_ny_n^2}{y
 <p>Compare this with the Jordan block, where $10^{-16}$ moved the eigenvalues by a tenth. For symmetric matrices the eigenvalues can’t move further than the matrix did.</p>
 
 <h3 data-covers="Complex inner products and unitary matrices; Hermitian and normal matrices">Complex matrices, and normal ones</h3>
-<p>For complex vectors the inner product is $\langle x, y\rangle = x^*y = \sum_i \bar x_iy_i$, with a conjugate, so that $\langle x, x\rangle$ is never negative. The transpose is replaced by the conjugate transpose $A^*$. Symmetric matrices become <b>Hermitian</b> ones, $H^* = H$, and orthogonal matrices become <b>unitary</b> ones, $U^*U = I$. The spectral theorem and its proof carry over word for word. For general matrices, one step of that proof still works:</p>
+<p>For complex vectors the inner product is $\langle x, y\rangle = x^*y = \sum_i \bar x_iy_i$, with a conjugate, so that $\langle x, x\rangle$ is never negative. The transpose is replaced by the conjugate transpose $A^*$. Symmetric matrices become <b>Hermitian</b> ones, $H^* = H$, and orthogonal matrices become <b>unitary</b> ones, $U^*U = I$. The spectral theorem and its proof carry over word for word.</p>
+<p><b>Why conjugate?</b> Take $v=(1,i)\T$ and $x=(2,1+i)\T$. The ordinary transpose gives $v\T v=1+i^2=0$ for a nonzero vector. Even the length test has broken. With the conjugate, $v^*v=2$ and $v^*x=2-i(1+i)=3-i$.</p>
+<p>The foot $p=\alpha v$ must leave a perpendicular residual. Solve $v^*(x-\alpha v)=0$ to get</p>
+$$\alpha=\frac{3-i}{2},\qquad p=\frac12\bm{3-i\\1+3i},\qquad x-p=\frac12\bm{1+i\\1-i}.$$
+<p>Multiplying the residual by $v^*$ gives zero. For any other complex coefficient $\beta$, expand the squared distance. Both mixed terms vanish, leaving $\norm{x-p}^2+2|\beta-\alpha|^2$. This proves nearestness even when the competitor changes both phase and magnitude.</p>
+
+<figure class="fig" data-figure="phasefoot" id="try-phasefoot">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Calculation"><button type="button" data-value="correct">Conjugate</button><button type="button" data-value="fixed">Freeze coefficient</button><button type="button" data-value="plain">Ordinary transpose</button></div><label class="slider"><span>Phase</span> <input type="range" min="-180" max="180" value="60" step="1"> <output></output></label><button type="button" class="button">Start</button><button type="button" class="button">Quarter turn</button><button type="button" class="button">Half turn</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A rotating complex generator and a counter-rotating coefficient give one fixed projection. Freezing the coefficient breaks orthogonality. Omitting conjugation makes two squares cancel."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Turn the generator without moving the foot.</b> Drag the first clock to replace $v$ by $u=e^{i\theta}v$. Each dial is a complex plane with the positive imaginary axis pointing up. The first rim has radius 1. The coefficient and product dials have radius 2. Hold the coefficient fixed and find the phase at which the residual is most out of line. Try the ordinary transpose to inspect the two terms of its denominator on unit circles.</figcaption>
+</figure>
+
+<p>Conjugation puts the opposite phase $e^{-i\theta}$ into the coefficient. Thus the operator $uu^*/(u^*u)$ depends only on the line. The same cancellation explains why a unitary change of coordinates preserves the whole calculation. For $U^*U=I$, $(Uv)^*(Ux)=v^*x$, so the projected point in the new coordinates is $Up$.</p>
+<p>For general matrices, one step of the spectral theorem’s proof still works:</p>
 <div class="statement">
   <p><b>Theorem (Schur).</b> Every complex square matrix is $A = UTU^*$ with $U$ unitary and $T$ upper triangular.</p>
 </div>
@@ -519,6 +561,20 @@ $$\sigma_{i+j-1}(X + Y) \le \norm{X + Y - X' - Y'}_2 \le \sigma_i(X) + \sigma_j(
 
 <p>This theorem is at work wherever large tables are replaced by small ones. Principal component analysis is the SVD of a data matrix whose columns have mean zero: the $v_i$ are the principal directions, and $A_k$ is the best summary of the data with $k$ of them (more in <a href="../../learning/unsupervised-learning/">Unsupervised learning</a>). LoRA fine-tunes a weight matrix by adding a product of two thin matrices, so the change has rank at most $k$.<a class="cite" href="#ref-9">[9]</a> The theorem says what this can cost. Even the best such change misses an ideal update $\Delta W$ by what is left of its singular values after the $k$-th. Problem 12 puts numbers on this.</p>
 
+<p><b>Two runs disagree. Which one is wrong?</b> Compress $A=\diag(4,2+\delta,2-\delta)$ to rank two, with $|\delta|&lt;1$. Keep the first axis and one line in the last two coordinates. Write $u=(\cos\theta,\sin\theta)\T$, $v=(-\sin\theta,\cos\theta)\T$ in that plane. The input projector $P$ keeps $e_1$ and $u$. On the plane it equals $uu\T$. Our approximation is $AP$.</p>
+<p>Put $D=\diag(2+\delta,2-\delta)$. The discarded map in the plane is $D(I-uu\T)=Dvv\T$. It has rank one, so its Frobenius and spectral norms coincide. Their common square is</p>
+$$\norm{Dv}^2=(2+\delta)^2\sin^2\theta+(2-\delta)^2\cos^2\theta.$$
+<p>At a tie this is 4 at every angle. Otherwise keep the larger axis. At $\delta=0.01$, picking the wrong axis costs only $2.01^2-1.99^2=0.08$ in squared error. Yet the vector that one approximation keeps in full is exactly the one the other annihilates.</p>
+
+<figure class="fig" data-figure="tiecut" id="try-tiecut">
+  <div class="fig-controls"><label class="slider"><span>Split δ</span> <input type="range" min="-50" max="50" value="1" step="1"> <output></output></label><label class="slider"><span>Angle</span> <input type="range" min="-180" max="180" value="35" step="1"> <output></output></label><button type="button" class="button">Tie</button><button type="button" class="button">Reverse split</button><button type="button" class="button">Best axis</button><button type="button" class="button">Turn to 90°</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="One direction of a circle is kept while the perpendicular direction is discarded. Dashed residuals join the original ellipse to its rank one image."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Compress a circle with one line.</b> Drag the blue input line. Each dashed spoke joins an original output to its reconstruction. The amber arrow shows the output of the discarded unit direction. Choose the best axis, then reverse the split. At a tie, turn the line a quarter turn while watching both numbers.</figcaption>
+</figure>
+
+<p>There are three different stability questions here. The best error $2-|\delta|$ varies continuously. The winning rank-two projector jumps as $\delta$ crosses zero. Its distance from the choice at angle zero is $\norm{uu\T-ff\T}_2=|\sin\theta|$, where $f=(1,0)\T$ in the plane. In the plane the difference has trace zero and determinant $-\sin^2\theta$, which gives the formula. Finally, the projector onto the <em>whole pair</em> is unchanged throughout this example. It is $\diag(0,1,1)$.</p>
+<p>So compare like with like when repeating an SVD. If a tied block was kept in full, compare its projector. A sign change or a rotation within that block leaves it alone. If the truncation cuts through the block, even the retained projector can change. Compare the residual and the action on inputs you care about. Problem 19 explains why a strict gap still leaves room for other minimisers under the spectral norm.</p>
 <h3 data-covers="The Moore–Penrose pseudoinverse via SVD">The pseudoinverse</h3>
 <p>Most systems $Ax = b$ have no solution, or many. The third button in Figure 8 shows what to do. Run every wire backwards and divide by its number. Where there is no wire, answer zero. That matrix is the <b>pseudoinverse</b>, or Moore–Penrose inverse:</p>
 $$A^+ = V\Sigma^+U\T = \sum_{i=1}^{r}\frac{1}{\sigma_i}\,v_iu_i\T.$$
@@ -567,6 +623,19 @@ $$\norm{AQ - B}_F^2 = \norm{A}_F^2 + \norm{B}_F^2 - 2\tr(Q\T A\T B).$$
 
 <p>Take the identity as the first set and a square matrix $M = U\Sigma V\T$ as the second. Then the theorem says that $\norm{Q - M}_F$ is smallest for $Q = UV\T$. That is the claim about the polar factor. And if only true rotations are allowed, but $UV\T$ turns out to be a mirror image, flip the sign of the last column of $U$. It belongs to the smallest singular value, so this costs the least.<a class="cite" href="#ref-13">[13]</a> The recipe lines up protein structures, camera poses, and the word vectors of two languages.</p>
 
+<p><b>How expensive is a ban on reflections?</b> Suppose the unconstrained answer has determinant $-1$. For a true rotation $Q$, the matrix $Z=V\T Q\T U$ in the proof must then have determinant $-1$. A real orthogonal matrix with this determinant has an eigenvalue $-1$. Its nonreal eigenvalues come in conjugate pairs with product 1. Thus $\tr Z\le n-2$. Sorting the singular values from largest to smallest gives</p>
+$$\sum_i\sigma_i(1-z_{ii})\ \ge\ \sigma_n(n-\tr Z)\ \ge\ 2\sigma_n.$$
+<p>The diagonal choice $Z=\diag(1,\ldots,1,-1)$ attains both bounds. Consequently $Q=UZV\T$ is a best rotation. The trace drops by $2\sigma_n$, so the <em>squared</em> mismatch increases by $4\sigma_n$. If $\sigma_n=0$ a flip can be free. If the smallest positive singular value is repeated at the bottom, a reflection in any one direction of that tied space costs the same.</p>
+
+<figure class="fig" data-figure="properturn" id="try-properturn">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Allowed motion"><button type="button" data-value="rotate">Rotation</button><button type="button" data-value="mirror">Mirror and turn</button></div><label class="slider"><span>Turn</span> <input type="range" min="-180" max="180" value="30" step="1"> <output></output></label><label class="slider"><span>Half-height</span> <input type="range" min="0" max="20" value="10" step="1"> <output></output></label><button type="button" class="button">Zero angle</button><button type="button" class="button">Flatten</button><button type="button" class="button">Diamond</button><button type="button" class="button">Square</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four labelled points chase their reflected partners on a diamond. A ring turns the moving points. Lines show each missed correspondence and the cost of requiring a rotation."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Can you match every mark?</b> Drag the outer ring until the two diamonds overlap. The circle must find the circle and the triangle must find the triangle. Can every mark reach its partner? Collapse the short axis, then make a square. Predict the cost of a quarter turn in each case before moving the ring.</figcaption>
+</figure>
+
+<p>Here the rows of $A$ are $(\pm2,0)$ and $(0,\pm b)$ and $B$ reverses the vertical coordinate. Then $A\T B=\diag(8,-2b^2)$. At $b=1$ a perfect mirror match costs zero. The best rotation leaves two vertical misses of length 2 each, for a total of 8. At $b=2$ the trace against every rotation is $(8-8)\cos\theta=0$. Every turn ties, despite the four distinct labels.</p>
+<p>If a translation is also allowed, first centre each cloud. For a fixed $Q$ the best translation is $\bar b-\bar a Q$ in row notation, since the squared distances split into a centred sum and the number of points times the squared error between centroids. Apply the determinant test to the centred cross-product, then restore that translation.</p>
 <h2 id="matrices-with-structure">Matrices with structure</h2>
 <p>The SVD of an $n \times n$ matrix takes on the order of $n^3$ operations, and so does an inverse. For $n = 10^6$ that is out of reach. But matrices that come from somewhere usually have structure, and then the same questions can be thousands of times cheaper. Three kinds of structure come up again and again.</p>
 
@@ -642,6 +711,10 @@ $$C = \bm{c_0 & c_3 & c_2 & c_1 \\ c_1 & c_0 & c_3 & c_2 \\ c_2 & c_1 & c_0 & c_
     <summary>All eigenvalues of $A$ are smaller than 1 in size. What does this say about $\norm{A^k}$, and what does it not say?</summary>
     <p>It goes to zero in the end. It says nothing about the first steps, where $\norm{A^k}$ can grow a lot if the eigenvectors lean on each other.</p>
   </details>
+  <details data-about="eigenvalues">
+    <summary>Why does the large corner of $A^k$ contain a factor $k$? Does every signal feel it?</summary>
+    <p>There are $k$ possible times to copy the second coordinate into the first. Every copy acquires the same $k-1$ decay factors. Inputs on the first axis have no second coordinate to copy. Transposing exchanges the roles.</p>
+  </details>
   <details data-about="symmetric-matrices">
     <summary>State the spectral theorem, and give the idea of its proof.</summary>
     <p>Every real symmetric matrix is $Q\Lambda Q\T$ with real eigenvalues and orthonormal eigenvectors. Take one eigenvector $q$. The matrix keeps the space perpendicular to $q$, because $q\T Sx = \lambda q\T x = 0$. It is still symmetric there, so repeat.</p>
@@ -653,6 +726,14 @@ $$C = \bm{c_0 & c_3 & c_2 & c_1 \\ c_1 & c_0 & c_3 & c_2 \\ c_2 & c_1 & c_0 & c_
   <details data-about="symmetric-matrices">
     <summary>What is the Rayleigh quotient, and what is it at most?</summary>
     <p>$x\T Sx / x\T x$, an average of the eigenvalues, weighted by how much of $x$ lies along each eigenvector. So it is at most $\lambda_1$, and it reaches it at $q_1$.</p>
+  </details>
+  <details data-about="symmetric-matrices">
+    <summary>A zero pivot stops Cholesky. What would distinguish a redundant reading from an impossible covariance?</summary>
+    <p>Check the corresponding row of the remaining matrix. It must vanish for a positive semidefinite matrix. Then check the rest. A zero row with a positive semidefinite remainder can be skipped, leaving a factor with fewer columns.</p>
+  </details>
+  <details data-about="symmetric-matrices">
+    <summary>How does the coefficient of a complex projection change when $v$ becomes $iv$?</summary>
+    <p>It is multiplied by $-i$, since $(iv)^*=-iv^*$. Multiplication by the new generator cancels that change. The foot and the residual stay fixed.</p>
   </details>
   <details data-about="norms">
     <summary>How do you get the spectral, the Frobenius and the nuclear norm from the singular values?</summary>
@@ -693,6 +774,14 @@ $$C = \bm{c_0 & c_3 & c_2 & c_1 \\ c_1 & c_0 & c_3 & c_2 \\ c_2 & c_1 & c_0 & c_
   <details data-about="what-the-svd-solves">
     <summary>Which orthogonal $Q$ makes $\norm{AQ - B}_F$ smallest?</summary>
     <p>$Q = UV\T$, from the SVD $A\T B = U\Sigma V\T$.</p>
+  </details>
+  <details data-about="what-the-svd-solves">
+    <summary>For $\diag(4,2,2)$ can two optimal rank-two reconstructions disagree on an entire unit vector?</summary>
+    <p>Yes. Keep axes one and two, or one and three. On $e_2$ the outputs are $2e_2$ and zero. Both residuals have norm 2 in either norm, and the projector onto the whole tied plane agrees.</p>
+  </details>
+  <details data-about="what-the-svd-solves">
+    <summary>The best orthogonal fit is a reflection. What is the price of insisting on a rotation?</summary>
+    <p>The trace loses $2\sigma_n$ in the weakest direction of the cross-product. The squared fitting error therefore increases by $4\sigma_n$. The increase vanishes when that direction is null.</p>
   </details>
   <details data-about="matrices-with-structure">
     <summary>What does the Woodbury formula save?</summary>
@@ -823,14 +912,15 @@ U, s, Vt = np.linalg.svd(X)</code></pre>
 <div class="problem">
   <h4>11. The network that passed the check <span>in practice</span></h4>
   <p>A linear recurrent network computes $h_{t+1} = Wh_t$ with $W = \left(\begin{smallmatrix}0.9 & 5 \\ 0 & 0.9\end{smallmatrix}\right)$. “All eigenvalues are 0.9, so the state can only decay,” says the report. Training diverges.</p>
-  <ol><li>How much can the state grow, and after how many steps?</li><li>From which step on is every state smaller than it was at the start?</li><li>What should have been checked?</li></ol>
+  <ol><li>How much can the state grow, and after how many steps?</li><li>From which step on is every state smaller than it was at the start?</li><li>What should have been checked?</li><li>At step 9 give one unit state that shrinks and one that grows by more than a factor of 19. Which of the two grows as a terminal gradient sent back nine steps?</li></ol>
   <details><summary>Solution</summary>
     <p><b>a and b.</b> The corner of $W^t$ is $5t \cdot 0.9^{t-1}$. From one step to the next it is multiplied by $0.9\,(t + 1)/t$, which is above 1 until $t = 9$. There it is $45 \cdot 0.9^8 \approx 19.4$. The exact norms confirm this, and they show that it takes until step 55 to get back below 1:</p>
     <pre class="code"><code>W = np.array([[0.9, 5], [0, 0.9]])
 norms = [np.linalg.norm(np.linalg.matrix_power(W, t), 2) for t in range(100)]
 int(np.argmax(norms)), max(norms)                  # (9, 19.3788)
 next(t for t in range(9, 100) if norms[t] &lt; 1)     # 55</code></pre>
-    <p><b>c.</b> Singular values. The gradient, which goes backwards through $W\T$, grows in the same way, and $\norm{W}_2 \approx 5.2$ gives the first step away. Better still, keep $W$ close to a normal matrix. If $W$ is 0.9 times an orthogonal matrix, then $\norm{W^t}_2$ is exactly $0.9^t$.</p>
+    <p><b>c.</b> Singular values. The largest possible gain for a unit gradient going backwards through $W\T$ follows the same curve, and $\norm{W}_2 \approx 5.2$ gives the first step away. Better still, keep $W$ close to a normal matrix. If $W$ is 0.9 times an orthogonal matrix, then $\norm{W^t}_2$ is exactly $0.9^t$.</p>
+    <p><b>d.</b> The first column has length $0.9^9$, the second has length at least $45(0.9)^8>19$. Use $e_1$ and $e_2$ respectively. The transpose of the ninth power has the large entry in the first column, so it is the terminal gradient $e_1$ that grows.</p>
   </details>
 </div>
 
@@ -963,7 +1053,7 @@ np.allclose(np.kron(S, G) @ X.flatten("F"), D.flatten("F"))     # True</code></p
     <p><b>b.</b> Split $A - B = (A - PA) + (PA - B)$. The columns of the first part are perpendicular to the range of $P$ and those of the second lie in it, so</p>
     $$\norm{A - B}_F^2 = \norm{A - PA}_F^2 + \norm{PA - B}_F^2 \ge \norm{A}_F^2 - \norm{PA}_F^2.$$
     <p>Now $\norm{PA}_F^2 = \sum_i\sigma_i^2\,\norm{Pu_i}^2 = \sum_i\sigma_i^2w_i$. The weights $w_i = \norm{Pu_i}^2$ lie between 0 and 1, and over the whole basis $u_1, \dots, u_m$ they add up to $\tr P = k$. So the sum is at most $\sigma_1^2 + \dots + \sigma_k^2$, which proves the theorem once more. If $\sigma_k > \sigma_{k+1}$, it reaches this only with $w_1 = \dots = w_k = 1$ and zeros after that. Then $Pu_i = u_i$ for $i \le k$, so $P$ is the projection onto $\spn(u_1, \dots, u_k)$. Equality also needs $B = PA$, and that is $A_k$.</p>
-    <p>If $\sigma_k = \sigma_{k+1}$, exchange piece $k$ for piece $k + 1$. The result is a different matrix with the same error.</p>
+    <p>If $\sigma_k = \sigma_{k+1}=0$, the matrix already fits the rank budget and zero error forces $B=A$. If $\sigma_k = \sigma_{k+1}>0$, exchange piece $k$ for piece $k + 1$. The result is a different matrix with the same error.</p>
   </details>
 </div>
 
