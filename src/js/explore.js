@@ -11,14 +11,15 @@ export function setRange(fig, i, value) {
   el.dispatchEvent(new Event('input'));
 }
 
-// Leave an equivalent, labelled range control in the tab order.
-export function handle(fig) {
+// Give a free point a keyboard proxy. Points tied to labelled ranges use those instead.
+export function handle(fig, name) {
   let at = [0, 0], move;
-  handles(fig.querySelector('canvas'), [{silent: true, at: () => at, move: (x, y) => move(x, y)}]);
+  const point = {name, silent: !name, at: () => at, move: (x, y) => move?.(x, y)};
+  handles(fig.querySelector('canvas'), [point]);
   return (c, point, ink, update) => {
     at = point;
     move = update;
-    grip(c, at, color(ink));
+    grip(c, at, color(ink), point.focused);
   };
 }
 

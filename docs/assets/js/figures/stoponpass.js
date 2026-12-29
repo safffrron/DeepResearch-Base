@@ -6,7 +6,9 @@ import { firstPass } from '../counter.js';
 export default function(fig) {
   const deal = () => series(256, () => [Math.random(),Math.random()]);
   let draws = deal();
-  exhibit(fig,() => 121+17*Math.ceil(2**Number(fig.querySelector('input').value)/16),(c,w,h,[k,t,s,f])=>{
+  // A height transition would leave the canvas one frame behind a budget change.
+  fig.querySelector('canvas').style.transitionProperty = 'none';
+  exhibit(fig,() => 121 + 17 * Math.ceil(2 ** Number(fig.querySelector('input').value) / 16),(c,w,h,[k,t,s,f])=>{
     const r=firstPass(2**k,t/100,s/100,f/100);
     const n = 2**k, cols = Math.min(16,n), cell = Math.min(27,(w-8)/cols);
     const ok = draws.slice(0,n).map(d=>d[0]<t/100);
@@ -26,6 +28,6 @@ export default function(fig) {
     label(c,ok.some(Boolean)?'Budget contains a solution':'No solution in this budget',w/2,y+6);
     label(c,'Exists  '+pct(r.oracle)+'    ·    Accepted  '+pct(r.hit),w/2,y+34,'ink-2');
     label(c,'Returned correct  '+pct(r.correct),w/2,y+55,'three');
-    return verdict+'. No answer <b>'+pct(1-r.hit)+'</b>. Wrong reply <b>'+pct(r.hit-r.correct)+'</b>. '+(r.hit?'Among replies, <b>'+pct(r.precision)+'</b> are right.':'No accepted replies.');
+    return verdict+'. A solution exists in '+pct(r.oracle)+' of budgets. Total accepted '+pct(r.hit)+', returned correct '+pct(r.correct)+'. No answer <b>'+pct(1-r.hit)+'</b>. Wrong reply <b>'+pct(r.hit-r.correct)+'</b>. '+(r.hit?'Among replies, <b>'+pct(r.precision)+'</b> are right.':'No accepted replies.');
   },{action:()=>{draws=deal();},format:[power,percent,percent,percent]});
 }

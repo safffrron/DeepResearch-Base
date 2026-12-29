@@ -4,7 +4,7 @@ import { pct, scaled } from '../press.js';
 import { sigmoid } from '../letters.js';
 import { rates } from '../counter.js';
 export default function(fig) {
-  const drag = handle(fig);
+  const drag = handle(fig, 'Move the shared random draw');
   let draw = .5, repaint;
   exhibit(fig,274,(c,w,h,[a,b])=>{
     const [first,last]=rates(a/100,b/100);
@@ -24,6 +24,6 @@ export default function(fig) {
     drag(c,[X(draw),194],'ink-strong',x=>{draw=Math.max(0,Math.min(.999999,(x-18)/(w-36))); repaint();});
     label(c,'Same random draw   '+pct(draw),w/2,224);
     label(c,'Unbiased '+pct(base)+'     Mean '+pct(m),w/2,253,'three');
-    return 'A '+(draw<first?'wins':'loses')+' when first and '+(draw<last?'wins':'loses')+' when last. With a common additive position effect, the mean of the two <b>log odds</b> recovers '+scaled(a)+'. The mean of the probabilities is '+pct(m)+'.';
+    return 'Draw '+pct(draw)+', first '+pct(first)+', last '+pct(last)+'. A '+(draw<first?'wins':'loses')+' when first and '+(draw<last?'wins':'loses')+' when last. With a common additive position effect, the mean of the two <b>log odds</b> recovers '+scaled(a)+'. The mean of the probabilities is '+pct(m)+'.';
   },{prepare:(_,refresh)=>{repaint=refresh;}, action:i=>{draw=i ? .5 : Math.random();}, format:[scaled,scaled]});
 }
