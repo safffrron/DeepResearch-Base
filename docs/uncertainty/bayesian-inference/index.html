@@ -195,6 +195,23 @@
 <p><b>Proof.</b> Given <span class="nb"><span class="m">x</span>,</span> the next observation has the distribution <span class="nb"><span class="m">p(x' \mid x)</span>.</span> So by Gibbs’ inequality this is the best forecast. The second claim is the law of total variance.<span class="end"></span></p>
 <p>The two parts of the variance are different kinds of ignorance. The first one is noise, and stays there, however much you learn. The second one is what you don’t know <em>yet</em>. If you put a single best <span class="m">\theta</span> into the model, you forget the second one, and are too sure. For a normal prior and one measurement it is <span class="nb"><span class="m">\sigma^2 + s'^2</span>,</span> and not <span class="nb"><span class="m">\sigma^2</span>.</span> For large networks one can’t integrate over the weights. But it helps to train the network five times from different starts, and to let the five vote.<a class="cite" href="#ref-4">[4]</a></p>
 
+<p><b>What if the posterior is exactly right for the wrong model?</b> Imagine evaluating a model on eight kinds of question. Each group has ten trials. Before looking, decide to check whether the model can reproduce <em>variation between groups</em>. Put aside a ninth group for a separate prediction. Here are the first eight counts and the discrepancy we will use.</p>
+<div class="eq">y=(1,2,3,4,6,7,8,9),\qquad
+T(y)=\frac18\sum_{j=1}^8(y_j-\bar y)^2.</div>
+<p>Start with one success rate <span class="m">p</span> for all groups. Give it a uniform prior. Conditional on <span class="nb"><span class="m">p</span>,</span> the counts are independent binomials. Before fitting, generate one <span class="m">p</span> from the prior and <em>reuse</em> it for all eight simulated counts. Drawing eight independent rates would already change the model.</p>
+<p>The observed total is 40 out of 80, so the posterior is exactly <span class="nb"><span class="m">\mathrm{Beta}(41,41)</span>.</span> A typical replicated total looks fine. But <span class="nb"><span class="m">T(y)=7.5</span>.</span> Conditional on any shared rate the expected discrepancy is</p>
+<div class="eq">\E[T(Y)\mid p]=\frac78\,10p(1-p)\le 2.1875.</div>
+<p>To get the factor <span class="nb"><span class="m">7/8</span>,</span> write the sum of squared deviations as the sum of eight squared errors about the true mean minus eight times the squared error of their average. Fitting <span class="m">p</span> more precisely cannot raise the bound. A single replicated table can exceed it, so check the whole distribution.</p>
+
+<figure class="fig" data-figure="checkgroups" id="try-checkgroups">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Model"><button type="button" data-value="shared">One rate</button><button type="button" data-value="group">Group rates</button></div><div class="seg" role="radiogroup" aria-label="Replication"><button type="button" data-value="new">New groups</button><button type="button" data-value="same">Same groups</button><button type="button" data-value="prior">Prior</button></div><label class="slider"><span>Replicate</span> <input type="range" min="1" max="2000" value="1" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Eight observed rows of ten trials face simulated copies. A distribution of two thousand replicated spreads is compared with the observed spread and the selected replicate."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Can the model reproduce the spread?</b> Dots count successes. The line marks the observed spread. Choose the shared model first. Compare a prior draw with repeats after fitting. Then allow the groups different rates and distinguish repeating the same groups from sampling fresh ones. The amber dot tracks one replicate.</figcaption>
+</figure>
+
+<p>For a <b>posterior predictive check</b> draw a rate from its posterior, simulate all eight counts, compute <span class="m">T</span> and repeat. Just 1 of the 2,000 draws here reaches 7.5. This fraction describes what this model reproduces after seeing these data. The data helped construct the reference distribution, so there is no general uniform p-value calibration. A zero count among the prior draws would not establish impossibility either.<a class="cite" href="#ref-38">[38]</a></p>
+<p>The discrepancy points to the missing ingredient. If a question type has its own rate, all ten trials of that type can do well or badly together. The following construction makes that idea precise.</p>
 <h3 id="priors-and-posteriors-eight-schools">Eight schools</h3>
 <p>Eight schools offered a training for a test. In each of them an experiment measured how many points it brings.<a class="cite" href="#ref-5">[5]</a></p>
 <div class="table">
@@ -223,6 +240,34 @@
   <p class="readout" aria-live="polite"></p>
   <figcaption><b>Figure 5.</b> Each line belongs to one group. On the left it begins at the common mean, for <span class="nb"><span class="m">\tau = 0</span>,</span> and on the right it ends at its own measurement. Groups with a large error hold on to the mean longer. The hill below shows how likely each spread is, given the data. The small tests are simulated, so the true values are known (crosses), and you can see at which <span class="m">\tau</span> the error is smallest.</figcaption>
 </figure>
+<p><b>Repair the count model.</b> Let <span class="m">m</span> be the typical success rate. Given <span class="nb"><span class="m">m</span>,</span> draw rates independently as <span class="m">p_j\sim\mathrm{Beta}(\kappa m,\kappa(1-m))</span> and then <span class="nb"><span class="m">Y_j\sim\mathrm{Binomial}(n_j,p_j)</span>.</span> Conditional on <span class="nb"><span class="m">m</span>,</span> beta conjugacy gives</p>
+<div class="eq">\E[p_j\mid m,y_j]=
+\frac{n_j}{n_j+\kappa}\frac{y_j}{n_j}
++\frac{\kappa}{n_j+\kappa}m.</div>
+<p>The second coefficient measures the pull towards the common centre. With <span class="nb"><span class="m">m=.5,\kappa=2</span>,</span> seeing one success out of one gives a posterior mean of <span class="nb"><span class="m">2/3</span>.</span> Seeing a thousand out of a thousand gives <span class="nb"><span class="m">1001/1002</span>.</span> Both raw fractions are one. They deserve very different amounts of trust.</p>
+
+<figure class="fig" data-figure="poolpull" id="try-poolpull">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Observed"><button type="button" data-value="1">All successes</button><button type="button" data-value="0">All failures</button></div><label class="slider"><span>Centre</span> <input type="range" min="5" max="95" value="50" step="1"> <output></output></label><label class="slider"><span>Prior size</span> <input type="range" min="1" max="1000" value="2" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two estimates with the same raw rate but sample sizes one and a thousand move towards a draggable common centre. Each displays its conditional posterior standard deviation."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Same fraction, different evidence.</b> Move the shared centre. Increase the prior size (the concentration) to make the groups more alike. The blue estimate on the lower line can barely move until the concentration is comparable to a thousand. The spreads condition on the chosen centre.</figcaption>
+</figure>
+
+<p>How does one group inform another? For a small model we can do the full calculation by hand. Fix <span class="nb"><span class="m">\kappa=2</span>.</span> Put equal prior mass on <span class="nb"><span class="m">m=.25,.5,.75</span>.</span> For a new group of ten, integrate its unknown rate out of the binomial likelihood. With <span class="m">a=2m</span> and <span class="nb"><span class="m">b=2-2m</span>,</span> the probability of <span class="m">k</span> successes is</p>
+<div class="eq">L_m(k)={10\choose k}\frac{\mathrm B(a+k,b+10-k)}{\mathrm B(a,b)}.</div>
+<p>Here <span class="m">\mathrm B(a,b)</span> is the beta integral. The likelihood of all eight groups is <span class="nb"><span class="m">\prod_j L_m(y_j)</span>.</span> Normalising the three products gives posterior weights .0415, .9170 and .0415. Each group contributes evidence about the centre that pulls the others. For an existing group, average the conditional means above with those weights. For the variance include the variation of those conditional means as well.</p>
+<p>Use the same discrepancy as before. For a new group, total variance gives</p>
+<div class="eq">\Var(Y_j\mid m)=10m(1-m)\left(1+\frac{9}{\kappa+1}\right).</div>
+<p>Indeed, two trials in the group share covariance <span class="nb"><span class="m">\Var(p_j\mid m)=m(1-m)/(\kappa+1)</span>.</span> Add the ninety ordered cross terms. At <span class="m">m=.5</span> the count variance is 10, giving expected spread <span class="nb"><span class="m">8.75</span>.</span> This explains why the revised model can generate the observed variation.</p>
+<ul>
+  <li><b>Repeat the same groups.</b> Draw one posterior <span class="nb"><span class="m">m</span>,</span> then draw each <span class="m">p_j</span> from its updated beta distribution before repeating the trials. In the figure, 1,106 of 2,000 replicates reach the observed spread.</li>
+  <li><b>Visit new groups.</b> Draw one posterior <span class="nb"><span class="m">m</span>,</span> then draw fresh <span class="m">p_j</span> from the population law at that centre. Now 1,235 of 2,000 reach it. The figure samples counts directly from the corresponding beta-binomial probabilities.</li>
+</ul>
+<details>
+  <summary>Open the ninth group</summary>
+  <p>It has nine successes. Freeze the two forecasts before using this count. Under the shared model, integrate with <span class="m">a=b=41</span> in the beta-binomial formula. The probability of exactly nine is .0131. Under the revised model, average <span class="m">L_m(9)</span> using the three posterior weights. It gives .0911. The log predictive scores are −4.33 and −2.40 in natural units, respectively. The second model predicted this particular outcome better.</p>
+  <p>One synthetic holdout is a demonstration of scoring. To compare models in a study, reserve many whole groups and describe uncertainty in the score difference. Holding out a trial inside a familiar group asks an easier question. If you tune the concentration after opening the holdout, get new test groups. Everything here used exact posterior probabilities, so no sampler diagnostic could have exposed the original modelling failure.</p>
+</details>
 <h2 id="graphical-models">Graphical models</h2>
 <p>With 100 variables that are yes or no, there are <span class="m">2^{100}</span> combinations. Nobody can add up over all of them, or even write down their probabilities. What helps is that not everything depends directly on everything.</p>
 
@@ -399,6 +444,25 @@ p[4:12, 1].round(2)           # [0.75, 0.83, 0.84, 0.9, 0.9, 0.87, 0.74, 0.69]
 round(loglik, 1)              # -24.9</code></pre>
 <p>In the middle, where six of eight rolls are sixes, the die was probably loaded, even at the 4 and the 5 in between.</p>
 
+<p><b>Where did the evidence go when the code divided?</b> The forward message contains a joint probability, so it tends to get tiny as observations accumulate. Let <span class="m">f_{t-1}</span> be the previous filtering distribution. At the next step compute</p>
+<div class="eq">u_t(j)=b_j(x_t)\sum_i f_{t-1}(i)a_{ij},\quad
+c_t=\sum_j u_t(j),\quad f_t=u_t/c_t.</div>
+<p>For the first step replace the sum by the initial state probability. The sum is a prediction of the next hidden state. Multiplying by the emission probability and summing over states gives exactly <span class="nb"><span class="m">c_t=p(x_t\mid x_{1:t-1})</span>.</span> The chain rule restores everything divided away.</p>
+<div class="eq">\alpha_t(j)=f_t(j)\prod_{r=1}^t c_r,\qquad
+\log p(x_{1:n})=\sum_{r=1}^n\log c_r.</div>
+<p>Now divide <span class="m">\beta_t</span> by the product of the <em>future</em> factors <span class="nb"><span class="m">c_{t+1}\cdots c_n</span>.</span> Call the result <span class="nb"><span class="m">g_t</span>.</span> Starting from <span class="nb"><span class="m">g_n(i)=1</span>,</span> cancelling the shared factors in the backward equation gives</p>
+<div class="eq">g_t(i)=\frac{\sum_j a_{ij}b_j(x_{t+1})g_{t+1}(j)}{c_{t+1}}.</div>
+<p>The denominator uses the next time index. Multiplying <span class="m">f_t(i)g_t(i)</span> cancels the entire evidence and leaves the smoothed probability. Summing this product over states should give one at every date. That is a good way to detect a one-step indexing error.</p>
+
+<figure class="fig" data-figure="dieledger" id="try-dieledger">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Future"><button type="button" data-value="original">Original rolls</button><button type="button" data-value="six">Five sixes</button><button type="button" data-value="one">Five ones</button></div><label class="slider"><span>Roll</span> <input type="range" min="1" max="1195" value="450" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A window of die rolls links filtering and smoothing probabilities. A counter shows the prefix probability, its logarithm and the full evidence. The following five rolls can be replaced independently of the past."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Keep the factors that vanished.</b> The original fifteen rolls are repeated eighty times as a numerical stress test. Move past roll 450. Now replace the next five rolls. The blue probability at the highlighted roll and the prefix log evidence stay fixed. The amber probability can move.</figcaption>
+</figure>
+
+<p>For the first fifteen rolls the natural log evidence is about −24.88. On the repeated record, multiplying the scale factors in ordinary double precision gives zero at roll 450. The sum of logs remains finite, about −1990.57 after 1,200 rolls. The hidden state continues across repeats, so multiplying the first log evidence by eighty would describe a different experiment with resets.</p>
+<p>An exactly zero <span class="m">c_t</span> in exact arithmetic means the observed prefix is impossible under the model. Do not silently divide by a tiny invented constant. If individual emission densities underflow before summation, evaluate the messages using log probabilities and log-sum-exp.</p>
 <h3 id="hidden-variables-the-best-story">The best story</h3>
 <p>For each roll you now know which die is more likely. Is the sequence of these answers the most likely story? No. It can even be a story that is impossible, because it uses a transition with probability 0 (Problem 11). If you want one consistent story, look for the <span class="m">z</span> with the largest <span class="nb"><span class="m">p(x, z)</span>.</span> Replace the sums by maxima.</p>
 <div class="statement">
@@ -425,6 +489,23 @@ round(loglik, 1)              # -24.9</code></pre>
 </div>
 <p>The state contains everything that matters for the future, often more than you can measure. For a car on a straight road it is the position and the velocity. In a time <span class="m">h</span> the position grows by <span class="m">h</span> times the velocity, and an acceleration <span class="m">u</span> changes the velocity. So <span class="m">A = \begin{pmatrix}1 &amp; h\\0 &amp; 1\end{pmatrix}</span> and <span class="nb"><span class="m">B = \begin{pmatrix}h^2/2\\h\end{pmatrix}</span>.</span> If only the position is measured, <span class="nb"><span class="m">C = (1 \;\; 0)</span>.</span> We will see that the filter learns the velocity all the same.</p>
 
+<p><b>Can the instruments see the state?</b> First remove noise and subtract any known input response. Stack the next <span class="m">d</span> outputs in a <span class="m">d</span>-dimensional system. They are the initial state multiplied by the <b>observability matrix</b></p>
+<div class="eq">\mathcal O=\begin{bmatrix}C\\ CA\\ \vdots\\ CA^{d-1}\end{bmatrix}.</div>
+<p>Full column rank means the data determine the initial state. Otherwise a nonzero <span class="m">v</span> in the null space gives identical readings from <span class="m">x_0</span> and <span class="nb"><span class="m">x_0+v</span>.</span> Cayley–Hamilton expresses all higher powers of <span class="m">A</span> in terms of the first <span class="m">d</span> powers, so even infinitely many noiseless readings cannot reveal this direction.</p>
+<p>Take a sensor that reports only the first coordinate. Let the second coordinate feed into the first with strength <span class="nb"><span class="m">b</span>.</span></p>
+<div class="eq">A=\begin{bmatrix}r&amp;b\\0&amp;r\end{bmatrix},\quad
+C=\begin{bmatrix}1&amp;0\end{bmatrix},\quad
+\mathcal O=\begin{bmatrix}1&amp;0\\r&amp;b\end{bmatrix}.</div>
+<p>Stability of the unforced dynamics asks whether <span class="nb"><span class="m">|r|&lt;1</span>.</span> Observability asks whether <span class="nb"><span class="m">b\ne0</span>.</span> The answer to either can change while the other stays fixed.</p>
+
+<figure class="fig" data-figure="hiddencar" id="try-hiddencar">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Dynamics"><button type="button" data-value=".8">Decay</button><button type="button" data-value="1.15">Growth</button></div><div class="seg" role="radiogroup" aria-label="Coupling"><button type="button" data-value="0">Disconnected</button><button type="button" data-value=".01">Weak</button><button type="button" data-value="1">Connected</button></div><label class="slider"><span>Second start</span> <input type="range" min="-3" max="3" value="-2" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="The upper panel overlays two measured trajectories. The lower panel reveals their hidden coordinates. Vary the initial separation, the transition eigenvalue and the coupling into the sensor."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Can two hidden histories look identical?</b> Set the coupling to zero and choose growing dynamics. Distinct hidden states diverge behind the same observations. Connect the sensor, then try the weak link. Each panel scales to its own trajectories.</figcaption>
+</figure>
+
+<p>For <span class="nb"><span class="m">b\ne0</span>,</span> the noiseless second coordinate at the start is <span class="nb"><span class="m">(y_1-r y_0)/b</span>.</span> At <span class="m">b=.01</span> an error of .01 in <span class="m">y_1</span> alone becomes a full unit of state error. If both readings have independent noise of variance <span class="nb"><span class="m">R</span>,</span> this two-reading estimate has noise variance <span class="nb"><span class="m">(1+r^2)R/b^2</span>.</span> Rank establishes uniqueness. Conditioning determines how much to trust the reconstruction. In filtering, the especially dangerous case is an unobserved direction that grows.</p>
 <h3 id="tracking-a-moving-state-two-kinds-of-noise">Two kinds of noise</h3>
 <p>There are two kinds of noise, and one must not confuse them. The <b>measurement noise</b> <span class="m">v</span> disturbs what you see. The <b>process noise</b> <span class="m">w</span> disturbs the thing itself, a gust of wind that really moves the ship. If the measurements jump, which of the two was it? The answer decides whom to trust. If <span class="m">R</span> is large compared with <span class="nb"><span class="m">Q</span>,</span> trust the prediction and move your belief only a little. If <span class="m">Q</span> is large, follow the measurements. The simplest case has a formula.</p>
 <div class="statement">
@@ -469,7 +550,11 @@ round(loglik, 1)              # -24.9</code></pre>
   <p><b>Theorem (the swarm is fair).</b> Let <span class="m">W_t</span> be the average weight in step <span class="nb"><span class="m">t</span>.</span> Then <span class="m">W_1W_2 \cdots W_n</span> has the mean <span class="nb"><span class="m">p(y_1, \dots, y_n)</span>,</span> for every size of the swarm.</p>
   <details>
     <summary>Proof</summary>
-    <p>For a function <span class="m">f</span> of the state let <span class="m">g_n(x) = p(y_n \mid x)</span> and, going backwards, <span class="nb"><span class="m">g_t(x) = p(y_t, \dots, y_n \mid x_t = x)</span>.</span> Then <span class="nb"><span class="m">g_t(x) = p(y_t \mid x)\,\E[g_{t+1}(x_{t+1}) \mid x_t = x]</span>.</span> Look at the numbers <span class="nb"><span class="m">M_t = W_1 \cdots W_{t-1} \cdot \frac1N\sum_ig_t(x_t^i)</span>,</span> where <span class="m">x_t^i</span> are the particles after the move in step <span class="nb"><span class="m">t</span>.</span> We show that <span class="nb"><span class="m">\E[M_{t+1} \mid \text{everything up to the move in step } t] = M_t</span>.</span></p>
+    <p>Let <span class="m">g_n(x)=p(y_n\mid x)</span> and, going backwards, <span class="nb"><span class="m">g_t(x)=p(y_t,\dots,y_n\mid x_t=x)</span>.</span> Then</p>
+    <div class="eq">g_t(x)=p(y_t\mid x)\,\E[g_{t+1}(x_{t+1})\mid x_t=x].</div>
+    <p>Look at the numbers</p>
+    <div class="eq">M_t=W_1\cdots W_{t-1}\cdot\frac1N\sum_i g_t(x_t^i),</div>
+    <p>where <span class="m">x_t^i</span> are the particles after the move in step <span class="nb"><span class="m">t</span>.</span> Write <span class="m">\mathcal F_t</span> for all information up to and including this move. We show that <span class="nb"><span class="m">\E[M_{t+1}\mid\mathcal F_t]=M_t</span>.</span></p>
     <p>In step <span class="m">t</span> the weights are <span class="nb"><span class="m">w_i = p(y_t \mid x_t^i)</span>,</span> with the average <span class="nb"><span class="m">W_t</span>.</span> Each new particle is a copy of <span class="m">x_t^i</span> with probability <span class="m">\frac{w_i}{NW_t}</span> and then moves. So the average of <span class="m">g_{t+1}</span> over the new swarm has the mean <span class="nb"><span class="m">\sum_i\frac{w_i}{NW_t}\E[g_{t+1}(x_{t+1}) \mid x_t = x_t^i] = \frac{1}{NW_t}\sum_ig_t(x_t^i)</span>.</span> Multiply by <span class="nb"><span class="m">W_1 \cdots W_t</span>,</span> and this is <span class="nb"><span class="m">M_t</span>.</span> So <span class="nb"><span class="m">\E[M_n] = \E[M_1]</span>.</span> Now <span class="m">M_1 = \frac1N\sum_ig_1(x_1^i)</span> has the mean <span class="nb"><span class="m">\E[g_1(x_1)] = p(y_1, \dots, y_n)</span>,</span> and in the end <span class="nb"><span class="m">M_n = W_1 \cdots W_{n-1} \cdot \frac1N\sum_ip(y_n \mid x_n^i) = W_1 \cdots W_n</span>.</span><span class="end"></span></p>
   </details>
 </div>
@@ -480,6 +565,20 @@ round(loglik, 1)              # -24.9</code></pre>
   <p class="readout" aria-live="polite"></p>
   <figcaption><b>Figure 14.</b> A plane flies over mountains in the night. It has a map, and it measures how far the ground is below it, but it doesn’t know where it is. At first the guesses are everywhere. With every measurement those survive that fit the map. For a while there are several swarms, because several valleys look alike. Then one of them wins.</figcaption>
 </figure>
+<p><b>Sixteen particles, how many pasts?</b> After multinomial resampling every child has weight <span class="nb"><span class="m">1/N</span>.</span> A weight-based effective sample size therefore returns to <span class="m">N</span> by construction. Several children may have copied the same parent. To estimate a state far in the past from these paths, it matters which ancestors survived.</p>
+<p>Let the normalised parent weights be <span class="nb"><span class="m">w_i</span>.</span> Parent <span class="m">i</span> is missed by all <span class="m">N</span> independent draws with probability <span class="nb"><span class="m">(1-w_i)^N</span>.</span> Sum the indicators of surviving parents to get</p>
+<div class="eq">\E[\#\text{ distinct parents}]=\sum_i[1-(1-w_i)^N].</div>
+<p>Even if all weights are equal, only <span class="m">N[1-(1-1/N)^N]</span> parents survive on average. For sixteen particles this is about 10.3. The limiting fraction is <span class="nb"><span class="m">1-e^{-1}</span>.</span> This calculation is specific to independent multinomial draws.</p>
+
+<figure class="fig" data-figure="familytree" id="try-familytree">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Resampling"><button type="button" data-value="flat">Equal weights</button><button type="button" data-value="focus">One favoured</button><button type="button" data-value="skip">Skip when equal</button></div><label class="slider"><span>Generation</span> <input type="range" min="1" max="10" value="8" step="1"> <output></output></label><label class="slider"><span>Descendant</span> <input type="range" min="1" max="16" value="9" step="1"> <output></output></label><button type="button" class="button">Another tree</button><button type="button" class="button">Original tree</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A branching genealogy of sixteen equally weighted children over ten opportunities to resample. A selectable descendant highlights its entire ancestry."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Follow a particle home.</b> Colours repeat. Follow the dark path for exact parentage. Siblings are sorted together to make the branches visible. Compare resampling flat weights with skipping that step. In the concentrated example one parent receives half the probability at each generation.</figcaption>
+</figure>
+
+<p>In the first equal-weight tree, generation eight still has sixteen particles but only two distinct founding ancestors. In the concentrated example just one survives. Subsequent process noise can spread the particles out again in the present. It cannot recreate a discarded past in a stored lineage. This distinction separates filtering from path smoothing.</p>
+<p>Store parent indices and count distinct ancestors at the time lag you care about. If weights are nearly equal, skipping unnecessary resampling can preserve diversity. When skipping, keep the old weights and multiply them by the next likelihood for a transition proposal. Resetting to equal weights without drawing children would change the approximation. For long histories consider backward simulation using stored filtering distributions.</p>
 <h2 id="sampling">Sampling</h2>
 <p>Do you really need the posterior as a formula? If you had a thousand values of <span class="m">\theta</span> drawn from it, you could answer every question by counting.</p>
 
@@ -526,6 +625,21 @@ round(loglik, 1)              # -24.9</code></pre>
   <figcaption><b>Figure 16.</b> The samples come from <span class="m">q</span> (amber), but they are to speak for <span class="m">p</span> (blue). The size of each dot is its weight. Below is the estimate of the mean of <span class="nb"><span class="m">p</span>,</span> which is 0, as more samples come in. Make <span class="m">q</span> narrower than <span class="nb"><span class="m">p</span>,</span> and watch the sudden jumps when a rare sample with a huge weight arrives.</figcaption>
 </figure>
 
+<p><b>A perfect effective sample size and a missing fifth of the target.</b> Let <span class="m">p(B)=.2</span> for a rare region under the proposal, <span class="nb"><span class="m">q(B)=.001</span>.</span> Call the complement <span class="nb"><span class="m">A</span>.</span> Assume the conditional distributions inside each region match. To estimate <span class="m">p(B)</span> use the indicator of <span class="nb"><span class="m">B</span>.</span> The weights are constant within regions.</p>
+<div class="eq">w_A=\frac{.8}{.999},\qquad w_B=\frac{.2}{.001}=200.</div>
+<p>In a hundred independent draws the chance of missing <span class="m">B</span> entirely is <span class="nb"><span class="m">.999^{100}\approx.905</span>.</span> On that event all observed weights agree, so the empirical effective sample size is a perfect hundred. The estimate is zero. An empirical standard error based on the observed indicators is also zero.</p>
+
+<figure class="fig" data-figure="blindmass" id="try-blindmass">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Proposal mass"><button type="button" data-value=".001">0.1%</button><button type="button" data-value=".02">2%</button><button type="button" data-value=".2">20%</button></div><label class="slider"><span>Draws</span> <input type="range" min="25" max="300" value="100" step="25"> <output></output></label><button type="button" class="button">Fresh sample</button><button type="button" class="button">Exactly one visit</button><button type="button" class="button">Original sample</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Proposal draws are shown above rings for target mass, proposal mass and self-normalised estimated mass of region B. Construct a sample with exactly one rare observation to inspect its weight."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>The region your sample never saw.</b> Leave the sample size at 100. Force one visit to B and compare the two estimates. This is a constructed sensitivity check. Return to fresh random draws and improve the proposal until it matches the target.</figcaption>
+</figure>
+
+<p>Now condition on exactly one visit. Ordinary importance sampling gives <span class="nb"><span class="m">200/100=2</span>.</span> An unbiased estimator of a probability need not itself lie in <span class="nb"><span class="m">[0,1]</span>.</span> Self-normalisation gives <span class="nb"><span class="m">200/(200+99w_A)\approx.716</span>.</span> That stays in range but has finite-sample bias. On repeated samples the variance of the ordinary estimator is exactly</p>
+<div class="eq">\frac{\E_q[(w\mathbf 1_B)^2]-.2^2}{100}
+=\frac{.001(200)^2-.04}{100}=.3996.</div>
+<p>The sample missed the term that dominates the variance. Even the large-sample fraction suggested by weight moments is just <span class="nb"><span class="m">1/\E_q[w^2]\approx.0246</span>.</span> In a real problem, try heavier tails or a mixture that explicitly visits plausible remote regions. Verify support and compare independent estimates under distinct proposals. No diagnostic computed solely from identical observed weights can certify what was missed.</p>
 <h3 id="sampling-a-walk-through-the-posterior">A walk through the posterior</h3>
 <p>In many dimensions, a good <span class="m">q</span> for the whole space is hopeless. But a small step from a good place often leads to another good place. In <a href="../stochastic-processes/">Stochastic processes</a> you have seen how to build a chain with a given stationary distribution. Propose a step from <span class="m">\theta</span> to <span class="m">\theta'</span> with the density <span class="nb"><span class="m">q(\theta' \mid \theta)</span>,</span> and accept it with probability</p>
 <div class="eq">\min\Big(1, \frac{\tilde p(\theta')\,q(\theta \mid \theta')}{\tilde p(\theta)\,q(\theta' \mid \theta)}\Big).</div>
@@ -574,7 +688,7 @@ round(loglik, 1)              # -24.9</code></pre>
 <p>The samples of a chain depend on each other. By the theorem on the effective number in <a href="../stochastic-processes/">Stochastic processes</a>, <span class="m">N</span> of them are worth <span class="m">N/\tau</span> independent ones, where <span class="m">\tau = 1 + 2\sum_h\varrho(h)</span> is the autocorrelation time. So the standard error is <span class="nb"><span class="m">s\sqrt{\tau/N}</span>.</span> And the first samples still remember the start, so one leaves them out.</p>
 <p>But has the chain seen everything? Start several chains far away from each other. If all have forgotten their start, they should tell the same story. Compare the variance <span class="m">W</span> within the chains with the variance of their <span class="m">M</span> means. For chains of length <span class="nb"><span class="m">n</span>,</span> let <span class="m">B</span> be <span class="m">n</span> times the variance of the means, and</p>
 <div class="eq">\hat R = \sqrt{\frac{\frac{n-1}nW + \frac1nB}{W}}.</div>
-<p>As long as the chains are in different places, the mixture of all is wider than each of them, and <span class="m">\hat R</span> is clearly above 1. When they have mixed, it is 1. Today one asks for less than 1.01.<a class="cite" href="#ref-20">[20]</a> But no such number can prove that nothing is missing. If all chains have fallen into the same valley, they agree perfectly, and they don’t know about the other one.</p>
+<p>This is the classical variance comparison. Near agreement can bring it close to one. Modern practice also splits chains to expose drift, rank-normalises the pooled draws to reduce sensitivity to heavy tails and checks folded deviations from the median to detect scale differences. A common target for the improved diagnostic is below 1.01.<a class="cite" href="#ref-20">[20]</a> Even perfect agreement can hide a region all the chains missed.</p>
 
 <figure class="fig" data-figure="chains">
   <div class="fig-controls"><label class="slider"><span>Step</span> <input type="range" min="0" max="100" value="30"> <output></output></label><div class="seg" role="radiogroup" aria-label="Posterior"><button type="button" data-value="one">One hill</button><button type="button" data-value="two">Two hills</button></div><button type="button" class="button">Other chains</button></div>
@@ -582,6 +696,20 @@ round(loglik, 1)              # -24.9</code></pre>
   <p class="readout" aria-live="polite"></p>
   <figcaption><b>Figure 18.</b> Four chains with different starts, 600 steps of Metropolis each. On the right is what each chain has seen, against the true density. With two hills and small steps, each chain stays on its hill. <span class="m">\hat R</span> notices it, but only because the starts were on both sides.</figcaption>
 </figure>
+<p><b>Four chains agree. Ask them about the upper tail.</b> Give the interval <span class="m">[-2,-1]</span> probability .9 and <span class="m">[2,3]</span> probability .1, uniform within each. The mean is <span class="nb"><span class="m">.9(-1.5)+.1(2.5)=-1.1</span>.</span> The 95th percentile is halfway through the upper interval, or 2.5.</p>
+<p>Consider a transition that redraws uniformly in the current interval. It leaves the target invariant, since a draw already distributed as the target keeps its interval probabilities. Yet the chain cannot move between intervals. In fact <em>every</em> mixture of the two uniforms is invariant. A correct invariance calculation did not establish convergence from an arbitrary start.</p>
+
+<figure class="fig" data-figure="valleycheck" id="try-valleycheck">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Transition and starts"><button type="button" data-value="left">All trapped</button><button type="button" data-value="split">Split starts</button><button type="button" data-value="slow">1% refresh</button><button type="button" data-value="mix">Independent</button></div><label class="slider"><span>Steps per chain</span> <input type="range" min="50" max="1000" value="200" step="50"> <output></output></label><button type="button" class="button">New draws</button><button type="button" class="button">Original draws</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four traces show local draws in two disjoint intervals. Percentages report each chain’s occupation of the upper interval. Mean, upper mass, upper quantile and the classical variance diagnostic are calculated from the draws."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Four chains can miss the same valley.</b> Start all chains in the lower interval. Separate their starts, then let the chain occasionally refresh from the full target. Finally compare independent draws. The percentages at right are the fractions of draws in the upper interval.</figcaption>
+</figure>
+
+<p>For the first 200 steps from the lower interval the four chains give classical <span class="nb"><span class="m">\hat R\approx.9993</span>,</span> mean −1.509, upper mass zero and 95th percentile about −1.054. The individual values look independent because within that interval they are. Starting two chains in each region sends <span class="m">\hat R</span> close to eight. Pooling those split chains would still give an incorrect 50% upper mass.</p>
+<p>Now refresh from the whole target with probability <span class="m">\delta=.01</span> at each step and otherwise redraw locally. From the lower interval the chance to reach the upper interval on any step is only <span class="nb"><span class="m">.01(.1)=.001</span>.</span> The expected wait is a thousand steps. At stationarity the centred upper-region indicator keeps its old value in expectation multiplied by <span class="nb"><span class="m">1-\delta</span>.</span> Its autocorrelation at lag <span class="m">h</span> is therefore <span class="nb"><span class="m">(1-\delta)^h</span>,</span> and</p>
+<div class="eq">\tau=1+2\sum_{h=1}^\infty(1-\delta)^h=\frac{2-\delta}{\delta}=199.</div>
+<p>Long stationary records thus provide roughly one independent observation of upper occupancy per 199 steps. Short chains that never cross cannot reliably estimate this number. Examine the actual tail event and its Monte Carlo uncertainty as well as central summaries. Rank-based bulk ESS and tail ESS for quantile indicators address different functions. If all event indicators are constant, treat the absence of variation as a warning. Try dispersed starts, alternative parameterisations and checks against a tractable case.</p>
 <h2 id="variational-inference">Variational inference</h2>
 <p>Sampling is exact if you wait long enough. For a billion examples or a million variables nobody can wait. Then look for a simple distribution that is close to the posterior. The integral becomes a search for a maximum, and that is something we are good at.</p>
 
@@ -668,11 +796,11 @@ round(loglik, 1)              # -24.9</code></pre>
 
 <h3 id="gaussian-processes-a-bell-over-all-functions">A bell over all functions</h3>
 <div class="statement">
-  <p><b>Definition (Gaussian process).</b> A random function <span class="m">f</span> is a <b>Gaussian process</b> with the <b>kernel</b> <span class="m">k</span> if its values at any finitely many points <span class="m">x_1, \dots, x_n</span> are normal with mean 0 and the covariances <span class="nb"><span class="m">\Cov(f(x_i), f(x_j)) = k(x_i, x_j)</span>.</span></p>
+  <p><b>Definition (Gaussian process).</b> A random function <span class="m">f</span> is a <b>Gaussian process</b> if every finite vector of its values is jointly Gaussian. Here we use a zero mean and a covariance <b>kernel</b> <span class="nb"><span class="m">k</span>,</span> so the values at any finitely many points <span class="m">x_1, \dots, x_n</span> are normal with mean 0 and the covariances <span class="nb"><span class="m">\Cov(f(x_i), f(x_j)) = k(x_i, x_j)</span>.</span></p>
 </div>
 <p>The kernel says how similar the values at two points are. With <span class="nb"><span class="m">k(x, x') = s^2e^{-(x - x')^2/(2\ell^2)}</span>,</span> close points have nearly the same value, and points that are much further apart than <span class="m">\ell</span> know nothing of each other. Brownian motion is a Gaussian process too, with <span class="nb"><span class="m">k(s, t) = \min(s, t)</span>.</span> Although there are infinitely many values, you never need more than those at your data and at the place where you want to know <span class="nb"><span class="m">f</span>.</span> So everything is a calculation with normal vectors.</p>
 <div class="statement">
-  <p><b>Theorem (regression).</b> Let <span class="m">y_i = f(x_i) + \varepsilon_i</span> with independent noise of variance <span class="nb"><span class="m">\sigma^2</span>.</span> Let <span class="m">K</span> be the matrix of the <span class="nb"><span class="m">k(x_i, x_j)</span>,</span> and <span class="m">\mathbf k</span> the vector of the <span class="m">k(x, x_i)</span> for a new point <span class="nb"><span class="m">x</span>.</span> Given the data, <span class="m">f(x)</span> is normal with</p>
+  <p><b>Theorem (regression).</b> Let <span class="m">y_i = f(x_i) + \varepsilon_i</span> with independent centred Gaussian noise of variance <span class="nb"><span class="m">\sigma^2</span>,</span> independent of <span class="nb"><span class="m">f</span>.</span> Let <span class="m">K</span> be the matrix of the <span class="nb"><span class="m">k(x_i, x_j)</span>,</span> and <span class="m">\mathbf k</span> the vector of the <span class="m">k(x, x_i)</span> for a new point <span class="nb"><span class="m">x</span>.</span> Given the data, <span class="m">f(x)</span> is normal with</p>
   <div class="eq">\text{mean } \mathbf k\T(K + \sigma^2I)^{-1}y, \qquad \text{variance } k(x, x) - \mathbf k\T(K + \sigma^2I)^{-1}\mathbf k.</div>
   <p>The evidence is <span class="nb"><span class="m">\log p(y) = -\frac12y\T(K + \sigma^2I)^{-1}y - \frac12\log\det(K + \sigma^2I) - \frac n2\log2\pi</span>.</span></p>
 </div>
@@ -686,6 +814,21 @@ round(loglik, 1)              # -24.9</code></pre>
   <p class="readout" aria-live="polite"></p>
   <figcaption><b>Figure 22.</b> Click to add a measurement, and click a point to remove it. The thin lines are functions from the posterior, the thick one is their mean, and the band holds 95%. Between the data the threads spread, and at the data they come together. “Best evidence” looks for the length and the noise under which these data would have been least surprising.</figcaption>
 </figure>
+<p><b>Ask for the training point twice.</b> Observe <span class="m">y=2</span> at zero. Give the latent function unit prior variance and a squared exponential kernel with length scale <span class="nb"><span class="m">\ell</span>.</span> Write <span class="nb"><span class="m">r=k(x,0)=e^{-x^2/(2\ell^2)}</span>.</span> The covariance of the latent value at <span class="m">x</span> and the noisy reading at zero is <span class="nb"><span class="m">r</span>,</span> while the reading has variance <span class="nb"><span class="m">1+\sigma^2</span>.</span> The general matrix formula collapses to</p>
+<div class="eq">m(x)=\frac{2r}{1+\sigma^2},\qquad
+v_f(x)=1-\frac{r^2}{1+\sigma^2}.</div>
+<p>A new reading is <span class="m">y_*=f(x)+\varepsilon_*</span> with fresh independent noise, so <span class="nb"><span class="m">v_y(x)=v_f(x)+\sigma^2</span>.</span> Both answers have the same mean. Conditioning on the reading you already saw makes that particular recorded value certain. Predicting a repeat is a different question.</p>
+
+<figure class="fig" data-figure="kernelreach" id="try-kernelreach">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Uncertainty"><button type="button" data-value="both">Both bands</button><button type="button" data-value="latent">Function only</button></div><label class="slider"><span>Location</span> <input type="range" min="-40" max="40" value="0" step="1"> <output></output></label><label class="slider"><span>Length scale</span> <input type="range" min="2" max="40" value="10" step="1"> <output></output></label><label class="slider"><span>Noise variance</span> <input type="range" min="0" max="20" value="10" step="1"> <output></output></label><button type="button" class="button">At observation</button><button type="button" class="button">At four</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A draggable prediction point traverses a Gaussian process mean with separate uncertainty bands for the hidden function and a new measurement. A fixed dot shows the single observed value."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>How far does one observation reach?</b> The bands are pointwise 95% posterior intervals. Return to the observation, remove measurement noise and watch them meet. Now predict at four. Change the length scale while leaving the training point alone.</figcaption>
+</figure>
+
+<p>With <span class="m">\sigma^2=1</span> at zero, the mean is 1, the function variance is .5 and the new reading variance is 1.5. A noiseless observation instead pins the function down exactly there. The length scale cannot change either result at zero because <span class="m">k(0,0)=1</span> for every length scale.</p>
+<p>At <span class="m">x=4</span> and <span class="nb"><span class="m">\ell=1</span>,</span> the correlation is <span class="nb"><span class="m">e^{-8}</span>,</span> so the mean is almost zero and the variances are nearly 1 and 2. Increase <span class="m">\ell</span> to 4 and the correlation rises to <span class="nb"><span class="m">e^{-1/2}</span>.</span> The mean becomes about .607 and the latent variance about .816. Nothing new has been observed. The assumption about how functions vary has changed.</p>
+<p>One last check. With this single training location the marginal observation law is <span class="m">N(0,1+\sigma^2)</span> for <em>every</em> <span class="nb"><span class="m">\ell</span>.</span> The evidence cannot learn the length scale here. Distant predictions can therefore be driven entirely by a choice that the training data could not check. If length scale is uncertain, integrate over it and include the variance of the conditional means.</p>
 <h2 id="by-heart">By heart</h2>
 <p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
 <div class="recall">
@@ -721,6 +864,14 @@ round(loglik, 1)              # -24.9</code></pre>
     <summary>What is partial pooling?</summary>
     <p>Many groups share a common distribution, whose spread is learned from the data. Each group is pulled to the common mean, the more, the noisier its own data are.</p>
   </details>
+  <details data-about="priors-and-posteriors">
+    <summary>How can a model predict the right total and almost never reproduce the data?</summary>
+    <p>The total can hide variation across groups. Under one shared success rate the expected spread of eight counts of ten is at most 2.1875. The observed spread is 7.5. Replicate the whole design and measure this discrepancy.</p>
+  </details>
+  <details data-about="priors-and-posteriors">
+    <summary>How do predictions differ for a new trial in an old group and a trial in a new group?</summary>
+    <p>Both average over the posterior centre. For an existing group use its updated rate distribution. For a fresh group draw a new rate from the population law. Holding out whole groups tests the second forecast.</p>
+  </details>
   <details data-about="graphical-models">
     <summary>What does a Bayesian network say about the joint distribution?</summary>
     <p>It is the product of <span class="nb"><span class="m">p(x_i \mid \text{parents})</span>.</span> Each variable is independent of all earlier ones, given its parents.</p>
@@ -753,6 +904,10 @@ round(loglik, 1)              # -24.9</code></pre>
     <summary>What does Viterbi’s algorithm find, and how does it differ from the forward one?</summary>
     <p>The single most likely story of the hidden states. It has maxima in place of the sums.</p>
   </details>
+  <details data-about="hidden-variables">
+    <summary>Why divide the backward message at time t by the next forward scale?</summary>
+    <p>The backward recursion introduces the observation at <span class="nb"><span class="m">t+1</span>.</span> Dividing by <span class="m">c_{t+1}</span> removes precisely that factor. The product of the scaled forward and backward messages sums to one.</p>
+  </details>
   <details data-about="tracking-a-moving-state">
     <summary>What are process noise and measurement noise, and what does their quotient decide?</summary>
     <p>The first one moves the thing itself, the second one disturbs what you see. The quotient decides how much a new measurement counts.</p>
@@ -764,6 +919,14 @@ round(loglik, 1)              # -24.9</code></pre>
   <details data-about="tracking-a-moving-state">
     <summary>Which three things does a particle filter do? Why the third one?</summary>
     <p>Move, weigh, resample. Without resampling, soon a single particle has all the weight.</p>
+  </details>
+  <details data-about="tracking-a-moving-state">
+    <summary>Can an unstable system be observable?</summary>
+    <p>Yes. With a nonzero coupling the two readings identify both initial coordinates even when the eigenvalue exceeds one in magnitude. Turning off that coupling makes the second coordinate invisible regardless of its growth.</p>
+  </details>
+  <details data-about="tracking-a-moving-state">
+    <summary>What can be lost when resampling makes all particle weights exactly equal?</summary>
+    <p>Ancestral diversity. Trace the parent indices back to the time of interest. Many independent-looking descendants can all be copies of one historical state.</p>
   </details>
   <details data-about="sampling">
     <summary>How large is the error of a Monte Carlo average? What doesn’t it depend on?</summary>
@@ -785,6 +948,14 @@ round(loglik, 1)              # -24.9</code></pre>
     <summary>What does <span class="m">\hat R</span> compare, and what can’t it notice?</summary>
     <p>The variance of all chains together with the variance within each. It can’t notice a place that no chain has visited.</p>
   </details>
+  <details data-about="sampling">
+    <summary>Why can the observed weight ESS be maximal when the estimate is badly wrong?</summary>
+    <p>If the proposal misses an important region, all sampled weights can be equal. The rare weights determining the variance never enter the diagnostic.</p>
+  </details>
+  <details data-about="sampling">
+    <summary>How can a chain preserve the target yet fail from almost every individual start?</summary>
+    <p>A local redraw within the current interval preserves any mixture of the two intervals. Starting in one fixes the mixture forever. Invariance alone does not ensure that a path explores the full target.</p>
+  </details>
   <details data-about="variational-inference">
     <summary>What does variational inference maximise, and what is wrong with the result in a typical case?</summary>
     <p><span class="nb"><span class="m">\E_q[\log p(x, \theta) - \log q(\theta)]</span>,</span> the evidence lower bound. The result is too sure. With independent factors, a normal posterior gets the right means, and variances <span class="m">1/\Lambda_{jj}</span> that are too small.</p>
@@ -796,6 +967,10 @@ round(loglik, 1)              # -24.9</code></pre>
   <details data-about="gaussian-processes">
     <summary>What is a Gaussian process, and what does its forecast look like?</summary>
     <p>A random function whose values at any finitely many points are normal, with covariances given by a kernel. The mean is a sum of bumps around the data, and the uncertainty is small near the data and large far away.</p>
+  </details>
+  <details data-about="gaussian-processes">
+    <summary>Can a single noisy training point determine the length scale of a unit-variance squared exponential kernel?</summary>
+    <p>No. Its marginal variance is independent of length scale. Faraway predictions still depend on that choice. At the training point distinguish uncertainty in the function from the extra noise of a new measurement.</p>
   </details>
 </div>
 
@@ -904,7 +1079,8 @@ round(loglik, 1)              # -24.9</code></pre>
     <p><b>a.</b> <span class="nb"><span class="m">p(a)\,p(b)\,p(c \mid a, b)\,p(d \mid c)\,p(e \mid b)</span>.</span> One needs <span class="m">1 + 1 + 4 + 2 + 2 = 10</span> numbers, and <span class="m">2^5 - 1 = 31</span> without the graph.</p>
     <p><b>b.</b> Yes. No, because <span class="m">D</span> is an effect of the collider <span class="nb"><span class="m">C</span>.</span> No, through <span class="nb"><span class="m">D \leftarrow C \leftarrow B \to E</span>.</span> Yes, because <span class="m">B</span> closes this way. No: knowing <span class="m">C</span> opens the way <span class="nb"><span class="m">A \to C \leftarrow B \to E</span>.</span></p>
     <p><b>c.</b> <span class="m">C</span> and <span class="nb"><span class="m">E</span>,</span> its children, and <span class="nb"><span class="m">A</span>,</span> the other parent of <span class="nb"><span class="m">C</span>.</span></p>
-    <p><b>d.</b> <span class="m">E</span> adds up to 1 at once. Then <span class="nb"><span class="m">\sum_cp(d \mid c)\sum_bp(b)\sum_ap(a)\,p(c \mid a, b)</span>,</span> the leaves first.</p>
+    <p><b>d.</b> Summing over the leaf <span class="m">E</span> gives 1. Eliminate the remaining variables from the leaves inward to get</p>
+    <div class="eq">\sum_c p(d\mid c)\sum_b p(b)\sum_a p(a)\,p(c\mid a,b).</div>
   </details>
 </div>
 
@@ -1290,6 +1466,7 @@ judge(5), judge(8)            # ((-18.4, 0.27, 0.34), (-20.1, 0.27, 0.34))</code
   <li id="ref-35">C. M. Bishop. <a href="https://www.microsoft.com/en-us/research/publication/pattern-recognition-machine-learning/">Pattern Recognition and Machine Learning</a>. Springer, 2006.</li>
   <li id="ref-36">K. P. Murphy. <a href="https://probml.github.io/pml-book/book2.html">Probabilistic Machine Learning: Advanced Topics</a>. MIT Press, 2023.</li>
   <li id="ref-37">R. M. Neal. MCMC Using Hamiltonian Dynamics. In: Handbook of Markov Chain Monte Carlo, CRC Press, 2011. <a href="https://arxiv.org/abs/1206.1901">arXiv:1206.1901</a></li>
+  <li id="ref-38">Stan Development Team. <a href="https://mc-stan.org/docs/stan-users-guide/posterior-predictive-checks.html">Posterior and Prior Predictive Checks</a>. Stan User’s Guide.</li>
 </ol>
 <section class="known" data-chapter="uncertainty/bayesian-inference">
 <h2>What do you know by heart?</h2>
