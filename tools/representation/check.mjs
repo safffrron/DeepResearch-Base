@@ -11,14 +11,15 @@ const { correct } = await figure('onebit');
 const { risk } = await figure('rankline');
 const { denoise } = await figure('truemean');
 const { atlas, infer } = await figure('maskposter');
-const { components } = await figure('samesign');
+const { components, bestReader } = await figure('samesign');
 const { contest } = await figure('fewscores');
 const { bound } = await figure('lostink');
-const { stats } = await figure('narrowcloud');
+const { stats, project } = await figure('narrowcloud');
 const { summary } = await figure('postmarks');
 const { match } = await figure('twoways');
 const { votes } = await figure('manynames');
 const { evidence } = await figure('wordorder');
+const { testPair } = await figure('twinreader');
 const { counts } = await figure('sightline');
 const close = (x, y, tolerance = 1e-9) => assert.ok(Math.abs(x-y) <= tolerance, x + ' differs from ' + y);
 const sum = (a) => a.reduce((x, y) => x+y, 0);
@@ -94,8 +95,36 @@ for(const swap of [true,false]) for(const ink of ['blue','amber']){
   const e=evidence(swap,1.2,ink);close(e.prediction,e[ink]*Math.tanh(1.2));
 }
 assert.equal(counts(448,16,0,128).pairs,416328);
+// Check the new interventions against exhaustive readers, not just chosen examples.
+for (let mask = 0; mask < 16; mask++) {
+  const groups = components(mask);
+  for (const attr of [0,1]) {
+    const scores = Array.from({length:16}, (_, policy) =>
+      signs.filter((s,j) => s[attr] === ((policy >> groups[j]) & 1 ? 1 : -1)).length / 4);
+    close(bestReader(groups, attr), Math.max(...scores));
+  }
+}
+for (const r of [0, .6, .99, 1]) {
+  const encoded = signs.map(s => project(s, r, 1));
+  close(meanProduct(0,0), 1); close(meanProduct(1,1), 1); close(meanProduct(0,1), r);
+  function meanProduct(i,j) {return sum(encoded.map(v => v[i]*v[j])) / 4;}
+  for (const [j,[x,y]] of encoded.entries()) {
+    close(x,signs[j][0]);
+    close((y-r*x)*signs[j][1], Math.sqrt(1-r*r));
+  }
+}
+for (const [task,gain,sd] of [[4,48.91,3.33],[6,-81.39,1.39]]) {
+  const [avg,spread] = summary(trials.noTag.map((row,i) => row[task]-trials.direction[i][task]));
+  close(avg,gain,.005); close(spread,sd,.005);
+}
+for (const i of [0,1,2,3]) for (const swap of [true,false]) {
+  const {correct,both,changed} = testPair(i,swap);
+  assert.equal(both, i===2 || (i===0 && !swap));
+  assert.equal(changed, i!==1);
+  close(correct.filter(Boolean).length/2, Number(both)+(1-Number(changed))/2);
+}
 const chapter = await readFile(new URL('../../content/chapters/modelling/representation-learning.html',import.meta.url),'utf8');
-for(const [tag,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',21],['data-figure=',15]]) {
+for(const [tag,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',21],['data-figure=',16]]) {
   assert.equal(chapter.split(tag).length-1,n);
 }
 console.log('Representation learning: signs, inference, data, losses, geometry, costs and chapter structure agree.');

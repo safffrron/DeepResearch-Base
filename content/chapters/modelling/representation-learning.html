@@ -181,7 +181,7 @@ $$L=\E_{X,M}\left[\frac1{|M|}\sum_{j\in M}
   <div class="fig-controls"><button type="button" class="button">Repaint</button><button type="button" class="button">Reflect</button><button type="button" class="button">Both</button><button type="button" class="button">Clear</button></div>
   <div class="fig-body"><canvas role="img" aria-label="Four signs connected by positive pairs. Toggle the four links to merge and split components."></canvas></div>
   <p class="readout" aria-live="polite"></p>
-  <figcaption><b>Figure 6.</b> Choose pairs with the buttons or add and remove individual links in the drawing. Two signs with the same letter are forced to agree. Start with all four links. How many must you remove before a second code is possible?</figcaption>
+  <figcaption><b>Figure 6.</b> Choose pairs with the buttons or add and remove individual links in the drawing. Two signs with the same letter are forced to agree. Start with all four links. How many must you remove before a second code is possible? Check the two scores below. With one link, can both readers still be perfect?</figcaption>
 </figure>
 
 <p>There is a second way to get at the same idea. Suppose the views are independent draws from one camera law given the original picture $X$. Write $\mu_X=\E[f(A)\mid X]$.</p>
@@ -189,6 +189,12 @@ $$\E[\norm{f(A)-f(B)}^2\mid X]
 =2\E[\norm{f(A)-\mu_X}^2\mid X].$$
 <p>Indeed, after subtracting the conditional mean on both sides of the difference, the cross term vanishes by conditional independence. We have asked the network to make the variation <i>within</i> each source small. There is no reward for variation <i>between</i> sources. Compare this with the two terms in the law of total variance.</p>
 <p>A small loss needn’t make all members of a component close. A long chain of tiny steps can cross the room. A rare bridge can carry a large jump cheaply. Problem 18 asks how cheaply. The zero-loss theorem is exact, and its approximate version needs the geometry of the graph.</p>
+<h4>Which job did the links cost us?</h4>
+<p>Hire two readers. The driver is paid for direction, the painter for ink. Give each of the four signs probability $1/4$. Join the blue and amber left arrows and leave the other two alone. The driver can be perfect. Even the best painter must guess on the two left arrows. That costs one error in four.</p>
+<p>There is a short calculation behind both scores in Figure 6. Give each component its own code. For a question with answer $Y$, let $n_{gy}$ count the signs in component $g$ with answer $y$. A deterministic reader has to write one answer on each box. Its best possible accuracy is</p>
+$$A^*(Y)=\frac14\sum_g\max_y n_{gy}.$$
+<p>Pick the majority in every box to attain it. Randomising only averages the scores of possible choices. Joining two boxes cannot help because the sum of their separate maxima is at least the maximum of the combined counts. With unequal frequencies, replace counts divided by four by probability masses.</p>
+<p>Now join each left arrow to its repainted version, and do the same for the right arrows. The driver still gets 100%, the painter 50%. Reflect both inks instead and those scores exchange places. If we need both jobs later, we could keep the two coordinates in the encoder and impose repainting invariance only on a projection that reads direction. The next question is whether the encoder will actually bother to keep the ink.</p>
 
 <h3 data-covers="Contrastive representation learning and the InfoNCE loss">Find your partner</h3>
 <p>Give the network a harder question. Lay out $N$ pictures. Which one is the other view of the sign in your hand? A constant code now earns one chance in $N$.</p>
@@ -284,13 +290,25 @@ print(round(paired(a, a.roll(1, 0), 0.5).item(), 4))  # 2.3408</code></pre>
 $$V=\frac1d\sum_j(1-\sqrt{C_{jj}})_+,\qquad
 R=\frac1d\sum_{j\ne k}C_{jk}^2.$$
 <p>We have left out the small stabilising constant and use the population divisor here. Make $d$ copies of the same standardised number. $V$ is zero and the whole cloud still fits on a line. This is a loss of dimensions without total collapse.</p>
+<h4>A distinction can become fragile before it disappears</h4>
+<p>Take the four equally likely signs. The encoder sends $h=(D,C)$. At unit spread let a linear head, before any length normalisation, send</p>
+$$v=(D,\rho D+\sqrt{1-\rho^2}\,C),\qquad 0\le\rho\le1.$$
+<p>The two columns of $h$ have zero mean, unit variance and zero covariance. The columns of $v$ still have unit variance. Their covariance is $\rho$. Adding and subtracting the two coordinates reveals covariance eigenvalues $1+\rho$ and $1-\rho$. For the matrix of all four output rows the singular values are $2\sqrt{1+\rho}$ and $2\sqrt{1-\rho}$, since its Gram matrix is four times that covariance. At the input they were both 2.</p>
 
 <figure class="fig" data-figure="narrowcloud">
-  <div class="fig-controls"><label class="slider"><span>Correlation</span> <input type="range" min="0" max="100" step="1" value="94"> <output></output></label><label class="slider"><span>Spread</span> <input type="range" min="0" max="150" step="5" value="100"> <output></output></label></div>
-  <div class="fig-body"><canvas role="img" aria-label="A circle of 56 points squeezed to a line at fixed marginal standard deviations, with covariance eigenvalues."></canvas></div>
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Inputs to the projection"><button type="button" data-value="cloud">Cloud</button><button type="button" data-value="signs">Four signs</button></div><label class="slider"><span>Correlation</span> <input type="range" min="0" max="100" step="1" value="94"> <output></output></label><label class="slider"><span>Spread</span> <input type="range" min="0" max="150" step="5" value="100"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A cloud or four encoded signs at fixed marginal spreads. Drag the ring to change the correlation and test which labels a linear reader can recover."></canvas></div>
   <p class="readout" aria-live="polite"></p>
-  <figcaption><b>Figure 9.</b> Turn the correlation up to one. Each coordinate still varies. How many directions are left? The calculation divides by 56 and uses no stabilising constant.</figcaption>
+  <figcaption><b>Figure 9.</b> Choose the four signs. Drag the ring to the right. Each ink sits on its own side of the dashed line until the last instant. Which label survives the collision? The cloud uses 56 points. Both views use the population divisor and omit any stabilising constant.</figcaption>
 </figure>
+
+<p>Fix the direction. The two inks are $2\sqrt{1-\rho^2}$ apart in the second coordinate. A reader of $v_1$ gets every direction right. A reader of the sign of $v_2-\rho v_1$ gets every ink right for <i>every</i> $\rho&lt;1$. The smaller singular value can be arbitrarily close to zero even with two perfect probes. At exactly one the two inks coincide for each direction, so even an unlimited reader of $v$ gets only half right. The original $h$ still answers both questions.</p>
+<div class="statement">
+  <details><summary>How much noise is safe?</summary>
+    <p>At $\rho=0.99$ its signed score on a correct example is $\sqrt{1-0.99^2}\approx0.141$. An error of at most $\varepsilon$ in each coordinate can change the score by at most $(1+\rho)\varepsilon$. The bound is tight because the two errors can push in opposite directions. At $\varepsilon=0.07$ the reader is safe. At $0.08$ one can reverse its answer.</p>
+    <p>That is the margin of this particular reader. A reader that first recovers $D$ by taking the sign of the first coordinate can subtract $\rho D$ exactly whenever $\varepsilon&lt;1$. It tolerates second-coordinate errors strictly below $0.141$ here. The information available and the robustness of one way of reading it are different measurements.</p>
+  </details>
+</div>
 
 <div class="statement">
   <p><b>Theorem (the batch has too few directions).</b> If all sample variances in $C$ equal one and $B>1$, then</p>
@@ -335,13 +353,19 @@ $$(H_c\T H_c+\lambda I)W=H_c\T Y_c,\qquad b\T=\bar y\T-\bar h\T W.$$
 <p>Chance gives $1/32$, about 3.1%. The models trained with fresh ink find <b>85.6%</b> of the right partners, averaged over 32 trays per run and five runs. The test identities were not seen in training. A split by identity cannot prevent a model learning the <i>rule</i> “compare the marks”.</p>
 
 <figure class="fig" data-figure="postmarks">
-  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Question"><button type="button" data-value="0">Direction</button><button type="button" data-value="1">Ink</button><button type="button" data-value="tag">Serial number</button></div><div class="seg" role="radiogroup" aria-label="Read from"><button type="button" data-value="4">Final code</button><button type="button" data-value="2">Hidden layer</button></div></div>
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Question"><button type="button" data-value="0">Direction</button><button type="button" data-value="1">Ink</button><button type="button" data-value="tag">Serial number</button></div><div class="seg" role="radiogroup" aria-label="Read from"><button type="button" data-value="4">Final code</button><button type="button" data-value="2">Hidden layer</button></div><button type="button" class="button">Pair the seeds</button><button type="button" class="button">All five rules</button></div>
   <div class="fig-body"><canvas role="img" aria-label="Five test scores per training rule, with a vertical mark for their mean. Choose a task and a layer."></canvas></div>
   <p class="readout" aria-live="polite"></p>
-  <figcaption><b>Figure 10.</b> Each blue point is a run, in seed order from top to bottom. Amber marks the mean. Runs in the same position use the same split. The vertical dotted line marks chance. The serial number test always uses the final code.</figcaption>
+  <figcaption><b>Figure 10.</b> Each blue point is a run, in seed order from top to bottom. Amber marks the mean. Runs in the same position use the same split. The vertical dotted line marks chance. The serial number test always uses the final code. Select “Pair the seeds” to follow individual runs through the change from fresh ink to fresh ink and fresh serial marks.</figcaption>
 </figure>
 
 <p>Now intervene. During training, redraw the serial number as well as the ink in both views. The network still sees a strip of little marks. We have taken away their value as a link. Serial matching falls to 4.2%. For direction the final code goes from $51.1\pm3.3$ to $100.0\pm0.0$ per cent. The spreads are sample standard deviations over the five runs. Every one of those finite tests was perfect in the last condition. An error on the next example is still possible.</p>
+<h4>What comparison did the experiment buy?</h4>
+<p>Use “Pair the seeds” in Figure 10. Read the final four-dimensional code in each network. Keep the 512 probe examples, the free intercept, the penalty and the 1,024 test signs fixed within each run. In both conditions the encoder saw fresh ink. Only the second condition redrew the strip independently. Subtract the two direction scores <i>within</i> each seed, in percentage points.</p>
+$$51.66,\quad44.43,\quad46.48,\quad49.90,\quad52.05.$$
+<p>The mean gain is 48.91 points and the sample standard deviation of the five gains is 3.33. Switch to serial matching. The mean change there is $-81.39$ points. These are five paired training runs. Counting every test image as an independent training run would erase the very source of uncertainty we meant to measure. The two tests also have different chance levels. Subtract only <i>within</i> a task.</p>
+<p>Try to make a stricter claim. Did the projection itself destroy direction? The comparison above holds the layer fixed. Comparing 32 hidden numbers with four final ones changes the reader’s parameter count, the projection and the feature scale together. A useful control is to choose a four-dimensional projection of the hidden layer without using test labels, apply the same normalisation to both four-dimensional codes and fit the same probe. Fix the projection in advance or fit it on training data. If you tune regularisation, reserve whole identities for validation and give both probes the same choices. A difference now tests one learned projection against that particular control.</p>
+<p>There is also a test that needs no retraining. Make two copies of each held-out identity, change only the direction in one and give each pair an independent serial strip shared by the twins. The number identifies the pair but can no longer predict which twin points right. In a second test redraw the strip while keeping the arrow fixed. The first intervention asks for a change and the second for stability. Split the original identities before making either set of copies. The tests below use this distinction.</p>
 <p>There’s a reason to expect such a large difference. A visible number can distinguish thousands of originals. One direction distinguishes two groups. If direction is the only shared property, roughly half of the 96 candidates look equally good even to an ideal reader. A representation can be excellent for driving and still have a large contrastive loss. Problem 21 works out how large.</p>
 
 <figure class="fig" data-figure="signboard">
@@ -436,6 +460,19 @@ $$H=\operatorname{softmax}_{\rm row}(QK\T/\sqrt{d_k})U\in\R^{r\times d_u}.$$
 $$-\sum_{j=1}^T\ln p_\theta(y_j\mid V,q,y_1,\ldots,y_{j-1}).$$
 <p>Masking a question token out of the <i>loss</i> spares the model the job of generating the question. Removing it from <i>attention</i> would deprive the model of the question itself. Freezing the language model means its weights take no update. We still need derivatives through its layers to train a connector at its input.</p>
 <p>Is the reader using the image? Imagine a collection where a blue sign points right nine times out of ten. “Right” is a formidable baseline. Take every example and make its twin by changing just the direction. Ask exactly the same question on each. Report both ordinary accuracy and the fraction of pairs on which <i>both</i> answers are right. A deterministic reader of the question alone can never pass a pair whose two answers differ. Shuffling images is useful as well, but can accidentally leave the right answer in place.</p>
+<h4>Which reader actually looked at the arrow?</h4>
+<p>Two readers can answer every twin correctly and still use different evidence. Suppose the printer puts a small mark at the same end as the arrowhead. A reader that uses only the mark passes the direction test if the printer updates both features at once. We accidentally gave it a second answer key.</p>
+
+<figure class="fig" data-figure="twinreader">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Reader under test"><button type="button" data-value="0">Reader A</button><button type="button" data-value="1">Reader B</button><button type="button" data-value="2">Reader C</button><button type="button" data-value="3">Reader D</button></div><button type="button" class="button">Swap only marks</button><button type="button" class="button">Repaint</button><button type="button" class="button">Reveal rule</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two signs answer the same question. Move only their printer marks to distinguish four hidden reading rules."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Figure 16.</b> Four fixed rules face the same two pictures. Find the reader that relies on the printer. Find a second reader whose answer always changes and is always wrong. Test your guesses before revealing each rule.</figcaption>
+</figure>
+
+<p>For binary answers there is an exact check on the scores. Let $B$ be the fraction of pairs with both answers correct, $W$ the fraction with both wrong, $A$ the ordinary accuracy across the two images per pair and $F$ the fraction where the answer flips. Since the two truths are opposite, a flip happens precisely in the first two cases. A pair with one correct answer contributes one half to ordinary accuracy. Hence</p>
+$$F=B+W,\qquad A=B+\tfrac12(1-F).$$
+<p>For example, $A=0.79$ and $F=0.64$ force $B=0.61$ and $W=0.03$. The identity can catch a broken evaluation script. It cannot tell you <i>why</i> a correct answer changed. That took the second intervention. For free text, specify how to recognise equivalent answers and refusals before using a binary identity. With independent fair guesses a reader passes a quarter of the pairs by luck. Hold decoding fixed when testing whether the output reacts to the picture.</p>
 <p>Finally, if two pictures give identical connector outputs for the same question, no language model after that wire can separate them. Its first word has the same law in both cases. Given the same first word, its second word has the same law too. Continue by induction. The limitation holds for the whole distribution of answers. This is the first theorem of the chapter, now with a very expensive reader.</p>
 <p>So where would you put the wire? After a direction bit for the driver, after an ink bit for the painter, before pooling the two boards for a reader who must tell them apart. For the next chapter the request will be different again. Given a short code, draw a <i>possible</i> sign. When there are two good answers, we shall have to stop taking their average.</p>
 
@@ -492,7 +529,7 @@ $$-\sum_{j=1}^T\ln p_\theta(y_j\mid V,q,y_1,\ldots,y_{j-1}).$$
   </details>
   <details data-about="contrastive-learning">
     <summary>How can every coordinate have variance one and the representation have rank one?</summary>
-    <p>Copy the same standardised variable everywhere. The covariance matrix has just one nonzero eigenvalue. Normalising each coordinate separately won’t fix it.</p>
+    <p>Copy the same standardised variable everywhere. The covariance matrix has just one nonzero eigenvalue. Normalising each coordinate separately won’t fix it. Compare the code before and after the head. Probe a second label within each value of the first. A tiny nonzero direction may carry that label perfectly until you perturb it.</p>
   </details>
   <details data-about="contrastive-learning">
     <summary>Why fit the same probe before training the encoder?</summary>
@@ -524,7 +561,7 @@ $$-\sum_{j=1}^T\ln p_\theta(y_j\mid V,q,y_1,\ldots,y_{j-1}).$$
   </details>
   <details data-about="images-and-language">
     <summary>How do you check whether an answer depends on the picture?</summary>
-    <p>Make a controlled change that reverses the correct answer and leaves the question unchanged. Measure how often both answers are right. Also compare with text alone and shuffled pictures.</p>
+    <p>Make a controlled change that reverses the correct answer and leaves the question unchanged. Measure how often both answers are right. A reader that flips can be wrong on both. Change a nuisance feature independently to rule out a shortcut, then compare with text alone and shuffled pictures.</p>
   </details>
 </div>
 
@@ -652,8 +689,10 @@ $$-\sum_{j=1}^T\ln p_\theta(y_j\mid V,q,y_1,\ldots,y_{j-1}).$$
 <div class="problem">
   <h4>13. The head can hide everything</h4>
   <p>Suppose $h=(a,b)$, and two views share $a$ while $b$ is drawn afresh. Give a projection head that is perfectly invariant to $b$ and say what this implies about the ability to read $b$ from $h$. Conversely, suppose a linear head $G$ has smallest singular value at least $\delta>0$ on its whole input space. How far apart can two hidden vectors be if their <i>unnormalised</i> outputs differ by at most $\varepsilon$? Does the argument survive normalisation?</p>
+  <p>Now let $h=(D,C)$ and let the second coordinate of the head be $0.6D+0.8C$ while the first is $D$. Find the smaller covariance eigenvalue for the four equally likely signs. Find the largest per-coordinate perturbation radius below which the displayed linear ink rule stays correct. Could any reader tolerate more?</p>
   <details><summary>Solution</summary>
     <p>Take $G=[I\ 0]$. The head never sees $b$ while a linear reader of $h$ can recover it exactly. In the second case $\delta\norm{h_1-h_2}\le\norm{G(h_1-h_2)}\le\varepsilon$, so the distance is at most $\varepsilon/\delta$. This requires no null direction, impossible for a linear map from 32 dimensions to four. After normalisation even the identity loses scale. $h$ and $100h$ give identical unit vectors.</p>
+    <p>The eigenvalue is $1-0.6=0.4$. The linear rule subtracts 0.6 times the first coordinate from the second. Its margin is $0.8$ and errors of radius $\varepsilon$ can move the score by $1.6\varepsilon$, so it is safe strictly below $0.5$. Decode the sign of the first coordinate first and subtract $0.6D$ instead. This works strictly below $0.8$. At $0.8$ the two inks of a fixed direction can both be moved to their midpoint. No reader can guarantee both answers there.</p>
   </details>
 </div>
 
