@@ -76,3 +76,28 @@ export function ribbon(c, x, y, u, v, size, ink, alpha = .52) {
   c.fill();
   c.restore();
 }
+// A distribution over three alternatives is a point in the triangle.
+// Its perpendicular distances from the three opposite edges encode mass.
+export function simplex(c, w, names, first, second, legend) {
+  const r = Math.min(141, (w - 90) / 2);
+  const corners = [[w / 2, 36], [w / 2 - r, 178], [w / 2 + r, 178]];
+  const pos = p => [0, 1].map(d => p.reduce((a, v, i) => a + v * corners[i][d], 0));
+  for (let i = 0; i < 3; i++) {
+    const a = corners[i], b = corners[(i + 1) % 3], v = corners[(i + 2) % 3];
+    stroke(c, a, b);
+    for (const t of [.25, .5, .75]) {
+      const toward = p => p.map((x, d) => x + t * (v[d] - x));
+      stroke(c, toward(a), toward(b), 'panel-2', 1.4);
+    }
+    centred(c, names[i], a[0], a[1] + (i ? 15 : -21), 'ink-2');
+    centred(c, pct(first[i]), a[0] - 20, a[1] + (i ? 31 : -7), 'one', 11);
+    centred(c, pct(second[i]), a[0] + 20, a[1] + (i ? 31 : -7), 'two', 11);
+  }
+  const a = pos(first), b = pos(second);
+  pointTo(c, a, b, 'ink-2');
+  spot(c, ...a, 'one', 7);
+  spot(c, ...b, 'two', 4.5);
+  centred(c, '●  ' + legend[0], w * .26, 241, 'one');
+  centred(c, '●  ' + legend[1], w * .74, 241, 'two');
+  return pos;
+}
