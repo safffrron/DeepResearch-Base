@@ -127,7 +127,7 @@ for(let i=0;i<=100;i++){
   const result=sparse(t,'l1');
   result.v.forEach((v,j)=>close(target[j]-v,Math.min(target[j],t)));
 }
-for(const [tag,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',25],['data-figure=',18],['<li id="ref-',28]])assert.equal(html.split(tag).length-1,n);
+for(const [tag,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',31],['data-figure=',24],['<li id="ref-',28]])assert.equal(html.split(tag).length-1,n);
 const topics=Array.from(html.matchAll(/data-covers="([^"]+)"/g),m=>m[1]);
 assert.deepEqual(topics,outline[slug].flatMap(s=>s[1]));
 for(const [,name] of html.matchAll(/data-figure="([^"]+)"/g))assert.equal(typeof (await fig(name)).default,'function');

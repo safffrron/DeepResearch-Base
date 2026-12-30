@@ -88,7 +88,7 @@ assert.equal(cost.n,1024);close(cost.pairs/(cost.dense+cost.pairs),1/7);
 close((smaller.dense+smaller.pairs)/(cost.dense+cost.pairs),40/7);
 const slug='modelling/energy-and-diffusion';
 const html=await readFile(new URL('../../content/chapters/'+slug+'.html',import.meta.url),'utf8');
-for(const [tag,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',25],['data-figure=',16],['<li id="ref-',23]])assert.equal(html.split(tag).length-1,n);
+for(const [tag,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',27],['data-figure=',18],['<li id="ref-',23]])assert.equal(html.split(tag).length-1,n);
 for(const [n,method,value] of table) {
   const row=table.filter(r=>r[0]===n).map(r=>'<td>'+r[2].toFixed(5)+'</td>').join('');
   assert.ok(html.includes('<th scope="row">'+n+'</th>'+row),method+' at '+n+' calls');

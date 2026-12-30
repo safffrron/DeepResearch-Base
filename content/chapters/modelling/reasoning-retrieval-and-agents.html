@@ -161,6 +161,27 @@ L=-\log p_+,\qquad \frac{\partial L}{\partial s_j}=\frac{p_j-\mathbf1\{j=+\}}{\t
 <p>There is a mathematical reason to care about this difference beyond the serving cost. Put $m$ query vectors and $n$ passage vectors of width $d$ in matrices $U,V$. The full bi-encoder score table $UV^\top$ has rank at most $d$. An exact score table that gives one on $n$ matching identifiers and zero on all mismatches has rank $n$. A narrow dot product cannot reproduce those exact numbers. It might still rank the matching document first for every query. Distinct unit vectors on a circle already do that. A bound on scores is a subtler thing than a bound on rankings.</p>
 <p>If the database already has a reliable junction ID and time fields, apply those predicates directly. If a query contains an unusual name, retrieve lexical matches as well. Merging rankings by a sum such as $\sum_j 1/(c+\operatorname{rank}_j(d))$ with a positive offset $c$ avoids comparing unrelated score scales. Missing documents contribute zero for that list. Test candidate recall before and after the merge. No reranker restricted to the shortlist can promote a passage absent from it.</p>
 
+<p><b>Try a query on which the two indexes disagree.</b> “Which turn at K17?” The legal source is the current K17 notice. Our five cards deliberately give the old notice a lexical advantage and a different junction a semantic one. For a transparent lexical baseline give two points for the complete identifier and one for the exact word “turn”. Break ties alphabetically. For a controlled dense baseline use unit query $(1,0)$ and unit document $(s,\sqrt{1-s^2})$, with $s$ from the last column. This lets us choose the cosines without claiming to have trained an encoder.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Card</th><th scope="col">Notice</th><th scope="col">Lexical</th><th scope="col">Cosine</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">A</th><td>K17, turn left, archived</td><td>3</td><td>0.61</td></tr>
+    <tr><th scope="row">B</th><td>K17, diversion right, current</td><td>2</td><td>0.91</td></tr>
+    <tr><th scope="row">C</th><td>K71, diversion left, current</td><td>0</td><td>0.98</td></tr>
+    <tr><th scope="row">D</th><td>K22, turn right, current</td><td>1</td><td>0.79</td></tr>
+    <tr><th scope="row">E</th><td>K18, road closed, current</td><td>0</td><td>0.68</td></tr>
+  </tbody>
+</table></div>
+
+<figure class="fig" data-figure="idfusion" id="try-idfusion">
+  <div class="fig-controls"><label class="slider"><span>Offset</span> <input type="range" min="1" max="12" value="4" step="1"> <output></output></label><label class="slider"><span>Keep</span> <input type="range" min="1" max="5" value="1" step="1"> <output></output></label><button type="button" class="button">Next card</button><button type="button" class="button">Show B</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three rankings of five cards show where the current K17 notice survives a candidate cutoff. The selected card is connected across columns."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>A rare ID and a common word.</b> Green marks B. Inspect C to see why an excellent cosine can be misleading. Only cards above the dashed cutoff reach the final date and ID check. Keep one card and try offsets 4 and 1.</figcaption>
+</figure>
+
+<p>At offset 4, B has two second places, giving $2/6=0.3333$. C ranks fourth and first, giving $1/8+1/5=0.325$. Neither index alone puts B first, yet their combination does. At offset 1, C gets $1/5+1/2=0.7$ against B’s $2/3$. Now a one-card reranker cannot rescue the query. At depth two both base lists already contain B. A gain at one cutoff is no guarantee of a gain at another.</p>
+<p>Our final check uses exact fields. When reliable, those fields can filter candidates before ranking. When they must be recovered from prose, evaluate candidate recall <i>before</i> applying the expensive joint reader. Split the report by rare identifiers, paraphrases and time-sensitive queries. Freeze the candidate budget. Otherwise taking the union of two top-ten lists can buy better recall simply by letting the reader see twenty cards.</p>
 <h3 data-covers="Approximate nearest neighbour search with HNSW and IVF">How many vectors must we touch?</h3>
 <p>Exact search over $N$ documents of width $d$ computes $N$ dot products and keeps the best $k$. A contiguous matrix times a batch of queries can be remarkably fast. Start with that baseline. Ten million vectors with 768 components at two bytes per component occupy 15.36 billion bytes before metadata. For a single vector query, bringing those bytes to the computation can be the main cost. <b>Approximate nearest neighbour</b> search (ANN) trades some agreement with the exhaustive result for less work or storage.</p>
 <p>Call the exact top $k$ under the chosen vector score $E_k(q)$ and the approximate set $A_k(q)$. Use the same tie-breaking order throughout. With one required current document $d_*(q)$, compare</p>
@@ -271,6 +292,28 @@ $$P(R,K,A)=P(R)P(K\mid R)P(A\mid R,K).$$
 <tr><td>Remove every sufficient source</td><td>Abstention and invented citations</td><td>Behaviour under missing evidence</td></tr>
 </tbody>
 </table></div>
+<p><b>Two repairs can hide each other.</b> Return to the first simulated archive of 512 junctions above. Probe four lists and keep four candidates in cosine order. Budget two equal-sized cards for the prompt. The controlled reader succeeds exactly when the current notice of the requested junction reaches that prompt. Giving it only that notice solves all 512. This ideal reader lets us measure access to evidence without guessing how an actual language model would use it.</p>
+<p>On <i>every</i> query cross two interventions. If the correct card is missing, replace the fourth candidate with it and sort again by cosine. Independently, if the card is available, move it first. Both operations leave the other cards in relative order. Neither gets an extra prompt slot. Calling the correct card “gold” means we can use it for diagnosis because we know the answer during evaluation.</p>
+
+<figure class="fig" data-figure="goldcross" id="try-goldcross">
+  <div class="fig-controls"><label class="slider"><span>Prompt cards</span> <input type="range" min="1" max="3" value="2" step="1"> <output></output></label><button type="button" class="button">Next junction</button><button type="button" class="button">Needs both</button><button type="button" class="button">One fix</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four candidate lists for a real query from the simulated archive show independently controlled insertion and ordering. Underlines indicate prompt slots."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Repair the shortlist, the order, or both.</b> G is the required current notice. Blue underlines are the fixed prompt budget. The number under each list is the total supported across the archive, followed by its gain. Find a junction that needs both repairs. Then enlarge the budget by one card.</figcaption>
+</figure>
+
+<div class="table"><table>
+  <thead><tr><th scope="col">Candidates</th><th scope="col">Ordinary order</th><th scope="col">Gold first</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Ordinary</th><td>313</td><td>372</td></tr>
+    <tr><th scope="row">Gold included</th><td>375</td><td>512</td></tr>
+  </tbody>
+</table></div>
+<p>The original four candidates already contain the current notice in 372 cases. Of those, 59 lose it during packing. Inserting missing notices alone rescues 62 other cases. For 78 cases the notice was absent <i>and</i> its cosine leaves it below the second slot after insertion. Sorting first has nothing to promote. Inserting alone puts the card outside the prompt. Only the combined change works.</p>
+$$512-375-372+313=78.$$
+<p>In this controlled reader the sets of single-change rescues are disjoint and there are no regressions. That is why the interaction above counts exactly the cases needing both. In general it is a signed contrast. Preserve each query’s four outcomes and tally rescues and regressions directly. An inserted card can evict a second necessary fact. With several required sources, label the sufficient sets and check whether the prompt contains a <i>whole</i> set. Finding one relevant card is then a weaker event.</p>
+<details><summary>What changes with an imperfect reader?</summary>
+<p>Run a fifth condition with only the sufficient evidence and the same question. A failure there rules out retrieval as the sole remedy. Compare ordinary evidence, gold-only evidence and the same evidence surrounded by distractors. Track whether each quoted span really supports the answer. A raw answer can turn correct even when the evidence disappears. The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/depth/chapter28.mjs">reproduction check</a> regenerates every candidate position here from the original archive seed.</p></details>
 <p>Make the chunks large enough to keep a date and its exception together. Attach source, revision, permissions and stable offsets at ingestion. Overlap can rescue a sentence straddling two chunks. It also gives almost identical passages several slots. Deduplicate by source span before packing and compare coverage of all facts needed for multi-hop questions. An intervention that changes context length as well as evidence needs a length-matched control.</p>
 
 <h2 id="tools-and-agents">Tools and agents</h2>
@@ -428,6 +471,19 @@ $$\widehat{\operatorname{se}}(\bar D)=\sqrt{\frac{b+c-(b-c)^2/n}{n(n-1)}}.$$
 <p>For a test of symmetric disagreements, condition on $b+c$. Under the null that each independent disagreement is equally likely to favour either system, $b$ is binomial with parameters $b+c$ and one half. Sum the smaller tail, double it and cap at one. This is the exact paired McNemar test with the doubled-tail convention. With six wins and no losses we get $2/64=0.03125$. With 26 wins and 20 losses, the lead is still six points per hundred but the two-sided probability is about $0.461$. Neither number is the probability that A is better.</p>
 <p>A useful uncertainty interval comes from resampling independent problem families with replacement, carrying along both systems and every associated response. Recompute the declared metric in each replicate and inspect the distribution of differences. If ten paraphrases share an underlying puzzle, resampling ten individual rows exaggerates the independent information. For stochastic training also report variation across independently trained models. Repeated decoding of a single checkpoint cannot estimate it. A bootstrap over a fixed set of questions does not account for repeatedly choosing the best of many prompts on that same set.</p>
 
+<p><b>Which rows survive a contamination audit?</b> Use the <a href="../../learning/evaluating-models/#try-foldkin">source-level split</a> from Evaluating models. Imagine twelve source puzzles, each with four phrasings. The first wording in each of three families is found in training. Decide what you want to measure before reading the results. For transfer to unseen source puzzles, removing only those three strings leaves nine variants of familiar puzzles in the test.</p>
+
+<figure class="fig" data-figure="sourceband" id="try-sourceband">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Remove"><button type="button" data-value="all">None</button><button type="button" data-value="exact">Exact hits</button><button type="button" data-value="source">Families</button></div><div class="seg" role="radiogroup" aria-label="Resample"><button type="button" data-value="groups">Sources</button><button type="button" data-value="rows">Rows</button></div><button type="button" class="button">Resample</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Twelve columns of four variants show paired outcomes. Filtering and the bootstrap unit separately change the estimated lead and its interval."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Remove the family or the phrase?</b> A and B denote exclusive wins. A dot means both were right or both were wrong. Red underlines flag exposed families. Crosses mark exclusions. The dots below summarise 2,000 bootstrap differences. Switch the unit while keeping the retained rows fixed.</figcaption>
+</figure>
+
+<p>Before filtering, the net lead is ten wins over 48 rows, or $20.83$ percentage points. Remove three exact matches and it is seven over 45. Remove their entire families and the lead becomes $-2/36$, about $-5.56$ points. Part of the original advantage belonged to a different population. This constructed example cannot tell us whether exposure caused the advantage. The exposed sources might also be easier for A.</p>
+<p>On the nine retained families draw nine families with replacement. Keep the two systems paired on every wording. Recompute the difference over all retained rows in each replicate. In the first batch the middle 95% span about $-50$ to $+36$ percentage points. Sampling rows separately gives roughly $-31$ to $+19$. Four almost identical outcomes do not provide four independent pieces of evidence about a new source. With only nine families even the cluster bootstrap is a rough sensitivity check.</p>
+<details><summary>Does every family carry the same weight?</summary>
+<p>After exact-string filtering three families have size three and the rest size four. We report total wins divided by total retained rows, including in every bootstrap replicate. To target the typical <i>source</i> instead, compute a mean within each family and give each family one vote. The resampling unit describes which observations may be dependent. The averaging weights describe the population we wish to predict.</p></details>
 <h3 data-covers="LLM-as-judge and pairwise ratings">When a model marks the examination</h3>
 <p>Many replies have no single reference wording. We can give a judge the question, evidence, a rubric and two anonymous answers, then ask which is better or whether they tie. This makes broad evaluation cheaper. It also adds a new model with its own preferences. Position, verbosity and stylistic similarity can affect decisions. Use direct programmatic checks for the parts that have an unambiguous answer. Have humans independently assess a stratified sample of the rest. <a class="cite" href="#ref-29">[29]</a></p>
 <p>Take the comparison model from <a href="../language-models/#instructions-and-preferences">the last chapter</a>. Let $s_i$ be a strength for system $i$ and $b$ an advantage to the first position. When A is shown first and then last the probabilities of A winning are</p>
@@ -453,6 +509,18 @@ $$p_+=\sigma(s_A-s_B+b),\qquad p_-=\sigma(s_A-s_B-b).$$
 </div>
 <p>Also measure how often the same judgement survives a swap. When orders disagree, retain that disagreement in the audit. Compare judge and human decisions separately on short answers, long answers, factual disagreements, unfamiliar topics and abstentions. High overall agreement can come entirely from an easy majority. A judge used during training can share the policy’s blind spots. Hold out an evaluation route that was never a training signal.</p>
 
+<p><b>Try marking the answers blind.</b> Each case below has a signed notice and two anonymous replies. The rubric is deliberately narrow. Prefer the reply giving the stated direction. If both are right or both wrong, call a tie. Extra words earn no credit. Vote before revealing the systems. The two orders shown to the machine are then mapped back to A and B so that “first” is never mistaken for a system name.</p>
+
+<figure class="fig" data-figure="swapjury" id="try-swapjury">
+  <div class="fig-controls"><button type="button" class="button">First</button><button type="button" class="button">Second</button><button type="button" class="button">Tie</button><button type="button" class="button">Next case</button><button type="button" class="button">Sample votes</button><button type="button" class="button">Reset</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="An anonymous pair of answers can be graded as first, second or tied. After the vote, two judge decisions and running agreement are revealed."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Mark a pair, then swap it.</b> Vote on a case and advance. T denotes a tie. Amber marks disagreement after an order swap. Green means stable agreement and red a stable disagreement. Sample votes are illustrative rubric labels. A new vote after loading the sample begins a fresh local set.</figcaption>
+</figure>
+
+<p>The machine here is a disclosed scoring rule. It awards two points for a correct direction, one for a longer reply and one for appearing first. Equal scores tie. This lets us inspect every bias. On case 1 the notice says left. “Left” beats “Turn right” when placed first. In the other order the incorrect reply collects both bonuses and draws level. A tie in just one order already counts as instability.</p>
+<p>Load the sample. Across eight cases and two presentations, nine of sixteen machine labels agree exactly with the rubric. Only two of eight cases have identical machine decisions in both orders. Both stable decisions agree. Reporting 100% agreement on those alone conceals that six cases were discarded. Our primary measure keeps all three labels, scores an exact match as one and gives no partial credit. The two presentations belong to a single prompt.</p>
+<p>For a real comparison, draw a held-out sample stratified by task and answer length. Conceal model names, randomise presentation, use independent human raters and record disagreements before adjudication. Lock the rubric before comparing the judge. Publish the three-by-three confusion table, the swap rate, human–human agreement and results by stratum. If an unstable judge routes a case to review, report the review fraction. These eight exercises test the procedure. The sample labels are illustrative, and the reader’s own votes remain in this page until it is closed or reset.</p>
 <h3 data-covers="Hallucination, uncertainty and calibration in LLMs">What should “I’m sure” mean?</h3>
 <p>The clerk can say “junction 17 goes right” and invent a supporting notice N42. The direction can be factually correct and the citation fabricated. A faithfully quoted old notice can be real, relevant to another date and wrong today. Break the response into claims. For each ask whether it is true at the requested time, whether the cited source exists and whether the cited span supports that claim.</p>
 <p>The next-token probability of the word “right” is a probability of a string event under a decoding model. A probability that the claim is true has a different target. Alternative phrasings split mass. Repeated samples can reveal disagreement, especially after grouping semantically equivalent answers. A stable misconception can also yield unanimous samples. Use disagreement as a feature to be validated. The ability to estimate the correctness of a candidate has itself been studied as a prediction problem. <a class="cite" href="#ref-31">[31]</a> <a class="cite" href="#ref-32">[32]</a></p>
@@ -548,6 +616,14 @@ $$p_+=\sigma(s_A-s_B+b),\qquad p_-=\sigma(s_A-s_B-b).$$
   <summary>Is accuracy always bounded by retrieval recall?</summary>
   <p>No. The reader might guess or recall the fact. Correct use of a particular required retrieved source is bounded by its retrieval probability.</p>
 </details>
+<details data-about="retrieval">
+  <summary>Can fusion beat both first choices?</summary>
+  <p>Yes. A card near the top of both lists can beat a card first in one and buried in the other. The offset, candidate budget and tie convention matter.</p>
+</details>
+<details data-about="retrieval">
+  <summary>How can both isolated repairs fail?</summary>
+  <p>Gold may be absent from the candidates and still rank below the prompt cutoff after injection. Cross inclusion and ordering on the same questions. Check a gold-only reader as well.</p>
+</details>
 <details data-about="tools-and-agents">
   <summary>What distinguishes local masking from global conditioning?</summary>
   <p>A mask checks for a legal continuation. Global conditioning also weights each branch by the remaining probability of valid completion.</p>
@@ -595,6 +671,14 @@ $$p_+=\sigma(s_A-s_B+b),\qquad p_-=\sigma(s_A-s_B-b).$$
 <details data-about="evaluating-language-models">
   <summary>When is it worth deferring a question?</summary>
   <p>With calibrated correctness probability $p$, unit cost for a mistake and deferral cost $c$, defer when $1-p&gt;c$. Report coverage and conditional risk together.</p>
+</details>
+<details data-about="evaluating-language-models">
+  <summary>What do you resample after filtering variants?</summary>
+  <p>Sample independent source families and keep both systems on every retained item. Recompute the intended row-weighted or family-weighted metric for each replicate.</p>
+</details>
+<details data-about="evaluating-language-models">
+  <summary>How do you count a win that becomes a tie after swapping?</summary>
+  <p>It is an order change. Map both presentations back to system identities, retain ties as a third label, and compare each decision with the blinded human judgement.</p>
 </details>
 </div>
 

@@ -117,7 +117,7 @@ for(let i=0;i<=100;i++){
   close(choice.loss,sum([.1,.4,.6,.9].map(p=>Math.min(c,1-p)))/4);
 }
 assert.equal(report(1,.2).risk,null);
-for(const [key,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',26],['data-figure=',17],['<li id="ref-',34]])assert.equal(html.split(key).length-1,n);
+for(const [key,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',30],['data-figure=',21],['<li id="ref-',34]])assert.equal(html.split(key).length-1,n);
 assert.deepEqual(Array.from(html.matchAll(/data-covers="([^"]+)"/g),m=>m[1]),outline[slug].flatMap(s=>s[1]));
 for(const [,name] of html.matchAll(/data-figure="([^"]+)"/g))assert.equal(typeof (await fig(name)).default,'function');
 console.log('Reasoning, retrieval and agents passed.',count,'numerical checks, 90 retrieval settings, state transitions and chapter structure agree.');

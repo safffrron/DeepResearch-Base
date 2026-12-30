@@ -91,7 +91,7 @@ for(const n of seq(100,i=>i+1)){
 assert.equal(need(.01,.05/20),597);
 const slug='modelling/generative-models';
 const html=await readFile(new URL('../../content/chapters/'+slug+'.html', import.meta.url),'utf8');
-for(const [tag,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',25],['data-figure=',16],['<li id="ref-',26]]) {
+for(const [tag,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',29],['data-figure=',20],['<li id="ref-',26]]) {
   assert.equal(html.split(tag).length-1,n);
 }
 const topics=Array.from(html.matchAll(/data-covers="([^"]+)"/g),m=>m[1]).flatMap(s=>s.split('; '));
