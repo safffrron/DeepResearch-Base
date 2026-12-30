@@ -184,6 +184,30 @@
   </details>
 </div>
 
+<p><b>How often does a tighter bound pick the wrong printer?</b> Borrow the <a href="../../uncertainty/bayesian-inference/#try-blindmass">rare region</a> from Bayesian inference. Our printer can make the observed sign <span class="m">x</span> by two routes. The joint masses <span class="m">p(x,A)=0.4</span> and <span class="m">p(x,B)=0.1</span> add to <span class="nb"><span class="m">p(x)=0.5</span>.</span> Thus B accounts for a fifth of the posterior. The encoder picks it once in a thousand draws.</p>
+<p>On A the weight is <span class="nb"><span class="m">0.4/0.999\simeq0.4004</span>.</span> On B it is <span class="nb"><span class="m">0.1/0.001=100</span>.</span> An estimate of a probability can exceed one because a single importance weight is a ratio. If <span class="m">J</span> of the <span class="m">K</span> draws are B, we get</p>
+<div class="eq">\widehat p_K=\frac{(K-J)\,0.4/0.999+100J}{K},\qquad J\sim\operatorname{Bin}(K,0.001).</div>
+<p>Keep three numbers on separate lines in your notebook. The mean of <span class="m">\widehat p_K</span> is <span class="nb"><span class="m">0.5</span>.</span> The mean of <span class="m">\ln\widehat p_K</span> is the bound <span class="nb"><span class="m">\mathcal L_K</span>.</span> The logarithm from one run is a random number. Only the second is bounded above by the true log likelihood as a matter of principle.</p>
+
+<figure class="fig" data-figure="platedraw" id="try-platedraw">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Draws"><button type="button" data-value="4">Four</button><button type="button" data-value="2">Two</button><button type="button" data-value="1">One</button></div><div class="seg" role="radiogroup" aria-label="Encoder B"><button type="button" data-value=".001">0.1%</button><button type="button" data-value=".2">20%</button></div><button type="button" class="button">Next path</button><button type="button" class="button">One B</button><button type="button" class="button">All A</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A binary tree enumerates importance samples. Each terminal marker compares the selected likelihood estimate with a fixed rival."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Follow the rare plate.</b> Branches get equal space so that rare paths remain visible. Their probabilities are unequal. Amber traces the selected path. Red leaves give the rival a higher score. Choose one B to force a rare path, then change the encoder to the exact posterior.</figcaption>
+</figure>
+
+<p>Suppose a rival assigns <span class="m">0.405</span> exactly. Its log score is <span class="nb"><span class="m">-0.90387</span>.</span> We can evaluate the expectation without simulation. For each <span class="m">j=0,\dots,K</span> multiply the log estimate by <span class="m">\binom Kj q^j(1-q)^{K-j}</span> and add, with <span class="nb"><span class="m">q=0.001</span>.</span></p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Draws</th><th scope="col">True log score</th><th scope="col">Mean log estimate</th><th scope="col">Rival wins one run</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">1</th><td>−0.69315</td><td>−0.90977</td><td>99.9000%</td></tr>
+    <tr><th scope="row">2</th><td>−0.69315</td><td>−0.90563</td><td>99.8001%</td></tr>
+    <tr><th scope="row">4</th><td>−0.69315</td><td>−0.89873</td><td>99.6006%</td></tr>
+  </tbody>
+</table></div>
+<p>For these three budgets the rival wins precisely when all draws are A, an event of probability <span class="nb"><span class="m">0.999^K</span>.</span> At four draws the ranking by <i>expected</i> log score finally favours the better printer. Almost every individual comparison still favours the rival. One B among four gives about <span class="m">25.30</span> before taking the log. Rare high estimates carry the mean.</p>
+<details><summary>Why improve the encoder?</summary>
+<p>Change <span class="m">q(B)</span> to <span class="nb"><span class="m">0.2</span>.</span> Both weights now equal <span class="nb"><span class="m">0.5</span>,</span> every path gives the exact answer, and the one-sample gap vanishes. Increasing <span class="m">K</span> with the old encoder tightened the reported bound without changing that encoder at all. If instead we ever set <span class="nb"><span class="m">q(B)=0</span>,</span> the importance identity loses an entire term. No sample size restores it. A comparison should specify the proposal, draw budget, independent repeats and whether the average was taken before or after the log.</p></details>
 <h3 id="variational-autoencoders-how-a-gradient-gets-through-a-draw">How a gradient gets through a draw</h3>
 <p>In a common <b>variational autoencoder</b> the prior is <span class="nb"><span class="m">\mathcal N(0,I)</span>.</span> The encoder returns a mean vector <span class="m">\mu</span> and log variances <span class="nb"><span class="m">\ell</span>.</span> Draw <span class="m">\epsilon\sim\mathcal N(0,I)</span> independently of the parameters and set</p>
 <div class="eq">Z=\mu+\exp(\ell/2)\odot\epsilon.</div>
@@ -209,6 +233,20 @@ def loss(x, encode, decode, beta=1.0):
 <div class="eq">-\ln p_\theta(x\mid z)=\frac{\norm{x-g_\theta(z)}^2}{2\tau^2}+\frac m2\ln(2\pi\tau^2).</div>
 <p>Changing the observation variance changes the relative price of reconstruction. If it is learnt, dropping the last term lets the model reduce its bill by inflating the variance. If a plot shows <span class="nb"><span class="m">g_\theta(z)</span>,</span> you are seeing the conditional <i>mean</i>. A sample needs fresh observation noise too. For opposite arrowheads left ambiguous by <span class="nb"><span class="m">z</span>,</span> a single Gaussian can put most of its mass in the wrong places. A choice of observation law is a choice about what uncertainty looks like.</p>
 
+<p><b>How many nats is a sharper arrow worth?</b> Suppose we have 16 real-valued measurements. A code that tells us nothing costs zero nats and leaves an expected sum of squared errors of 4. A more informative encoder costs two nats of KL and reduces that sum to 1. Hold the decoder variance fixed across these alternatives. The change in the negative bound, informative minus free, with rate weight <span class="nb"><span class="m">\beta</span>,</span> is</p>
+<div class="eq">\Delta=2\beta-\frac{3}{2\tau^2}.</div>
+<p>At <span class="m">\beta=1</span> the informative code wins below <span class="nb"><span class="m">\tau=\sqrt{3/4}\simeq0.866</span>.</span> A noise scale of <span class="m">0.5</span> saves six nats on reconstruction for two spent. At <span class="m">\tau=1</span> it saves only <span class="nb"><span class="m">1.5</span>.</span> The same residuals now favour the free code. A Gaussian decoder says how surprising an error is in the units of the measurement.</p>
+
+<figure class="fig" data-figure="noisecost" id="try-noisecost">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Reduction"><button type="button" data-value="sum">Sum pixels</button><button type="button" data-value="avg">Average pixels</button></div><div class="seg" role="radiogroup" aria-label="Rate weight"><button type="button" data-value="1">β 1</button><button type="button" data-value="0.5">β ½</button><button type="button" data-value="2">β 2</button></div><label class="slider"><span>Noise</span> <input type="range" min="10" max="150" value="50" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two Gaussian coding costs cross as observation noise changes. A vertical marker selects the noise and a dashed line shows the break-even point."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>The price of a sharper arrow.</b> Lower wins. Drag the marker through the crossing. Average just the pixel term and see the crossing move. For comparison both bills are expressed on the whole-image scale. The vertical axis uses the same inverse hyperbolic sine transformation for both curves to compress large costs.</figcaption>
+</figure>
+
+<p>With the pixel average and <span class="nb"><span class="m">\beta=1</span>,</span> multiplying the entire loss by 16 to put it back on the image scale gives <span class="m">32-3/(2\tau^2)</span> for the difference. The crossing moves to <span class="nb"><span class="m">0.2165</span>.</span> At <span class="m">\tau=0.5</span> we now reject the code by 26 nats. To reproduce the original comparison while retaining the pixel average, set the coefficient of the summed KL to <span class="nb"><span class="m">1/16</span>.</span> Only the usual unit weight on the whole-image likelihood and KL gives the ordinary negative ELBO.</p>
+<details><summary>What if the instrument changes units?</summary>
+<p>Multiply the measurements and predictions by 100. Squared errors grow by <span class="nb"><span class="m">10^4</span>.</span> Scale <span class="m">\tau</span> by 100 as well and every standardised residual stays the same. The log normaliser adds <span class="m">16\ln 100</span> to each bill. Differences stay fixed. A raw squared error with an unchanged KL coefficient silently makes a different trade. For Bernoulli pixels, use their log probabilities instead. There is no Gaussian noise knob to turn.</p></details>
 <h3 id="variational-autoencoders-what-did-we-get-for-the-rate">What did we get for the rate?</h3>
 <p>Form a joint law by taking a real observation <span class="m">X\sim P</span> and a code <span class="nb"><span class="m">Z\sim q_\phi(\cdot\mid X)</span>.</span> Its marginal <span class="m">q(z)=\E_P q_\phi(z\mid X)</span> is called the <b>aggregate posterior</b>. Write <span class="m">\mathcal D</span> for the average reconstruction cost and <span class="m">R</span> for the average price to the prior.</p>
 <div class="eq">\mathcal D=\E_{Pq}[-\ln p_\theta(X\mid Z)],\qquad R=\E_P D_{\rm KL}(q_\phi(z\mid X)\|p(z)).</div>
@@ -503,6 +541,22 @@ torch.testing.assert_close(torch.linalg.slogdet(J).logabsdet, ld[0])</code></pre
 <p>Two distinctions matter. A 1-Lipschitz differentiable function needs gradient norm <i>at most</i> one. The displayed penalty prefers equality. It is also checked along sampled lines. There is no global certificate. Even on the line take <span class="m">P=\delta_0,Q=\delta_t</span> with <span class="m">t&gt;0</span> and <span class="m">f(x)=-a x</span> for <span class="nb"><span class="m">a\ge0</span>.</span> The penalised maximum of <span class="m">at-\lambda(a-1)^2</span> occurs at <span class="nb"><span class="m">a=1+t/(2\lambda)</span>.</span> Its value <span class="m">t+t^2/(4\lambda)</span> exceeds the true distance.</p>
 <p>Another approach, <b>spectral normalisation</b>, divides a weight matrix by an estimate of its largest singular value.<a class="cite" href="#ref-20">[20]</a> With exact operator norms and 1-Lipschitz activations a plain composition of such linear layers has Lipschitz constant at most one. A residual sum <span class="m">x+g(x)</span> has the simple bound <span class="nb"><span class="m">1+\operatorname{Lip}(g)</span>.</span> A flattened convolution kernel need not have the norm of the full image operator. Ask which operator was measured before calling a critic constrained.</p>
 
+<p><b>Can you get a perfect penalty and overcharge for a delivery?</b> Put all real mass at 0 and all generated mass at 1. The only trip costs one. Start with the honest critic <span class="nb"><span class="m">f(x)=-x</span>.</span> Now hide an additional drop of half a unit in an interval of width <span class="m">1/8</span> centred at <span class="m">c</span> inside the route. Put</p>
+<div class="eq">u=\min(1,\max(0,8(x-c)+1/2)),\qquad
+ f(x)=-x-\tfrac12(3u^2-2u^3).</div>
+<p>The extra term starts and ends flat. The critic is differentiable even where the interval starts and ends. Outside, <span class="nb"><span class="m">|f'|=1</span>.</span> Inside, the chain rule gives <span class="nb"><span class="m">|f'|=1+24u(1-u)</span>,</span> reaching 7 in the middle. The endpoint price gap is <span class="nb"><span class="m">1.5</span>.</span> The endpoints alone disprove the claimed Lipschitz condition.</p>
+
+<figure class="fig" data-figure="steepgap" id="try-steepgap">
+  <div class="fig-controls"><label class="slider"><span>Centre</span> <input type="range" min="7" max="93" value="50" step="1"> <output></output></label><button type="button" class="button">New probes</button><button type="button" class="button">Probe peak</button><button type="button" class="button">Restore</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A draggable smooth bend in the price curve and its derivative share four probe locations. Each probe turns red on entering the bend."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Hide a slope of seven.</b> The dashed line is the honest price. Drag the peak under a probe. Resample four uniform points or place one exactly on the peak. The readout compares the sample mean of the squared penalty with its exact uniform integral.</figcaption>
+</figure>
+
+<p>For a <i>fixed</i> bend, four independent uniform probes all miss it with probability <span class="nb"><span class="m">(7/8)^4\simeq0.586</span>.</span> On those draws the empirical penalty is exactly zero for every multiplier <span class="nb"><span class="m">\lambda</span>.</span> The actual average over the whole route is</p>
+<div class="eq">\int_0^1(|f'(x)|-1)^2\,dx
+=\frac{24^2}{8}\int_0^1u^2(1-u)^2\,du=\frac{72}{30}=2.4.</div>
+<p>Moving the bend <i>after</i> seeing the probes is an even easier game. The fixed-bend probability no longer describes that procedure. Check fresh interpolations and pairs chosen to put pressure on the critic. A single price difference larger than the distance refutes the constraint. Passing a finite set of checks leaves open what happens elsewhere.</p>
 <h2 id="judging-samples">Judging samples</h2>
 <h3 id="judging-samples-a-perfect-mark-for-a-useless-press">A perfect mark for a useless press</h3>
 <p>By now the shop can ask a model to finish a sign, draw a fresh one or put a price on a specified one. Those jobs need different tests. Let’s look closely at a popular test that can be applied to a folder of generated pictures with no access to their probabilities.</p>
@@ -589,6 +643,20 @@ def gaussian_score(x, y):
     <tr><td>Border reversed</td><td>0%</td><td>0/4</td><td><span class="m">\infty</span></td><td>1</td><td>0</td></tr>
   </tbody>
 </table></div>
+<p><b>Open the shipping carton.</b> For our signs we know exactly what counts as a valid design. Two questions are easy to confuse. What fraction of the prints could we sell? And for how many entries in the real catalogue did we see at least one example? Printing the same legal sign forever gets full marks on the first and one quarter on the second.</p>
+
+<figure class="fig" data-figure="shelfcheck" id="try-shelfcheck">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Press"><button type="button" data-value="law">Four designs</button><button type="button" data-value="one">Repeat one</button></div><label class="slider"><span>Wrong border</span> <input type="range" min="0" max="100" value="50" step="1"> <output></output></label><label class="slider"><span>Prints</span> <input type="range" min="1" max="24" value="12" step="1"> <output></output></label><button type="button" class="button">New batch</button><button type="button" class="button">First batch</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Sample a box of road signs and compare valid prints with the four legal catalogue designs. Invalid borders are marked in red."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Fill the four orders.</b> Every red dot marks a wrong border. Grey catalogue entries have yet to appear. Change the error probability with the same random draws. Then try a press that can only repeat one valid sign. Draw a fresh carton to separate a missing design from an unlucky batch.</figcaption>
+</figure>
+
+<p>Write <span class="m">p_j</span> for the generator probability of valid design <span class="nb"><span class="m">j</span>.</span> The expected valid fraction is <span class="nb"><span class="m">\sum_jp_j</span>.</span> To count distinct valid designs in <span class="m">N</span> independent prints, use one indicator per order. Its probability of being filled is one minus the probability that every draw misses it. Hence</p>
+<div class="eq">\E[\text{orders filled}]=\sum_{j=1}^4[1-(1-p_j)^N].</div>
+<p>For <span class="nb"><span class="m">Q_e</span>,</span> each <span class="nb"><span class="m">p_j=(1-e)/4</span>.</span> At <span class="m">e=0.9</span> all four designs have positive probability, yet 12 prints cover only <span class="m">1.048</span> designs on average. Repeating one legal design covers exactly one. The same apparent variety can hide a tenfold difference in fidelity. Conversely the correct press and the independent press both have full population coverage and zero three-feature Gaussian distance, yet one wastes half its output.</p>
+<details><summary>Can we detect a skew among legal signs?</summary>
+<p>Give one legal design probability <span class="m">0.97</span> and each of the others <span class="nb"><span class="m">0.01</span>.</span> Population fidelity and support coverage are both perfect. Their frequencies are badly wrong. The total variation distance from four fair orders is <span class="nb"><span class="m">(0.72+3\cdot0.24)/2=0.72</span>.</span> Report the per-design counts and sample budget alongside the two diagnostics. A missing design in one carton is evidence about its frequency, never by itself proof of zero probability.</p></details>
 <p>With photographs we rarely know the support. One approach places local balls around real feature vectors, using a neighbour distance to choose each radius. <b>Precision</b> counts generated points inside that estimated real region. Exchange the sets to estimate <b>recall</b>, the fraction of real examples covered by the generated region.<a class="cite" href="#ref-25">[25]</a> The answer depends on the representation, the number of neighbours and sample counts. A kernel comparison can use more than the first two moments. It still depends on the kernel and the features supplied to it.<a class="cite" href="#ref-26">[26]</a></p>
 <p>What would go in a report for a conditional image generator? Fix a held-out prompt list and a sampling budget before looking at the outputs. Record the guidance, resolution, number of steps, seeds, preprocessing and failures. Compare methods on the same prompts. Report a distributional score, coverage by group and a test of the requested relation. For “a blue arrow to the left of an amber one”, swap the colours in the request. A model may draw both colours beautifully and ignore their order. A score on the pooled images cannot detect a permutation of the prompts.</p>
 <p>Show unselected sheets. Look for near copies of training images as well as repeated outputs. Include a real-versus-real reference and uncertainty over fresh prompts or independent training runs according to what is being claimed. A thousand new seeds from one checkpoint tell you about that checkpoint. They do not tell you how variable the training procedure is.</p>
@@ -644,6 +712,14 @@ def gaussian_score(x, y):
     <summary>What passes forwards and what passes backwards through a straight-through quantiser?</summary>
     <p>The forward value is a dictionary vector. Gradients to the encoder act as though its output had passed unchanged. The ordinary nearest-entry derivative would vanish inside each cell.</p>
   </details>
+  <details data-about="variational-autoencoders">
+    <summary>Which log score is bounded?</summary>
+    <p>The expectation of the log of the mean importance weight is a lower bound. One realised log estimate may exceed the truth. Averaging the individual logs estimates the single-sample bound.</p>
+  </details>
+  <details data-about="variational-autoencoders">
+    <summary>What fixes the scale of the reconstruction term?</summary>
+    <p>The observation law, its units and the reduction over pixels. For Gaussian observations a reduction of three in the sum of squared errors is worth <span class="m">3/(2\tau^2)</span> nats at fixed variance.</p>
+  </details>
   <details data-about="normalising-flows">
     <summary>A map doubles every length in three dimensions. What happens to density?</summary>
     <p>Local volume rises eightfold and density falls by eight at corresponding points. The log density changes by <span class="nb"><span class="m">-3\ln2</span>.</span></p>
@@ -684,6 +760,10 @@ def gaussian_score(x, y):
     <summary>Why can the gradient penalty fail to enforce the Wasserstein constraint?</summary>
     <p>A finite penalty can be worth paying. It encourages norm one on sampled interpolations, while the constraint is an upper bound everywhere.</p>
   </details>
+  <details data-about="adversarial-networks">
+    <summary>What can a fresh probe prove?</summary>
+    <p>One gradient norm above one at a differentiable point disproves global 1-Lipschitzness. A zero penalty on finitely many points does not establish it.</p>
+  </details>
   <details data-about="judging-samples">
     <summary>What two reductions come before the Gaussian distance in FID?</summary>
     <p>Select network features, then keep just their means and covariances. Either step can lose evidence of a fault.</p>
@@ -699,6 +779,10 @@ def gaussian_score(x, y):
   <details data-about="judging-samples">
     <summary>How do you test whether a generator reads a condition?</summary>
     <p>Hold the rest of a request fixed and reverse a relation. Check both answers. Permuting the requests leaves the pooled images and their unconditional FID unchanged.</p>
+  </details>
+  <details data-about="judging-samples">
+    <summary>Can fidelity and coverage both be perfect for the wrong law?</summary>
+    <p>Yes. A generator can emit only valid signs and assign positive probability to every legal design while concentrating nearly all mass on one sign. Inspect frequencies too.</p>
   </details>
 </div>
 
