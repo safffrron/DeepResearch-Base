@@ -116,7 +116,7 @@ for(let h=1;h<=12;h++)for(let z=0;z<=12;z++){
   const q=scores(m,prev,1);
   close(v[0],Math.max(...q[0]));close(v[1],Math.max(...q[1]));
 }
-for(const [key,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',27],['data-figure=',18],['<li id="ref-',13]])assert.equal(html.split(key).length-1,n);
+for(const [key,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',31],['data-figure=',22],['<li id="ref-',13]])assert.equal(html.split(key).length-1,n);
 assert.deepEqual(Array.from(html.matchAll(/data-covers="([^"]+)"/g),m=>m[1]),outline[slug].flatMap(s=>s[1]));
 for(const [,name] of html.matchAll(/data-figure="([^"]+)"/g))assert.equal(typeof (await fig(name)).default,'function');
 console.log('Bandits and MDPs passed.',count,'numerical checks, 175 forward evaluations, policy improvement, error bounds and chapter structure agree.');
