@@ -319,6 +319,26 @@ $$\E\sup_h\frac1n\sum_i\sigma_i\big(\ell(h, z_i') - \ell(h, z_i)\big) \le \mathf
   <figcaption><b>Figure 13.</b> The class says 1 inside of at most $k$ intervals. For random answers (dots above and below) the computer finds the best rule of the class (blue). The second picture shows $\mathfrak R(\mathcal H)$, measured with many flips (blue), and the bound from counting (amber), against the number of examples. As long as there are few examples, the class learns the coins by heart.</figcaption>
 </figure>
 
+<p><b>How many flips are enough?</b> Fix eight unit vectors in the plane. To separate the difficulty of fitting from the luck of the draw, use real scores $f_w(x)=w\T x$ with $\norm w\le1$. A sign pattern makes a walk. From the origin take each vector forwards or backwards according to its sign. Call the endpoint $v$.</p>
+$$v=\sum_{i=1}^8\sigma_i x_i,\qquad Z=\sup_{\norm w\le1}\frac{w\T v}{8}=\frac{\norm v}{8}.$$
+<p>Cauchy–Schwarz gives the upper bound. Point $w$ towards the endpoint to attain it. If the walk closes, every $w$ ties. This computes the best score exactly, even when no line can classify every sign correctly. It is the complexity of the <i>score</i> class. To use the theorem above one still needs the loss class.</p>
+<p>There is a tempting shortcut. Squaring the length and taking expectations kills the cross terms because two distinct signs have mean product zero. Thus $\E Z^2=8/64=1/8$ for <i>every</i> arrangement. Does this make the complexity the same? Try laying all eight arrows along one line. If $j$ flips are positive, the endpoint is $2j-8$ steps from zero with its sign. So</p>
+$$\E Z=\frac{1}{256}\sum_{j=0}^8 {8\choose j}\frac{|2j-8|}{8}
+=\frac{70}{256}.$$
+<p>Spread the arrows over a half circle and the mean rises to about $0.3184$. The bound $\E Z\le\sqrt{\E Z^2}$ is unchanged. It threw away the difference between walks that often close and walks that usually end a little way from home.</p>
+
+<figure class="fig" data-figure="signwalk" id="try-signwalk">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Vectors"><button type="button" data-value="fan">Fan</button><button type="button" data-value="line">Parallel</button></div><label class="slider"><span>Draws</span> <input type="range" min="4" max="12" value="5" step="1"> <output></output></label><button type="button" class="button">New stream</button><button type="button" class="button">First stream</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A signed vector walk among all possible endpoints and its running mean score against the exact value."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Where the coins take you.</b> The last walk is blue, its displacement amber. Each doubling gets equal space along the running mean. The dashed line averages every pattern with its multiplicity. Keep the stream and change the arrows to reuse the very same signs.</figcaption>
+</figure>
+
+<p>For a longer list the $2^n$ walks are too many. Draw $B$ independent sign patterns with replacement on the <i>same</i> examples. The conditional variance of the mean is $\operatorname{Var}(Z\mid x_1,\ldots,x_n)/B$. Estimate its square root by</p>
+$$\widehat{\mathrm{SE}}=\sqrt{\frac{\sum_{b=1}^B(Z_b-\bar Z)^2}{B(B-1)}}.$$
+<p>For the fan on the first stream, 256 draws give $0.3122$ with standard error $0.0092$. At 4,096 draws these become $0.3190$ and $0.0024$. Sixteen times the work buys about four times the precision. A particular estimate can still get worse. And even a million flips would say nothing about the variation from drawing eight <i>new examples</i>. With an approximate optimiser there is a third problem. Missing the supremum biases the estimate down. Repeating a poor search more often can make the wrong answer look very precise.</p>
+<details><summary>Can I get a guarantee?</summary>
+<p>For these scores $0\le Z\le1$. Conditional on the examples, Hoeffding gives $\Pr(|\bar Z-\E Z|\ge u)\le2e^{-2Bu^2}$. For a preselected tolerance $0.02$ and failure probability $0.05$, take at least $\lceil\ln(40)/(2\cdot0.02^2)\rceil=4612$ draws. This guarantee is conservative. Repeatedly inspecting the curve and stopping the first time it looks close calls for a bound that covers all inspected times.</p></details>
 <h3 data-covers="The fundamental theorem of statistical learning">Learnable or not</h3>
 <p>Now everything falls into place.</p>
 <div class="statement">
@@ -457,6 +477,22 @@ $$\E\,e^{r\Delta^2} \le \E_g\,e^{2rg^2/8n} = \Big(1 - \frac r{2n}\Big)^{-1/2} = 
 <p>All of this is true. But the last two say nothing, since even guessing is wrong only half of the time. Digits that were put aside win easily, and they need nothing but Hoeffding. So these theorems don’t replace a test. They say why learning is possible at all, and what helps: few bits, much room, broad valleys.</p>
 <p>For networks many bounds are far above 1. The first useful numbers came in 2017, from a cloud. A network with 471,000 weights tells the digits 0 to 4 from 5 to 9. Its cloud was wrong on 3.4% of the new digits, and the bound said 16%. With random labels the bound was above 1, as it should be.<a class="cite" href="#ref-24">[24]</a> With a $P$ that has learned from a part of the data, one gets 2.8% for a cloud that is wrong on 2.0%.<a class="cite" href="#ref-25">[25]</a> And if one compresses them strongly, there are such bounds even for language models with nearly a billion weights.<a class="cite" href="#ref-26">[26]</a></p>
 
+<p><b>Who saw the labels?</b> The apparently harmless phrase “a $P$ that learned from the first 600” deserves an audit. Suppose each example is a uniformly random ID from a million possibilities, with a fresh fair bit as its answer. All rules have true error $1/2$, even if they remember every answer they have seen.</p>
+<p>Take 100 examples. The chance of any repeated ID is at most $\binom{100}{2}/10^6=0.00495$. On distinct IDs write all the answers into a lookup table, fill the rest with zeroes and put <i>both</i> $P$ and $Q$ on this table. The KL is zero. The training error is zero. Substituting into the display at $\delta=0.05$ gives $0.1684$. A supposed 95% guarantee fails on over 99% of samples.</p>
+<p>Find the illegal step in the proof. For each <i>fixed</i> rule we bounded a moment over samples. We averaged those bounds under a fixed $P$. Selecting $P$ after looking at the sample lets it place all its mass on a rule whose moment contribution is unusually large on this particular sample. The guarantee is simultaneous over $Q$, with one prior fixed in advance.</p>
+<p>Here is a repair.<a class="cite" href="#ref-64">[64]</a> Set aside the first 40 in advance and call them $A$. Condition on $A$. The prior learned from $A$ is now fixed, and the other 60, called $B$, are still independent draws from the original law. Apply the theorem with $n=60$ and empirical risk on $B$ alone. The conditional failure probability is at most $\delta$ for every $A$, so averaging over $A$ gives the same bound. The posterior can use <i>both</i> parts.</p>
+
+<figure class="fig" data-figure="priorlock" id="try-priorlock">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Prior and posterior"><button type="button" data-value="learn">Learn bits</button><button type="button" data-value="fixed">Freeze</button><button type="button" data-value="leak">Reuse all</button></div><label class="slider"><span>Bit confidence</span> <input type="range" min="50" max="100" value="90" step="1"> <output></output></label><button type="button" class="button">New labels</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="One hundred binary answers show which labels set the prior, which enter the bound, and the resulting calculated limit beside true risk."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Break a 95% guarantee.</b> The cards show a sample with distinct IDs. Reuse all the answers and the red result is invalid. Freezing a table after 40 labels and learning the remaining bits under a fair prior are two separate, predeclared experiments. The confidence control belongs to the latter.</figcaption>
+</figure>
+
+<p>In <b>Freeze</b>, keep the first 40 labels and predict zero everywhere else. Set $P=Q$ on that single rule. On the first sample, 32 of the 60 remaining bits are ones. The valid limit is $32/60+0.213\simeq0.746$. Changing a single prediction outside this point prior would give infinite KL.</p>
+<p>In <b>Learn bits</b>, the prior fixes the first 40 answers and tosses independent fair coins for every unseen ID. Give the observed answer at each of the 60 new IDs probability $q$ independently under $Q$. Leave all other coins alone. The expected empirical loss is $1-q$. By the product rule for likelihoods the log ratio adds, so</p>
+$$D(Q\,\|\,P)=60\big[q\ln(2q)+(1-q)\ln(2(1-q))\big].$$
+<p>At $q=1$ we buy perfect recall for $60\ln 2$ nats and get $0.628$. At $q=0.9$ we tolerate six mistakes in expectation and get $0.580$. One may tune $q$ within this prior. Choosing the better of the two <i>priors</i> after reading $B$ would require a correction, for example allocating $\delta/2$ to each in advance. The theorem concerns a random draw of a rule. Replacing that draw by the majority vote is another change of question.</p>
 <h3 data-covers="Surrogate losses and classification calibration">A stand-in for right or wrong</h3>
 <p>The number of mistakes is a bad thing to minimise. As a function of the weights it is a staircase, with the slope 0 nearly everywhere. Even for lines through 0, to find the one with the fewest mistakes is NP-hard if the number of features may grow.<a class="cite" href="#ref-27">[27]</a> (This is quoted.) So one minimises a stand-in, $\varphi(m)$, where $m = y f(x)$ is positive if the answer is right, for example the logistic loss $\ln(1 + e^{-m})$ or the hinge loss $\max(0, 1 - m)$. Then one becomes good at the stand-in. Does one also make few mistakes?</p>
 <p>Let $L_\varphi(f) = \E\,\varphi(y f(x))$, and let $L_\varphi^*$ be the lowest value that any function can reach. $L(f)$ is the error of the sign of $f$. For $0 \le \theta \le 1$ let</p>
@@ -631,7 +667,7 @@ $$\frac d{dt}(-\ln L) = \frac{\norm{\nabla L}^2}L \ge \gamma^*\norm{\nabla L} = 
 <h3 data-covers="Neural tangent kernels and linearised training">So wide that it is linear</h3>
 <p>The last model was linear in what it learned. Is there a bridge to real networks? Yes, if they are wide enough. Let $F(w)$ be the list of the outputs of a model on the $n$ examples, and $J(w)$ its Jacobian, with one column for each weight. We train with squares, $\dot w = -\nabla\frac12\norm{F(w) - y}^2$.</p>
 <div class="statement">
-  <p><b>Theorem (a wide model stays at home).</b> Let $s > 0$ be the smallest singular value of $J(w_0)$, let $\norm{J(w) - J(w')} \le \Lambda\norm{w - w'}$ for all $w, w'$, and let $r_0 = F(w_0) - y$. If $4\Lambda\norm{r_0} \le s^2$, then for all times</p>
+  <p><b>Theorem (a wide model stays at home).</b> Assume $J_0=J(w_0)$ has full row rank. Let $s=\sqrt{\lambda_{\min}(J_0J_0\T)}>0$, let $\norm{J(w) - J(w')} \le \Lambda\norm{w - w'}$ for all $w, w'$, and let $r_0 = F(w_0) - y$. If $4\Lambda\norm{r_0} \le s^2$, then for all times</p>
   $$\norm{F(w) - y} \le e^{-s^2t/4}\norm{r_0} \qquad\text{and}\qquad \norm{w - w_0} \le \frac{2\norm{r_0}}s.$$
 </div>
 <p><b>Proof.</b> Let $r = F(w) - y$. Then $\dot w = -J\T r$ and $\dot r = -JJ\T r$. As long as $\norm{w - w_0} \le \frac s{2\Lambda}$, the smallest singular value of $J(w)$ is at least $s - \frac s2$, so $\norm{J\T r} \ge \frac s2\norm r$, and</p>
@@ -639,9 +675,10 @@ $$\frac d{dt}\norm r = -\frac{\norm{J\T r}^2}{\norm r} \le -\frac s2\norm{J\T r}
 <p>Add this up. The path is shorter than $\frac{2\norm{r_0}}s$, as long as $r \ne 0$, and by assumption this is at most $\frac s{2\Lambda}$. So $w$ never leaves the region in which all this is true. There $\norm{J\T r} \ge \frac s2\norm r$ also gives $\frac d{dt}\norm r \le -\frac{s^2}4\norm r$.<span class="end"></span></p>
 <p>Now take a network $f(x) = \frac1{\sqrt m}\sum_{j=1}^ma_j\varphi(w_j\T x)$ with $m$ neurons, a smooth $\varphi$ and fixed signs $a_j = \pm1$. The matrix $JJ\T$ has the entries</p>
 $$x_i\T x_k\,\frac1m\sum_{j=1}^m\varphi'(w_j\T x_i)\,\varphi'(w_j\T x_k).$$
-<p>For $m \to \infty$ this tends to a mean, by the law of large numbers. So $s$ doesn’t shrink with the width. But $\Lambda$ does. If $|\varphi''| \le c$ and $\norm{x_i} \le R$, then $\Lambda \le cR^2\sqrt{\frac nm}$. And $\norm{r_0}$ doesn’t grow with $m$, because the outputs at the start have the same variance for every width. So if the limit of $JJ\T$ has no eigenvalue 0, the condition holds as soon as the network is wide enough. Then it learns <i>all</i> labels, and all its weights together move by no more than a constant, each neuron only by about $\frac1{\sqrt m}$.</p>
-<p>So close to home a network is as good as its tangent, $f(x; w) \approx f(x; w_0) + \nabla f(x; w_0)\T(w - w_0)$. On the examples the difference is at most $\frac\Lambda2\norm{w - w_0}^2$, which tends to 0. This is a linear model with the features $\nabla f(x; w_0)$, and training finds its shortest solution. So an infinitely wide network that is trained like this is kernel regression, with the <b>neural tangent kernel</b> $\Theta(x, x') = \nabla f(x)\T\nabla f(x')$.<a class="cite" href="#ref-42">[42]</a><a class="cite" href="#ref-43">[43]</a> (That the network and its tangent also end up at the same function is quoted.)</p>
-<p>For such networks the riddle is solved. They can learn everything, but they learn the shortest function that does it. For our digits, odd or even, it has the length 11.6 with the true labels, and 42 with random ones. Short means simple, and that is what one can trust.<a class="cite" href="#ref-44">[44]</a> The tangent kernel itself is a good method for small data. After 1,200 digits it reads 99.0% of the new ones correctly, and the network with 256 neurons 97.5%. For photographs it is the other way round. There the kernel of a convolutional network came 6 points behind the network itself.<a class="cite" href="#ref-45">[45]</a> For in this limit the features stand still, and a real network learns new ones. What this learning does, no theorem explains yet in general.</p>
+<p>For independent identically distributed initial weights with finite derivative products, the average tends to its expectation as $m$ grows. At fixed $n$, <i>if</i> the limiting Gram matrix is positive definite, $s$ stays away from zero with high probability. Repeat an input twice and the corresponding rows coincide for every width. No number of neurons can make the two outputs different.</p>
+<p>Suppose $|\varphi''|\le c$ and $\norm{x_i}\le R$. Bound the change of each derivative by $c$ times the change of its argument, square and sum the Jacobian entries. This gives $\Lambda\le cR^2\sqrt{n/m}$. With centred, independent contributions of bounded variance the initial residual is bounded in probability at fixed $n$. Pairing identical initial neurons with opposite signs even makes the initial prediction zero. Under these conditions the theorem applies with probability tending to one. Total motion stays bounded, so the root mean square motion per neuron is of order at most $1/\sqrt m$.</p>
+<p>So close to home a network is as good as its tangent, $f(x; w) \approx f(x; w_0) + \nabla f(x; w_0)\T(w - w_0)$. On the examples the difference is at most $\frac\Lambda2\norm{w - w_0}^2$, which tends to 0. This is a linear model with the features $\nabla f(x; w_0)$, and gradient flow for this linear model finds the shortest parameter <i>change</i> that interpolates. Every update lies in the row space of $J_0$, perpendicular to all changes that leave the fitted values alone. So an infinitely wide network that is trained like this is kernel regression, with the <b>neural tangent kernel</b> $\Theta(x, x') = \nabla f(x)\T\nabla f(x')$.<a class="cite" href="#ref-42">[42]</a><a class="cite" href="#ref-43">[43]</a> (That the network and its tangent also end up at the same function is quoted.)</p>
+<p>With zero initial output and a nonsingular Gram matrix, the limiting kernel model selects the interpolant of least kernel norm. For our digits, odd or even, it has the length 11.6 with the true labels, and 42 with random ones. The length measures simplicity relative to this particular kernel.<a class="cite" href="#ref-44">[44]</a> The tangent kernel itself is a good method for small data. After 1,200 digits it reads 99.0% of the new ones correctly, and the network with 256 neurons 97.5%. For photographs it is the other way round. There the kernel of a convolutional network came 6 points behind the network itself.<a class="cite" href="#ref-45">[45]</a> For in this limit the features stand still, and a real network learns new ones. What this learning does, no theorem explains yet in general.</p>
 
 <figure class="fig" data-figure="lazy">
   <div class="fig-controls"><label class="slider"><span>Neurons</span> <input type="range" min="2" max="11" value="4"> <output></output></label><button type="button" class="button">Train</button><button type="button" class="button">New start</button></div>
@@ -650,6 +687,26 @@ $$x_i\T x_k\,\frac1m\sum_{j=1}^m\varphi'(w_j\T x_i)\,\varphi'(w_j\T x_k).$$
   <figcaption><b>Figure 26.</b> A network (blue) and its tangent at the start (amber) learn the same six points. In the second picture each neuron is a dot, and a line shows how far it has moved. With few neurons, they wander about, and the two curves differ. With a thousand neurons nobody seems to move, and yet the network learns.</figcaption>
 </figure>
 
+<p><b>How would we tell if the tangent story failed?</b> There are two experiments hiding in the Taylor expansion. One could take the weights reached by the network and substitute them into its initial tangent. Or one could train the tangent from the beginning and let its errors choose its own updates. The second question is harder. A tiny difference in predictions today changes the gradient tomorrow.</p>
+<p>Write $K_t=J_tJ_t\T$. For half the <i>sum</i> of squares one step of training the linear model changes the prediction at a query $x$ by</p>
+$$g_{t+1}(x)-g_t(x)=-\eta\sum_i K_0(x,x_i)\big(g_t(x_i)-y_i\big).$$
+<p>Indeed the gradient in parameter space is the sum of the initial feature vectors times the current errors of $g$. Taking its inner product with the initial feature vector at $x$ gives the formula. The network recomputes those features at every step and uses its <i>own</i> residuals. We must let the two runs separate.</p>
+<p>Use the same six points as above, learn slopes and biases in $\tanh(w_jx+b_j)$ and keep the readout signs fixed. Each pair starts at the same slope and bias, drawn independently from centred normals of standard deviation $2.2$, with signs $+1,-1$. Both widths therefore start at the zero function. The narrow run uses the first twelve pairs of the wide one. Both use the factor $1/\sqrt m$ and full gradients with $\eta=0.16$. Each gets its <i>own</i> initial kernel. Sharing a kernel across widths would mix up finite sampling of the initial features with their movement during training.</p>
+
+<figure class="fig" data-figure="tangentpair" id="try-tangentpair">
+  <div class="fig-controls"><label class="slider"><span>Step</span> <input type="range" min="0" max="16" value="16" step="1"> <output></output></label><button type="button" class="button">Next start</button><button type="button" class="button">Restore example</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two paired training runs compare actual and linearised predictions. Beneath each is a matrix of changes in pairwise tangent features."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Two networks, two frozen copies.</b> Drag the clock back to zero, then move it forward. Solid blue follows the network and dashed amber its independently trained tangent. Each tile compares two training points. Green means their gradient inner product increased, rose means it decreased. Both matrices use the same scale, saturating at a change of 0.24. The stops get further apart in training time.</figcaption>
+</figure>
+
+<p>Read the two diagnostics separately. Kernel drift is $\norm{K_t-K_0}_F/\norm{K_0}_F$, the relative change in the table of training gradient inner products. The gap is the root mean squared difference of $f_t$ and $g_t$ on 80 fresh, equally spaced midpoints in $[-2,2]$. It measures agreement, even where we have no labels. It cannot tell us which curve is more accurate there.</p>
+<p>Restore the example. At step 1,600 the 24-unit network and its tangent have training RMS errors $0.0112$ and $0.0023$. Both fit well. Yet their gap is $0.2054$ and the kernel has moved by $78.8\%$. For 256 units the gap falls to $0.0110$ and drift to $3.9\%$. Change the start before drawing a conclusion about width. These are seeded numerical experiments at a finite step size. The theorem concerned continuous time.</p>
+<details><summary>Which changes matter?</summary>
+<p>Let $r$ and $u$ be training residuals under network and tangent gradient flow. Subtract their equations, adding and subtracting $K_0r$. The difference $d=r-u$ starts at zero and satisfies</p>
+$$\dot d=-K_0d-(K_t-K_0)r,\qquad
+ d(t)=-\int_0^t e^{-K_0(t-s)}(K_s-K_0)r(s)\,ds.$$
+<p>Only motion acting on the residual drives the discrepancy. A large change perpendicular to it can be harmless. Conversely, a discrepancy created early can linger along a direction in which $K_0$ has a small eigenvalue. Even perfect agreement on the training table leaves the cross terms $K_t(x,x_i)$ for fresh inputs unchecked. That is why the experiment shows both the matrices and the space between the data.</p></details>
 <h3>What do we know?</h3>
 <p>Here is an honest list. Each picture of this chapter explains something, and each one stops somewhere.</p>
 <div class="table words">
@@ -746,6 +803,10 @@ $$x_i\T x_k\,\frac1m\sum_{j=1}^m\varphi'(w_j\T x_i)\,\varphi'(w_j\T x_k).$$
     <summary>Why can a wide street be trusted, even with a million features?</summary>
     <p>The coin flips take a walk with $n$ steps of the length $R$ and only get about $R\sqrt n$ far, in any dimension. So the price is $\frac{2R}{\gamma\sqrt n}$ for the margin $\gamma$.</p>
   </details>
+  <details data-about="infinite-classes">
+    <summary>What do more flips buy?</summary>
+    <p>They reduce simulation noise at fixed examples. They leave the choice of examples and any optimisation bias untouched. The maximum must be taken separately for each pattern.</p>
+  </details>
   <details data-about="stability-and-surrogate-losses">
     <summary>What has overfitting to do with stability?</summary>
     <p>The gap is on average exactly the advantage that a method has on an example because it has seen it. With a price $\frac\lambda2\norm w^2$ this is at most $\frac{2G^2}{\lambda n}$.</p>
@@ -757,6 +818,10 @@ $$x_i\T x_k\,\frac1m\sum_{j=1}^m\varphi'(w_j\T x_i)\,\varphi'(w_j\T x_k).$$
   <details data-about="stability-and-surrogate-losses">
     <summary>When does a convex stand-in for the number of mistakes do its job?</summary>
     <p>When its slope at 0 is negative. Then $\psi(L - L^*) \le L_\varphi - L_\varphi^*$. For the logistic loss, $L - L^* \le \sqrt{2(L_\varphi - L_\varphi^*)}$.</p>
+  </details>
+  <details data-about="stability-and-surrogate-losses">
+    <summary>Can the posterior see both parts?</summary>
+    <p>Yes. Fix the prior using $A$ and condition on $A$. Use only $B$ for the sample size and empirical term. The simultaneous guarantee then covers a posterior fitted on $A$ and $B$.</p>
   </details>
   <details data-about="kernels">
     <summary>What is the space that belongs to a kernel? What is $f(x)$ in it?</summary>
@@ -785,6 +850,10 @@ $$x_i\T x_k\,\frac1m\sum_{j=1}^m\varphi'(w_j\T x_i)\,\varphi'(w_j\T x_k).$$
   <details data-about="why-neural-networks-generalise">
     <summary>What happens in a very wide network during training?</summary>
     <p>Each weight hardly moves, and the network behaves like its tangent at the start. This is regression with the kernel $\nabla f(x)\T\nabla f(x')$. New features aren’t learned.</p>
+  </details>
+  <details data-about="why-neural-networks-generalise">
+    <summary>Can two fits agree on the data and still diverge?</summary>
+    <p>Yes. Training constrains values at a finite set. Changes in the kernel linking a fresh point to the training points can bend the prediction there. Track the gap on fresh inputs alongside kernel drift and training errors.</p>
   </details>
 </div>
 
@@ -1311,4 +1380,5 @@ def right(depth, n=1200):
   <li id="ref-61">F. Bach. <a href="https://www.di.ens.fr/~fbach/ltfp_book.pdf">Learning Theory from First Principles</a>. MIT Press, 2024.</li>
   <li id="ref-62">M. J. Wainwright. High-Dimensional Statistics: A Non-Asymptotic Viewpoint. Cambridge University Press, 2019.</li>
   <li id="ref-63">P. Alquier. User-Friendly Introduction to PAC-Bayes Bounds. Foundations and Trends in Machine Learning 17(2), 2024. <a href="https://arxiv.org/abs/2110.11216">arXiv:2110.11216</a></li>
+  <li id="ref-64">E. Parrado-Hernández et al. <a href="https://www.jmlr.org/papers/v13/parrado12a.html">PAC-Bayes Bounds with Data Dependent Priors</a>. JMLR 13, 2012.</li>
 </ol>
