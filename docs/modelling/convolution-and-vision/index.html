@@ -46,7 +46,7 @@
     <p class="needs">Builds on: <a href="../../learning/neural-networks/" data-needs="learning/neural-networks">Neural networks</a></p>
   </header>
 <p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>The same eye everywhere.</b> A boat is a boat, wherever it lies in the picture. So one small filter looks at one small window after the other, with the same weights each time. This is a convolution, and we’ll prove that nothing else respects shifts. <b>What, or where.</b> To know <i>what</i> something is, a network has to see much of the picture at once. To know <i>where</i> it is, it has to keep the small details. Every step that shrinks the picture gains the first and loses the second. The networks that colour every pixel, or draw a box around every object, are ways to have both.</p>
-<p>We look at the sea from the air. Are there boats in the picture? Which pixels belong to them? How many are there, and where? The pictures come from a small program. The networks were trained for this chapter, and they run on this page. So you can move the boats around and see what the networks make of it. Everything is proved, or the text says that it is quoted. There are 19 figures, and 24 problems that go from counting weights to the question why attention can do what a convolution does.</p>
+<p>We look at the sea from the air. Are there boats in the picture? Which pixels belong to them? How many are there, and where? The pictures come from a small program. The networks were trained for this chapter, and they run on this page. So you can move the boats around and see what the networks make of it. Everything is proved, or the text says that it is quoted. There are 19 numbered figures, two further experiments and 24 problems that go from counting weights to the question why attention can do what a convolution does.</p>
 
 <div class="statement">
   <details>
@@ -356,6 +356,9 @@ round(float(change / (np.sum(dw * u) + np.sum(dx * v))), 4)      # 1.0</code></p
   <figcaption><b>Figure 13.</b> A small network has learned to say if there is a boat in the middle of a window with <span class="m">17 \times 17</span> pixels. Drag the window and collect its answers one by one. Or run the same layers over the whole picture. The map is the same, number by number, and it costs only a part of the work. But it has only one answer for every four pixels.</figcaption>
 </figure>
 
+<p><b>The harbour master wants a count.</b> Two boats are moored so close that the pixels along their sides touch. A network paints every boat pixel correctly. How many boats did it find? Before counting connected pieces, imagine replacing the pair with a single catamaran of the same silhouette. The map would be identical.</p>
+<p>A <b>semantic</b> mask answers which kind of thing occupies a pixel. An <b>instance</b> mask also records which particular boat. If the two true sets are <span class="m">A</span> and <span class="nb"><span class="m">B</span>,</span> erasing the IDs maps both the partition <span class="m">\{A,B\}</span> and the single object <span class="m">\{A\cup B\}</span> to the very same set <span class="nb"><span class="m">A\cup B</span>.</span> There is no inverse. A better upsampling layer cannot recover a distinction the target itself threw away.</p>
+<p>What should a network learn instead? It could find candidate boxes and predict a binary mask inside each one, as in Mask R-CNN.<a class="cite" href="#ref-52">[52]</a> Two overlapping boxes now have different places to write “boat”. Or each boat pixel could point towards its own centre, leaving a grouping problem at the end. In either case the names of the boats are arbitrary. If I call your boat 1 and you call it 2 we may still agree exactly. A pixel loss on literal ID numbers would punish us. We need to match objects.</p>
 <h3 id="segmentation-what-and-where">What and where</h3>
 <p>Our boat network halves the picture three times. Deep inside, <span class="m">6 \times 6</span> places are left of <span class="nb"><span class="m">48 \times 48</span>.</span> Each of them knows a lot about its surroundings. But where exactly does the boat end?</p>
 <div class="statement">
@@ -409,6 +412,24 @@ round(float(change / (np.sum(dw * u) + np.sum(dx * v))), 4)      # 1.0</code></p
   </tbody>
 </table></div>
 <p>The winner changes. The curve <span class="m">2J/(1+J)</span> is steeper at low overlap, so an improvement there counts for more. If instead we pool the pixel counts before dividing, there is again just one pair of masks. The Dice scores become <span class="m">10/15</span> and <span class="nb"><span class="m">8/14</span>.</span> Both scores now favour the first network. Write down <em>what you average</em> beside the number.</p>
+<p><b>Move a border without moving the foreground.</b> Return to the moored pair. Each boat covers 16 pixels. A merged prediction has Dice 1 against the union, yet its IoU with either boat is <span class="nb"><span class="m">16/32=1/2</span>.</span> For this exercise match two instances if their IoU is <i>strictly greater</i> than <span class="nb"><span class="m">1/2</span>.</span> The merged prediction has no match. If we allowed equality, it could claim one of the two boats at most.</p>
+
+<figure class="fig" data-figure="tiedboats" id="try-tiedboats">
+  <div class="fig-controls"><label class="slider"><span>Seam</span> <input type="range" min="0" max="8" value="0" step="1"> <output></output></label><button type="button" class="button">Split evenly</button><button type="button" class="button">Toggle dinghy</button><button type="button" class="button">Toggle false alarm</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Move a partition through two moored boats. The foreground is fixed while instance matches and four-scene scores are recomputed."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Where does the second boat begin?</b> Drag the seam. At either edge the two hulls get one ID. The four small pairs below show whether a boat is present in truth (left) and prediction (right). Toggle the missing dinghy and the false alarm on a buoy independently. The miniatures indicate presence, not area.</figcaption>
+</figure>
+
+<p>Why can we just count qualifying pairs here? Suppose a predicted set <span class="m">P</span> had IoU above half with each of two disjoint truths. Each intersection would contain more than half of <span class="nb"><span class="m">P</span>,</span> since each union contains all of <span class="nb"><span class="m">P</span>.</span> The intersections cannot both fit. Swap truth with prediction to prove uniqueness in the other direction. This argument needs disjoint masks within each partition. Overlapping detection boxes need an explicit matching rule.</p>
+<p>Now test four scenes. For each write down (true area, predicted area, intersection). The starting cards give <span class="nb"><span class="m">(32,32,32)</span>,</span> <span class="nb"><span class="m">(4,0,0)</span>,</span> <span class="m">(0,0,0)</span> and <span class="nb"><span class="m">(0,4,0)</span>.</span> The last two contain no boats. A buoy has fooled the detector in the last one.</p>
+<ul>
+  <li>Pool first and we get <span class="nb"><span class="m">2\cdot32/(36+36)=8/9</span>.</span> This is a weighted mean of the defined scores, with weights proportional to the two areas added together. The big pair gets eight times the weight of <i>both</i> mistakes combined.</li>
+  <li>Give a correct blank one point. The four scores <span class="m">1,0,1,0</span> average to <span class="nb"><span class="m">1/2</span>.</span></li>
+  <li>Skip only the undefined pair. The false alarm stays. The result is <span class="nb"><span class="m">1/3</span>.</span> Filtering to pictures with true boats would hide that false alarm entirely.</li>
+</ul>
+<details><summary>What if we fix only the false alarm?</summary>
+<p>The pooled score rises to <span class="nb"><span class="m">64/68</span>,</span> the mean over four scenes to <span class="nb"><span class="m">3/4</span>,</span> and the mean after skipping two empty pairs to <span class="nb"><span class="m">1/2</span>.</span> In the last calculation the set of scored pictures depends on the model. To compare two systems fairly, report results on the same positive scenes and count alarms per empty scene as well.</p></details>
 <p><b>May we put the mean inside the fraction?</b> Imagine that the camera sometimes sees only the deck and sometimes only water, equally often. We always predict deck everywhere. Dice is 1 or 0, so its mean is <span class="nb"><span class="m">1/2</span>.</span> Yet every pixel has <span class="nb"><span class="m">q_i=1/2</span>.</span> Substituting those probabilities in part 3 gives <span class="nb"><span class="m">2/3</span>,</span> however many pixels we buy.</p>
 <p>There’s a way to tell when the substitution is safe. Hold the prediction fixed. Let <span class="m">Y_i</span> be the random labels, <span class="m">T=\sum_i(p_i+Y_i)</span> the denominator, and <span class="m">D</span> the score on the realised labels. Then <span class="nb"><span class="m">DT=2\sum_i p_iY_i</span>.</span> The score with mean labels is therefore <span class="m">\E[DT]/\E[T]</span> when <span class="nb"><span class="m">\E[T]&gt;0</span>.</span> Subtract it from the mean score.</p>
 <div class="eq">\left|\E[D]-\frac{\E[DT]}{\E[T]}\right|
@@ -492,9 +513,9 @@ round(float(change / (np.sum(dw * u) + np.sum(dx * v))), 4)      # 1.0</code></p
 </figure>
 
 <h3 id="detection-how-good-is-a-detector">How good is a detector?</h3>
-<p>A detector can make two kinds of mistakes, and with a threshold for the score one can trade them for each other. To judge it without a threshold, put all its boxes of all test pictures in one list, with the highest score first. Go through the list. A box is a <b>hit</b> if its IoU with a true box of its picture is at least <span class="nb"><span class="m">\frac12</span>,</span> and if this object hasn’t been found yet. All other boxes are wrong, also the second one for the same object. After <span class="m">k</span> boxes, the precision is the share of hits among them, and the recall the share of all <span class="m">N</span> objects that have been found (<a href="../../learning/evaluating-models/">Evaluating models</a>). The <b>average precision</b> is the area under the curve of the precision over the recall.</p>
+<p>A detector can make two kinds of mistakes, and with a threshold for the score one can trade them for each other. To judge it without a threshold, work with one class at a time and put its boxes from all test pictures in one list, with the highest score first. Go through the list. A box is a <b>hit</b> if its IoU with a true box of its picture is at least <span class="nb"><span class="m">\frac12</span>,</span> and if this object hasn’t been found yet. All other boxes are wrong, also the second one for the same object. After <span class="m">k</span> boxes, the precision is the share of hits among them, and the recall the share of all <span class="m">N</span> objects that have been found (<a href="../../learning/evaluating-models/">Evaluating models</a>). Here we first compute <b>uninterpolated average precision</b> (AP). Each recall step gets the precision at its right end.</p>
 <div class="statement">
-  <p><b>Theorem (one number for each object).</b> Let the <span class="m">i</span>-th hit be at the place <span class="m">k_i</span> of the list, for <span class="nb"><span class="m">i = 1, \dots, h</span>.</span> Then</p>
+  <p><b>Theorem (one number for each object).</b> Let <span class="m">N&gt;0</span> and let the <span class="m">i</span>-th hit be at the place <span class="m">k_i</span> of the list, for <span class="nb"><span class="m">i = 1, \dots, h</span>.</span> Then</p>
   <div class="eq">\text{AP} = \frac1N\sum_{i=1}^h\frac i{k_i}.</div>
   <p>So AP is the mean over all true objects of the precision at the place where the object is found, with 0 for those that are never found. It only depends on the order of the list. Wrong boxes after the last hit do no harm.</p>
 </div>
@@ -518,13 +539,15 @@ def clear_up(boxes, scores, tau):
     return keep
 
 def average_precision(hits, objects):             # hits: 1 or 0, the surest box first
+    if objects == 0:
+        return None                               # omit this class from the mean
     place = np.arange(1, len(hits) + 1)
     return float(np.sum(hits * np.cumsum(hits) / place) / objects)
 
 B = np.array([[10, 10, 20, 16], [11, 10, 21, 16], [18, 11, 28, 17], [40, 5, 44, 15]])
 clear_up(B, np.array([0.9, 0.8, 0.7, 0.6]), 0.45)                # [0, 2, 3]
 round(average_precision(np.array([1, 0, 1, 1, 0, 0]), 4), 3)     # 0.604</code></pre>
-<p>Usually one does one more thing, and replaces the precision at every recall by the largest one at this or a higher recall. This makes the curve fall steadily, and AP a little larger.<a class="cite" href="#ref-32">[32]</a> With several kinds of objects one computes AP for each kind and takes the mean, the <b>mAP</b>. The COCO benchmark also takes the mean over the thresholds 0.5, 0.55, …, 0.95 for the IoU, so it rewards exact boxes.<a class="cite" href="#ref-33">[33]</a> Here are the values of our small detector on 1,000 new seas with 2,996 boats, after 2 and after 48 rounds of training. (In percent.)</p>
+<p>Usually one does one more thing, and replaces the precision at every recall by the largest one at this or a higher recall. This makes the curve nonincreasing. Integrating this envelope can only increase the area or leave it unchanged.<a class="cite" href="#ref-32">[32]</a> With several kinds of objects one computes AP for each kind and takes the mean, the <b>mAP</b>. The COCO benchmark also takes the mean over the thresholds 0.5, 0.55, …, 0.95 for the IoU, so it rewards exact boxes.<a class="cite" href="#ref-33">[33]</a> Here are the values of our small detector on 1,000 new seas with 2,996 boats, after 2 and after 48 rounds of training. (In percent.)</p>
 <div class="table"><table>
   <thead><tr><th scope="col">IoU at least</th><th scope="col">0.5</th><th scope="col">0.75</th><th scope="col">0.9</th><th scope="col">Mean over 0.5, …, 0.95</th></tr></thead>
   <tbody>
@@ -541,6 +564,33 @@ round(average_precision(np.array([1, 0, 1, 1, 0, 0]), 4), 3)     # 0.604</code><
   <figcaption><b>Figure 19.</b> What our detector says about twelve new seas: its 60 surest boxes in one list, the surest first. Green ones are hits, and rose ones are mistakes. Go down the list with the second slider, and follow the curve. Then ask for a better fit. Boxes that were hits become mistakes, and the area shrinks.</figcaption>
 </figure>
 
+<p><b>Which AP did we compute?</b> Ask two people to score the same five detections. One gets <span class="nb"><span class="m">0.604</span>,</span> the other <span class="nb"><span class="m">0.629</span>.</span> They agree on every hit. Before looking for a bug, reconstruct the evaluation.</p>
+<p>There are four boats, A to D. All boxes have width 20 and the same vertical extent. Keep detections in descending order of confidence. Within the same image and class, give a detection the best <i>unclaimed</i> truth reaching the threshold. Mark that truth as taken. We use distinct scores, ordinary objects and no ignored regions. A prediction in a different picture can never claim D.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Rank</th><th scope="col">Candidate at threshold 0.50</th><th scope="col">Precision</th><th scope="col">Recall</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">1</th><td>A exactly</td><td>1</td><td>1/4</td></tr>
+    <tr><th scope="row">2</th><td>A again, shifted by 1. Already taken.</td><td>1/2</td><td>1/4</td></tr>
+    <tr><th scope="row">3</th><td>B shifted by 4. IoU 16/24.</td><td>2/3</td><td>2/4</td></tr>
+    <tr><th scope="row">4</th><td>C shifted by 2. IoU 18/22.</td><td>3/4</td><td>3/4</td></tr>
+    <tr><th scope="row">5</th><td>A boat in a second, empty picture</td><td>3/5</td><td>3/4</td></tr>
+  </tbody>
+</table></div>
+
+<figure class="fig" data-figure="boxorder" id="try-boxorder">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Overlap required"><button type="button" data-value="0.5">0.50</button><button type="button" data-value="0.75">0.75</button></div><label class="slider"><span>Shift of B</span> <input type="range" min="0" max="10" value="4" step="1"> <output></output></label><button type="button" class="button">Toggle copy</button><button type="button" class="button">Restore boxes</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Drag the third box horizontally. Each ranked card shows precision after that prediction. The area plot compares raw and interpolated precision."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Which detection paid for the duplicate?</b> Pull B to the right or tighten the threshold. The green outlines are targets. The dashed copy of A competes with the solid detection. The last card comes from a different picture. Blue areas use precision at each hit. Amber uses the best precision from that recall onwards.</figcaption>
+</figure>
+
+<p>The duplicate adds no recall. It still costs us twice, by sitting ahead of both B and C. Remove it and raw AP jumps from <span class="m">(1+2/3+3/4+0)/4=29/48</span> to <span class="nb"><span class="m">3/4</span>.</span> The last false alarm costs no area at all. Someone who must inspect every alarm would care about that last box even though AP does not.</p>
+<p>For the original list define interpolated precision by</p>
+<div class="eq">p^*(r)=\max\big(\{p_k\mid r_k\ge r\}\cup\{0\}\big).</div>
+<p>Scan from the bottom up, carrying the largest precision seen. At recall <span class="m">1/2</span> one can wait for C and get <span class="m">3/4</span> instead of <span class="nb"><span class="m">2/3</span>.</span> Integrate this staircase and get <span class="nb"><span class="m">(1+3/4+3/4+0)/4=0.625</span>.</span> A third convention samples the staircase at 101 equally spaced recalls, including both ends. The first 26 levels from 0 through 0.25 get 1. The next 50 through 0.75 get <span class="nb"><span class="m">3/4</span>.</span> The remaining 25 get zero. The result is <span class="nb"><span class="m">(26+50\cdot3/4)/101\simeq0.629</span>.</span></p>
+<p><b>Three classes, two denominators.</b> Add one real buoy with no prediction. Its AP is zero. Add a whale prediction but no true whales anywhere in the evaluation set. Recall for whales has no denominator. The COCO evaluator omits that category for this slice.<a class="cite" href="#ref-53">[53]</a> A boat alarm on a blank sea still counts against boats because other pictures <i>do</i> contain boats. At this threshold our mean of sampled APs is about <span class="nb"><span class="m">(0.629+0)/2</span>.</span> Counting the whale as another zero, or averaging just the classes we detected, would answer different questions.</p>
+<details><summary>Predict the result at 0.75.</summary>
+<p>Keep the copy and the original shifts. B now fails and C still passes. The hit ranks are 1 and 4 out of five detections. Raw AP is <span class="nb"><span class="m">(1+2/4)/4=0.375</span>.</span> The sampled version is <span class="nb"><span class="m">(26+25/2)/101</span>.</span> Each overlap threshold requires matching afresh. For the usual COCO summary, also average over ten overlap thresholds, with the benchmark’s per-image detection limits, area ranges and handling of crowds. The little harbour isolates the ranking and recall rules.</p></details>
 <h2 id="by-heart">By heart</h2>
 <p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
 <div class="recall">
@@ -638,6 +688,10 @@ round(average_precision(np.array([1, 0, 1, 1, 0, 0]), 4), 3)     # 0.604</code><
     <summary>Which Dice objective gives the threshold <span class="nb"><span class="m">D^*/2</span>?</span> What does cross entropy ask for?</summary>
     <p>With mean labels, maximising the ratio forces a yes above the threshold and a no below it. Expected Dice on random masks can differ because the denominator fluctuates. Expected pixel cross entropy asks for the true pixel probabilities.</p>
   </details>
+  <details data-about="segmentation">
+    <summary>Can perfect Dice hide a missed boat?</summary>
+    <p>Yes. Two touching boats predicted as one can have perfect semantic Dice. For equal areas their merged mask overlaps each instance by exactly half. Even with a non-strict threshold, one prediction may claim only one object.</p>
+  </details>
 
   <details data-about="detection">
     <summary>A box is moved sideways by a third of its width. How large is the IoU?</summary>
@@ -660,12 +714,16 @@ round(average_precision(np.array([1, 0, 1, 1, 0, 0]), 4), 3)     # 0.604</code><
     <p>Keep the surest box, delete all boxes whose IoU with it is above <span class="nb"><span class="m">\tau</span>,</span> and go on with the rest. It loses an object if the true boxes of two objects overlap by more than <span class="nb"><span class="m">\tau</span>.</span></p>
   </details>
   <details data-about="detection">
-    <summary>What is the average precision, in one sentence?</summary>
+    <summary>What is uninterpolated average precision?</summary>
     <p>The mean over all true objects of the precision at that place of the list where the object is found, with 0 for objects that are never found.</p>
   </details>
   <details data-about="detection">
     <summary>Over what does one take means in mAP?</summary>
     <p>Over the kinds of objects, and in the COCO benchmark also over the thresholds 0.5, 0.55, …, 0.95 for the IoU.</p>
+  </details>
+  <details data-about="detection">
+    <summary>When is a class omitted?</summary>
+    <p>In the COCO convention, omit a class with no eligible truth in the entire evaluation slice. An eligible class with no hits gets zero. A duplicate before a hit lowers precision at that hit.</p>
   </details>
 </div>
 
@@ -1261,6 +1319,8 @@ bool(np.allclose(four_products(d, g), np.correlate(d, g)))      # True</code></p
   <li id="ref-49">V. Dumoulin and F. Visin. A guide to convolution arithmetic for deep learning. 2016. <a href="https://arxiv.org/abs/1603.07285">arXiv:1603.07285</a></li>
   <li id="ref-50">M. M. Bronstein, J. Bruna, T. Cohen and P. Veličković. Geometric Deep Learning: Grids, Groups, Graphs, Geodesics, and Gauges. 2021. <a href="https://arxiv.org/abs/2104.13478">arXiv:2104.13478</a></li>
   <li id="ref-51">Z. Liu, H. Mao, C.-Y. Wu, C. Feichtenhofer, T. Darrell and S. Xie. A ConvNet for the 2020s. CVPR 2022. <a href="https://arxiv.org/abs/2201.03545">arXiv:2201.03545</a></li>
+  <li id="ref-52">K. He, G. Gkioxari, P. Dollár and R. Girshick. <a href="https://arxiv.org/abs/1703.06870">Mask R-CNN</a>. ICCV 2017.</li>
+  <li id="ref-53">COCO API. <a href="https://github.com/cocodataset/cocoapi/blob/master/PythonAPI/pycocotools/cocoeval.py">Detection evaluation code</a>. See evaluateImg, accumulate and summarize.</li>
 </ol>
 <section class="known" data-chapter="modelling/convolution-and-vision">
 <h2>What do you know by heart?</h2>
