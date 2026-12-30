@@ -234,7 +234,7 @@ round(float(right.mean()), 3)      # 0.977</code></pre>
 <h3 data-covers="Finite-difference gradient checking for backpropagation">Trust, but check</h3>
 <p>A network with a wrong gradient often learns all the same, only worse, and nobody notices. So whoever writes a new layer checks it. The slope along a direction $v$ can also be measured, by two runs forwards:</p>
 $$\frac{\mathcal L(w + hv) - \mathcal L(w - hv)}{2h} \approx \nabla\mathcal L(w) \cdot v.$$
-<p>How small $h$ should be is a question of rounding (<a href="../../foundations/numerical-methods/">Numerical methods</a>, Problem 13). In double precision $10^{-5}$ is good, and the two sides should agree to nine digits or so. But must one do this for each of a million weights?</p>
+<p>How small $h$ should be is a question of rounding (<a href="../../foundations/numerical-methods/">Numerical methods</a>, Problem 13). For a smooth function on a scale near one, $10^{-5}$ is a useful starting point in double precision. The attainable accuracy depends on the scale of the loss, the derivative and the arithmetic. But must one do this for each of a million weights?</p>
 <div class="statement">
   <p><b>Theorem (one direction is enough).</b> Let $g$ be the true gradient, and let the program say $\hat g \ne g$. If the entries of $v$ are independent standard normal numbers, then $\hat g \cdot v = g \cdot v$ happens with the probability 0. And with the probability 92%, both differ by more than a tenth of $\norm{\hat g - g}$.</p>
 </div>
@@ -247,6 +247,21 @@ $$\frac{\mathcal L(w + hv) - \mathcal L(w - hv)}{2h} \approx \nabla\mathcal L(w)
   <p class="readout" aria-live="polite"></p>
   <figcaption><b>Figure 9.</b> A real network with three layers, checked along a random direction. The curve shows the relative difference between the measured and the computed slope, for every $h$. On the left it is ruined by rounding, on the right by the curvature. With a mistake in the program it never gets small. Which layer is guilty? The bars check each one by itself.</figcaption>
 </figure>
+<p><b>A failed gradient check has more than one explanation.</b> Consider one noisy branch with inverted dropout. For a fixed mask $m$ the measured function is</p>
+$$L_m(x)=1+x^3+m\max(0,x),\qquad m\in\{0,2\}.$$
+<p>Keep the branch for the backward pass. At $x=.2$ its derivative is $3(.2)^2+2=2.12$. For $0&lt;h&lt;.2$, both probes are positive. Expanding the cubes gives a central difference of exactly $2.12+h^2$ in real arithmetic. Now drop the branch on the left probe only. The computed slope changes by</p>
+$$\frac{L_2(x-h)-L_0(x-h)}{2h}=\frac{x-h}{h}.$$
+<p>For $h=.01$ the extra term is 19. Reducing the step makes this mistake worse. A bug that omits the active branch in the <em>backward</em> pass instead leaves an error near 2 across a wide range of steps.</p>
+
+<figure class="fig" data-figure="kinkcheck" id="try-kinkcheck">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Check"><button type="button" data-value="fixed">Same mask</button><button type="button" data-value="flip">Changed mask</button><button type="button" data-value="bug">Missing derivative</button></div><label class="slider"><span>Location</span> <input type="range" min="-30" max="30" value="20" step="1"> <output></output></label><label class="slider"><span>Step</span> <input type="range" min="1" max="12" value="2" step="1"> <output></output></label><button type="button" class="button">Corner</button><button type="button" class="button">Active</button><button type="button" class="button">Inactive</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A draggable point on a piecewise smooth function shows the competing backward tangent and finite-difference probes. The lower plot tracks the mismatch across twelve powers of ten."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Interrogate a failed gradient check.</b> Blue keeps the branch, grey drops it. Amber joins the two probes, and green is the backward tangent. The lower dots show absolute error on a log scale clipped between 1e−10 and 1e3. Sweep the step in each mode. Then move to the corner with the mask frozen.</figcaption>
+</figure>
+
+<p>At zero the kept branch has one-sided slopes tending to 0 and 2. The central slope tends to 1. A program returning 0 at the ReLU corner is following a convention where there is no ordinary derivative. Even a smooth point can look like this if the interval straddles a corner. Compare one-sided slopes, inspect activation signs on both probes, then repeat at a nearby smooth point.</p>
+<p>For a real check, snapshot the batch, augmentation, mask, random state and mutable buffers. Restore them before each forward or backward evaluation. Disabling dropout changes the function, so replay a saved mask when the training path itself is under test. Check a range of steps in high precision. On a smooth branch expect truncation of order $h^2$ and subtraction error of roughly machine precision times the loss scale divided by $h$. Use an absolute tolerance near zero and a relative one away from zero. A persistent mismatch on the <em>same</em> smooth branch is the signal to isolate a layer.</p>
 <h2 id="keeping-gradients-alive">Keeping gradients alive</h2>
 <p>If a network with two layers is good, one with forty should be better. For a long time it was the other way round. This section shows why, and three cures: the right size at the start, a road past the layers, and in the next section, normalisation.</p>
 
@@ -343,12 +358,30 @@ $$z'_i = \frac{z_i - m}{\sqrt{s^2 + \epsilon}},\qquad\text{output} = \gamma z'_i
 </figure>
 
 <h3 data-covers="Layer normalisation and RMS normalisation">Each on its own</h3>
-<p>One can also stay with one example, and take the mean and the standard deviation over all its neurons. This is <b>layer normalisation</b>.<a class="cite" href="#ref-16">[16]</a> It needs no batch and no second mode, and it works for texts of any length. That is why nearly all language models use it, or its simpler relative. <b>RMS normalisation</b> doesn’t subtract the mean and only divides by the root mean square, $h\big/\sqrt{\frac1d\norm h^2}$.<a class="cite" href="#ref-17">[17]</a> It is cheaper, and nothing seems to be lost.</p>
-<p>On the way back, layer normalisation takes out the mean of the error and its part along the signal, and divides by the size (Multivariable calculus, Problem 11). The best place for it is inside the branch of a residual connection, before the mixing. Then a deep network can’t explode any more, whatever the weights are.</p>
+<p>One can also stay with one example, and take the mean and the standard deviation over all its neurons. This is <b>layer normalisation</b>.<a class="cite" href="#ref-16">[16]</a> It needs no batch and no second mode, and it works for texts of any length. That is why nearly all language models use it, or its simpler relative. <b>RMS normalisation</b> doesn’t subtract the mean and only divides by the root mean square, $h\big/\sqrt{\frac1d\norm h^2}$.<a class="cite" href="#ref-17">[17]</a> Omitting the centring operation changes which information survives.</p>
+<p><b>What happens when every entry gets the same offset?</b> Write $x=a u+b\mathbf 1$ where $u$ has mean zero and mean square one. Take at least three coordinates. Leave out learned scale and bias. With the same positive stabiliser $\epsilon$ inside each square root, the two outputs are</p>
+$$\begin{aligned}
+\operatorname{LN}(x)&=\frac{a u}{\sqrt{a^2+\epsilon}},\\
+\operatorname{RMSNorm}(x)&=\frac{a u+b\mathbf 1}{\sqrt{a^2+b^2+\epsilon}}.
+\end{aligned}$$
+<p>Subtracting the mean annihilates the common component, so changing $b$ leaves layer norm exactly invariant. In RMS norm a large common component consumes most of the available length. The part along $u$ shrinks even though the input differences have stayed fixed.</p>
+
+<figure class="fig" data-figure="meanorbit" id="try-meanorbit">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Epsilon"><button type="button" data-value=".0001">0.0001</button><button type="button" data-value=".01">0.01</button><button type="button" data-value=".000001">0.000001</button></div><label class="slider"><span>Offset</span> <input type="range" min="-40" max="40" value="20" step="1"> <output></output></label><label class="slider"><span>Contrast</span> <input type="range" min="0" max="4" value="0" step="1"> <output></output></label><button type="button" class="button">Remove offset</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Vectors on a unit disk decompose each normalised output into its common component and its contrast. A draggable offset turns the RMS vector and leaves the centred vector fixed."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Where did the contrast go?</b> The disk uses root mean square units. Blue is layer norm and amber is RMS norm. Drag the offset. Then centre both vectors, reduce the signal below the square root of epsilon and watch both tips move inside the disk.</figcaption>
+</figure>
+
+<p>With zero offset the amplitude is $a/\sqrt{a^2+\epsilon}$. For $a=\sqrt\epsilon$ it is $1/\sqrt2$, and far below that scale it behaves like $a/\sqrt\epsilon$. Exact invariance to positive rescaling holds in the ideal formula with zero epsilon on a nonzero input. A finite stabiliser breaks it, most visibly near constant vectors for layer norm.</p>
+<p>There is a backward consequence. Put $P=I-\mathbf1\mathbf1^\top/d$, $v=Px$ and $s=\sqrt{v^\top v/d+\epsilon}$. Differentiating $v/s$ gives the Jacobian</p>
+$$J=\frac{P}{s}-\frac{vv^\top}{d s^3}.$$
+<p>It kills the constant direction, multiplies a centred direction perpendicular to $v$ by $1/s$, and multiplies $v$ itself by $\epsilon/s^3$. The radial derivative vanishes exactly only in the unstabilised nondegenerate case. For RMS norm substitute $P=I$. This is why a bounded forward vector and a small backward gain are different claims.</p>
+<p>Now put normalisation inside a residual branch. The following bound concerns forward length under the stated bound on the branch.</p>
 <div class="statement">
   <p><b>Theorem (from a power to a sum).</b> Let $h_l = h_{l-1} + f_l(N(h_{l-1}))$, where $N$ is layer or RMS normalisation for $d$ neurons, and $\norm{f_l(u)} \le c\norm u$ for every $u$. Then $\norm{h_L} \le \norm{h_0} + Lc\sqrt d$.</p>
 </div>
-<p><b>Proof.</b> The entries of $N(h)$ have a mean square of 1 (or 0), so its length is at most $\sqrt d$. So every branch adds at most $c\sqrt d$.<span class="end"></span></p>
+<p><b>Proof.</b> Before any learned affine transform, the entries of $N(h)$ have mean square at most 1, so its length is at most $\sqrt d$. So every branch adds at most $c\sqrt d$.<span class="end"></span></p>
 <p>Without $N$ the bound would be $(1 + c)^L\norm{h_0}$. This order, first normalise, then compute, is called <b>pre-norm</b>. The original transformer did it after the sum, and needed a careful warm-up of the step size.<a class="cite" href="#ref-18">[18]</a></p>
 
 <h3 data-covers="Group normalisation and instance normalisation">In groups</h3>
@@ -531,6 +564,20 @@ $$H' = \varphi(PHW),\qquad P_{uv} = \frac1{1 + \deg u}\ \text{ for }v = u\text{ 
   <p class="readout" aria-live="polite"></p>
   <figcaption><b>Figure 20.</b> Zachary’s karate club. The two leaders have a colour, and in each round everybody takes the mean over the neighbours and themselves. A ring marks the members whose colour doesn’t fit the club they joined later. The curve counts the right ones for each number of rounds. If one always adds a little of the start again, the colours don’t wash out.</figcaption>
 </figure>
+<p><b>Can a deeper network count the triangles?</b> Compare a cycle on six vertices with two separate triangles. Give every vertex the same initial feature. The first graph has no triangle, the second has two. Every vertex in both graphs has two neighbours.</p>
+<p>Suppose at layer $t$ every vertex carries the same vector $h_t$. A shared message function receives identical arguments on all edges. Every aggregation sees two copies of the same message. The same update therefore returns the same $h_{t+1}$ everywhere. This proves by induction that no number of these layers followed by a permutation-invariant readout of the node multiset can distinguish the graphs. Even an injective function of a multiset cannot distinguish two identical multisets.<a class="cite" href="#ref-59">[59]</a></p>
+
+<figure class="fig" data-figure="ringtwins" id="try-ringtwins">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Initial signal"><button type="button" data-value="ones">Identical</button><button type="button" data-value="mark">Mark one</button><button type="button" data-value="triangle">Adjacent neighbours</button></div><div class="seg" role="radiogroup" aria-label="Readout"><button type="button" data-value="energy">Sum of squares</button><button type="button" data-value="sum">Sum</button></div><button type="button" class="button">Advance</button><button type="button" class="button">Back</button><button type="button" class="button">Round 16</button><button type="button" class="button">Start over</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A six-cycle and two triangles update node values by averaging each vertex with its neighbours. A single mark or an initial triangle feature can break the symmetry. Compare two graph readouts at any depth."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>A cycle or two triangles?</b> Start with identical nodes. Advance a few rounds, then mark one node in each graph and start over. Which round first separates the sums of squares? Switch to an ordinary sum. Each displayed number is rounded after the update.</figcaption>
+</figure>
+
+<p>Mark one vertex with 1 and give the others 0. Use a scalar average of each node and its two neighbours, with no learned transform. After one step both graphs have three values of $1/3$ and three zeros. After two steps, going around the cycle from the mark, the values are</p>
+$$\tfrac19(3,2,1,0,1,2).$$
+<p>On the triangles they are unchanged from step one. The sums of squares are now $19/81$ and $1/3$. A plain sum still gives one for both, since the update matrix has column sums one. Even when node features distinguish the graphs, a readout can throw the evidence away.</p>
+<p>The mark changed the information available to the network. Giving each node the initial bit “are my two neighbours adjacent?” changes it even more directly. That bit inspects an edge between neighbours that the original aggregation never observed. This limitation already holds with uniform features at the first layer. It is separate from losing initially distinct features after many rounds of averaging.</p>
 <h2 id="training-in-practice">Training in practice</h2>
 <p>A program with a mistake usually crashes. A network with a mistake usually learns, only worse than it could. That makes this craft hard. This section is about finding out what is wrong, how much was luck, what really helped, and why the network says what it says.</p>
 
@@ -606,7 +653,7 @@ $$H' = \varphi(PHW),\qquad P_{uv} = \frac1{1 + \deg u}\ \text{ for }v = u\text{ 
 $$\phi_j = (x_j - x'_j)\int_0^1\pd f{x_j}\big(x' + t(x - x')\big)\,dt.$$
 <p>The parts add up to $f(x) - f(x')$ exactly, since this is the integral of the slope along the way (Multivariable calculus). The other idea comes from the theory of games. Let the features enter one after the other in a random order, those that are still missing keep their baseline values, and each one gets what it adds at its entry, on average over all orders. These are the <b>Shapley values</b> (Proofs and counting, Problem 12), and programs that estimate them are called SHAP.<a class="cite" href="#ref-44">[44]</a> They add up as well.</p>
 <div class="statement">
-  <p><b>Theorem (when they agree).</b> If $f(x) = b + \sum_jg_j(x_j)$, both methods give $\phi_j = g_j(x_j) - g_j(x'_j)$. For $f = x_1x_2$ and the baseline 0, both give one half to each. But for $f = x_1^2x_2$ at the point $(1, 1)$, integrated gradients give $\frac23$ and $\frac13$, and Shapley values $\frac12$ and $\frac12$.</p>
+  <p><b>Theorem (when they agree).</b> With fixed baseline replacement, if $f(x) = b + \sum_jg_j(x_j)$, both methods give $\phi_j = g_j(x_j) - g_j(x'_j)$. For $f = x_1x_2$ and the baseline 0, both give one half to each. But for $f = x_1^2x_2$ at the point $(1, 1)$, integrated gradients give $\frac23$ and $\frac13$, and Shapley values $\frac12$ and $\frac12$.</p>
 </div>
 <p><b>Proof.</b> For a sum, $\pd f{x_j} = g'_j$, and the integral of $g'_j$ along the way is the difference. In Shapley’s game, the entry of $j$ always adds this difference, whoever is there already. For the products, one feature alone gives 0 and both give 1, so in each order the second one gets all. Along the way $x = (t, t)$ the slopes of $x_1x_2$ are $t$ and $t$, with the integrals $\frac12$. Those of $x_1^2x_2$ are $2t^2$ and $t^2$, with the integrals $\frac23$ and $\frac13$.<span class="end"></span></p>
 <p>So there isn’t one true answer to the question who is to blame. If one asks for a few reasonable rules, only Shapley’s answer is left (Problem 23). But already the baseline is a choice. With an empty picture as the baseline, an empty pixel never gets any blame, though the hole in a zero is what makes it a zero. And a picture that looks convincing proves nothing. For some popular methods the picture hardly changed when the weights of the network were replaced by random ones.<a class="cite" href="#ref-45">[45]</a> So try this first.</p>
@@ -617,6 +664,31 @@ $$\phi_j = (x_j - x'_j)\int_0^1\pd f{x_j}\big(x' + t(x - x')\big)\,dt.$$
   <p class="readout" aria-live="polite"></p>
   <figcaption><b>Figure 24.</b> A digit, and what each pixel has contributed to the logit of the network’s answer, blue for it and rose against it. The network has been trained on this page. The baseline is an evenly grey picture, from empty to full. Move it, and see how the holes begin to count. With random weights, does the picture still look convincing?</figcaption>
 </figure>
+<p><b>Give a feature credit without using it.</b> Let $X_1$ be a fair bit and let $X_2$ copy it perfectly. Explain the prediction at $(1,1)$ of a model whose entire program is $f(x_1,x_2)=x_1$. Deleting the second input from this program changes no prediction. Could a Shapley calculation still give it a positive share?</p>
+<p>First define what the coalition $S$ knows. Its value $v(S)$ depends on what we do with the missing inputs.<a class="cite" href="#ref-60">[60]</a></p>
+<div class="table"><table>
+  <caption>Three games for the same model and the same observation.</caption>
+  <thead><tr><th scope="col">Missing feature rule</th><th scope="col">Neither</th><th scope="col">Only 1</th><th scope="col">Only 2</th><th scope="col">Both</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Replace by zero</th><td>0</td><td>1</td><td>0</td><td>1</td></tr>
+    <tr><th scope="row">Draw from the background</th><td>½</td><td>1</td><td>½</td><td>1</td></tr>
+    <tr><th scope="row">Condition on visible values</th><td>½</td><td>1</td><td>1</td><td>1</td></tr>
+  </tbody>
+</table></div>
+<p>In the background game take a fresh row from the population and use its entries for the missing coordinates, independent of the visible values. If only the copy is visible, the missing $X_1$ is still a fair draw. In the conditional game, knowing $X_2=1$ reveals $X_1=1$ with certainty. The model still never reads the copy.</p>
+
+<figure class="fig" data-figure="copycredit" id="try-copycredit">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Missing inputs"><button type="button" data-value="conditional">Conditional</button><button type="button" data-value="background">Background</button><button type="button" data-value="fixed">Zero</button></div><label class="slider"><span>Agreement %</span> <input type="range" min="50" max="100" value="100" step="1"> <output></output></label><button type="button" class="button">Used first</button><button type="button" class="button">Copy first</button><button type="button" class="button">Average orders</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A diamond shows the values of no features, either feature alone and both. Each path records the marginal contributions in one arrival order. The cards show each input’s credit."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Who earns the first half point?</b> Choose how absent inputs are supplied. Trace one order at a time and then average. At 100% agreement the copy is perfect. Reduce agreement to 50%, keeping the model and the explained point unchanged. Which coalition value moves?</figcaption>
+</figure>
+
+<p>For two players the second feature receives</p>
+$$\phi_2=\tfrac12\{v(\{2\})-v(\varnothing)\}
++\tfrac12\{v(\{1,2\})-v(\{1\})\}.$$
+<p>It earns zero with fixed replacement or background sampling. Under conditioning it earns $(.5+0)/2=.25$, and so does the first feature. More generally let the second bit copy the first with probability $p$ and flip otherwise. Then $P(X_1=1\mid X_2=1)=p$ and conditional credit for the copy is $(p-.5)/2$. At independence it vanishes.</p>
+<p>All three explanations add up exactly to $f(x)-v(\varnothing)$. The last two even have the same starting value and disagree about the split. Completeness cannot choose the question. Integrated gradients from $(0,0)$ assigns $(1,0)$ because the derivative in the copy direction is zero along the path. Conditional credit measures information about the prediction in this population. To predict the effect of changing a feature in the world you need a causal model of what else would change.</p>
 <h2 id="by-heart">By heart</h2>
 <p>These are the questions this chapter should leave you able to answer. Try each one before you open it. They come back on the <a href="../../progress/">progress page</a> when a section starts to fade.</p>
 <div class="recall">
@@ -660,6 +732,10 @@ $$\phi_j = (x_j - x'_j)\int_0^1\pd f{x_j}\big(x' + t(x - x')\big)\,dt.$$
     <summary>How does one check a gradient with a million entries?</summary>
     <p>Along one random direction. Two runs forwards give the slope, and it must be equal to $g \cdot v$. In double precision, without dropout.</p>
   </details>
+  <details data-about="backpropagation">
+    <summary>How can shrinking the finite-difference step make a mismatch grow like the reciprocal of the step?</summary>
+    <p>Different random masks can create a loss difference that stays finite as the step shrinks. Division by twice the step amplifies it. Restore identical state before examining rounding or derivative code.</p>
+  </details>
   <details data-about="keeping-gradients-alive">
     <summary>Why do gradients vanish or explode in deep networks?</summary>
     <p>Each layer multiplies the error by something. Fifty factors below 1 give nearly 0, and fifty factors above 1 something huge.</p>
@@ -683,6 +759,10 @@ $$\phi_j = (x_j - x'_j)\int_0^1\pd f{x_j}\big(x' + t(x - x')\big)\,dt.$$
   <details data-about="normalisation">
     <summary>Why can’t a network with pre-norm branches explode?</summary>
     <p>Every branch gets an input of the length $\sqrt d$ at most, so it adds at most $c\sqrt d$. The signal grows like a sum and not like a power.</p>
+  </details>
+  <details data-about="normalisation">
+    <summary>Which layer-norm gradient direction disappears even with a positive epsilon?</summary>
+    <p>The common offset. The radial gain is instead $\epsilon/s^3$, and a perpendicular centred perturbation has gain $1/s$. Mean removal and length normalisation have different derivatives.</p>
   </details>
   <details data-about="regularisation">
     <summary>Why does dropout divide by $p$? What is it in linear regression?</summary>
@@ -708,6 +788,10 @@ $$\phi_j = (x_j - x'_j)\int_0^1\pd f{x_j}\big(x' + t(x - x')\big)\,dt.$$
     <summary>What happens to a graph network with forty layers?</summary>
     <p>Averaging over the neighbours again and again makes all points alike, at the speed $|\lambda_2|^k$.</p>
   </details>
+  <details data-about="reusing-and-extending-networks">
+    <summary>Why can six identical nodes in a cycle and two triangles stay indistinguishable forever?</summary>
+    <p>Each node sees two identical messages in both graphs. Shared updates preserve this equality, and both global multisets have size six. Additional depth repeats the same symmetry.</p>
+  </details>
   <details data-about="training-in-practice">
     <summary>Name three tests to do before the real training.</summary>
     <p>Look at the data as the network gets them. The first loss must be $\ln K$. The network must learn one batch by heart.</p>
@@ -719,6 +803,10 @@ $$\phi_j = (x_j - x'_j)\int_0^1\pd f{x_j}\big(x' + t(x - x')\big)\,dt.$$
   <details data-about="training-in-practice">
     <summary>Why isn’t the gradient enough to say which pixel mattered?</summary>
     <p>It only sees a tiny change. Where the function has become flat, it is 0, although the pixel may have done all the work. Integrated gradients add up the slope along the whole way from a baseline.</p>
+  </details>
+  <details data-about="training-in-practice">
+    <summary>Can an input never read by the model earn conditional Shapley credit?</summary>
+    <p>Yes. If it predicts a missing input the model does use, it changes the conditional expectation. In the perfect-copy example it earns a quarter of a point. Background sampling makes that contribution zero.</p>
   </details>
 </div>
 
@@ -1257,4 +1345,6 @@ usual, scaled      # ([0.58, 0.23, 0.07], [0.58, 0.59, 0.58])</code></pre>
   <li id="ref-56">I. Goodfellow, Y. Bengio and A. Courville. <a href="https://www.deeplearningbook.org">Deep Learning</a>. MIT Press, 2016.</li>
   <li id="ref-57">S. J. D. Prince. <a href="https://udlbook.github.io/udlbook/">Understanding Deep Learning</a>. MIT Press, 2023.</li>
   <li id="ref-58">A. Zhang, Z. C. Lipton, M. Li and A. J. Smola. <a href="https://d2l.ai">Dive into Deep Learning</a>. Cambridge University Press, 2023.</li>
+  <li id="ref-59">K. Xu, W. Hu, J. Leskovec and S. Jegelka. <a href="https://arxiv.org/abs/1810.00826">How Powerful are Graph Neural Networks?</a> ICLR, 2019.</li>
+  <li id="ref-60">I. Covert, S. Lundberg and S.-I. Lee. <a href="https://arxiv.org/abs/2011.14878">Explaining by Removing: A Unified Framework for Model Explanation</a>. JMLR, 2021.</li>
 </ol>
