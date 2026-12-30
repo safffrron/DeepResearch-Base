@@ -48,6 +48,21 @@ $$L(N,D)=\term{floor}{E}+\term{model}{A N^{-a}}+\term{data}{B D^{-b}},\qquad A,B
 
 <p>One real comparison helps set the scale. Hoffmann and colleagues trained Chinchilla with about 70 billion parameters on 1.4 trillion tokens, roughly the training compute of the much larger 280 billion parameter Gopher. Divide the first two numbers and you get about twenty tokens per parameter. That number belongs to a particular run. The constant ratio itself required a special case of the equation above. Different fits in the same paper give somewhat different exponents. <a class="cite" href="#ref-2">[2]</a></p>
 <p>How would we estimate them? Pick several budgets. At each, vary width and depth within a specified architecture family and vary the tokens inversely. Give each run a learning-rate schedule that actually ends with that run. A checkpoint one quarter of the way through a long schedule may still have a high learning rate. Substituting it for a short finished run confounds duration with the schedule. Plot the minima at fixed compute, fit the surface as a second check, and reserve at least one larger budget for prediction. Repeat near the valley. A shallow valley can give very uncertain optimal sizes and quite accurate predictions of loss.</p>
+<p><b>Would we buy the same machine without the largest runs?</b> We can find out in a shop where we know the answer. This experiment uses synthetic losses. Measure $N,D$ in fixed units and cross each of $1,2,4,8,16$ with all five values of the other resource. Each of the 25 runs gets independent Gaussian noise with standard deviation $0.015$.</p>
+$$L=1.7+1.4N^{-0.34}+1.1D^{-0.28}+\varepsilon.$$
+<p>Hide the coefficients. For any proposed exponents the other three parameters enter linearly. On a complete rectangular grid, centring $N^{-a}$ and $D^{-b}$ makes the two columns orthogonal. Their inner product factors into the product of two sums of deviations, both zero. So we can regress the row means on $N^{-a}$ and the column means on $D^{-b}$ separately. For each column $x$ and centred response $y$, use the slope $\max(0,x^\top y/(x^\top x))$ with $x$ centred. Recover the intercept from the grand mean. Search the two exponents from $0.10$ to $0.80$ in steps of $0.01$.</p>
+
+<figure class="fig" data-figure="refitlaw" id="try-refitlaw">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Training runs"><button type="button" data-value="all">All 25</button><button type="button" data-value="cut">Hold out nine</button></div><label class="slider"><span>Budget</span> <input type="range" min="8" max="18" value="14" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A grid of training runs, the fitted exponents after simulated repetitions, and validation loss curves along a fixed training budget."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Withhold the outer row and column.</b> The blue dot marks the fitted minimum. Amber curves repeat the entire fit under fresh noise, including both coefficients and exponents. Remove the largest sizes and longest runs. Keep the purchase budget fixed. The horizontal axis uses equal space per doubling of model size.</figcaption>
+</figure>
+
+<p>At $ND=16{,}384$ the full fit gives $(a,b)=(0.28,0.24)$ and $N_*\simeq204$. Omit the last row and column. The remaining 16 runs suggest $(0.18,0.30)$ and $N_*\simeq846$. Prediction RMS on the nine hidden runs is about $0.0425$. The smaller error seen with all points included is a training residual on those nine. Using it to claim better extrapolation would leak the test.</p>
+<p>For each design simulate 100 fresh grids around its fitted surface with the stipulated noise, fit again and sort the resulting $N_*$ values. Keeping ranks 6 through 95 gives roughly $114$ to $321$ on the full grid and $323$ to $2115$ on the smaller one. These are model-dependent simulation ranges. They omit uncertainty about the law itself. Notice how far the proposed purchase lies outside the experiment. A useful next run would test the extrapolation near a budget we can still afford.</p>
+<details><summary>Why can a small exponent error matter?</summary>
+<p>Take logs of the optimum. The term $[b/(a+b)]\log K$ magnifies an error in the fitted slope as the target budget grows. Coefficients and exponents move together in a refit. Combining separate extreme values from four marginal intervals can describe a surface no fit ever produced. Propagate each joint fit through the decision and also check how flat its loss is around the minimum.</p></details>
 <p>There is a second bill. If we expect to serve $Q$ generated tokens, an illustrative dense cost in the same units is $6ND+2NQ$. Holding this total at $C_{\rm life}$ gives $D=C_{\rm life}/(6N)-Q/3$. Larger models now take a greater bite out of training. At a given quality it can pay to train a smaller model longer. Price cache memory, latency and the input prompt separately before using this calculation to buy a machine.</p>
 
 <h3 data-covers="Pretraining data filtering, deduplication and mixtures">Which pages count as more reading?</h3>
@@ -103,6 +118,22 @@ y=\sum_{e\in S}g_e F_e(h).$$
 $$\frac{\alpha M}{T}p_{tj}\left(f_j-\sum_e p_{te}f_e\right).$$
 <p>Gradient descent lowers the logit of an overused desk relative to the token’s soft average. The count is a discontinuous statistic, so treating this as a smooth guarantee of perfect balance would go too far. Another approach adjusts a per-expert bias for selection in response to observed load and uses the original scores for combining outputs. DeepSeek-V3 describes this and a small additional sequence-level balance term. Inspect load over the interval where congestion actually hurts. A balanced day can contain a disastrous second. <a class="cite" href="#ref-7">[7]</a> <a class="cite" href="#ref-9">[9]</a>
 
+<p><b>Follow eight tokens through the switch.</b> Put tokens 1 to 4 on device A and 5 to 8 on B. Four experts compete. Each token requests the largest logit. The winners in order are $0,0,1,2,0,0,0,3$. Expert 0 receives five requests but has two slots. In this implementation we reserve places in token order <i>before</i> sending any data. Tokens 5, 6 and 7 stay on the residual path. Another implementation might communicate them before discovering the overflow.</p>
+
+<figure class="fig" data-figure="deskroute" id="try-deskroute">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Placement"><button type="button" data-value="block">0, 1 on A</button><button type="button" data-value="swap">0, 1 on B</button></div><label class="slider"><span>Slots each</span> <input type="range" min="1" max="5" value="2" step="1"> <output></output></label><button type="button" class="button">Next token</button><button type="button" class="button">Previous token</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Eight requests connect source devices to four experts. Dashes show dropped work. The display includes selected logits, reserved places and remote traffic."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Which tokens cross the wire?</b> Tap a token on the left or use the buttons. Inspect token 5. Its winning expert is full. Add a slot and watch a real message appear. Swap the placement of the experts while keeping every logit and the capacity fixed. Amber lines cross devices. Dashed red routes never dispatch.</figcaption>
+</figure>
+
+<p>Initially the dispatch counts, with source on rows and destination on columns, are</p>
+$$\begin{array}{c|cc}
+ &amp;A&amp;B\\\hline
+ A&amp;3&amp;1\\ B&amp;0&amp;1
+\end{array}.$$
+<p>Three jobs execute on A and two on B. Only token 4 travels. A 1,024-coordinate activation at two bytes per coordinate costs 2 KiB one way. Returning an equally wide result makes 4 KiB. Swap the owners and four jobs travel, costing 16 KiB. Neither the pre-drop counts nor the auxiliary loss has changed. At capacity five all requests run, but one device has six jobs while the other has two.</p>
+<p>This ledger counts useful forward payload. A fixed-size collective might transmit padded slots even for an idle expert. Routing metadata, gradients and the slowest link are separate costs. Record requested counts, accepted counts, work per device and the traffic matrix before explaining a throughput change by the balancing loss.</p>
 <h3 data-covers="Long-context training and rotary embedding scaling">What happens to a word a long way back?</h3>
 <p>The clerk can read every word through a window of 16 boards. Replace the window with a longer one. The computer now fits 256 boards. Why should that spoil the answer to a question it could already answer?</p>
 <p>Two effects have quite different cures. First, let the correct key have score $s$ and every other key score $u$. Among $n$ boards the good key gets attention</p>
@@ -171,6 +202,28 @@ z=\sum_i w_i v_{x_i},\qquad P(\text{right})=\sigma(z)=\frac1{1+e^{-z}}.$$
   </details>
 </div>
 
+<p><b>Read two facts and change one.</b> Ask whether the blue and amber signs point the same way. Our reader was trained to answer a single colour question. We can run it once for each colour and compare the two predicted bits with a fixed equality test. This measures the information available to a perfect combiner. The network itself has never learned the equality operation.</p>
+<p>Use the five frozen rotary readers above. At each length make 32 boards with all four direction pairs equally represented and seeded grey directions. Place blue at a chosen fraction of the row and amber at its mirror position. Make a twin of each board by reversing only blue. Keep all positions and the other signs fixed. The correct answer must change. Test either the blue bit or the equality of both bits.</p>
+
+<figure class="fig" data-figure="tworeads" id="try-tworeads">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Task"><button type="button" data-value="two">Same way?</button><button type="button" data-value="one">Blue only</button></div><div class="seg" role="radiogroup" aria-label="Grey keys"><button type="button" data-value="full">All</button><button type="button" data-value="thin">14</button><button type="button" data-value="zero">None</button></div><label class="slider"><span>Positions</span> <input type="range" min="4" max="8" value="8" step="1"> <output></output></label><label class="slider"><span>Blue position</span> <input type="range" min="0" max="100" value="0" step="5"> <output></output></label><button type="button" class="button">Next board</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The two queried signs occupy mirrored positions in a row. Five trained readers report source selection, answer accuracy, paired success and an evidence-only control."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Find both witnesses.</b> Drag the blue sign by the ring below it. Grey points are competing keys. Remove some without renumbering any positions. The example above the table shows reader 3. Top means every requested sign was the highest-weight key for its query. Right scores answers, Pair requires both twins correct, and Short packs only the two signs together.</figcaption>
+</figure>
+
+<p>With blue first and amber last, all sign tokens survive in the source. The problem is selecting and reading them. We count a source as selected when its weight is largest for the corresponding query. The output still uses <i>all</i> unmasked values. The gold control supplies the two true bits to the same combiner. Its perfect result checks the question and scoring logic.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Two reads, all distractors</th><th scope="col">Top</th><th scope="col">Right</th><th scope="col">Pair</th><th scope="col">Short pair</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">16</th><td>90%</td><td>100%</td><td>100%</td><td>90%</td></tr>
+    <tr><th scope="row">128</th><td>90%</td><td>93.75%</td><td>87.5%</td><td>90%</td></tr>
+    <tr><th scope="row">256</th><td>90%</td><td>83.75%</td><td>67.5%</td><td>90%</td></tr>
+  </tbody>
+</table></div>
+<p>At 256 positions, mask every grey key while keeping the original phases. Paired accuracy recovers to 90%. For reader 3 alone it rises from 37.5% to 100%. Packing the two signs together changes the phases as well as the competition. Even the short control can fail because a two-sign row differs from the training distribution. These fixed-location probes use fewer boards and a different question than the earlier random-location table.</p>
+<details><summary>How can two mistakes earn a point?</summary>
+<p>If both bits are inverted, equality is unchanged. Report correct component reads separately. A changed answer alone is also inconclusive. A model wrong on both twins still flips. Compare the two ground truths before counting a rescue. The two members of a pair share all their distractors. Keep them together when estimating uncertainty.</p></details>
 <h3 data-covers="Synthetic data and distillation from larger models">What can a better clerk teach?</h3>
 <p>Say we can afford a very good reader while preparing lessons, but a small one must do the work in the shop. We could keep the large reader’s best word. Or we could keep its distribution over words. For an obscured sign the difference between $(0.51,0.49,0)$ and $(0.99,0.01,0)$ disappears when both lessons say only “right”.</p>
 <p>Write the teacher and student logits at the same prefix as $u,v$. With temperature $T&gt;0$, let $q=\operatorname{softmax}(u/T)$ and $p=\operatorname{softmax}(v/T)$. The <b>distillation</b> loss at the prefix and its student derivative are <a class="cite" href="#ref-14">[14]</a></p>
@@ -359,6 +412,20 @@ m=\beta\left[\log\frac{\pi_\theta(w\mid x)}{\rho(w\mid x)}
 <p>Do the arithmetic once. The reference gives the winner, loser and an unjudged alternative probabilities $(0.48,0.32,0.20)$. The new policy gives them $(0.32,0.08,0.60)$. The winner has lost a third of its probability. Yet its odds against the loser have risen from $1.5$ to $4$. At $\beta=1$ the inferred chance of a preference for the winner rises from $1/2$ to $8/11$. The loss falls from $\log 2$ to $\log(11/8)$. The comparison has no opinion about the third reply.</p>
 <p>Here is the distinction to keep. The algebra identifying rewards up to a prompt offset assumes a reference, a regularised optimum and a model for preferences. Fitting a finite, possibly inconsistent set of comparisons with a shared network gives an estimate under those assumptions. There is no promise that unconstrained alternatives, new prompts or samples from the updated policy will be good. Measure the winner and loser log probabilities separately and judge fresh generations.</p>
 
+<p><b>Keep the winner. Change the evidence.</b> A judge always prefers W to L. Consider a three-reply model with one unjudged response U. First reserve a probability for U. Split the remaining mass between W and L by a softmax of their scores. Use scores $-n$ and $-4.4$ for the policy, where W has $n$ tokens and L has four. Use $-1.08n+\delta$ and $-4.88$ for the reference, which reserves 20% for U. These are constructed sequence scores. We normalise them to get proper probabilities.</p>
+<p>In the difference of the two log probabilities each shared normaliser cancels. With $\beta=1$ this leaves</p>
+$$m=0.08n-0.48-\delta.$$
+<p>With $\delta=0$, a two-token winner gives $m=-0.32$. For eight tokens it gives $0.16$. Increase the reference log odds by $0.4$ and this last margin becomes $-0.24$. The label never changed. These are different hypothetical responses with the stated scores. Appending arbitrary words to a real completion need not help.</p>
+
+<figure class="fig" data-figure="oddschain" id="try-oddschain">
+  <div class="fig-controls"><label class="slider"><span>W length</span> <input type="range" min="2" max="10" value="8" step="1"> <output></output></label><label class="slider"><span>Reference shift</span> <input type="range" min="-8" max="8" value="0" step="1"> <output></output></label><button type="button" class="button">Move mass to U</button><button type="button" class="button">Repeat pair</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Token counts, complete log probability ratios and a pairwise comparison graph show how a disconnected alternative evades the pair loss."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>One comparison leaves a reply free.</b> Drag the end of W to change its length. Numbers beside W and L are log policy to reference ratios after normalisation. Move probability to U while preserving the odds of W against L. Then repeat the same preference ten times. The comparison graph gains weight but no new connection.</figcaption>
+</figure>
+
+<p>Changing the mass of U from $0.2$ to $0.8$ multiplies both judged probabilities by $1/4$. Their difference in log space stays fixed. Dividing the two ratios by their own lengths before subtracting instead adds $(1/n-1/4)\ln(1/4)$ to the margin. Length normalisation changes which movements the objective can see.</p>
+<p>More generally give each reply a vertex and every observed pair an edge. Multiplying probabilities in one connected component by a common factor and renormalising preserves all observed odds. With disconnected components their relative masses remain unidentified by comparisons alone. Ten copies of one label multiply its <i>summed</i> gradient by ten. They neither connect U nor provide ten independent judgements. With a shared network an update can still move U through parameter sharing.</p>
 <h3 data-covers="Reward hacking and over-optimisation">The most persuasive wrong answer</h3>
 <p>We can see the danger without changing a single weight. Draw $n$ independent replies from a frozen policy. Keep the one with highest judge score. A fraction $h$ are polished errors, awarded 1 by the judge. Of the rest, 40% are correct and score 0.8. The remaining plain errors score zero. The actual task pays one for a correct reply and zero otherwise.</p>
 <p>The selected reply is right if there is no polished error and at least one correct reply. Subtract the case in which every draw is a plain error.</p>
@@ -450,6 +517,21 @@ $$P(\text{correct}\mid\text{pass})=\frac{pt}{pt+(1-p)f}.$$
 <p>How would we catch this in the shop? Make maps where there is no valid route. Include detours that end at the museum but break the turn limit, repeated junction names and solutions with many different valid wordings. Ask a second implementation or a human to check a random sample of both passes and failures. Repeat for the latest policy. It has been trained to find outputs the checker accepts, so a false pass rate measured on an earlier model can be badly misleading.</p>
 <p>Finally separate three questions. How often does one draw solve a fresh problem? How often does a group contain a valid solution? Can our deployed selection rule actually find it? For a fixed prompt the independent chance of at least one success in $k$ draws is $1-(1-p)^k$. Estimating it across questions requires averaging that quantity over questions. A perfect chooser could attain it. A judge like the one in our polished-error example can do much worse. This distinction will matter again when we let a model search at test time.</p>
 
+<p><b>Did a policy improve or did it discover the checker?</b> Fix the number of attempts before testing. In this small map S is the start and M the museum. A legal route goes through A and C. A shortcut through B also reaches M but uses a closed junction. A third route ends at D. The training checker looks only at the last stop. An independent audit rejects the closed route too.</p>
+<p>Use two explicitly constructed policies. The first proposes a legal route, a shortcut or a dead end with probabilities $(0.50,0.10,0.40)$. The second uses $(0.35,0.60,0.05)$. It has learned in the limited sense of this thought experiment to get past the endpoint test more often. We can compute the effect on selection before drawing a single sample.</p>
+
+<figure class="fig" data-figure="routejudge" id="try-routejudge">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Verifier"><button type="button" data-value="weak">Endpoint</button><button type="button" data-value="strict">Check closure</button></div><label class="slider"><span>Attempts</span> <input type="range" min="1" max="8" value="4" step="1"> <output></output></label><button type="button" class="button">Next problem</button><button type="button" class="button">New batch</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two route policies use common random draws. The chosen path is red when it crosses a closure. Counts distinguish passing, valid selected routes and groups with a valid route."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Keep the attempts. Replace the judge.</b> Each row of letters records alternatives in sampling order. The dot marks the first accepted route. Toggle the checker without changing the attempts. Pass counts groups accepted, Legal counts correct returned answers, and Any counts groups containing a legal route.</figcaption>
+</figure>
+
+<p>Write $p$ for the probability of a legal solution and $s$ for the probability of a shortcut. The first passing answer is legal when the first $j$ attempts fail and the next one is legal, for some $j$ from zero to $k-1$. Thus when $p+s>0$,</p>
+$$P(\text{legal answer returned})=\sum_{j=0}^{k-1}(1-p-s)^jp
+=\frac{p}{p+s}\big[1-(1-p-s)^k\big].$$
+<p>In the first seeded batch of 64 trials with four attempts each, use identical uniforms to sample both policies. The weak checker accepts 63 groups before and 64 after. Legal answers returned fall from 52 to 27. The number of groups containing a legal answer falls from 61 to 54. Checking the closure recovers every available legal route under this rule. It cannot invent the seven lost groups.</p>
+<p>In a group containing a valid trip and a shortcut the endpoint checker gives both the same reward. Relative advantages computed from those rewards cannot tell them apart. To claim a reasoning gain, freeze prompts, the decoding budget and the selection rule, save every attempt, and score both policies on withheld constraints with an independent implementation. Audit failures as well as passes. This example simulates two sampling distributions. It does not estimate the effect of a GRPO training run.</p>
 <h2 id="looking-inside">Looking inside</h2>
 <h3 data-covers="Superposition and sparse autoencoders">Where does the clerk keep “blue”?</h3>
 <p>In our tiny reader we know exactly where to find a key for “blue left”. We put it in a table. Inside a trained Transformer an activation is a point $h\in\mathbb R^d$ at one layer and one token. It might tell a later layer that the question mentions a colour, that the answer must name a direction and that the text is in English. Should one coordinate belong to each fact?</p>
@@ -509,6 +591,24 @@ $$\min_{z\ge0}\ \frac12\|h-b-Dz\|_2^2+\lambda\|z\|_1,\qquad \|d_j\|_2=1.$$
   <li><b>Intervention.</b> Keep the reconstruction residual $e=h-\hat h$. Remove only $z_jd_j$ from the original hidden state and recompute the rest of the network. Compare $h-z_jd_j$ against $h$, with a size-matched random direction and irrelevant prompts as controls. Also try transplanting the coefficient from a paired example. Specify the predicted change in the answer log odds before seeing it.</li>
 </ol>
 <p>Suppose the output log odds are locally $w^\top h+c$. Removing the feature changes them by $-z_j w^\top d_j$. A feature can fire strongly and have little effect if that inner product is small. Further nonlinear layers can make the effect depend on the prompt. Removal can also move the model to an activation it would never normally visit. Replicate across sites and runs. A causal effect under one edit is evidence about that edit, with potential redundancy and side effects still to explain.</p>
+<p><b>Now make the edit.</b> Use the keys of our trained rotary reader <i>before</i> the position rotation. It has six possible 16-coordinate keys, one for each colour and direction. This tiny vocabulary lets us fit a one-sparse dictionary in the browser and then rerun the actual attention head. It is an unusually easy setting. Knowing a token type almost solves the description problem.</p>
+<p>Use three unit columns, initially the normalised left-pointing key of each colour. For a given key $h$, choose the largest positive projection, setting all coefficients to zero if none is positive. Why? For a fixed unit direction $d$, minimising $\norm{h-zd}^2$ over $z\ge0$ gives $z=\max(0,h^\top d)$, reducing squared error by $z^2$. For fixed assignments and coefficients a column update maximises its dot product with $\sum_i z_i h_i$, so normalise that sum. Leave unused columns alone. Alternate 24 times. This is a tied top-one dictionary with a colour-informed start.</p>
+
+<figure class="fig" data-figure="keyedit" id="try-keyedit">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Query"><button type="button" data-value="blue">Ask blue</button><button type="button" data-value="amber">Ask amber</button></div><label class="slider"><span>Reader</span> <input type="range" min="1" max="5" value="1" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A learned dictionary atom above the downstream loss, classification accuracy and probability changes of four matched edits."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Take one direction out of a key.</b> Each dot is one coordinate. The pairs of digits below give the selected atom for left and right keys of each colour. Switch to amber while still editing the blue key. Change reader to refit the dictionary from another training seed.</figcaption>
+</figure>
+
+<p>Identify the column chosen by blue-left. On 64 new length-16 contexts balance both signs’ directions and cycle the blue slot through the row. Put amber seven places further on, wrapping around, and generate fresh grey directions. Edit only the blue key. Keep positions, all other keys and every value fixed. Recompute rotations, softmax and the answer. The four rows perform different tests.</p>
+<ul>
+  <li><b>Original</b> runs the unaltered reader. <b>Rebuild</b> substitutes just the one-sparse reconstruction of that key.</li>
+  <li><b>Remove</b> subtracts the selected column’s contribution from the original key, retaining its reconstruction residual. Leave the key unchanged if the feature is inactive.</li>
+  <li><b>Random</b> subtracts a vector of the same length in an isotropic direction. Average over 32 directions per prompt. Compare log loss in nats, accuracy and the mean absolute change in the probability of “right”.</li>
+</ul>
+<p>For reader 1, blue accuracy stays at 100% after reconstruction but drops to 75% after removal. Loss rises from $0.0058$ to $0.3624$ nats. Random edits give about $0.0061$. Ask about amber instead and removal gives about $0.0055$. This is evidence that the direction helps this reader select the blue key. It cannot establish that it stores the arrow’s direction. The value carrying that answer was never touched.</p>
+<p>Try reader 4. One amber key shares the selected atom and the blue decision barely changes after removal. The contexts were fresh, but the six key types were all used in fitting. A repeated token is no test of transfer to a new concept. Check seeds and controls before naming a feature.</p>
 <p>Return to the clerk. Turn the blue sign round and leave the street alone. That tests a dependency in the answer. Hold the sign fixed and change the rotation rule. That tests an explanation of a failure. Hold the input and weights fixed and edit an internal activation. That tests a proposed mechanism. All three experiments can start with exactly the same correct answer to the first question.</p>
 
 <h2 id="by-heart">By heart</h2>
@@ -550,6 +650,18 @@ $$\min_{z\ge0}\ \frac12\|h-b-Dz\|_2^2+\lambda\|z\|_1,\qquad \|d_j\|_2=1.$$
     <summary>What does a soft teacher target preserve?</summary>
     <p>Relative probabilities among alternatives at a prefix. The unscaled logit derivative at temperature $T$ is $(p_j-q_j)/T$ for student $p$ and teacher $q$.</p>
   </details>
+  <details data-about="pretraining">
+    <summary>Which uncertainty belongs in a compute purchase?</summary>
+    <p>Refit coefficients and exponents together. Propagate each fit to the target budget. Hold large runs out to check extrapolation instead of quoting training residuals.</p>
+  </details>
+  <details data-about="pretraining">
+    <summary>Can identical router losses imply different network traffic?</summary>
+    <p>Yes. Moving an expert changes which assignments cross device boundaries, even with all counts, logits and drops fixed.</p>
+  </details>
+  <details data-about="pretraining">
+    <summary>How can both retrieved facts be wrong and the answer right?</summary>
+    <p>Equality is unchanged by reversing both bits. Check each component, the combined answer and a twin with just one fact reversed.</p>
+  </details>
   <details data-about="instructions-and-preferences">
     <summary>Which logit predicts the first assistant token?</summary>
     <p>The one at the preceding position, often the last token of the reply header. Apply the shift once and check the template against inference.</p>
@@ -590,6 +702,10 @@ $$\min_{z\ge0}\ \frac12\|h-b-Dz\|_2^2+\lambda\|z\|_1,\qquad \|d_j\|_2=1.$$
     <summary>Why can a larger search hurt?</summary>
     <p>More draws also make rare high-scoring errors easier to find. The maximum judge score is monotone in nested searches. True quality need not be.</p>
   </details>
+  <details data-about="instructions-and-preferences">
+    <summary>What is invisible to a set of pair comparisons?</summary>
+    <p>Common rescaling inside a disconnected component followed by global normalisation preserves every observed odds ratio. Repeating an edge does not connect another reply.</p>
+  </details>
   <details data-about="reinforcement-learning-for-reasoning">
     <summary>What is the chance of a mixed binary group?</summary>
     <p>For $G$ independent samples at a fixed pass probability $p$, it is $1-p^G-(1-p)^G$. Compute it per prompt before averaging.</p>
@@ -606,6 +722,10 @@ $$\min_{z\ge0}\ \frac12\|h-b-Dz\|_2^2+\lambda\|z\|_1,\qquad \|d_j\|_2=1.$$
     <summary>Why can most approved replies be wrong?</summary>
     <p>Among passes the correct fraction is $pt/(pt+(1-p)f)$. At low prevalence $p$ even a small false positive rate $f$ can dominate.</p>
   </details>
+  <details data-about="reinforcement-learning-for-reasoning">
+    <summary>How do you isolate a faulty selection rule?</summary>
+    <p>Save matched groups. Recheck the same attempts independently. Report acceptance, selected correctness and whether the group contained a valid solution.</p>
+  </details>
   <details data-about="looking-inside">
     <summary>How can five features fit in two dimensions?</summary>
     <p>Use overlapping directions and exploit sparse co-occurrence. Dot products then carry interference, so the readout can fail when features occur together.</p>
@@ -613,6 +733,10 @@ $$\min_{z\ge0}\ \frac12\|h-b-Dz\|_2^2+\lambda\|z\|_1,\qquad \|d_j\|_2=1.$$
   <details data-about="looking-inside">
     <summary>How would you test a sparse feature beyond reconstruction?</summary>
     <p>Form a hypothesis on one set, test it on held-out contrasts, measure downstream loss under reconstruction, then edit one coefficient with the residual retained and compare matched controls.</p>
+  </details>
+  <details data-about="looking-inside">
+    <summary>Why remove a feature from the original key?</summary>
+    <p>Subtracting just its contribution preserves the reconstruction residual. Compare reconstruction alone, equal-length random edits and an unrelated query at the same site.</p>
   </details>
 </div>
 
