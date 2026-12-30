@@ -46,7 +46,7 @@
     <p class="needs">Builds on: <a href="../../learning/neural-networks/" data-needs="learning/neural-networks">Neural networks</a></p>
   </header>
 <p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>Guess the next one.</b> The probability of a text is a chain of guesses: which word comes next, given all words so far? A model that guesses well has understood something about the language. So everything here is a way to turn the past into a vector. One can count it, carry it along, or look it up. <b>Look it up.</b> A memory of a fixed size has to forget. We’ll prove that a state with <span class="m">n</span> numbers remembers at most <span class="m">n</span> of them. Attention keeps the whole past instead, and each word asks it a question. It forgets nothing, and it pays for that: everybody looks at everybody.</p>
-<p>We learn from a single book, <i>Alice’s Adventures in Wonderland</i>.<a class="cite" href="#ref-1">[1]</a> It is small enough to count in, and to train several networks on it. One of them, a transformer with 151,808 weights, runs on this page. You can ask it what comes next, and look at what it pays attention to. It writes badly, because it has read only one book. But the large models that write well are built in the same way. Everything is proved, or the text says that it is quoted. There are 23 figures and 24 problems.</p>
+<p>We learn from a single book, <i>Alice’s Adventures in Wonderland</i>.<a class="cite" href="#ref-1">[1]</a> It is small enough to count in, and to train several networks on it. One of them, a transformer with 151,808 weights, runs on this page. You can ask it what comes next, and look at what it pays attention to. It writes badly, because it has read only one book. But the large models that write well are built in the same way. Everything is proved, or the text says that it is quoted. There are 23 numbered figures, four further experiments and 24 problems.</p>
 
 <div class="statement">
   <details>
@@ -301,11 +301,11 @@ cut('others', rules)                              # ['o', 'the', 'r', 's']</code
 <h3 id="recurrent-networks-read-it-from-both-sides">Read it from both sides</h3>
 <p>Not every task is about the next token. Is this review friendly? Is “read” in this sentence present or past? Then the whole text is there from the start, and it would be silly to look only at the left side. A <b>bidirectional</b> network has two recurrent networks, one that reads from left to right and one from right to left. At each place their states are put side by side.</p>
 <div class="statement">
-  <p><b>Theorem (what the other side is worth).</b> Let <span class="m">Y</span> be the answer, <span class="m">L</span> what stands on the left and <span class="m">R</span> what stands on the right. The best possible loss with both sides is lower than the one with the left side alone by <span class="nb"><span class="m">I(Y; R \mid L)</span>,</span> and this is never negative.</p>
+  <p><b>Theorem (what the other side is worth).</b> Let <span class="m">Y</span> be the answer, <span class="m">L</span> what stands on the left and <span class="m">R</span> what stands on the right. The minimum expected log loss with both sides improves on that with the left side alone by <span class="nb"><span class="m">I(Y; R \mid L)</span>,</span> and this is never negative.</p>
 </div>
 <p><b>Proof.</b> The best possible loss is the conditional entropy, and <span class="m">H(Y \mid L) - H(Y \mid L, R) = I(Y; R \mid L) \ge 0</span> (<a href="../../uncertainty/information-theory/">Information theory</a>).<span class="end"></span></p>
 <p>We have measured it. Cover one letter of the book and guess it. An LSTM that sees only the letters before it needs 2.13 bits. With the letters on both sides, an LSTM of the same size needs only 0.97. But such a model can’t write a text, because at the end of a beginning there is nothing on the right. And if one trains it on “guess the next token” by mistake, the answer stands right in its input. Its loss falls to nearly 0, and it has learned to copy.</p>
-<p>If one wants a single answer for a whole text, the states at all places have to become one vector. There are three ways to do this <b>pooling</b>. Take the last state, take the mean or the maximum over all places, or add a <b>special token</b> at the beginning or the end, and use its state. The network can then learn itself what to collect there.<a class="cite" href="#ref-16">[16]</a> One thing can go wrong. If the vector of a place only depends on the token there, no pooling can see the order. “The dog bites the man” and “the man bites the dog” have the same mean. So the order has to be in the states before one pools.</p>
+<p>If one wants a single answer for a whole text, the states at all places have to become one vector. There are three ways to do this <b>pooling</b>. Take the last state, take the mean or the maximum over all places, or add a <b>special token</b> at the beginning or the end, and use its state. The network can then learn itself what to collect there.<a class="cite" href="#ref-16">[16]</a> One thing can go wrong. If the vector of a place only depends on the token there, a mean or a maximum cannot see the order. “The dog bites the man” and “the man bites the dog” have the same mean. So the order has to be in the states before one pools.</p>
 
 <figure class="fig" data-figure="bothsides">
   <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="What is seen"><button type="button" data-value="left">Left side</button><button type="button" data-value="right">Right side</button><button type="button" data-value="both">Both sides</button></div><button type="button" class="button">Another place</button><button type="button" class="button">Show the letter</button></div>
@@ -314,6 +314,22 @@ cut('others', rules)                              # ['o', 'the', 'r', 's']</code
   <figcaption><b>Figure 8.</b> One letter is covered. Guess it yourself, first only from the left side, then from both. The bars show what a counting model thinks that knows the first pages of the book. (It was not allowed to look at the place itself.) In the middle of a word, the right side often settles it.</figcaption>
 </figure>
 
+<p><b>One review, two lengths.</b> A short review has two states. In one coordinate they read <span class="nb"><span class="m">2,-1</span>.</span> Run it alone and the mean is <span class="nb"><span class="m">0.5</span>.</span> Put it beside a four-word review and fill the extra places with zeroes. An ordinary mean gives <span class="nb"><span class="m">0.25</span>.</span> A decision threshold of <span class="m">0.4</span> would now change our verdict because of what somebody <i>else</i> wrote.</p>
+<p>Give word <span class="m">i</span> a mask <span class="m">m_i</span> equal to one for a real word and zero for padding. The masked mean is</p>
+<div class="eq">r=\frac{\sum_i m_i h_i}{\sum_i m_i}.</div>
+<p>Both occurrences of the mask matter. Even exact zeroes can dilute the answer through the denominator. And a zero input might leave a nonzero state after a bias or a recurrent update. If a row has no words, either reject it or define an explicit empty-text state. If padding has already altered the real states, fixing the denominator alone comes too late.</p>
+<p>A special token can learn a different summary. Here is a preview of <a href="#attention">attention</a>. Give the token S a scalar question <span class="m">q</span> and let each visible word have weight proportional to <span class="nb"><span class="m">e^{q h_i}</span>.</span> Normalise over visible words. At <span class="m">q=0</span> all weights are equal. At <span class="m">q=1</span> the two words have relative weights <span class="m">e^3</span> to 1 and the summary is about <span class="nb"><span class="m">1.858</span>.</span> A strong cue can win even in a longer review.</p>
+
+<figure class="fig" data-figure="poolroute" id="try-poolroute">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Causal summary"><button type="button" data-value="last">S last</button><button type="button" data-value="first">S first</button></div><label class="slider"><span>Query</span> <input type="range" min="-4" max="4" value="2" step="1"> <output></output></label><button type="button" class="button">Toggle extra slots</button><button type="button" class="button">Change padding</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two rows with unequal word counts feed masked means, unmasked averages and a summary token. Lines carry the learned weights."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Can a neighbour change the verdict?</b> Add two slots to the batch. Change the padding value. Only the unmasked average should move. The numbers under real words show what fraction S takes from each. Put S first under a causal mask to cut every path from a word to S.</figcaption>
+</figure>
+
+<details><summary>Could training rescue S at the front?</summary>
+<p>In a strictly causal stack the first position sees only itself at every layer. By induction its state is a function of S alone. A classifier reading that state gets the same input for every text. Our example excludes S from its own readout and uses zero for no visible words. A real residual connection might supply a learned constant. Either way, the words cannot affect it. A bidirectional encoder can put S first. A causal reader can put it <i>after</i> the last real word.</p>
+<p>There is a second distinction. A masked mean gives each real state the same direct derivative <span class="m">1/L</span> for <span class="m">L</span> words. With weights <span class="m">a_i=e^{q h_i}/\sum_j e^{q h_j}</span> and summary <span class="nb"><span class="m">s=\sum_i a_i h_i</span>,</span> differentiating both the value and its weight gives <span class="nb"><span class="m">\partial s/\partial h_i=a_i[1+q(h_i-s)]</span>.</span> The model learns where to route gradients as well as information.</p></details>
 <h3 id="recurrent-networks-from-one-sequence-to-another">From one sequence to another</h3>
 <p>A translation is a text that depends on another text. The two have different lengths, and the words stand in a different order. So one uses two networks. The <b>encoder</b> reads the first text and hands its last state to the <b>decoder</b>. This is a language model for the second text that begins with this state.<a class="cite" href="#ref-17">[17]</a><a class="cite" href="#ref-15">[15]</a> Everything the decoder knows about the original has to go through this single vector.</p>
 <p>In training, the decoder gets the true beginning of the answer and guesses the next token, even if its own last guess was wrong. This is called <b>teacher forcing</b>. It isn’t a trick. By the first theorem of this chapter, the likelihood of a text consists of exactly these guesses. But when the network is used, nobody corrects it. It has to go on from its own mistakes, and it has never seen such beginnings. This is called <b>exposure bias</b>.</p>
@@ -344,9 +360,9 @@ cut('others', rules)                              # ['o', 'the', 'r', 's']</code
   <figcaption><b>Figure 10.</b> Three sounds and their spectrograms. With a short window one sees exactly when something happens, but not which tone it is. With a long window it is the other way round. Find a window that separates the two tones. Then see what the same window does to the two clicks.</figcaption>
 </figure>
 
-<p>Now a network reads the spectrogram, and says for each of the <span class="m">T</span> windows which letter it hears. But a text with <span class="m">U</span> letters is much shorter, and nobody has written down which letter sounds when. The solution is an additional sign, the <b>blank</b> “–”. A sequence of <span class="m">T</span> signs is read like this: first merge neighbours that are equal, then leave out the blanks. So “hh–e–lll–lo” reads “hello”. Many sequences give the same word. Add up the probabilities of all of them. This is the loss of <b>connectionist temporal classification</b>, CTC.<a class="cite" href="#ref-19">[19]</a></p>
+<p>Now a network reads the spectrogram, and says for each of the <span class="m">T</span> windows which letter it hears. But a text with <span class="m">U</span> letters is much shorter, and nobody has written down which letter sounds when. The solution is an additional sign, the <b>blank</b> “–”. A sequence of <span class="m">T</span> signs is read like this: first merge neighbours that are equal, then leave out the blanks. So “hh–e–lll–lo” reads “hello”. Many sequences give the same word. Add up the probabilities of all of them. This sum is the probability of the transcript. Its negative logarithm is the loss of <b>connectionist temporal classification</b>, CTC.<a class="cite" href="#ref-19">[19]</a></p>
 <div class="statement">
-  <p><b>Theorem (adding up all ways to say it).</b> Let <span class="m">y_t(s)</span> be the probability of the sign <span class="m">s</span> in window <span class="nb"><span class="m">t</span>,</span> all windows independent. Write the word with blanks around and between its letters, <span class="nb"><span class="m">z_1, \dots, z_{2U+1}</span>.</span> Let <span class="m">\alpha_t(j)</span> be the probability of all beginnings of the length <span class="m">t</span> that have come to <span class="nb"><span class="m">z_j</span>.</span> Then</p>
+  <p><b>Theorem (adding up all ways to say it).</b> Let <span class="m">y_t(s)</span> be the probability of the sign <span class="m">s</span> in window <span class="nb"><span class="m">t</span>.</span> Assume the emitted signs are independent conditional on the full recording. Write the word with blanks around and between its letters, <span class="nb"><span class="m">z_1, \dots, z_{2U+1}</span>.</span> Let <span class="m">\alpha_t(j)</span> be the probability of all beginnings of the length <span class="m">t</span> that have come to <span class="nb"><span class="m">z_j</span>.</span> Then</p>
   <div class="eq">\alpha_t(j) = y_t(z_j)\Big(\alpha_{t-1}(j) + \alpha_{t-1}(j - 1) + [\,z_j \text{ is a letter and } z_j \ne z_{j-2}\,]\;\alpha_{t-1}(j - 2)\Big),</div>
   <p>and the word has the probability <span class="nb"><span class="m">\alpha_T(2U + 1) + \alpha_T(2U)</span>.</span> If no two neighbouring letters are equal, there are <span class="m">\binom{T + U}{2U}</span> ways to say it.</p>
 </div>
@@ -364,7 +380,7 @@ def ctc(y, word):                                 # y: windows x signs, 0 is the
             if z[j] and z[j] != z[j - 2]:
                 b[j] += a[j - 2]
         a = b * p[z]
-    return a[-1] + a[-2]
+    return a[-2:].sum()                           # one state for an empty target
 
 def read(path):
     return [s for s, before in zip(path, (0, *path)) if s and s != before]
@@ -374,7 +390,7 @@ slow = sum(np.prod(y[range(7), p]) for p in product(range(4), repeat=7)
            if read(p) == [1, 2, 2])
 round(float(ctc(y, [1, 2, 2])), 8)                               # 0.03929967
 round(float(slow), 8)                                            # 0.03929967</code></pre>
-<p>For 5 letters and 50 windows these are 29 billion ways, and the sum takes <span class="m">50 \cdot 11</span> small steps. The gradient comes from the same table with backpropagation. The weak point is the independence. For CTC, each window is decided by itself, so the network can hear “bare” and “bear” but doesn’t know which one makes sense. That’s why one adds a language model that knows.</p>
+<p>For five letters with no adjacent repeats and 50 windows there are about 29 billion ways. The table needs only <span class="m">50\cdot 11</span> entries. Backpropagation through it gives the gradient. Conditional independence applies to the path probabilities given the recording. An encoder can use the whole recording to choose every frame’s probabilities. But the CTC product has no direct input for earlier <i>emitted</i> letters. A language model can supply a preference among acoustically similar transcripts.</p>
 
 <figure class="fig" data-figure="blanks">
   <div class="fig-controls"><button type="button" class="button">Another recording</button><button type="button" class="button">The best sequence</button></div>
@@ -383,6 +399,22 @@ round(float(slow), 8)                                            # 0.03929967</c
   <figcaption><b>Figure 11.</b> Twelve windows, and what a network hears in each of them. The stronger the colour, the surer it is. Click on a field to send the path through it, and see what your path reads. The table on the right adds up the paths for every word. The best single path and the best word needn’t be the same.</figcaption>
 </figure>
 
+<p><b>The blank that makes a second letter.</b> Use an alphabet with probabilities <span class="m">0.6</span> for a, <span class="m">0.1</span> for b and <span class="m">0.3</span> for blank in every frame. Two frames can never spell “aa”. The tempting path “aa” collapses to one a. With three frames only “a–a” works, with probability <span class="nb"><span class="m">0.6^2\cdot0.3=0.108</span>.</span> A fourth frame can lengthen either run of a’s, lengthen the middle gap, or add a blank at either end. These are the five possibilities.</p>
+<div class="eq">P(\text{aa}\mid T=4)=2(0.6)^3(0.3)+3(0.6)^2(0.3)^2=0.2268.</div>
+<p>More generally let <span class="m">r</span> count neighbouring equal pairs in a target of length <span class="nb"><span class="m">U</span>.</span> Reserve one frame for each letter and one extra blank for each repeat. The leftover <span class="m">T-U-r</span> frames go among <span class="m">U</span> runs and <span class="m">U+1</span> gaps. This proves the count <span class="m">\binom{T+U-r}{2U}</span> when <span class="nb"><span class="m">T\ge U+r</span>,</span> and zero below that limit.</p>
+
+<figure class="fig" data-figure="letterpaths" id="try-letterpaths">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Target"><button type="button" data-value="aa">aa</button><button type="button" data-value="ab">ab</button></div><label class="slider"><span>Frames</span> <input type="range" min="2" max="6" value="4" step="1"> <output></output></label><button type="button" class="button">Next path</button><button type="button" class="button">First path</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A forward lattice of blanks and letters highlights one alignment and compares exhaustive enumeration with the log-space recurrence."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Take away a frame.</b> Follow the amber path through the five states. A dot means unreachable. Green marks the two legal endings. Change aa to ab and look for a new diagonal that skips a blank. Numbers in cells are rounded prefix masses. The sum uses full precision.</figcaption>
+</figure>
+
+<p><b>Where the zero came from.</b> A product like <span class="m">0.1^{400}</span> rounds to zero in ordinary double precision. A missing path has probability zero too, for an entirely different reason. Keep <span class="m">\ell_t(j)=\ln\alpha_t(j)</span> instead. Before any frames give the initial blank log mass 0 and every other state <span class="nb"><span class="m">-\infty</span>.</span> For a destination <span class="m">j</span> collect the legal predecessor log masses in <span class="nb"><span class="m">A</span>.</span> Let <span class="nb"><span class="m">b=\max A</span>.</span> Then</p>
+<div class="eq">\ell_t(j)=\ln y_t(z_j)+b+\ln\sum_{a\in A}e^{a-b}.</div>
+<p>When <span class="nb"><span class="m">b=-\infty</span>,</span> return <span class="m">-\infty</span> directly. Subtracting two infinities would spoil the table. Apply the same log-sum rule to the two final states and negate it to get the loss. For the four-frame “aa” example it is <span class="m">1.4837</span> nats. Stay in logs for training. Exponentiating here is just a check against the tiny enumeration.</p>
+<details><summary>Why care about every path?</summary>
+<p>Imagine assigning each valid path its probability divided by the word probability. These weights sum to one. Differentiate the negative log of the path sum with respect to a frame logit. The result is the model’s probability of that sign minus the total weight of paths using it there. This is cross entropy with a soft target supplied by all possible alignments. Choosing the single best path would change the gradient.</p></details>
 <h2 id="attention">Attention</h2>
 <p>We have seen that a state with <span class="m">n</span> numbers can’t remember more than <span class="m">n</span> numbers. There is a simple way out. Don’t throw the old states away. Keep all of them, and look at the right one when you need it.</p>
 
@@ -577,6 +609,23 @@ np.abs(z - y).max(1).round(1).tolist()           # [0.0, 0.0, 0.0, 21.5, 1.0, 0.
 </table></div>
 <p>(Means of two runs.) Three things stand out. Without any code the model is clearly worse, but it isn’t blind. With the causal mask each place has seen a different beginning, and the higher layers can make something of that. For the length that was trained, rotary embeddings are the best choice. And beyond this length nearly everything breaks, even the rotary embeddings, although they only see distances. Their 4.9 bits are worse than the 4.34 of somebody who only knows how frequent the letters are. Distances above 127 have never occurred, and nobody has taught the heads to ignore what is so far away. Only the fixed penalty doesn’t care, because it makes far tokens invisible by itself (Problem 15).</p>
 
+<p><b>Which clock is the cache using?</b> Suppose A and B have already been read. We kept their turned keys at places 0 and 1. The next token C should use 2. If we call it token zero because it is the only new token in this call, the relative distance to B suddenly changes from <span class="m">1-2=-1</span> to <span class="nb"><span class="m">1-0=1</span>.</span> No information has leaked through the mask. We asked the right words a different question.</p>
+<p>Write <span class="m">\omega</span> for the turn per position in one pair of coordinates. Moving the query forward one place changes every angle from <span class="m">\omega(j-i)</span> to <span class="nb"><span class="m">\omega(j-i-1)</span>.</span> Moving only the newest key changes just its own term in this row. Moving <i>both</i> new vectors restores their mutual score, yet the distances to all old keys are still wrong. Only moving the whole sequence together preserves every difference.</p>
+
+<figure class="fig" data-figure="phasecache" id="try-phasecache">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Positions"><button type="button" data-value="rope">Rotary</button><button type="button" data-value="abs">Absolute</button></div><div class="seg" role="radiogroup" aria-label="Final append"><button type="button" data-value="ok">Correct</button><button type="button" data-value="query">Q +1</button><button type="button" data-value="key">K +1</button><button type="button" data-value="both">Both +1</button></div><label class="slider"><span>First ID</span> <input type="range" min="0" max="2" value="0" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A compass shows the query and three keys. A table compares real token logits alone, with left padding, and from a cache."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>A prompt on three clocks.</b> Two padding slots precede the same three words. Start at real ID zero. Increase the first ID to two to use the physical slots. Switch position schemes. Then offset just the final query, just its key, or both. All earlier cached keys stay put. A ring marks the final query.</figcaption>
+</figure>
+
+<p>Here is a reproducible test. The three content vectors are <span class="nb"><span class="m">(1,0)</span>,</span> <span class="m">(0,1)</span> and <span class="nb"><span class="m">(0.8,-0.6)</span>.</span> Use each vector for both query and key. For the rotary run turn them by <span class="m">\pi/4</span> per position. Scale the dot products by <span class="nb"><span class="m">1/\sqrt2</span>.</span> Use the unturned first coordinate minus the second as the value. The attention output is our one logit. For the absolute run add a fixed lookup vector to the content before making the projections, with no rotation. The injected errors change only the indicated projections, keeping values fixed.</p>
+<ol>
+  <li>Run ABC by itself. Then run it with two masked places on the left. Ignore the empty query rows and compare <i>all three real logits</i>. Numbering real tokens from zero reproduces the first row in either scheme.</li>
+  <li>Number them 2, 3, 4. In the rotary case even this works. In the absolute table the first token alone exposes the bug. Place 0 adds <span class="m">(0,0)</span> and place 2 adds <span class="nb"><span class="m">(-0.6,0.3)</span>.</span> A has only one allowed key, so its output changes from 1 to <span class="m">0.4-0.3=0.1</span> before it can read another word.</li>
+  <li>Append one token at a time, comparing against the <i>padded</i> run with the same IDs. With rotary positions a correct append gives C about <span class="nb"><span class="m">0.6999</span>.</span> Advance only its query and get <span class="nb"><span class="m">0.3367</span>.</span> Advance both and get <span class="nb"><span class="m">0.4226</span>.</span> A and B still pass. A check of the last self-score alone would miss the second error.</li>
+</ol>
+<p>For a real model, disable random layers, use the same weights and compare before sampling. At the first mismatch compare the inputs, position IDs, allowed keys, turned vectors and then the attention output. Small rounding differences can arise from different orders of addition. A cache slot is a storage address. Its token’s logical position can keep growing even when an old slot is reused.</p>
 <h3 id="transformers-the-other-half">The other half</h3>
 <p>Attention only moves information from place to place, and mixes it. In the other half of each block, every token is worked on by itself, with the same small network at each place,</p>
 <div class="eq">f(x) = W_2\,\varphi(W_1x + b) + c.</div>
@@ -632,9 +681,9 @@ np.abs(z - y).max(1).round(1).tolist()           # [0.0, 0.0, 0.0, 21.5, 1.0, 0.
 <div class="statement">
   <p><b>Theorem (what a block costs).</b> Let there be <span class="m">n</span> tokens, vectors with <span class="m">d</span> entries, and <span class="m">4d</span> neurons in the other half.</p>
   <ol>
-    <li>A block needs <span class="m">12nd^2 + 2n^2d</span> multiplications, for any number of heads. For <span class="m">n &gt; 6d</span> the second part is the larger one.</li>
-    <li>The tables of the weights have <span class="m">hn^2</span> entries.</li>
-    <li>To write <span class="m">T</span> tokens one after the other costs <span class="m">12Td^2 + T^2d</span> in each block, if one keeps all keys and values. If one computes everything anew for each token, it costs about <span class="nb"><span class="m">6T^2d^2 + \frac23T^3d</span>.</span></li>
+    <li>Computing the full square, a block needs <span class="m">12nd^2 + 2n^2d</span> multiplications in its large matrix products, for any number of heads. For <span class="m">n &gt; 6d</span> the second part is the larger one.</li>
+    <li>Explicit square tables of attention weights have <span class="m">hn^2</span> entries.</li>
+    <li>Processing <span class="m">T</span> tokens one at a time from an empty cache costs <span class="m">12Td^2 + T(T+1)d</span> in each block, if one keeps all keys and values. If one computes everything anew for each token, it costs about <span class="nb"><span class="m">6T^2d^2 + \frac23T^3d</span>.</span></li>
   </ol>
 </div>
 <p><b>Proof.</b> 1. The four matrices of the attention cost <span class="nb"><span class="m">4nd^2</span>,</span> and the other half <span class="nb"><span class="m">8nd^2</span>.</span> The scores are <span class="m">n^2</span> dot products with <span class="m">\frac dh</span> entries in each of the <span class="m">h</span> heads, so <span class="nb"><span class="m">n^2d</span>,</span> and the mixtures cost the same. 2 is clear. 3. A new token at the place <span class="m">n</span> costs <span class="nb"><span class="m">12d^2</span>,</span> and <span class="m">2nd</span> for looking at <span class="m">n</span> tokens. Add up over <span class="nb"><span class="m">n</span>.</span> In the other case, add up the costs of part 1 for <span class="nb"><span class="m">n = 1, \dots, T</span>.</span><span class="end"></span></p>
@@ -647,6 +696,34 @@ np.abs(z - y).max(1).round(1).tolist()           # [0.0, 0.0, 0.0, 21.5, 1.0, 0.
   <figcaption><b>Figure 20.</b> The work of one block, for its three parts, on logarithmic scales. Two of them grow in proportion to the number of tokens, and the attention with its square. The marked place is where it takes over. Wider models can afford longer texts before that happens.</figcaption>
 </figure>
 
+<p><b>Must a square of work occupy a square of memory?</b> To answer one query we need a weighted mean of the values. Once a group of keys has contributed to that mean, can we throw away its scores? A difficulty is that a key near the end may have the largest score by far. The normalisation of every earlier weight would change.</p>
+<p>After reading some scores keep their maximum <span class="nb"><span class="m">m</span>,</span> a denominator <span class="m">z=\sum_i e^{s_i-m}</span> and a vector <span class="nb"><span class="m">a=\sum_i e^{s_i-m}v_i</span>.</span> Now read a tile <span class="nb"><span class="m">B</span>.</span> If the maximum increases, convert the old sums to the new scale before adding.</p>
+<div class="eq">\begin{aligned}
+m'&amp;=\max(m,\max_{i\in B}s_i),\\
+z'&amp;=e^{m-m'}z+\sum_{i\in B}e^{s_i-m'},\\
+a'&amp;=e^{m-m'}a+\sum_{i\in B}e^{s_i-m'}v_i.
+\end{aligned}</div>
+<p>The proof fits in one factorisation, <span class="nb"><span class="m">e^{s_i-m'}=e^{m-m'}e^{s_i-m}</span>.</span> Start with the first nonempty tile, skip fully masked tiles and return <span class="m">a/z</span> after the last one. The result equals full softmax attention in exact arithmetic. Forget the factor multiplying <span class="m">a</span> or <span class="m">z</span> and it can even depend on the order in which tiles arrive. This is the online normalisation used in tiled attention.<a class="cite" href="#ref-48">[48]</a><a class="cite" href="#ref-49">[49]</a></p>
+
+<figure class="fig" data-figure="tilememory" id="try-tilememory">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Schedule"><button type="button" data-value="full">Full square</button><button type="button" data-value="stream">Tiled causal</button><button type="button" data-value="step">One token</button></div><label class="slider"><span>Length</span> <input type="range" min="9" max="14" value="12" step="1"> <output></output></label><label class="slider"><span>Key</span> <input type="range" min="1" max="8" value="3" step="1"> <output></output></label><button type="button" class="button">Next key</button><button type="button" class="button">Finish row</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A miniature attention matrix compares prefill and decoding. Drag across the last query to update its maximum and both running sums."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Keep the answer, drop the scores.</b> The eight-key example stays small enough to follow by hand. Drag the amber marker from key two to three, where the maximum jumps. Grey above the diagonal is work done and then masked in a dense square. Faint cells are skipped. The separate cost calculation uses your chosen context length.</figcaption>
+</figure>
+
+<p>In the example the first two scores are 1 and 0, with values 2 and <span class="nb"><span class="m">-1</span>.</span> Thus <span class="m">z=1+e^{-1}</span> and <span class="nb"><span class="m">a=2-e^{-1}</span>.</span> The third score is 3 and its value is zero. Both old sums shrink by <span class="nb"><span class="m">e^{-2}</span>,</span> then the denominator alone gains 1. The output falls from <span class="m">1.1932</span> to <span class="nb"><span class="m">0.1864</span>.</span> All three schedules finish the last row at <span class="nb"><span class="m">-0.8513</span>.</span></p>
+<p><b>Count one layer.</b> Take one sequence, 16 heads of width 64, ordinary multi-head keys and values, and two bytes per stored entry. Let <span class="m">n=4096</span> include the newest token. Count the multiplications in scores and value mixtures alone. Each query–key pair across heads costs <span class="nb"><span class="m">2d=2048</span>.</span></p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Work requested</th><th scope="col">Pairs per head</th><th scope="col">Multiplies</th><th scope="col">Full score array</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Prefill, full square</th><td><span class="m">n^2</span></td><td>34.36 billion</td><td>512 MiB</td></tr>
+    <tr><th scope="row">Prefill, ideal causal triangle</th><td><span class="m">n(n+1)/2</span></td><td>17.18 billion</td><td>None</td></tr>
+    <tr><th scope="row">Append to 4,095 cached tokens</th><td><span class="m">n</span></td><td>8.39 million</td><td>None</td></tr>
+  </tbody>
+</table></div>
+<p>Separate two savings. Tiling removes the need to write the full table to memory. Skipping forbidden pairs saves arithmetic. Tiling a bidirectional layer keeps all <span class="m">n^2</span> pairs. A causal implementation may also do extra work in diagonal tiles. The counter shows the ideal triangle and one temporary score tile, <span class="m">64\times64</span> entries for prefill or <span class="m">1\times64</span> on an append. It excludes other buffers, accumulators, parallel tiles, projections and training activations.</p>
+<p>Why keep 16 MiB in all three cases? To continue generation we retain <span class="m">2nd</span> key and value entries across the heads. The next query still needs to read them. A much cheaper dot-product count may leave the machine waiting for data. To obtain a latency, time the actual implementation on the intended device.</p>
 <h3 id="transformers-pictures-as-sentences">Pictures as sentences</h3>
 <p>Can a transformer look at pictures? One token for each pixel would be far too many. So cut the picture into <b>patches</b> of <span class="m">p \times p</span> pixels, and turn each patch into a vector with one and the same linear map. A photograph with <span class="m">224 \times 224</span> pixels and patches of <span class="m">16 \times 16</span> gives 196 tokens, a sentence of moderate length. Add a code for the place, and use an encoder. That is a <b>vision transformer</b>.<a class="cite" href="#ref-29">[29]</a></p>
 <div class="statement">
@@ -822,6 +899,14 @@ choose(p, k=2)                          # [0.714, 0.286, 0.0, 0.0, 0.0]</code></
     <summary>What does CTC add up?</summary>
     <p>The probabilities of all sequences of signs and blanks that read as the right word, after merging equal neighbours and leaving out the blanks. A table does this in <span class="m">T \cdot (2U + 1)</span> small steps.</p>
   </details>
+  <details data-about="recurrent-networks">
+    <summary>Why can a correct mask still give a bad summary?</summary>
+    <p>A masked mean must also divide by the real length. A first summary token under causal attention cannot see later words. Check the allowed information paths as well as padding.</p>
+  </details>
+  <details data-about="recurrent-networks">
+    <summary>What does a repeated letter cost?</summary>
+    <p>Each equal neighbouring pair needs a separating blank. For <span class="m">r</span> repeats, <span class="m">T\ge U+r</span> is necessary and sufficient. Too few frames means an impossible alignment even in exact arithmetic.</p>
+  </details>
 
   <details data-about="attention">
     <summary>What does attention compute?</summary>
@@ -882,11 +967,19 @@ choose(p, k=2)                          # [0.714, 0.286, 0.0, 0.0, 0.0]</code></
   </details>
   <details data-about="transformers">
     <summary>What does a block cost for <span class="m">n</span> tokens?</summary>
-    <p><span class="m">12nd^2 + 2n^2d</span> multiplications, and <span class="m">n^2</span> weights for each head. From <span class="m">n = 6d</span> on, the attention is the larger part.</p>
+    <p><span class="m">12nd^2 + 2n^2d</span> multiplications, and <span class="m">n^2</span> weights for each head if we form full squares. For <span class="nb"><span class="m">n&gt;6d</span>,</span> the attention is the larger part.</p>
   </details>
   <details data-about="transformers">
     <summary>How does a transformer look at a picture?</summary>
     <p>It is cut into patches of <span class="m">p \times p</span> pixels. One linear map, a convolution with the stride <span class="nb"><span class="m">p</span>,</span> turns each of them into a token. Half as large patches make the attention 16 times as expensive.</p>
+  </details>
+  <details data-about="transformers">
+    <summary>Does shifting both new vectors fix a cache offset?</summary>
+    <p>It restores their mutual score. The query is still shifted relative to every cached key. A common shift cancels only when applied consistently to all queries and keys in the rotary comparison.</p>
+  </details>
+  <details data-about="transformers">
+    <summary>Which square disappears in tiled attention?</summary>
+    <p>The stored table of scores can disappear. Dense prefill still evaluates quadratically many pairs. One cached query instead reads a single row of keys and values.</p>
   </details>
 
   <details data-about="decoding">
@@ -1425,6 +1518,8 @@ choose(p, k=2)                          # [0.714, 0.286, 0.0, 0.0, 0.0]</code></
   <li id="ref-45">D. Jurafsky and J. H. Martin. <a href="https://web.stanford.edu/~jurafsky/slp3/">Speech and Language Processing</a>. Draft of the third edition, online.</li>
   <li id="ref-46">M. Phuong and M. Hutter. Formal Algorithms for Transformers. 2022. <a href="https://arxiv.org/abs/2207.09238">arXiv:2207.09238</a></li>
   <li id="ref-47">N. Elhage, N. Nanda, C. Olsson, et al. <a href="https://transformer-circuits.pub/2021/framework/index.html">A Mathematical Framework for Transformer Circuits</a>. Transformer Circuits Thread, 2021.</li>
+  <li id="ref-48">M. Milakov and N. Gimelshein. <a href="https://arxiv.org/abs/1805.02867">Online normalizer calculation for softmax</a>. 2018.</li>
+  <li id="ref-49">T. Dao et al. <a href="https://arxiv.org/abs/2205.14135">FlashAttention</a>. NeurIPS 2022.</li>
 </ol>
 <section class="known" data-chapter="modelling/sequence-models-and-attention">
 <h2>What do you know by heart?</h2>
