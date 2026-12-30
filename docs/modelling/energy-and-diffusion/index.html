@@ -277,6 +277,7 @@
 <p>Take the default numbers. A clean bit lies at <span class="m">-1</span> or <span class="nb"><span class="m">1</span>.</span> The earlier state has signal variance coefficient <span class="m">c=0.9</span> and the last step adds variance <span class="nb"><span class="m">\beta_t=0.8</span>.</span> At a reading of zero both bits are equally plausible. The posterior branches have means <span class="m">\pm\sqrt{0.9}(0.8)/0.82\approx\pm0.926</span> and each has variance <span class="nb"><span class="m">0.08/0.82\approx0.098</span>.</span> A narrow reverse Gaussian with the exact mean would send the point right between its two plausible predecessors.</p>
 <p>In a smooth noisy region a sufficiently short step usually makes the local Gaussian approximation more useful. Near the clean end, fine structure can still make a coarse last step costly. A standard DDPM sampler starts at noise and draws <span class="m">\mu_\theta+\sigma_t Z</span> with fresh noise at each interior step. One common choice uses <span class="nb"><span class="m">\sigma_t^2=\tilde\beta_t</span>.</span> Others use <span class="m">\beta_t</span> or learn a variance.<a class="cite" href="#ref-8">[8]</a> A common implementation returns the mean at the last step. For a discrete observation model the final likelihood needs an explicit decoder.</p>
 
+<p><b>Would twice as many steps fix this?</b> Separate two mistakes before spending the extra calls. At a fixed noise level, a wrong estimate of the noise changes the reverse mean. If the network overestimates one noise coordinate by <span class="nb"><span class="m">e</span>,</span> the corresponding mean shifts by <span class="nb"><span class="m">-\beta_t e/\sqrt{\alpha_t(1-\bar\alpha_t)}</span>.</span> Take <span class="nb"><span class="m">\beta_t=0.2</span>,</span> <span class="m">\alpha_t=0.8</span> and <span class="nb"><span class="m">\bar\alpha_t=0.64</span>.</span> An error of <span class="m">0.3</span> moves that mean by about <span class="m">-0.112</span> at an identical input. Even a perfect conditional mean leaves the question of which transition law and step size to use. To tell these effects apart, keep the initial noises, vary the field and grid independently, and measure where the <i>same</i> draws land. We will <a href="#try-fieldgrid">run that comparison</a> with a known mixture and its deterministic probability flow. The deterministic experiment removes the need to couple fresh random increments across two stochastic grids.</p>
 <h3 id="diffusion-why-the-training-loop-can-be-so-short">Why the training loop can be so short</h3>
 <p>Treat all the noisy frames as latent variables in the previous chapter’s bound. The generator law is <span class="nb"><span class="m">p_T(x_T)\prod_{t=1}^T p_\theta(x_{t-1}\mid x_t)</span>.</span> The proposal is the forward chain conditioned on the observation. Factor that proposal backwards, still conditioned on <span class="nb"><span class="m">x_0</span>.</span></p>
 <div class="eq">q(x_{1:T}\mid x_0)=q(x_T\mid x_0)\prod_{t=2}^T q(x_{t-1}\mid x_t,x_0).</div>
@@ -473,6 +474,29 @@ torch.testing.assert_close(out, seed / 2)</code></pre>
 </div>
 <p>One may also pair a batch of source points with a batch of data using a low-cost assignment before training.<a class="cite" href="#ref-18">[18]</a> A permutation preserves both empirical marginals. A nearest-neighbour rule that reuses the same attractive target twenty times does not. Solving an assignment only within small batches can differ considerably from solving it across the full population. Which distance is used matters too. Two almost identical pictures shifted one pixel can be far apart in raw pixel distance.</p>
 
+<p><b>Is the road curved, or are the directions ambiguous?</b> Put a pin at one position and time. Many training segments can reach the pin with different velocities. Their spread measures the difficulty of predicting the training target. Now ride one trajectory of the fitted field. Its velocity can change along the ride even if everybody passing a given pin agrees. These are the two gaps in the proof above.</p>
+<p>For the Gaussian example write <span class="nb"><span class="m">D=B-A</span>.</span> We know <span class="m">\operatorname{Var}(D)=2(1-\rho)</span> and <span class="nb"><span class="m">\operatorname{Cov}(D,Y_u)=(2u-1)(1-\rho)</span>.</span> Subtract the variance explained by the linear regression on <span class="nb"><span class="m">Y_u</span>.</span></p>
+<div class="eq">\begin{aligned}
+C(u)&amp;=\operatorname{Var}(D\mid Y_u)\\
+&amp;=2(1-\rho)-\frac{(2u-1)^2(1-\rho)^2}{V_u}\\
+&amp;=\frac{1-\rho^2}{V_u}.
+\end{aligned}</div>
+<p>Gaussianity makes the conditional variance the same at every position. Along a generated path <span class="nb"><span class="m">Z_u=\sqrt{V_u}Z_0</span>,</span> we return to <span class="m">Z_0</span> at time one. The straight trip at constant speed between these particular endpoints would stand still. Thus the second cost here is the integrated squared speed. Its density is</p>
+<div class="eq">S(u)=\E\dot Z_u^2=\frac{(2u-1)^2(1-\rho)^2}{V_u}.</div>
+
+<figure class="fig" data-figure="splitmotion" id="try-splitmotion">
+  <div class="fig-controls"><label class="slider"><span>Correlation</span> <input type="range" min="-90" max="100" value="0" step="1"> <output></output></label><label class="slider"><span>Time</span> <input type="range" min="0" max="100" value="50" step="1"> <output></output></label><button type="button" class="button">Independent</button><button type="button" class="button">Close pairs</button><button type="button" class="button">Identical</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="At a draggable point three possible training velocities intersect the mean flow. A second plot separates conditional velocity variance and squared speed along the path."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>A crowded crossing or a round trip?</b> Follow the upper blue trajectory. The dashed amber segments have the conditional mean slope and slopes one conditional standard deviation to either side. At halfway the blue point stops. The training targets can still disagree. Change the endpoint correlation without changing either marginal.</figcaption>
+</figure>
+
+<p>At <span class="m">\rho=0</span> halfway, <span class="m">C=2</span> and <span class="nb"><span class="m">S=0</span>.</span> At either endpoint they are both 1. To compare <i>whole journeys</i>, integrate over time. Substitute <span class="m">s=2u-1</span> so that <span class="nb"><span class="m">2V_u=1+\rho+(1-\rho)s^2</span>.</span> The integral of <span class="m">1/(a+bs^2)</span> gives</p>
+<div class="eq">\int_0^1 C(u)\,du=\sqrt{1-\rho^2}\arccos\rho,\qquad
+\int_0^1 S(u)\,du=2(1-\rho)-\int_0^1 C(u)\,du.</div>
+<p>These expressions hold for <span class="m">-1&lt;\rho&lt;1</span> and extend to identical pairs at <span class="nb"><span class="m">\rho=1</span>.</span> At <span class="m">-1</span> the cloud collapses to a point halfway through, breaking the positive-variance argument. Watch what happens <i>before</i> that limit. Going from independence to <span class="m">\rho=-0.9</span> reduces integrated target uncertainty from <span class="m">1.571</span> to <span class="nb"><span class="m">1.173</span>,</span> yet increases deviation from the straight trip from <span class="m">0.429</span> to <span class="nb"><span class="m">2.627</span>.</span> A lower regression loss can accompany a harder journey. At <span class="m">\rho=0.9</span> both are small, about <span class="m">0.197</span> and <span class="nb"><span class="m">0.0034</span>.</span></p>
+<details><summary>Does a fast path have to bend?</summary>
+<p>No. For general endpoints subtract the path’s own mean velocity <span class="m">Z_1-Z_0</span> before squaring. A long constant-speed segment has zero residual. A point moving on a line with changing speed can have a positive residual even without changing its direction. This is deviation from a constant-velocity path in the chosen time coordinate. Problem 22 proves the decomposition.</p></details>
 <h3 id="flow-matching-what-became-of-the-likelihood">What became of the likelihood?</h3>
 <p>A smooth ODE can also define a continuous normalising flow. Expand the continuity equation and follow <span class="m">y(u)</span> along a trajectory.</p>
 <div class="eq">\begin{aligned}
@@ -548,6 +572,32 @@ torch.testing.assert_close(out, seed / 2)</code></pre>
 <div class="eq">e_N\le e^{LT}e_0+\frac{e^{LT}-1}{L}(\epsilon+Ch).</div>
 <p>Reducing <span class="m">h</span> shrinks just one part of this bound. An average training loss alone gives no uniform <span class="m">\epsilon</span> along the paths the sampler will actually visit. A large slope near a thin separator can make the estimate loose. Specialised solvers such as DPM-Solver exploit the known linear part of diffusion dynamics and approximate the remaining integral.<a class="cite" href="#ref-20">[20]</a> Whenever timings are compared, count actual evaluations, including extra condition branches and any reused values, and measure elapsed time on the same device.</p>
 
+<p><b>Four runs with the same starting noise.</b> Let us deliberately give the sampler a wrong belief. The real arrow points right half the time. Our second field uses exactly the same centres and widths, but thinks it points right with probability <span class="nb"><span class="m">p=5/8</span>.</span> This is a controlled error in the predictor. We even know which distribution an infinitely accurate solver of the second field would produce.</p>
+<p>For a noisy observation <span class="nb"><span class="m">x</span>,</span> Bayes’ rule adds the prior log odds to the log density ratio of the two components. The posterior mean sign and the score become</p>
+<div class="eq">r_p=\tanh\!\left(\frac{a\mu x}{V}+\frac12\ln\frac{p}{1-p}\right),\qquad
+s_p(x,\theta)=\frac{a\mu r_p-x}{V}.</div>
+<p>Use this same <span class="m">r_p</span> in the exact velocity above. At pure noise both models start from the very same standard normal law. Near the separating point the small change in odds can send a trajectory to the other mode. Both fields are analytic. We have changed a single assumption and can measure its effect without training a second network.</p>
+
+<figure class="fig" data-figure="fieldgrid" id="try-fieldgrid">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Method"><button type="button" data-value="euler">Euler</button><button type="button" data-value="heun">Heun</button></div><div class="seg" role="radiogroup" aria-label="Coarse calls"><button type="button" data-value="4">4</button><button type="button" data-value="8">8</button><button type="button" data-value="16">16</button></div><label class="slider"><span>Start</span> <input type="range" min="0" max="511" value="223" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four matched runs compare a fair and a biased two-mode predictor on coarse and fine time grids. A common cursor follows one starting quantile."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Which error survives refinement?</b> Each curve maps the same 512 starting quantiles to final positions. Grey is the required endpoint. Blue uses the true sign prior, amber the biased one. Move the marker between the two jumps. Right counts endpoints above zero. The fine grid always spends 128 calls.</figcaption>
+</figure>
+
+<p>Here we use a smaller grid than the race above. Keep the pairing by seed, without sorting. At probability midpoint <span class="m">u_i</span> the corresponding exact endpoint is <span class="m">F^{-1}(u_i)</span> because a unique one-dimensional flow preserves order. Compute the root mean square of the differences from those endpoints. For the biased model we can also repeat the comparison with <i>its own</i> inverse CDF, replacing the two half weights by <span class="m">5/8</span> on the right and <span class="m">3/8</span> on the left.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Euler field</th><th scope="col">Calls</th><th scope="col">RMS to truth</th><th scope="col">RMS to own law</th><th scope="col">Above 0</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Fair</th><td>4</td><td>0.1101</td><td>0.1101</td><td>50.0%</td></tr>
+    <tr><th scope="row">Fair</th><td>128</td><td>0.0023</td><td>0.0023</td><td>50.0%</td></tr>
+    <tr><th scope="row">Biased</th><td>4</td><td>1.2401</td><td>0.3925</td><td>65.0%</td></tr>
+    <tr><th scope="row">Biased</th><td>128</td><td>1.0988</td><td>0.0077</td><td>62.5%</td></tr>
+  </tbody>
+</table></div>
+<p>Compare down a fixed field to test the solver. Compare fields at equal calls to test the consequences of the wrong predictor. At 128 calls the second solver follows its own law closely and still puts 320 of 512 points above zero, against the desired 256. More calls can make us very good at sampling the wrong distribution. Conversely the four-call fair run already gets the split right while missing the positions within each mode.</p>
+<details><summary>Can we subtract the two RMS errors?</summary>
+<p>Subtract <i>endpoints</i> first. For each start write <span class="nb"><span class="m">y_h-y_*=(y_h-y_p)+(y_p-y_*)</span>,</span> where <span class="m">y_p</span> is exact for the predictor used. Squaring brings in twice the product of the two errors. They may reinforce or cancel. Subtracting two root mean squares does not isolate a field error. In an unknown data law we usually lack <span class="nb"><span class="m">y_p</span>.</span> Comparing successive refinements tests numerical stability, leaving distributional quality to independent data.</p></details>
 <h2 id="diffusion-at-scale">Diffusion at scale</h2>
 <h3 id="diffusion-at-scale-pay-for-the-drawing-once">Pay for the drawing once</h3>
 <p>For a large picture each evaluation may be expensive. Suppose we can train an encoder <span class="m">E</span> that turns a picture into a smaller grid of features and a decoder <span class="m">D</span> that paints the picture back. We can diffuse the <b>latent</b> grid. At generation time all the steps take place on this smaller grid. We run the image decoder just once.<a class="cite" href="#ref-21">[21]</a></p>
@@ -701,6 +751,10 @@ torch.testing.assert_close(out, seed / 2)</code></pre>
     <summary>What do guidance scales zero and one mean in this chapter?</summary>
     <p>Zero uses the null condition alone. One uses the ordinary conditional prediction. Larger values extrapolate along their difference. Check which convention a sampler uses.</p>
   </details>
+  <details data-about="diffusion">
+    <summary>Does convergence under refinement validate the noise predictor?</summary>
+    <p>It tests numerical agreement for the chosen field. Use common seeds and compare fields at the same call budget. A biased field can converge very accurately to a wrong law.</p>
+  </details>
   <details data-about="flow-matching">
     <summary>Why can an ODE trained with an average of many target velocities get the right distribution?</summary>
     <p>In the weak continuity equation the derivative of a test function depends on velocity only through its conditional mean at each position. With matching initial law and uniqueness of the evolution, the marginals agree.</p>
@@ -720,6 +774,10 @@ torch.testing.assert_close(out, seed / 2)</code></pre>
   <details data-about="flow-matching">
     <summary>How does the flow change log density along a trajectory?</summary>
     <p>At rate <span class="nb"><span class="m">-\nabla\cdot v</span>.</span> A positive divergence expands local volume and lowers the density carried by the moving point.</p>
+  </details>
+  <details data-about="flow-matching">
+    <summary>What can fall while the path gets less straight?</summary>
+    <p>The conditional variance of training velocities can fall. Measure change along a generated trajectory separately by subtracting its own mean velocity before squaring and integrating.</p>
   </details>
   <details data-about="diffusion-at-scale">
     <summary>Which three sheets help separate representation loss from sampling loss?</summary>
@@ -951,10 +1009,10 @@ torch.testing.assert_close(out, seed / 2)</code></pre>
   <h4>22. What did straightening remove?</h4>
   <p>For square-integrable paired endpoints and exact rectification let <span class="nb"><span class="m">D=B-A</span>,</span> <span class="m">Y_u=A+uD</span> and <span class="m">Z_u</span> follow the conditional field <span class="m">v(y,u)=\E[D\mid Y_u=y]</span> with matching marginals. Prove the exact identity</p>
   <div class="eq">\begin{aligned}
-  &lt;p&gt;\E\norm{D}^2-\E\norm{Z_1-Z_0}^2&lt;/p&gt;
-  &lt;p&gt;&amp;=\int_0^1\E\norm{D-v(Y_u,u)}^2\,du\\&lt;/p&gt;
-  &lt;p&gt;&amp;\quad+\int_0^1\E\norm{\dot Z_u-(Z_1-Z_0)}^2\,du.&lt;/p&gt;
-  &lt;p&gt;\end{aligned}</div></p>
+  &amp;\E\norm{D}^2-\E\norm{Z_1-Z_0}^2\\
+  &amp;=\int_0^1\E\norm{D-v(Y_u,u)}^2\,du\\
+  &amp;\quad+\int_0^1\E\norm{\dot Z_u-(Z_1-Z_0)}^2\,du.
+  \end{aligned}</div>
   <p>When is there equality of the two transport costs?</p>
   <details><summary>Solution</summary>
     <p>At each time, conditional expectation is an orthogonal projection in squared loss. Split <span class="m">\E\norm D^2</span> into the first residual and <span class="nb"><span class="m">\E\norm{v(Y_u,u)}^2</span>.</span> Equality of the marginals lets us replace <span class="m">Y_u</span> by <span class="m">Z_u</span> in that last expectation, giving <span class="nb"><span class="m">\E\norm{\dot Z_u}^2</span>.</span></p>
