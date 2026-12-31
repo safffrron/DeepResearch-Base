@@ -431,6 +431,30 @@ window_max([4, 2, 7, 1, 3, 3, 6, 5, 2, 1], 3)   # [7, 7, 7, 3, 6, 6, 6, 5]</code
   <p><b>Theorem (count–min).</b> Let <span class="m">N</span> elements have come, and let <span class="m">w \ge \frac e\varepsilon</span> and <span class="nb"><span class="m">d \ge \ln\frac1\delta</span>.</span> Then the answer is never too small. And it’s too large by more than <span class="m">\varepsilon N</span> with a probability of at most <span class="nb"><span class="m">\delta</span>.</span></p>
 </div>
 <p><b>Proof.</b> In one row, the counter holds the true number and everything else that fell on the same place. On average that’s at most <span class="m">\frac Nw \le \frac{\varepsilon N}e</span> too much. By Markov’s inequality, it’s more than <span class="m">\varepsilon N</span> too much with less than <span class="nb"><span class="m">\frac1e</span>.</span> The rows are independent, so all <span class="m">d</span> of them are bad with less than <span class="nb"><span class="m">e^{-d} \le \delta</span>.</span><span class="end"></span></p>
+<h4>The word reached two machines</h4>
+<p>Give the west machine the stream A B B B and the east machine A C C D. A query for A reaches two counters on each machine. The west says <span class="m">(4,1)</span> and the east says <span class="nb"><span class="m">(1,3)</span>.</span> Both minima are one. Should the answer after merging still be two?</p>
+
+<figure class="fig" data-figure="sketchjoin" id="try-sketchjoin">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Probe"><button type="button" data-value="A">A</button><button type="button" data-value="B">B</button><button type="button" data-value="C">C</button><button type="button" data-value="D">D</button><button type="button" data-value="E">E</button></div><div class="seg" role="radiogroup" aria-label="Summary"><button type="button" data-value="count">Counts</button><button type="button" data-value="bits">Bloom bits</button></div><div class="seg" role="radiogroup" aria-label="Transmission"><button type="button" data-value="once">Once</button><button type="button" data-value="again">Repeat East</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two machines highlight the same pair of slots. Their counters can be added or their membership bits combined."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Two copies of a sketch.</b> Use A to trace a count and E to look for a word that never came. The two rows have separate slots. Both machines use the same two maps. Send the eastern message twice and see which answers change.</figcaption>
+</figure>
+
+<p>Give A through E the pairs of slot numbers <span class="nb"><span class="m">(1,1),(1,2),(3,1),(2,3),(2,2)</span>.</span> Each arrival increments both addressed counters. Each counter is a sum of indicators, so adding corresponding counters gives exactly the table a single machine would have made on the concatenated streams. For A the merged pair is <span class="nb"><span class="m">(5,4)</span>,</span> and its minimum is four. The true number is two. B spoils the first counter in the west, C the second in the east.</p>
+<div class="eq">\min_j(u_j+v_j)\ \ge\ \min_j u_j+\min_j v_j.</div>
+<p>For this one query adding local answers happens to be better. It requires asking every machine about A. A merged table can travel to a third machine that has yet to choose its questions. The earlier error bound uses the <em>combined</em> stream length and assumes the stated randomness of the maps. These tiny hand-picked maps exhibit collisions, not a probability experiment.</p>
+<p>Decide what mistake the application can live with before choosing what travels.</p>
+<ul>
+  <li><b>Membership.</b> A Bloom filter can send a harmless extra request to disk on a false positive. Use bitwise OR with matching widths and maps. E’s first bit comes from D, its second from B. Both machines say absent, yet the union says maybe. Repeating a message cannot change an OR.</li>
+  <li><b>Frequency.</b> Add compatible count–min tables for an insertion stream. Their answers can overcount. A repeated message counts its events twice. Use disjoint batches or track which batches have already arrived. Silent integer overflow can even destroy the one-sided guarantee.</li>
+  <li><b>Distinct words.</b> Merge the two bottom-<span class="m">k</span> lists with the same word priorities, remove duplicates, and keep the smallest <span class="nb"><span class="m">k</span>.</span> A word dropped locally already had <span class="m">k</span> distinct smaller neighbours there. It cannot enter globally. If the final list has fewer than <span class="m">k</span> entries, report its length exactly. The crowding estimate can err either way.</li>
+  <li><b>A random occurrence.</b> An editor asking for a quotation needs an actual record. Assign independent continuous priorities to occurrences, including repeated words. Keep the lowest <span class="m">k</span> records and their priorities per machine. The same argument merges them, and symmetry makes the result a uniform sample without replacement. A word-level priority would bias this task toward distinct words.</li>
+</ul>
+<details>
+  <summary>One sample per machine</summary>
+  <p>Suppose ordinary reservoirs of size one retained no priority. For stream sizes <span class="nb"><span class="m">a,b</span>,</span> choose the western sample with probability <span class="nb"><span class="m">a/(a+b)</span>.</span> Each western record then has chance <span class="nb"><span class="m">[a/(a+b)]/a=1/(a+b)</span>,</span> and similarly in the east. A fair coin gives each record from a stream of ten a hundred times the probability of one from a stream of a thousand. The sizes were part of the summary all along.</p>
+</details>
 <p>Small errors for large savings: this trade will come back when we compress whole networks.</p>
 
 <h2 id="searching-and-sorting">Searching and sorting</h2>
@@ -590,6 +614,28 @@ first_true(fits, max(sizes) - 1, sum(sizes))     # 87</code></pre>
 </figure>
 <p>Below the branches there are long chains without a choice. One can write such a chain on a single edge, and gets a <b>radix tree</b>. Tries complete what you type. Some tokenisers use them to find the longest piece of their vocabulary that fits the text. Routers look for the longest beginning of an address that they know. And servers for language models keep the attention states of earlier requests in a radix tree. If a new request begins with the same instructions, it starts where the common beginning ends.<a class="cite" href="#ref-20">[20]</a></p>
 
+<h4>Is sharing the prefix worth the pointers?</h4>
+<p>Make <span class="m">N</span> keys from the same <span class="m">p</span> lowercase letters followed by one different letter each, with <span class="nb"><span class="m">2\le N\le26</span>.</span> There are <span class="m">p+N</span> edges and one more node in an ordinary trie. A long prefix appears once. But how many bytes does “once” cost?</p>
+
+<figure class="fig" data-figure="prefixroom" id="try-prefixroom">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Layout"><button type="button" data-value="sparse">Trie</button><button type="button" data-value="sorted">Sorted keys</button></div><label class="slider"><span>Keys</span> <input type="range" min="2" max="26" value="16" step="1"> <output></output></label><label class="slider"><span>Prefix</span> <input type="range" min="0" max="64" value="32" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A sorted pool repeats the same prefix on every line. A trie stores it once before the final fan of letters."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>One stem or a stack of copies?</b> Drag the prefix length. Change the number of keys and switch layouts. Amber is the common text, blue the distinct endings. The drawings show letters and paths. The totals also charge for locating them.</figcaption>
+</figure>
+
+<p>Fix an explicit layout. Use one byte per letter and four bytes per index. Only leaves terminate keys, so no extra end markers are needed here. Ignore allocator overhead. Store separate packed arrays to avoid padding.</p>
+<ul>
+  <li>The sorted text pool uses <span class="m">N(p+1)</span> bytes plus <span class="m">4(N+1)</span> for the starting offsets and one end offset.</li>
+  <li>A sparse trie stores a first-edge index and degree per node. Separate arrays hold a letter and child index per edge. It uses <span class="m">8(p+N+1)+5(p+N)</span> bytes.</li>
+  <li>A dense trie gives every node, even a leaf, 26 child indices with a reserved missing value. It uses <span class="m">104(p+N+1)</span> bytes. This buys direct indexing.</li>
+</ul>
+<p>With sixteen keys and a 32-byte stem the bills are 596, 632 and 5,096 bytes. Subtracting the first from the second shows that sharing wins for this sparse layout exactly when <span class="nb"><span class="m">(N-13)p&gt;8N+4</span>.</span> At sixteen keys there is a tie at 44 letters. At twelve keys no stem will do. These are properties of a representation, not lower bounds on prefix search.</p>
+<details>
+  <summary>Give sorting the same trick</summary>
+  <p>A block with two four-byte lengths, one copy of the stem and a sorted list of last letters costs just <span class="m">8+p+N</span> bytes for this family. More general front coding records a common-prefix length with the previous key and then the suffix. Periodic full keys let a search jump into a block without decoding from the start. A radix tree also contracts the stem, but it must still store or reference its characters.</p>
+  <p>In a plain sorted array, find the first key at least the search prefix. Continue while keys begin with it. The interval is contiguous by lexicographic order. Binary search can reread the stem on each of <span class="m">O(\log N)</span> probes. A trie walks it once, paying for child lookup at every node. Neither avoids the time to emit the matches. Memory, successful probes and enumeration have different winners.</p>
+</details>
 <h3 id="trees-and-heaps-only-the-first-one-counts">Only the first one counts</h3>
 <p>Often one doesn’t need the whole order. One only wants to put things in, and to take the smallest one out. That’s a <b>priority queue</b>. With a sorted list, putting in is expensive. With an unsorted one, taking out is. A <b>heap</b> keeps just as much order as is needed. It’s a binary tree in which every number is at most as large as the two below it. All levels are full, except that the last one may end early.</p>
 <p>Such a tree needs no pointers. Write it into an array, level by level. Below place <span class="m">i</span> there are the places <span class="m">2i + 1</span> and <span class="nb"><span class="m">2i + 2</span>.</span> A new number goes to the end, and rises as long as it’s smaller than the one above it. To take out the smallest, take the top, put the last number there, and let it sink. It always trades places with the smaller one of the two below.</p>
@@ -670,6 +716,28 @@ first_true(fits, max(sizes) - 1, sum(sizes))     # 87</code></pre>
 </figure>
 <p>So one search puts all tasks into an order in which they can be done, or shows a circle that makes it impossible. Package managers and spreadsheets do this. And so does every library for deep learning. When you ask for the gradient, it runs through the graph of the calculation by depth-first search, from the loss, and then goes through the steps in the order of closing, read backwards (<a href="../../learning/neural-networks/">Neural networks</a>). So the derivative of each step is complete before it’s passed on.</p>
 
+<h4>What can still be ordered when there is a circle?</h4>
+<p>Read <span class="m">u\to v</span> as <span class="nb">“<span class="m">u</span></span> supplies <span class="nb"><span class="m">v</span>”.</span> Let <span class="m">A\to B\to C\to A</span> be one feedback loop and <span class="m">D\to E\to F\to D</span> another. Add <span class="nb"><span class="m">B\to D</span>.</span> A search from A reaches everyone. Ignoring directions also puts everyone together. Yet an error in the second loop cannot travel back into the first.</p>
+<p>Put <span class="m">u</span> and <span class="m">v</span> in the same class when each can reach the other. An empty walk gives reflexivity, the definition is symmetric, and concatenating paths gives transitivity. The classes are the <b>strongly connected components</b>. Shrink each to a point and discard edges internal to a class. A directed cycle of distinct classes would allow a trip in either direction between any two classes on it, using paths inside each as needed. They would have been a single class. Thus the new graph is a DAG, and the <a href="../../foundations/proofs-and-counting/#graphs">ordering argument in the first chapter</a> applies.</p>
+
+<figure class="fig" data-figure="strongrooms" id="try-strongrooms">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Crossings"><button type="button" data-value="one">One way</button><button type="button" data-value="back">Add return</button><button type="button" data-value="none">Neither</button></div><label class="slider"><span>Stage</span> <input type="range" min="0" max="10" value="2" step="1"> <output></output></label><button type="button" class="button">Next</button><button type="button" class="button">Reverse</button><button type="button" class="button">Schedule</button><button type="button" class="button">Restart</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two directed triangles have a one-way bridge. A finish list leads a second search after every edge reverses."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Close, reverse, collect.</b> Step through the closings. Reverse every arrow and begin a fresh search from the first unclaimed letter in the strip. Add the return edge and repeat. The map at the end uses the original direction.</figcaption>
+</figure>
+
+<p>Here is the two-pass algorithm often called Kosaraju’s algorithm. Run DFS on the original graph, restarting at unvisited vertices until every vertex has closed. Append each vertex when its call <em>returns</em>. With alphabetical choices the list is C, F, E, D, B, A. Reverse all edges, clear the marks and take roots in the reverse list A, B, D, E, F, C. One search from A collects A, C, B. B is already marked. The next search from D collects D, F, E. The reversed bridge now leads to visited territory.</p>
+<div class="statement">
+  <p><b>Why it stops at the boundary.</b> If two different components have an edge <span class="nb"><span class="m">X\to Y</span>,</span> the largest finish time in <span class="m">X</span> exceeds the largest finish time in <span class="nb"><span class="m">Y</span>.</span></p>
+  <details>
+    <summary>Two possible first visits</summary>
+    <p>If we first discover a vertex of <span class="m">X</span> before any of <span class="nb"><span class="m">Y</span>,</span> its unfinished search can reach all of <span class="m">X</span> and then all of <span class="m">Y</span> through vertices still unvisited at discovery. It closes after all of <span class="nb"><span class="m">Y</span>.</span> If we first discover <span class="nb"><span class="m">Y</span>,</span> its search can reach all of <span class="m">Y</span> but none of <span class="nb"><span class="m">X</span>.</span> It closes before the first discovery of <span class="nb"><span class="m">X</span>.</span></p>
+    <p>So the latest unclaimed finish belongs to a component with no incoming edge from any unclaimed component. After reversal it cannot escape to another unclaimed one. Inside, mutual reachability survives reversal. Remove that class and repeat. The proof compares <em>maxima</em>. C finished earlier than D even though C belongs to the earlier component. <span class="end"></span></p>
+  </details>
+</div>
+<p>With adjacency lists, making the reversed lists and both traversals costs <span class="m">O(|V|+|E|)</span> time and that much storage including the lists. An iterative first pass must remember the next outgoing edge or schedule an explicit exit event. Recording a vertex when pushed records discovery instead of finish.</p>
+<p>The legal group order is ABC, then DEF. This does not magically give a serial order inside ABC. A build system might reject the cycle. A data-flow solver can iterate inside it to a fixed point when its update rule has a convergence guarantee, then send the settled outputs onward. Adding <span class="m">E\to C</span> makes all six mutually reachable. Now even that separation disappears.</p>
 <h3 id="graphs-the-nearest-one-is-final">The nearest one is final</h3>
 <p>Now each edge from <span class="m">u</span> to <span class="m">v</span> has a length <span class="nb"><span class="m">w(uv) \ge 0</span>.</span> Which way from <span class="m">s</span> is the shortest? Think of water again. It reaches the nearest point first, and nothing that comes later can change that.</p>
 <p>Keep for each point the length <span class="m">D</span> of the best way that has been found so far. In the beginning <span class="nb"><span class="m">D(s) = 0</span>,</span> and all others are infinite. Now take the point <span class="m">u</span> with the smallest <span class="m">D</span> that isn’t closed yet, close it, and look at its edges. If <span class="m">D(u) + w(uv)</span> is smaller than <span class="nb"><span class="m">D(v)</span>,</span> that’s the new <span class="nb"><span class="m">D(v)</span>.</span> This is <b>Dijkstra’s algorithm</b>.<a class="cite" href="#ref-21">[21]</a></p>
@@ -977,6 +1045,26 @@ cards = random.sample(range(10_000), 10_000)
 backpack(things, 33), rising(cards)            # (140, 185)
 edits('gradient', 'ingredient')                # 3</code></pre>
 
+<h4>We know the value. What goes in the bag?</h4>
+<p>The one-row program returns 140 but the traveller still needs a packing list. Try saving, at each capacity, the last item that improved it and a pointer to the previous capacity. One item of weight two and value three already breaks this idea. At capacity four we write “take it, then look at two”. Later in the very same descending pass we write “take it” at two. Following both pointers packs one item twice. The missing coordinate is the <em>version</em> of the row.</p>
+<p>Instead split the items, first three against last four as in the program above. Run the one-row algorithm separately on each half, giving <span class="m">L(j)</span> and <span class="m">R(j)</span> for allowances up to <span class="nb"><span class="m">C</span>.</span> Move a partition through the bag.</p>
+<div class="eq">V(C)=\max_{0\le j\le C}\{L(j)+R(C-j)\}.</div>
+<p>Every displayed sum comes from disjoint sets that fit together. Conversely take an optimal packing and set <span class="m">j</span> to the actual weight from its left half. Both halves are feasible for those allowances, so their best sum cannot be smaller. This proves equality even when some space is empty.</p>
+
+<figure class="fig" data-figure="seamtrace" id="try-seamtrace">
+  <div class="fig-controls"><label class="slider"><span>Capacity</span> <input type="range" min="5" max="50" value="33" step="1"> <output></output></label><label class="slider"><span>Left share</span> <input type="range" min="0" max="100" value="50" step="1"> <output></output></label><button type="button" class="button">Best split</button><button type="button" class="button">Divide equally</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two complementary knapsack rows and their sum are traced by a movable capacity split. The chosen items are reconstructed below."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Make room for both halves.</b> Drag the point along the sum. Blue gives the best of A through C, amber the best of D through G with what remains. Blank space is permitted. The two lines under the item labels give weight and value.</figcaption>
+</figure>
+
+<p>At 33, the first maximising split gives 16 to the left and 17 to the right. The two values are 75 and 65. Save the split, discard both rows and solve the two smaller packing problems recursively. A one-item problem takes the item if it fits and improves the value. The result is A and B on the left, D and E on the right. Their weights sum to <span class="nb"><span class="m">6+10+12+5=33</span>.</span> Ties need only a consistent choice of a maximising split.</p>
+<details>
+  <summary>Count the second round of work</summary>
+  <p>Assume positive integer weights, stop at zero capacity and split item counts as evenly as possible. For a power of two items, the root computes <span class="m">nC</span> table positions up to boundary terms. The children compute at most <span class="nb"><span class="m">(n/2)j+(n/2)(C-j)=nC/2</span>.</span> At every depth the live allowances still sum to at most <span class="nb"><span class="m">C</span>.</span> The geometric series stays below <span class="m">2nC</span> position updates. Rounding the halves changes the constant only. Split scans also fit in <span class="nb"><span class="m">O(nC)</span>.</span></p>
+  <p>Release the rows before descending and pass item ranges by index. Peak auxiliary storage is <span class="m">O(C+\log n)</span> including the recursion stack, plus the output. Retaining both parent rows while recursing can waste <span class="m">O(C\log n)</span> on an unbalanced allocation of capacity. Rebuilding every prefix separately during a backwards walk would instead risk <span class="m">O(n^2C)</span> time.</p>
+</details>
+<p>The same question has different answers for the other two tables. After the cards <span class="nb"><span class="m">2,5,1</span>,</span> the final pile tops <span class="m">1,5</span> occur in the wrong order. Record the index of the previous pile’s top <em>at insertion time</em> for each card, then follow the last pile’s chain backwards to get <span class="nb"><span class="m">2,5</span>.</span> That costs one link per card. For edit distance, cut one word in half and minimise a forward plus a backward row over the other word’s cut. Problem 23 works through this reconstruction. The common design choice is how much history to keep and how much to compute again.</p>
 <h3 id="strategies-find-a-text-in-a-text">Find a text in a text</h3>
 <p>Where does a pattern with <span class="m">m</span> letters occur in a text with <span class="m">n</span> letters? One can lay it under every place and compare. Most of the time the first letters differ, and that’s quick. But for a pattern like “aaaaab” in a text full of a’s, it takes <span class="m">nm</span> steps.</p>
 <p>The first idea is to compare numbers instead of letters. Read a window of <span class="m">m</span> letters as the digits of a number to the base <span class="nb"><span class="m">r</span>,</span> and only keep the remainder after division by a prime <span class="nb"><span class="m">p</span>.</span> When the window moves on, the first digit goes, everything moves up by one place, and a new digit comes in. That’s one step, however long the window is. This is a <b>rolling hash</b>.</p>
@@ -1069,6 +1157,10 @@ edits('gradient', 'ingredient')                # 3</code></pre>
     <summary>How can one count different elements with little memory?</summary>
     <p>Hash them to numbers between 0 and 1, and keep the <span class="m">k</span> smallest. If the <span class="m">k</span>-th is <span class="nb"><span class="m">U</span>,</span> then <span class="m">\frac{k - 1}U</span> is a good guess, with a relative error of about <span class="nb"><span class="m">\frac1{\sqrt{k - 2}}</span>.</span></p>
   </details>
+  <details data-about="arrays-stacks-and-hashing">
+    <summary>Why can two exact local count answers become an overcount?</summary>
+    <p>Different rows may be clean locally. Add corresponding counters first to reproduce the combined table. Collisions may then spoil every row. Repeating a batch affects addition but leaves Bloom OR unchanged.</p>
+  </details>
   <details data-about="searching-and-sorting">
     <summary>Which promise does binary search keep?</summary>
     <p>The answer at lo is false, and the answer at hi is true. The gap shrinks to half in each round, and when it’s 1, hi is the first true one.</p>
@@ -1105,6 +1197,10 @@ edits('gradient', 'ingredient')                # 3</code></pre>
     <summary>How does one keep the <span class="m">k</span> largest numbers of a long stream?</summary>
     <p>In a heap with the smallest of the <span class="m">k</span> at the top. A new number only has to beat this one, and in a random order this happens about <span class="m">k\big(1 + \ln\frac nk\big)</span> times.</p>
   </details>
+  <details data-about="trees-and-heaps">
+    <summary>When can copying a common prefix be cheaper?</summary>
+    <p>When each saved copy costs fewer bytes than indexing the trie nodes. Count the actual representation, including offsets, unused child slots and whether the sorted keys themselves share storage.</p>
+  </details>
   <details data-about="graphs">
     <summary>How does one store a large sparse graph?</summary>
     <p>With all lists of neighbours in one array, and a second array that says where each list begins. That’s <span class="m">n + 2m</span> numbers, and the neighbours lie side by side.</p>
@@ -1129,6 +1225,10 @@ edits('gradient', 'ingredient')                # 3</code></pre>
     <summary>Which two rules make union–find fast, and which edge is always in the cheapest net?</summary>
     <p>Hang the smaller tree under the larger one, and hang everything on the way directly under the top. And the cheapest edge between the two sides of any division belongs to the minimum spanning tree.</p>
   </details>
+  <details data-about="graphs">
+    <summary>Why does the reversed search stay inside one remaining component?</summary>
+    <p>The maximum finish time falls along each edge of the component DAG. The latest remaining finish lies at a source. After reversal every outgoing exit leads to an already claimed component.</p>
+  </details>
   <details data-about="strategies">
     <summary>How can one tell how long a search will take, before one starts it?</summary>
     <p>Dive down at random, and multiply the numbers of branches on the way. The sum <span class="m">1 + d_1 + d_1d_2 + \cdots</span> is on average the number of nodes.</p>
@@ -1148,6 +1248,10 @@ edits('gradient', 'ingredient')                # 3</code></pre>
   <details data-about="strategies">
     <summary>How likely is a false alarm of a rolling hash?</summary>
     <p>For two different windows of <span class="m">m</span> letters at most <span class="nb"><span class="m">\frac{m - 1}p</span>,</span> if the base is random. Their difference is a polynomial in the base, and that has at most <span class="m">m - 1</span> zeros modulo <span class="nb"><span class="m">p</span>.</span></p>
+  </details>
+  <details data-about="strategies">
+    <summary>How can two value rows recover a packing list?</summary>
+    <p>Split the items. Find a capacity split maximising the sum of the two independent rows. Release both rows, then recurse on disjoint item ranges with their assigned capacities.</p>
   </details>
 </div>
 
@@ -1661,7 +1765,9 @@ inversions([3, 1, 4, 1, 5, 9, 2, 6])[0], inversions(cards)[0]  # (8, 25048997)</
   </ol>
   <details><summary>Solution</summary>
     <ol>
-      <li><span class="nb"><span class="m">W(i, v) = \min\big(W(i - 1, v),\ w_i + W(i - 1, v - v_i)\big)</span>,</span> with <span class="m">W(0, 0) = 0</span> and <span class="m">W(0, v) = \infty</span> for <span class="nb"><span class="m">v &gt; 0</span>.</span> The best value is the largest <span class="m">v</span> with <span class="nb"><span class="m">W(n, v) \le C</span>.</span> No value is above <span class="nb"><span class="m">nv_{\max}</span>,</span> so it takes <span class="m">O(n^2v_{\max})</span> steps.</li>
+      <li>Initialise with <span class="m">W(0, 0) = 0</span> and <span class="m">W(0, v) = \infty</span> for <span class="nb"><span class="m">v &gt; 0</span>.</span> For <span class="nb"><span class="m">i\ge 1</span>,</span> omit the take term when <span class="m">v&lt;v_i</span> and otherwise use
+      <div class="eq">W(i, v) = \min\big(W(i - 1, v),\ w_i + W(i - 1, v - v_i)\big).</div>
+      The best value is the largest <span class="m">v</span> with <span class="nb"><span class="m">W(n, v) \le C</span>.</span> No value is above <span class="nb"><span class="m">nv_{\max}</span>,</span> so it takes <span class="m">O(n^2v_{\max})</span> steps.</li>
       <li>Every value loses less than <span class="nb"><span class="m">\delta</span>,</span> and every choice less than <span class="nb"><span class="m">n\delta = \varepsilon v_{\max}</span>.</span> In rounded values, our choice is at least as good as the best one. So its true value is at least <span class="nb"><span class="m">B - \varepsilon v_{\max}</span>.</span> And <span class="nb"><span class="m">B \ge v_{\max}</span>,</span> since the most valuable thing fits alone.</li>
       <li>In units of <span class="nb"><span class="m">\delta</span>,</span> the values are whole numbers up to <span class="nb"><span class="m">\frac n\varepsilon</span>.</span> So it’s <span class="nb"><span class="m">O\left(\frac{n^3}\varepsilon\right)</span>,</span> however many digits the numbers have. For 1% and 100 things that’s 100 million steps. The table with <span class="m">nC</span> places would have <span class="nb"><span class="m">10^{32}</span>.</span> So the backpack is hard to pack exactly, and easy to pack almost exactly. Not every hard question is so kind.</li>
     </ol>
