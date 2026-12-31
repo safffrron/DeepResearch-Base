@@ -233,7 +233,7 @@ float(error(True)), float(error(False))   # (0.04, 0.42)</code></pre>
   <p>So if the ROC curve of one classifier is nowhere below that of another one, then its precision–recall curve isn’t either, and the other way round.<a class="cite" href="#ref-10">[10]</a></p>
 </div>
 <p><b>Proof.</b> The formula is Bayes’ rule. For a fixed $R > 0$, the precision falls strictly when $F$ grows. “Nowhere below” means in the first picture that the classifier needs at most the same $F$ for every $R$. In the second it means that it has at least the same $P$ for every $R$. By the formula this is the same.<span class="end"></span></p>
-<p>If the curves cross, the two areas can disagree. The area under the precision–recall curve gives more weight to the first warnings. For guessing it is $\pi$, and not $\frac12$. So never compare it between data sets that have different shares of positive examples.</p>
+<p>If the curves cross, the two areas can disagree. The area under the precision–recall curve gives more weight to the first warnings. For scores independent of the label, population precision is the prevalence $\pi$ at every threshold that selects a positive fraction. The area under that horizontal reference line is $\pi$. A finite ranking has steps. Where we put those steps matters, as Problem 8 shows. Report prevalence when comparing datasets.</p>
 
 <figure class="fig" data-figure="rarity">
   <div class="fig-controls"><label class="slider"><span>Share of storms</span> <input type="range" min="0" max="100" value="35"> <output></output></label><label class="slider"><span>Skill</span> <input type="range" min="0" max="100" value="60"> <output></output></label></div>
@@ -245,10 +245,10 @@ float(error(True)), float(error(False))   # (0.04, 0.42)</code></pre>
 <h3 data-covers="Cost-sensitive classification and decision thresholds">What does a mistake cost?</h3>
 <p>In the harbour, the skippers read “storm: 30%”. Who stays in for nothing loses a day. Who goes out into the storm loses more. For a big ship these losses are different from those for a small one.</p>
 <div class="statement">
-  <p><b>Theorem (when to stay in).</b> Let a false alarm cost $a$ and a miss $b$, both in comparison with the right action. If the probability of a storm is $p$, then it is best to stay in exactly if $p > c$, with $c = \frac a{a + b}$.</p>
+  <p><b>Theorem (when to stay in).</b> Let a false alarm cost $a&gt;0$ and a miss $b&gt;0$, both in comparison with the right action. If the probability of a storm is $p$, then staying in is strictly better for $p&gt;c$, and going out for $p&lt;c$, where $c=a/(a+b)$. At equality both decisions have the same expected cost.</p>
 </div>
 <p><b>Proof.</b> Staying in costs $(1 - p)\,a$ on average, and going out $p\,b$. The first is smaller exactly if $a < p(a + b)$.<span class="end"></span></p>
-<p>If a miss is 19 times as bad as a false alarm, the threshold is 5%, and not 50%. Nothing has to be trained again when the costs change. That’s why a probability is worth more than a yes or no. A yes or no is a decision that somebody has made who doesn’t know your ship.</p>
+<p>If a miss is 19 times as bad as a false alarm, the threshold is 5%. Exactly there, staying in costs $0.95a$ in expectation and going out costs $0.05\cdot19a=0.95a$. Nothing has to be trained again when the costs change. That’s why a probability is worth more than a yes or no. A yes or no is a decision that somebody has made who doesn’t know your ship.</p>
 <p>Now measure all costs in units of $a + b$. Then a skipper with the threshold $c$ loses $c$ in a false alarm and $1 - c$ in a miss. Call this loss $L_c(p, y)$, if the forecast was $p$, and $y$ is 1 for a storm and 0 for a quiet day. The harbour is full of skippers with all kinds of thresholds. How much do they lose together?</p>
 <div class="statement">
   <p><b>Theorem (every score is an average over skippers).</b></p>
@@ -895,12 +895,13 @@ $$t+h+d\le T.$$
   <p>The share of positive examples is $\pi$.</p>
   <ol>
     <li>Which constant forecast is the best for a proper score? What does it score for Brier and log loss?</li>
-    <li>What are accuracy, AUC, the area under the precision–recall curve and $F_1$ for somebody who knows nothing?</li>
+    <li>For an uninformative forecast, what are the best population accuracy and $F_1$, the ROC AUC and the population precision–recall area? Now rank one positive and one negative by a fair coin. Does expected average precision equal the population area?</li>
     <li>A paper reports for $\pi = 2\%$: accuracy 98.1%, Brier score 0.018, AUC 0.85, $F_1$ 0.21. What do these numbers say?</li>
   </ol>
   <details><summary>Solution</summary>
     <p><b>a.</b> For a constant forecast the days are all alike, with the probability $\pi$ of a storm. So the best one is $\pi$. The Brier score is $\pi(1 - \pi)$, and the log loss is the entropy $-\pi\ln\pi - (1 - \pi)\ln(1 - \pi)$.</p>
-    <p><b>b.</b> Accuracy $\max(\pi, 1 - \pi)$ and AUC $\frac12$. A random order has the precision $\pi$ on average for every number of warnings, so the area is $\pi$. The best $F_1$ is $\frac{2\pi}{1 + \pi}$, by warning always.</p>
+    <p><b>b.</b> Always predict the majority for accuracy $\max(\pi,1-\pi)$. ROC AUC is $1/2$ with half credit for ties. Population precision remains $\pi$ as recall grows, giving area $\pi$. At that precision $F_1$ increases with recall, so warning always gives $2\pi/(1+\pi)$.</p>
+  <p>For average precision weight each precision by the increase in recall at that score, taking tied scores together. With one positive, all the weight falls on its rank. Positive first gives 1, positive last gives $1/2$. Their mean is $3/4$. Tying both scores instead gives $1/2$. Although the expected precision at each fixed rank is $1/2$, the ranks at which recall increases are precisely the ones with a positive label.</p>
     <p><b>c.</b> Guessing scores 98%, 0.0196, 0.5 and 0.039. So the accuracy says next to nothing. The Brier score is better by $1 - \frac{0.018}{0.0196} = 8\%$. The model sorts quite well, and it finds something. But few warnings will be right.</p>
   </details>
 </div>

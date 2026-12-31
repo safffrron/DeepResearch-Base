@@ -336,14 +336,14 @@ $$h_l = h_{l-1} + f_l(h_{l-1}).$$
 <h3 data-covers="Batch normalisation during training and inference">Ask the batch</h3>
 <p><b>Batch normalisation</b> looks at one neuron and at all examples of the batch.<a class="cite" href="#ref-14">[14]</a> It subtracts their mean $m$ and divides by their standard deviation $s$. Then it lets the network choose a new size $\gamma$ and a new mean $\beta$ for this neuron:</p>
 $$z'_i = \frac{z_i - m}{\sqrt{s^2 + \epsilon}},\qquad\text{output} = \gamma z'_i + \beta.$$
-<p>The $\epsilon$ is tiny and only guards against a division by 0. When the network is used, there may be no batch, only a single example. So during training one keeps running averages of $m$ and $s^2$, and later these take the place of the batch. The layer has two modes, and it is a classic mistake to forget the switch.</p>
+<p>The positive $\epsilon$ prevents a zero denominator. It also changes the scale. The standard deviation of $z'$ is $s/\sqrt{s^2+\epsilon}$. At $s^2=\epsilon$ this is $1/\sqrt2$ even though the variance is positive. Only when $s^2$ is much larger than $\epsilon$ is it close to one. When the network is used, there may be no batch, only a single example. So during training one keeps running averages of $m$ and $s^2$, and later these take the place of the batch. The layer has two modes, and it is a classic mistake to forget the switch.</p>
 <div class="statement">
-  <p><b>Theorem (what the batch brings along).</b> Let $\epsilon = 0$.</p>
+  <p><b>Theorem (what the batch brings along).</b> Take $\epsilon=0$ and a nonconstant batch whenever we normalise. The statements about the sample mean and variance alone need no division by $s$.</p>
   <ol>
     <li>If all $z_i$ are replaced by $az_i + c$ with $a > 0$, the output doesn’t change.</li>
     <li>The errors $\bar z_i$ that go back add up to 0 over the batch, and $\sum_i\bar z_iz'_i = 0$.</li>
     <li>If the $z_i$ are independent with the mean $\mu$ and the variance $\sigma^2$, then in a batch of $B$ examples $m$ has the variance $\frac{\sigma^2}B$, and $\E s^2 = \big(1 - \frac1B\big)\sigma^2$.</li>
-    <li>In a batch of two, $z'$ is always $(1, -1)$ or $(-1, 1)$, or $\frac00$.</li>
+    <li>In a batch of two, $z'$ is always $(1, -1)$ or $(-1, 1)$ when the inputs differ. At a tie the ideal formula is undefined. With positive $\epsilon$ both normalised entries at a tie are zero.</li>
   </ol>
 </div>
 <p><b>Proof.</b> 1. $m$ becomes $am + c$ and $s$ becomes $as$. 2. By 1., the loss doesn’t change if one adds the same $c$ to all $z_i$, so its derivative in this direction is 0, $\sum\bar z_i = 0$. It doesn’t change either if all $z_i$ are multiplied by $a$, so $\sum\bar z_iz_i = 0$. Subtract $m$ times the first sum from the second, and divide by $s$. 3. This is the variance of a mean and the mean of a variance (<a href="../../uncertainty/statistics/">Statistics</a>). 4. The mean is in the middle between both, and each is at the distance $s$ from it.<span class="end"></span></p>
@@ -730,7 +730,7 @@ $$\phi_2=\tfrac12\{v(\{2\})-v(\varnothing)\}
   </details>
   <details data-about="backpropagation">
     <summary>How does one check a gradient with a million entries?</summary>
-    <p>Along one random direction. Two runs forwards give the slope, and it must be equal to $g \cdot v$. In double precision, without dropout.</p>
+    <p>At a smooth point compare $g\cdot v$ with $[L(w+hv)-L(w-hv)]/(2h)$ for several random unit directions. Use double precision and sweep $h$. Large steps incur truncation error and tiny steps lose digits. Freeze the same dropout mask and restore mutable state before each evaluation, including the backward test. Agreement checks those directions. Even for $L(x)=x^3$ at 1 the finite difference is $3+h^2$.</p>
   </details>
   <details data-about="backpropagation">
     <summary>How can shrinking the finite-difference step make a mismatch grow like the reciprocal of the step?</summary>
