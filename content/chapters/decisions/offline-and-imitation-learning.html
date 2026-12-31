@@ -82,6 +82,24 @@ $$\mathbb E K=nq^H,\qquad \Pr(K=0)=(1-q^H)^n.$$
 <p>At the initial settings the action ratios are $1.8,1.8,0.2,1.8$. The prefix weights are $1.8,3.24,0.648,1.1664$. Three passed labels give $3(1.1664)=3.4992$ with the full weight and $1.8+3.24+1.1664=6.2064$ with the prefixes. Set the target to always Fine. The third action makes the final weight zero. The first two successes still contribute.</p>
 <p>Weight clipping replaces $W$ by $\min(W,c)$ to control extremes. For nonnegative returns the full-path estimator then loses $\mathbb E_\mu[(W-c)_+G]$ in expectation. If the only nonzero weight is 1,024, clipping it at ten keeps less than one per cent of the expected weighted reward. Apply clipping deliberately and report sensitivity to the threshold. Computing weights in log space helps numerical range. It cannot create missing trajectories.</p>
 
+<h4>Which customers are carrying the estimate?</h4>
+<p>Let the logging clerk choose Fine independently with probability $1/2$ at every label. Make the target stochastic too, with Fine probability $p=0.9$. Every path has positive weight. We could proudly announce that we used all 256 orders. Find the four orders that statement hides.</p>
+
+<figure class="fig" data-figure="pathmass" id="try-pathmass">
+  <div class="fig-controls"><label class="slider"><span>Labels</span> <input type="range" min="1" max="30" value="24" step="1"> <output></output></label><label class="slider"><span>Fine</span> <input type="range" min="50" max="99" value="90" step="1"> <output></output></label><label class="slider"><span>Rank</span> <input type="range" min="1" max="256" value="1" step="1"> <output></output></label><button type="button" class="button">New log</button><button type="button" class="button">First log</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Trajectories fan out as each action multiplies the importance weight. One order is traced through the fan and through its share of total weight."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Follow one customer through the log.</b> Drag the rank to follow another order. Each upward step is Fine, each downward step Standard when Fine is favoured. A one-unit rise doubles the weight. The ribbon allocates its entire width to the 256 orders in decreasing weight order. Increase the length on the same draws.</figcaption>
+</figure>
+
+<p>A path with $k$ Fine choices has weight $W=(2p)^k[2(1-p)]^{H-k}$. Write $s_i=W_i/\sum_jW_j$ for its share. If we drew two indices independently using these shares, they would name the same order with probability $\sum_i s_i^2$. A uniform list of length $m$ gives coincidence probability $1/m$. Equate the two to obtain the <b>weight effective sample size</b></p>
+$$n_{\rm eff}=\frac{1}{\sum_i s_i^2}=\frac{(\sum_i W_i)^2}{\sum_i W_i^2}.$$
+<p>On the first log at 24 labels, $n_{\rm eff}=2.11$. One order carries $67.62\%$ and four carry $90.16\%$ of the mass. Drop the leader and the self-normalised mean of a bounded $[0,1]$ return can move by as much as $0.6762$. Indeed the old estimate is $s_1 G_1+(1-s_1)\hat J_{-1}$. Reporting which orders dominate lets us check for duplicates and logging mistakes in exactly those records.</p>
+<details>
+  <summary>Why the fan widens</summary>
+  <p>One ratio has mean one and second moment $2[p^2+(1-p)^2]=1.64$. Independence gives $\mathbb E W=1$ and $\mathbb E W^2=1.64^H$. At fixed $H$, the law of large numbers sends $n_{\rm eff}/n$ to $1/1.64^H$. Plugging in $n=256$ prematurely could give an effective count below one, impossible for the observed positive weights. A small log may have missed most of the second moment.</p>
+  <p>The observed mean weight here is only $0.1309$. Even a large effective count could coexist with a tiny mean if all observed weights were equally small. Report both. Neither statistic sees unlogged outcomes, trajectory dependence or the correlation between reward and weight. If every weight vanishes, neither the shares nor this effective count is defined.</p>
+</details>
 <h3 data-covers="Doubly robust policy evaluation">Predict first, correct with what happened</h3>
 <p>For one label, fit a reward model $\hat m(x,a)$ on separate data. It can give a prediction even when a particular evaluation record used a different action. The <b>direct method</b> averages the predictions $\sum_a\pi(a\mid X_i)\hat m(X_i,a)$. Its reliability now depends on the model where the proposed policy acts. Can we use a logged reward to correct a model’s mistakes?</p>
 <p>Let $\hat\mu$ be the supplied logging probabilities, which may themselves be estimates. For each record compute the <b>doubly robust</b> score <a class="cite" href="#ref-2">[2]</a></p>
@@ -111,6 +129,29 @@ $$\psi=\underbrace{\sum_a\pi(a\mid X)\hat m(X,a)}_{\text{prediction for the targ
 <p>For an always-Fine target let the true logging chance be one half, the true success probability 0.9 and the prediction 0.8. With $\hat\mu=0.5$, add $0.5(0.9-0.8)/0.5$ in expectation to recover 0.9. With $\hat\mu=0.25$ we add 0.2 instead and get 1.0. Now give the model the correct mean. The expected correction vanishes under either denominator. The realised correction remains random even when the mean is exact.</p>
 <p>Fitting and evaluating on the same data can make every residual look small by memorisation. <b>Cross-fitting</b> splits whole independent units into folds. Fit the reward and logging models outside a fold, score its records, repeat so every record is held out once and average the scores. Keep a customer’s related sessions together when they form the independent unit. This separates nuisance fitting from each scored sample. It leaves a separate problem if you try hundreds of target policies on those same scores and announce the largest. <a class="cite" href="#ref-4">[4]</a></p>
 
+<h4>Which log chose the winner?</h4>
+<p>Give the evaluator the exact nuisance functions, a stronger starting point than successful cross-fitting. Each one-label order has one of twelve equally likely paper types. A fair coin chooses Fine or Standard. Independently, a fair coin decides the payment $R\in\{0,1\}$. Every possible clerk earns $0.5$. No policy can improve the mean.</p>
+<p>Compare a deterministic rule $\pi$ with the logging clerk <em>on the same order</em>. The logger’s score is the observed payment. Subtract it from the doubly robust score using the true prediction $0.5$ to obtain</p>
+$$D_i(\pi)=\psi_i(\pi)-R_i=(2\mathbf1\{\pi(X_i)=A_i\}-1)(R_i-0.5).$$
+<p>Pairing preserves the covariance between the scores. A fixed rule has mean difference zero. But at each paper type $x$, group the contributions we would get by choosing Fine into a sum $S_x$. Standard earns exactly $-S_x$. Searching all $2^{12}$ rules picks the signs separately and reports $\sum_x|S_x|/n$. This is positive unless every group cancels. No nuisance fit has seen a single test record. <em>The policy choice has.</em></p>
+
+<figure class="fig" data-figure="sealedlog" id="try-sealedlog">
+  <div class="fig-controls"><label class="slider"><span>Free types</span> <input type="range" min="0" max="12" value="12" step="1"> <output></output></label><button type="button" class="button">Open test log</button><button type="button" class="button">New split</button><button type="button" class="button">First split</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The distribution of candidate scores and the winning rule appear above a sealed independent log. Reveal the fresh score and lower confidence limit."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Choose a clerk before opening the envelope.</b> Each dot is a rule. Height just stacks equal scores. The dashed red line is the threshold for a fixed rule to pass. Freeing another paper type doubles the search, leaving later types at Standard. Freeze the leader and open the independent log once per split.</figcaption>
+</figure>
+
+<p>Before collecting the test log, commit to a replacement margin $\delta$ and a one-sided error rate $\eta$. Assume independent orders, fixed scoring functions, correct logging probabilities, overlap and scores for the paired difference in a known interval of width $B$. Conditional on everything used to train and select the rule, Hoeffding’s inequality gives</p>
+$$\Pr\{\bar D-\Delta\ge t\}\le e^{-2nt^2/B^2},\qquad
+L=\bar D-B\sqrt{\frac{\log(1/\eta)}{2n}},$$
+<p>where $\Delta=J(\pi)-J(\mu)$. Replace the logger only if $L&gt;\delta$. Otherwise keep it. An uncertain result does not prove that the logger is better. Here $B=1$, $\delta=0$, $\eta=0.05$ and $n=192$. The deduction is $0.08833$.</p>
+<p>On the first split, rule 492 appears to gain $0.11458$. Reusing the same orders would give a positive lower limit of $0.02626$. Freeze the rule. Its fresh gain is $-0.05208$, so the honest lower limit is $-0.14041$. Across 1,000 separate synthetic splits the reused test approved 726 replacements. The sealed test approved six. Every approval in this experiment is an error. Run <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/depth/chapter32.mjs"><code>node tools/depth/chapter32.mjs</code></a> to reproduce the counts. Five per cent is an upper bound on the false approval probability for one sealed test under these assumptions. It need not equal the observed fraction.</p>
+<details>
+  <summary>What if logs are scarce?</summary>
+  <p>For $M$ rules fixed before evaluation, use $\eta/M$ per rule. The union bound controls the chance that any lower bound fails, even for correlated scores. With $M=4096$ the deduction rises to about $0.172$. This does not cover arbitrary future rules invented after inspecting those logs. Changing the controls after unsealing is a way to explore that mistake.</p>
+  <p>Another design refits <em>everything</em>, including policy search, inside each outer training fold. The held-out scores now concern a learning procedure trained on smaller samples. The overlapping fits induce dependence. The simple fixed-rule bound above cannot automatically be applied to their concatenation or to the final model refit on all records. For long orders use one paired contribution per independent trajectory, and justify its bounds anew. The product of ratios can make this certificate useless.</p>
+</details>
 <h4>Put the correction inside time</h4>
 <p>Take fixed estimates $\hat Q_t(s,a)$ of the target policy’s action values and define a consistent state baseline $\hat V_t(s)=\sum_a\pi_t(a\mid s)\hat Q_t(s,a)$ with $\hat V_H=0$. Use histories in place of states if needed. The sequential doubly robust score is <a class="cite" href="#ref-3">[3]</a></p>
 $$\psi_{\rm seq}=\hat V_0(S_0)+
@@ -263,6 +304,26 @@ $$\operatorname{softmax}(Q(s,\cdot))_a-\hat\mu(a\mid s).$$
 </div>
 <p>Use $a=0.6$, $b=0.9$, $f=0.1$. At the switch between greedy decisions $d=0$. Solving gives $\alpha=0.1(0.9)(0.3)/(0.5-0.1)=0.0675$. At $\alpha=0.1$ the fitted scores are about $0.6413$ and $0.5282$. Here the penalty discards a genuinely better recorded action if those means are exact. Conservatism has a price. Its theoretical lower-bound statements require particular objectives and assumptions. A fitted neural score is not a pointwise confidence limit for every action.</p>
 
+<h4>Choose the penalty, then decide whether to ship</h4>
+<p>Make the last calculation operational for three paper types A, B and C. Fix a small training archive. Each type has 30 Standard records with 12 successes and 10 Fine records with 5, 7 and 9 successes respectively. The Fine fraction is $1/4$ throughout. Substituting $d=0$ in the stationarity equation shows that each fitted decision changes at</p>
+$$\alpha_\star=\frac{f(1-f)(b-a)}{1/2-f}=0.75(b-a).$$
+<p>Thus the switches come at $0.075$, $0.225$ and $0.375$. Four fits at $0,0.1,0.25,0.5$ give four policies. Freeze them. The stochastic behaviour-cloning rule using the empirical frequencies coincides here with the known logger. Always choosing its modal action, Standard, gives a different baseline.</p>
+
+<figure class="fig" data-figure="policypress" id="try-policypress">
+  <div class="fig-controls"><label class="slider"><span>Inspect fit</span> <input type="range" min="0" max="3" value="1" step="1"> <output></output></label><button type="button" class="button">Open test</button><button type="button" class="button">New split</button><button type="button" class="button">First split</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A grid shows the fitted decisions at each penalty, paired validation gains and the selected row. Open the test split for just that rule."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Four fits and the clerk we already have.</b> Read each row across A, B and C. Green marks the validation winner. Move the handle to see the three fitted score differences. Inspecting a row leaves the selection rule unchanged. The last row plays the logger itself.</figcaption>
+</figure>
+
+<p>The fresh synthetic logs have equally likely types. The logger chooses Fine with probability $1/4$ independently. Conditional success rates are $0.5$ for Standard everywhere and $(0.2,0.75,0.9)$ for Fine. The training counts are held fixed to make the first rare action misleading. We know the simulator’s probabilities for checking the answer only. Score from logged actions and payments with a deliberately crude constant predictor $0.5$.</p>
+$$D_i=\left(\frac{\mathbf1\{A_i=\pi(X_i)\}}{\mu(A_i\mid X_i)}-1\right)(R_i-0.5).$$
+<p>Correct propensities keep this unbiased for a fixed policy. The multiplier can now be three, so $D_i$ lies in $[-1.5,1.5]$. Using the previous width of one would be a mistake. Select the largest mean difference on 512 validation orders, including the logger at exactly zero. Exclude any proposal that orders Foil, which the logger never tried. A finite prediction cannot supply the missing comparison.</p>
+<p>On split one the gains are $0.0527$, $0.1712$, $0.1100$ and $-0.0176$. Choose SFF. Only this rule goes to the 1,024 untouched test orders. Its gain is $0.203125$. Subtract $3\sqrt{\log(20)/2048}$ and obtain $0.08839$. The zero-margin decision is to switch. A predeclared margin of $0.10$ would keep the logger. Trying the runner-up on this same test log after a failure would reopen selection.</p>
+<details>
+  <summary>Check against the simulator</summary>
+  <p>Replacing Fine by Standard on A gains $0.25(0.5-0.2)=0.075$ relative to the logger. On B and C, always Fine gains $0.75(0.75-0.5)=0.1875$ and $0.75(0.9-0.5)=0.30$. Average over the three papers to get $0.1875$. No step in selection used this number. The exercise is a one-step evaluation with genuine overlap on two actions. In a sequential task check whether the proposed policy takes us to unseen histories before assigning it any rank.</p>
+</details>
 <h4>Learn from high values among the actions we saw</h4>
 <p><b>Implicit Q-learning</b> (IQL) avoids querying a newly optimised action in the value backup. A simple presentation fits an upper <b>expectile</b> of the observed action values at each state. Write $u=Q_{\rm fixed}(s,a)-V(s)$. Minimise <a class="cite" href="#ref-10">[10]</a></p>
 $$\mathbb E_D\!\left[\left|\tau-\mathbf1\{u&lt;0\}\right|u^2\right],\qquad 0&lt;\tau&lt;1.$$
@@ -387,6 +448,24 @@ $$\ell(d)=\log(1+e^d)-yd,\qquad
 <p>With 16 votes out of 20, stationarity gives $d=\log(16/4)=\log4$. The gradient back into the reward model is $(p_d-y)(\nabla S_A-\nabla S_B)/\tau$. Every step in a winning segment can receive pressure to score higher. Which step actually made the print better? These data alone may never separate good alignment from a coincidental choice of ink that always accompanied it.</p>
 <p>At 20 votes out of 20 the unregularised likelihood keeps increasing as $d$ grows. It establishes a direction and supplies no finite maximum-likelihood gap. Regularisation, uncertainty estimates and a design that includes close comparisons matter. A recorded tie, a skipped comparison and two independent opposite votes can reflect different information. State how each was encoded.</p>
 
+<h4>A cycle made of consistent customers</h4>
+<p>Three groups rank print samples in the orders $A,B,C$ and $B,C,A$ and $C,A,B$. Within each group assign its favourite a scaled score $\log 3$, its second zero and its last $-\log 3$. All three groups follow Bradley–Terry exactly. An adjacent favourite wins with probability $3/4$. The top beats the bottom with probability $9/10$.</p>
+<p>Take equal group shares for every comparison. For $A$ against $B$ the three probabilities are $0.75,0.10,0.75$. Their mean is $8/15$. Rotate the letters. We have a majority for $A$ over $B$, $B$ over $C$ and $C$ over $A$. The cycle persists with unlimited data.</p>
+
+<figure class="fig" data-figure="raterring" id="try-raterring">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Votes"><button type="button" data-value="all">Pooled</button><button type="button" data-value="fit">Fit</button><button type="button" data-value="0">1</button><button type="button" data-value="1">2</button><button type="button" data-value="2">3</button></div><label class="slider"><span>Group 1</span> <input type="range" min="0" max="60" value="20" step="1"> <output></output></label><button type="button" class="button">Equal shares</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A directed triangle displays the probability of the starting sheet beating the next under pooled votes, one fitted score per sheet and individual panels."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Whose favourite sheet?</b> Follow the arrows clockwise. Green means the starting sheet usually wins. Examine each group and the pooled fit. Drag the first group’s share, splitting the rest equally. Losses always refer to new votes from the current mixture.</figcaption>
+</figure>
+
+<p>A single score per print imposes a testable identity. The three predicted log odds around the loop must add to zero because the score differences telescope. The observed sum is $3\log(8/7)&gt;0$. Symmetry makes the best equally weighted pooled fit predict $1/2$ on every edge. A high average classification accuracy on other, easier pairs could conceal this systematic residual.</p>
+<details>
+  <summary>Fit the tilted panel</summary>
+  <p>Let $y_i$ be the three clockwise win rates and $d_i$ the fitted log odds. With equally frequent pairs, minimise $\sum_i[\log(1+e^{d_i})-y_id_i]$ subject to $\sum_i d_i=0$. The multiplier equation gives $\sigma(d_i)=y_i-\lambda$ on all three edges. Vary $\lambda$ until $\sum_i\operatorname{logit}(y_i-\lambda)=0$. This function decreases strictly on the interval keeping all three probabilities between zero and one. The figure uses bisection. Unequal pair exposures would weight the three residuals differently.</p>
+</details>
+<p>On equally mixed new votes the pooled fit loses $0.6931$ nats per vote. A free probability per pair gets $0.6909$. Knowing the group and using its scores gets $0.4833$. Most of the gain comes from learning whose comparison we are predicting. For a new anonymous customer we have to average over group uncertainty again.</p>
+<p>In a real study repeat common pairs across panels, randomise display order and hold out entire raters. Compare held-out log losses at the information available at deployment. If inferring a new rater’s tastes from earlier votes, reserve later votes for evaluation. Check uncertainty by resampling raters, keeping each person’s responses together. A cycle alone cannot distinguish heterogeneous tastes from presentation effects, sampling noise or genuinely context-dependent comparisons. Even a good predictive model leaves a separate decision about whose preferences the policy should serve.</p>
 <h4>What comparisons cannot identify</h4>
 <ul>
   <li><b>Location.</b> Adding the same constant to both segment scores changes no probability. With equal-length segments, adding a constant to every step reward is also invisible. Deploying the resulting reward in a variable-length problem can introduce a preference for longer or shorter episodes.</li>
@@ -492,6 +571,14 @@ $$r(A)-r(B)=\beta\left[
   <summary>When is a current action ratio alone enough?</summary>
   <p>When earlier decisions leave the relevant state distribution unchanged and the outcome law is shared at a given state and action.</p>
 </details>
+<details data-about="judging-a-policy-from-logs">
+  <summary>What does the reciprocal of weight ESS measure?</summary>
+  <p>The chance of naming the same order twice on two independent draws using the normalised weights. It cannot diagnose unseen paths. Report the mean weight, largest shares and independent unit too.</p>
+</details>
+<details data-about="judging-a-policy-from-logs">
+  <summary>Can perfect nuisance functions stop policy selection bias?</summary>
+  <p>No. Maximising over signs changes a sum of centred contributions to a sum of absolute values. Freeze one rule, then use fresh paired differences or a justified simultaneous bound.</p>
+</details>
 <details data-about="offline-learning">
   <summary>Which distinction separates weak coverage from missing support?</summary>
   <p>A rare action can eventually appear under the logger. A zero-probability action never will.</p>
@@ -515,6 +602,10 @@ $$r(A)-r(B)=\beta\left[
 <details data-about="offline-learning">
   <summary>Which residuals get more weight in an upper expectile fit?</summary>
   <p>Positive residuals, where an observed value lies above the fitted level. Distances as well as frequencies matter.</p>
+</details>
+<details data-about="offline-learning">
+  <summary>Why give the logger a place in the penalty sweep?</summary>
+  <p>Every fitted policy may lose. Give the logger zero paired gain, withhold unsupported proposals, select on validation orders and require the frozen winner to clear the chosen margin on fresh orders.</p>
 </details>
 <details data-about="imitation">
   <summary>Whose state distribution trains an ordinary behavioural clone?</summary>
@@ -555,6 +646,10 @@ $$r(A)-r(B)=\beta\left[
 <details data-about="learning-from-preferences">
   <summary>How can a larger candidate pool reduce real quality?</summary>
   <p>If rare errors receive the highest proxy scores, more candidates increase the chance of selecting one.</p>
+</details>
+<details data-about="learning-from-preferences">
+  <summary>Can consistent groups produce cyclic pooled votes?</summary>
+  <p>Yes. Rotate three groups with scaled gaps of $\log 3$. Each clockwise win rate becomes $8/15$. The three log odds cannot telescope to zero, as a common score requires.</p>
 </details>
 </div>
 
@@ -759,7 +854,7 @@ $$r(A)-r(B)=\beta\left[
   <details><summary>Solution</summary>
     <p>Given the state and action, the Markov reward law is independent of the earlier history that determined $W$. Thus $\mathbb E[WY\mid U,Y]=Y\mathbb E[W\mid U,Y]=Yw(U)$. Take expectations and use the conditional variance decomposition,</p>
     $$\operatorname{Var}(WY)=\operatorname{Var}(w(U)Y)+
-    <p>\mathbb E[Y^2\operatorname{Var}(W\mid U,Y)].$$</p>
+    \mathbb E[Y^2\operatorname{Var}(W\mid U,Y)].$$
     <p>The second term is nonnegative when the moments exist. With omitted history affecting both the weight and the reward, the conditional independence can fail. Estimating $w$ introduces an additional source of error. Finally this proof concerns one summand, with no claim about all cross-time covariances.</p>
   </details>
 </div>
