@@ -121,7 +121,7 @@
   <p class="readout" aria-live="polite"></p>
   <figcaption><b>Figure 4.</b> A cache with 16 sets. Move the step from 4 to 5, and see where the lines go.</figcaption>
 </figure>
-<p>The number of sets is always a power of two. So steps that are powers of two are the worst ones. One can see it on the real machine. The first cache of the M1 has 8 ways with 16 KB each. Take 8 lines at distances of 16 KB, which all belong to the same set, and walk around them: 0.95 nanoseconds for a step. With a ninth line it’s 6.4. Nine lines are nothing for a cache with room for a thousand, but they all want the same eight places. Move each one by another 128 bytes, and it’s 1.0 again.</p>
+<p>With a power-of-two set count and simple indexing, some power-of-two strides land on very few sets. Real indexing functions can be more complicated. One can see it on the real machine. The first cache of the M1 has 8 ways with 16 KB each. Take 8 lines at distances of 16 KB, which all belong to the same set, and walk around them: 0.95 nanoseconds for a step. With a ninth line it’s 6.4. Nine lines are nothing for a cache with room for a thousand, but they all want the same eight places. Move each one by another 128 bytes, and it’s 1.0 again.</p>
 <p>This happens to tables whose width is a power of two. If one walks down a column of a table with 1,024 × 1,024 floats, each step is 4,096 bytes long, and the whole column shares a few sets. With 1,008 × 1,008 it doesn’t. The slowest of our matrix programs walks down columns. It took 5,697 milliseconds for the first size, and 492 for the second one. The cure is simple: add a few empty columns, or copy the part that you need into an array of its own.</p>
 <p>There’s a tidy way to sort the misses. Some come because a line is used for the first time. Some come because the cache is too small, so the reuse distance is too large. And the rest are these, the <b>conflict misses</b>.</p>
 
@@ -192,6 +192,22 @@
 </figure>
 <p>Real libraries still use fixed tiles for each cache, because they can be tuned a little better. In the innermost loop they work on a tiny tile that fits into the registers.<a class="cite" href="#ref-5">[5]</a> Our own program with a tile of 4 × 16 numbers there reached 93% of what the core can do at all. What that is, and why the first programs were so far from it, is the subject of the next section.</p>
 
+<h4>Twelve lines and sixteen places</h4>
+<p>Suppose a kernel needs four short rows each from A, B and C. Each fragment holds sixteen floats and starts on a 64-byte boundary. Give it a toy cache of eight sets and two ways, with least recently used replacement in each set. The working data occupy <span class="m">12\cdot64=768</span> bytes of a 1,024-byte cache. Can we promise that the second pass will hit?</p>
+
+<figure class="fig" data-figure="tiletraffic" id="try-tiletraffic">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Row pitch"><button type="button" data-value="8">128 floats</button><button type="button" data-value="9">144 floats</button></div><label class="slider"><span>Access</span> <input type="range" min="1" max="24" value="13" step="1"> <output></output></label><button type="button" class="button">Next</button><button type="button" class="button">First pass</button><button type="button" class="button">Both passes</button><button type="button" class="button">Restart</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="The addressed row travels to a numbered set with two slots. Recently used lines rise and evicted rows disappear."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Pack the three panels.</b> Read A0, B0, C0, then A1, B1, C1 and so on, twice. Stop after the first pass. Predict the next victim, then step. Change the row pitch by one cache line without changing any arithmetic.</figcaption>
+</figure>
+
+<p>Number the first lines of the three arrays 0, 34 and 68. For base <span class="nb"><span class="m">b</span>,</span> row <span class="m">i</span> and pitch <span class="m">s</span> in lines, the set is <span class="nb"><span class="m">(b+is)\bmod 8</span>.</span> At pitch eight, A always needs set zero, B set two and C set four. Within each set the last two rows evict the first two. In the next pass the first two evict the last two before we get back to them. All twelve references miss again.</p>
+<p>At pitch nine the sets used by A are 0 through 3, B uses 2 through 5 and C uses 4 through 7. No set needs a third slot. The first pass still pays twelve compulsory misses. The second pays zero. Nothing about the tile’s useful size changed. The holes between consecutive rows need address space but we never read them.</p>
+<details>
+  <summary>Predict another bad pitch</summary>
+  <p>The smallest positive period <span class="m">t</span> satisfies <span class="nb"><span class="m">ts=0\bmod S</span>,</span> so the row starts visit at most <span class="m">S/\gcd(S,s)</span> sets. At pitch twelve the period is two. A alternates sets zero and four. C alternates four and zero. Together they still overflow both sets, while B fits in two and six. Count the per-set demand of <em>all</em> live panels. A fully associative cache of equal capacity would retain all twelve. A hardware timing also mixes in prefetch, page translation and other users of the cache. The example isolates one possible cause.</p>
+</details>
 <h2 id="inside-a-core">Inside a core</h2>
 <p>A core is a small factory. A clock gives the beat, on the M1 3.2 billion times in a second. The question is the same as before: how does one keep everybody busy?</p>
 
@@ -307,7 +323,7 @@
 <p>For thirty years, each new processor was simply faster. Around 2005 that came to an end, because the chips would have melted. Since then we get more cores in place of faster ones. More hands help, but they also have to agree with each other.</p>
 
 <h3 id="many-cores-who-has-the-newest-copy">Who has the newest copy?</h3>
-<p>Each core has a first cache of its own. So the same line can be in several caches at the same time. If core A changes it, the copy of core B is out of date. The hardware makes sure that B never sees that. This is called <b>cache coherence</b>. The rule is as in a library with one precious book: many people may read copies of it, but whoever wants to write into it has to collect all copies first.</p>
+<p>Each core has a first cache of its own. So the same line can be in several caches at the same time. The cores need to agree on the order of writes to each location. A <b>cache coherence</b> protocol manages copies so that a core cannot keep using an old copy after giving up permission to use it. The rule is as in a library with one precious book: many people may read copies of it, but whoever wants to write into it has to collect all copies first.</p>
 <p>For this, each cache notes one of four letters beside each line.<a class="cite" href="#ref-10">[10]</a></p>
 <ul>
   <li><b>M</b>, modified: I’ve changed it, and nobody else has it. The memory is out of date.</li>
@@ -335,6 +351,23 @@
 </table></div>
 <p>With eight threads, each step took 41 times as long, although nobody shares anything. And no test shows it, because all results are right. The cure is to give each thread a line of its own, with <code>alignas(128)</code> or some empty space in between. It’s better still to count in a local variable, and to write it down once at the end.</p>
 
+<h4>Two tests that answer different questions</h4>
+<p>First give A and B one atomic counter apiece. Neither ever reads the other’s counter. Force six alternating stores. In the simple ownership model, putting both counters on one initially absent line costs one first claim and five changes of writer. Separate the lines and each core claims its own once. Both arrangements are correct. We have changed the traffic between caches.</p>
+<p>Now replace the counters with a message and a flag, both atomic and initially zero. The writer stores seven into <code>data</code>, then one into <code>flag</code>. The reader sees one in <code>flag</code> and reads <code>data</code>. Use relaxed operations on the data. Which value can the reader rely on?</p>
+
+<figure class="fig" data-figure="lineorder" id="try-lineorder">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Counters"><button type="button" data-value="near">One line</button><button type="button" data-value="far">Two lines</button></div><div class="seg" role="radiogroup" aria-label="Flag"><button type="button" data-value="loose">Relaxed</button><button type="button" data-value="sync">Release / acquire</button></div><label class="slider"><span>Stores</span> <input type="range" min="0" max="6" value="6" step="1"> <output></output></label><button type="button" class="button">Store</button><button type="button" class="button">Reset</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Alternating writers claim one or two cache lines. Below, a writer and reader exchange a message through an atomic flag."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Move the counters, then publish a message.</b> The upper test counts ownership changes in an ideal write-invalidate cache. Red marks a transfer. The lower one asks what C++ permits. The dashed connection records a value read without a synchronisation guarantee. Change placement and memory order independently.</figcaption>
+</figure>
+
+<p>With both flag operations relaxed, the C++ model allows the reader to get zero. Each atomic object has its own modification order. Nothing yet connects the order on the flag to that on the data. Silence from a stress test on a particular CPU cannot prove portability.</p>
+<p>Make the flag store a release and the flag load an acquire. Since the reader observes the one from that store, it <em>synchronises with</em> the writer. The data write precedes the release in the writer. The data read follows the acquire in the reader. By transitivity the write happens before the read. With no other writers, seven is required. If the flag load had read the initial zero, this argument would have no middle link.</p>
+<details>
+  <summary>Can the data be ordinary?</summary>
+  <p>In the one-shot release/acquire version, yes, provided the reader only examines the payload after seeing one and nobody modifies it afterwards. With a relaxed flag and a non-atomic payload the conflicting accesses lack the required ordering. That is a data race with undefined behaviour. Listing zero and seven as the only possible answers would then be wrong. Reusing the slot needs another protocol so the next writer knows the reader has finished. See the C++ draft on <a href="https://eel.is/c++draft/atomics.order">atomic ordering</a> and <a href="https://eel.is/c++draft/intro.races">data races</a>.</p>
+</details>
 <h3 id="many-cores-the-part-that-cant-be-shared">The part that can’t be shared</h3>
 <p>Let a program take one hour, and let a share <span class="m">a</span> of it be work that only one core can do: reading a file, or joining the results. With <span class="m">N</span> cores, only the rest gets faster. So the program is faster by the factor</p>
 <p><div class="eq">S(N) = \frac1{a + (1 - a)/N} &lt; \frac1a.</div></p>
@@ -413,6 +446,27 @@ int main() {
 <p>The last line is as true as the others. It’s 2% of the peak. So a data sheet tells you what will never be exceeded, and only a measurement tells you what to expect. For the loops in the middle there’s a famous benchmark called STREAM.<a class="cite" href="#ref-15">[15]</a></p>
 <p>When you count bytes, don’t forget the ones that nobody asked for. To write a single number, most caches first fetch the whole line. That’s called <b>write allocate</b>. So a copy may move three bytes for each one that you copy: one is read, one is fetched in vain, and one is written. (The M1 notices if a whole line is overwritten, and saves the trip.)</p>
 
+<h4>Measure the loop whose bytes you count</h4>
+<p>Here is a separate run on an Apple M1. Allocate 128 MiB per float array. First touch and initialise the arrays outside the timer. Use one thread, an untimed warm-up and nine timed passes per kernel, rotating the starting kernel between rounds. Report the median time and keep the individual observations. The operating system chooses the core. The results include scheduling and clock variation.</p>
+
+<figure class="fig" data-figure="bytepaths" id="try-bytepaths">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Loop"><button type="button" data-value="triad">Triad</button><button type="button" data-value="scale">Scale</button><button type="button" data-value="dense">Read</button></div><div class="seg" role="radiogroup" aria-label="Writes"><button type="button" data-value="use">Useful</button><button type="button" data-value="fetch">Assume fill</button></div><label class="slider"><span>Trial</span> <input type="range" min="1" max="9" value="6" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Read and write arrows account for streams of 128 MiB. Nine measured times are plotted beneath them, with a draggable trial marker."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Where did the bytes go?</b> Move the marker between real timings. The dashed line marks their median. Turn on a hypothetical destination fill and watch which numerator changes. The stopwatch readings are the same.</figcaption>
+</figure>
+
+<p>Call the array size <span class="m">S=2^{27}</span> bytes. The read loop adds <span class="m">x_i^2</span> to a running sum. A scale writes <span class="nb"><span class="m">z_i=1.25x_i</span>.</span> A triad writes <span class="nb"><span class="m">z_i=x_i+1.25y_i</span>.</span> At the algorithm boundary count every input once and every output once. GB/s here uses decimal billions. The same numerical ratio is obtained by dividing bytes by nanoseconds.</p>
+<div class="table"><table>
+  <thead><tr><th scope="col">Loop</th><th scope="col">Useful bytes</th><th scope="col">Median ms</th><th scope="col">GB/s</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Read</th><td><span class="m">S</span></td><td>2.766</td><td>48.53</td></tr>
+    <tr><th scope="row">Scale</th><td><span class="m">2S</span></td><td>5.473</td><td>49.05</td></tr>
+    <tr><th scope="row">Triad</th><td><span class="m">3S</span></td><td>7.706</td><td>52.25</td></tr>
+  </tbody>
+</table></div>
+<p>For the triad, <span class="m">3S/7{,}706{,}208=52.25</span> GB/s. If every output line also had to be read from memory first, the same time would imply <span class="m">4S/7{,}706{,}208=69.67</span> GB/s. That exceeds the nominal figure above. This is a reason to question the traffic assumption, cache residency and timing boundary. The loop ends before we can guarantee every dirty byte has reached DRAM. No memory-controller counter was read. Quoting 69.67 as measured bus traffic would give the stopwatch powers it lacks.</p>
+<p>For a second triad at the same scale the measured 52.25 is a useful calibration. Pair it with two useful FLOPs per twelve useful bytes per element. The resulting <span class="m">8.71</span> GFLOP/s is just a change of units on this run. Predicting a new layout from that number is an experiment we can fail.</p>
 <h3 id="what-limits-performance-calculations-for-each-byte">Calculations for each byte</h3>
 <p>A program needs two things: calculations, and bytes from the memory. What counts is how many calculations it gets out of each byte.</p>
 <div class="statement">
@@ -437,7 +491,7 @@ int main() {
   <p>operations in a second.</p>
 </div>
 <p><b>Proof.</b> Let it do <span class="m">W</span> operations. The calculation takes at least <span class="m">W/P</span> seconds. It moves <span class="m">W/I</span> bytes, and that takes at least <span class="nb"><span class="m">W/(IB)</span>.</span> Even if both happen at the same time, it takes at least the larger one. So the speed is at most <span class="nb"><span class="m">W/\max\bigl(\frac WP, \frac W{IB}\bigr) = \min(P, IB)</span>.</span><span class="end"></span></p>
-<p>Draw this over <span class="nb"><span class="m">I</span>,</span> with both axes going up by factors, and you get the outline of a roof: a slope, and a flat part.<a class="cite" href="#ref-16">[16]</a> The corner is at <span class="nb"><span class="m">I = P/B</span>.</span> A program to the left of it waits for the memory. More cores and better vectors don’t help it. One to the right of it waits for the calculation, and faster memory doesn’t help. So before you improve anything, find out on which side you are.</p>
+<p>Draw this over <span class="nb"><span class="m">I</span>,</span> with both axes going up by factors, and you get the outline of a roof: a slope, and a flat part.<a class="cite" href="#ref-16">[16]</a> The corner is at <span class="nb"><span class="m">I = P/B</span>.</span> To the left, bandwidth imposes the lower of the two ceilings. To the right, arithmetic does. A program can run far below both. Look at its measured position before deciding what to improve.</p>
 <figure class="fig" data-figure="roofheights">
   <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The machine"><button type="button" data-value="m1">One core of the M1</button><button type="button" data-value="h100">An H100</button></div><label class="slider"><span>Operations for each byte</span> <input type="range" min="-16" max="24" value="0"> <output></output></label></div>
   <div class="fig-body"><canvas role="img" aria-label="A roof that rises with the number of operations for each byte and then becomes flat. Dots show measured programs, or typical tasks of a language model."></canvas></div>
@@ -447,6 +501,40 @@ int main() {
 <p>For one core of the M1 the corner is at 1.7 operations for each byte. For an H100 it’s at 295.<a class="cite" href="#ref-17">[17]</a> Think about what that means. When a language model writes a single new word, each weight is read once, and used for one multiplication and one addition. With 2 bytes for each weight, the intensity is 1. So the expensive chip runs at 0.3% of its peak. Only if about 300 texts are written at the same time, and use each weight together, does it get to work. That’s why everybody who serves language models collects requests into batches.</p>
 <p>And the corner keeps moving. In twenty years, the peak of the large machines grew by a factor of 60,000, the bandwidth of the memory by 100, and the bandwidth between machines by 30.<a class="cite" href="#ref-18">[18]</a> So each generation needs programs with a higher intensity than the one before. This is known as the <b>memory wall</b>.</p>
 
+<h4>Six dots at the same intensity</h4>
+<p>Take <span class="m">2^{20}</span> records of 128 bytes each, aligned one per M1 cache line. Each contains a next index and a float. Visit each record once and accumulate the square of its float. The address-order loop steps by 128 bytes. The random loop follows indices arranged in a single shuffled cycle. Starting <span class="m">k</span> walkers equally spaced around that same cycle and taking <span class="m">2^{20}/k</span> steps apiece covers every record once. The arithmetic and line footprint stay fixed.</p>
+<p>Count one multiply and one add for each line touched. The model charges a full 128 bytes at this boundary, giving <span class="m">I=1/64</span> FLOP per line byte. Counting four payload bytes in the numerator of a bandwidth measurement and charging 128 bytes to intensity would mix conventions. The line model approximates traffic for a cold large working set. It does not measure DRAM transactions.</p>
+
+<figure class="fig" data-figure="ringroof" id="try-ringroof">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Sloping line"><button type="button" data-value="fit">Scan rate</button><button type="button" data-value="peak">Nominal peak</button></div><label class="slider"><span>Walkers</span> <input type="range" min="0" max="5" value="0" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Measured throughput points share a single intensity on a log roofline plot. A small shuffled ring marks which starting locations can issue independently."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Break the address dependency.</b> Drag between one, two, four, eight and sixteen walkers, then scan in address order. Green marks independent starting locations in a sixteen-record illustration. The experiment uses over a million records. The vertical gap is the factor still unexplained by this roof.</figcaption>
+</figure>
+
+<div class="table"><table>
+  <thead><tr><th scope="col">Order</th><th scope="col">Median ms</th><th scope="col">ns per line</th><th scope="col">GFLOP/s</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">One chain</th><td>108.081</td><td>103.07</td><td>0.0194</td></tr>
+    <tr><th scope="row">Two</th><td>54.783</td><td>52.25</td><td>0.0383</td></tr>
+    <tr><th scope="row">Four</th><td>27.982</td><td>26.69</td><td>0.0749</td></tr>
+    <tr><th scope="row">Eight</th><td>15.781</td><td>15.05</td><td>0.1329</td></tr>
+    <tr><th scope="row">Sixteen</th><td>8.341</td><td>7.95</td><td>0.2514</td></tr>
+    <tr><th scope="row">Address order</th><td>2.468</td><td>2.35</td><td>0.8497</td></tr>
+  </tbody>
+</table></div>
+<p>Calibrate the slope on the address-order scan. Its 54.38 GB/s in line units gives <span class="m">54.38/64=0.850</span> GFLOP/s. The one-chain run misses that prediction by a factor of 43.79. Why? The next address lives inside the very load we are waiting for. For one chain, a new address about every 103 ns gives only <span class="m">128/103\simeq1.24</span> GB/s. The scan can expose many addresses before any of their values return.</p>
+<p>Let <span class="m">\lambda</span> be seconds per dependent step, <span class="m">k</span> the number of independent chains and <span class="m">F</span> the work per step. Ignoring overhead, completion rate cannot exceed roughly <span class="m">k/\lambda</span> if each chain waits for its last load. Add a third ceiling for this access pattern.</p>
+<div class="eq">R\ \lesssim\ \min\{P,\ BI,\ kF/\lambda\}.</div>
+<p>With <span class="m">F=2</span> and the one-chain time as a latency estimate, the new term predicts about <span class="m">0.310</span> GFLOP/s for sixteen walkers. We measured <span class="nb"><span class="m">0.251</span>.</span> The rate rose by <span class="m">12.96</span> times without changing intensity. The 7.95 ns entry is the time <em>between completed steps</em> averaged across walkers. A single random access did not suddenly take eight nanoseconds.</p>
+<details>
+  <summary>Which cause is still plausible?</summary>
+  <p>Increasing independent chains while preserving the cycle tests overlap. Varying only the pitch of a panel at fixed useful size tests mapping conflicts. Sweeping contiguous reads and writes beyond cache capacity tests sustained throughput. These controls are complementary. A plateau below the scan can also involve address translation, limited miss slots, instruction overhead or queueing. The address-order loop avoids the next-index dependency and can benefit from prefetch. It is a reference rate, not a hardware maximum.</p>
+  <p>The simple model treats latency as constant. Check that with a working-set sweep and, where available, cache misses, translation misses and memory-controller counters. The slowest one-chain pass took 135.26 ms, against 106.69 ms for the fastest. Repeated trials expose that spread. They do not identify its cause.</p>
+</details>
+<p><b>Reproduce both measurements.</b> The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/depth/memory35.cpp">single-threaded C++ program</a> uses a fixed shuffle seed and checks the cycle endpoints and result. The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/depth/memory35.csv">81 recorded timings</a> come from Apple Clang 21 on an M1, without pinning or control of other work. The build permits reassociation for throughput measurements. Remove that flag when strict floating-point ordering is part of the job. Different standard libraries can shuffle the same seed differently.</p>
+<pre class="code"><code>clang++ -std=c++17 -O3 -ffast-math tools/depth/memory35.cpp -o memory35
+./memory35 &gt; local.csv</code></pre>
 <h2 id="talking-to-accelerators">Talking to accelerators</h2>
 <p>A graphics processor is a second computer inside of the first one. It has its own memory, its own programs, and it’s connected by a bridge. Much of what goes wrong happens on this bridge.</p>
 
@@ -535,6 +623,10 @@ int main() {
     <summary>What’s special about a product that is cut in halves again and again?</summary>
     <p>It gets within a constant factor of the fewest possible misses for every cache, without knowing its size. At some point the pieces fit, whatever the cache is.</p>
   </details>
+  <details data-about="the-memory-hierarchy">
+    <summary>How do twelve live lines thrash a sixteen-line cache?</summary>
+    <p>A set can run out of ways while other sets are empty. At pitch eight the three four-row panels each need four slots in one two-way set. Pitch nine spreads the rows without changing the useful tile.</p>
+  </details>
   <details data-about="inside-a-core">
     <summary>What is a pipeline, and what is a hazard?</summary>
     <p>Each instruction passes several stations, and the next one follows right behind. So one is finished in every beat. A hazard is an instruction that needs a result that isn’t there yet, or a jump whose target isn’t known.</p>
@@ -587,6 +679,10 @@ int main() {
     <summary>How does one hide a latency that one can’t shorten?</summary>
     <p>By having enough independent things under way, latency times throughput. For example, follow 32 chains at once, use many threads, or prepare the next batch while the model is calculating.</p>
   </details>
+  <details data-about="many-cores">
+    <summary>Which of padding and release/acquire publishes the payload?</summary>
+    <p>Padding changes line ownership traffic. An acquire that reads the releasing store on the flag creates the synchronisation edge needed to publish the earlier write.</p>
+  </details>
   <details data-about="what-limits-performance">
     <summary>Why does nobody reach the bandwidth on the data sheet?</summary>
     <p>The memory has to be refreshed, opening a row takes time, and the wires have to turn around between reading and writing. In a loop one gets 70 to 90%, and in random order 2%.</p>
@@ -606,6 +702,14 @@ int main() {
   <details data-about="what-limits-performance">
     <summary>Why do servers for language models collect requests into batches?</summary>
     <p>For one text, each weight is loaded for only two operations, so the chip waits for its memory. On an H100, about 300 texts have to share each load of the weights before the calculation is the limit.</p>
+  </details>
+  <details data-about="what-limits-performance">
+    <summary>What numerator goes with a useful triad bandwidth?</summary>
+    <p>For three equal arrays count two reads and one write. A proposed destination fill changes the traffic model. Elapsed time alone cannot identify that extra transfer.</p>
+  </details>
+  <details data-about="what-limits-performance">
+    <summary>How can a point rise thirteenfold without moving sideways?</summary>
+    <p>Independent walkers can wait for many loads together. Each line still buys two FLOPs. Throughput improves as more addresses become ready at once.</p>
   </details>
   <details data-about="talking-to-accelerators">
     <summary>How much slower is the bridge to a graphics processor than its own memory?</summary>
