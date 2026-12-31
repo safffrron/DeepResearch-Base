@@ -551,9 +551,9 @@ previously allocated by thread T0 here:
   <figcaption><b>Figure 13.</b> Two ways to write the same function, and three ways in which it can end. A bar lasts as long as the thing is held, and the dashed line is the end of the function.</figcaption>
 </figure>
 <div class="statement">
-  <p><b>Theorem (nothing stays behind).</b> Let each thing be taken in the constructor of a local variable, and be given back in its destructor. Then, in whatever way the block is left, everything that was taken is given back exactly once, and in the opposite order.</p>
+  <p><b>Theorem (nothing stays behind).</b> Give each acquired resource one completed local owner whose destructor releases it without throwing. On ordinary scope exit or exception unwinding those owners release their resources exactly once, in reverse order of completed construction.</p>
 </div>
-<p><b>Proof.</b> It rests on one rule of the language. If a block is left, by its last line, by <code>return</code> or by an exception, then the variables whose constructors have finished are destroyed, the youngest one first. We claim that at every moment in the block, the things that are held are exactly those of the living variables. At the beginning there are none. A line that makes a variable adds one thing and one variable. If its constructor fails, nothing was taken, and no variable has come to life. No other line changes anything. When the block is left, the variables go one after the other, and each one gives back its thing.<span class="end"></span></p>
+<p><b>Proof.</b> It rests on one rule of the language. If a block is left, by its last line, by <code>return</code> or by an exception, then the variables whose constructors have finished are destroyed, the youngest one first. We claim that at every moment in the block, the things that are held are exactly those of the living variables. At the beginning there are none. A line that makes a variable adds one thing and one variable. A failing acquisition must either leave no resource behind or already have placed it under a completed owner. We check that premise below. No other line changes anything. When the block is left, the variables go one after the other, and each one gives back its thing.<span class="end"></span></p>
 <pre class="code"><code>#include &lt;print&gt;
 
 struct Thing {
@@ -576,6 +576,65 @@ int main() {
     work(false);    // +file +memory +lock -lock -memory -file
     attempt();      // +file +memory -memory -file caught
 }</code></pre>
+<h4>What if the constructor itself throws?</h4>
+<p>Suppose a print job needs a file, a buffer and a lock. The file opens and the buffer is allocated. Taking the lock fails. Can we put the two calls to release the resources in <code>~Job()</code>? Before revealing the next event, decide whether there is a completed Job for that destructor to run on.</p>
+
+<figure class="fig" data-figure="halfmade" id="try-halfmade">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Throw in"><button type="button" data-value="L">Lock</button><button type="button" data-value="F">File</button><button type="button" data-value="B">Buffer</button><button type="button" data-value="J">Body</button><button type="button" data-value="ok">None</button></div><label class="slider"><span>Events</span> <input type="range" min="0" max="8" value="3" step="1"> <output></output></label><button type="button" class="button">Next</button><button type="button" class="button">Restart</button><button type="button" class="button">Finish</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="File, buffer, lock and enclosing job change state. A trace reveals which destructors run before the exception is caught."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Stop the constructor.</b> Choose the failing acquisition or throw in the body after all three members have finished. Restart and predict each symbol. Compare the body failure with an ordinary return. Each handle in this example either acquires successfully or throws before taking anything.</figcaption>
+</figure>
+
+<p>A non-delegating constructor that throws has no completed enclosing object to destroy. Its fully constructed member and base subobjects are destroyed in reverse construction order. The member that threw can have completed subobjects of its own, and the rule applies down there too. Members are initialised in <em>declaration order</em>, regardless of the order of the constructor’s list. Declare the file before a buffer whose cleanup needs the file. See the C++ working draft on <a href="https://eel.is/c++draft/except.ctor">unwinding</a> and <a href="https://eel.is/c++draft/class.base.init">initialisation order</a>.</p>
+<details>
+  <summary>Run the trace in C++17</summary>
+  <p>Each handle stands for exactly one acquisition. The plus sign marks the successful path and the exclamation mark marks the throw. No real file or lock is needed.</p>
+<pre class="code"><code>#include &lt;cstdio&gt;
+#include &lt;initializer_list&gt;
+
+struct Handle {
+    char id;
+    Handle(char name, char fail) : id(name) {
+        if (name == fail) {
+            std::printf("!%c ", id);
+            throw id;            // before acquiring
+        }
+        std::printf("+%c ", id);
+    }
+    Handle(const Handle&amp;) = delete;
+    Handle&amp; operator=(const Handle&amp;) = delete;
+    ~Handle() { std::printf("-%c ", id); }
+};
+
+struct Job {
+    Handle file, buffer, lock;
+    explicit Job(char fail)
+        : file('F', fail), buffer('B', fail), lock('L', fail) {
+        if (fail == 'J') {
+            std::printf("!J ");
+            throw fail;
+        }
+        std::printf("+J ");
+    }
+    ~Job() { std::printf("-J "); }
+};
+
+int main() {
+    for (char stop : {'F', 'B', 'L', 'J', '-'}) {
+        try { Job j(stop); }
+        catch (char) { std::printf("catch"); }
+        std::puts("");
+    }
+}</code></pre>
+
+</details>
+<p>Failing the lock prints <code>+F +B !L -B -F catch</code>. Throwing in the body prints <code>+F +B +L !J -L -B -F catch</code>. On a normal exit the destructor body of Job runs first, while all three members are still alive. Their destructors follow in the order L, B, F.</p>
+<p>Now change just one detail. Let the buffer constructor save the result of <code>new[]</code> in a raw pointer, then perform a validation that throws. The pointer itself needs no cleanup. The buffer did not finish, so its destructor cannot help either. The allocation leaks. Make the storage a <code>std::vector</code> member or a <code>std::unique_ptr</code> member initialised before validation. It then has its own completed owner when the exception arrives.</p>
+<details>
+  <summary>Does this undo the job?</summary>
+  <p>Destruction releases resources. Bytes already sent to the printer do not come back. For an all-or-nothing update, prepare replacement state privately and commit it with an operation guaranteed to succeed, or use a transaction that can actually undo the effects. Keep a potentially failing flush or commit visible to the caller. A second exception escaping cleanup during unwinding calls <code>std::terminate</code>. Normal stack unwinding also offers no promise that a process killed abruptly will run its destructors.</p>
+</details>
 <p>The standard library is built in this way. A <code>std::vector</code> gives back its memory, a <code>std::ifstream</code> closes its file, and a <code>std::lock_guard</code> opens its lock. If you write such a class yourself, watch out for one trap. The compiler makes a copy by copying all fields. If one of them is a pointer to something that the object owns, there are now two owners, and both will give it back.</p>
 <div class="statement">
   <p><b>Rule (all or nothing).</b> If a class needs a destructor of its own, then forbid copies (<span class="nb"><code>= delete</code></span>), or write the copy and the move yourself as well. The best is a class that needs none of them, because all its members look after themselves.</p>
@@ -873,6 +932,70 @@ int main() {
 </div>
 <p><b>Proof.</b> Suppose there is a circle, and each thread in it waits for a lock that the next one holds. Take the largest number <span class="m">L</span> among the locks that they’re waiting for. The thread that holds <span class="m">L</span> is in the circle, so it’s waiting as well. It asked for its lock while it held <span class="nb"><span class="m">L</span>,</span> so that one has a larger number than <span class="nb"><span class="m">L</span>.</span> That’s a contradiction.<span class="end"></span></p>
 <p>If you need several locks at once, <code>std::scoped_lock lock(a, b);</code> takes them without this danger. And if a thread has to wait for something to do, don’t let it ask again and again. With a <code>std::condition_variable</code> it can sleep until another one wakes it up.</p>
+<h4>A wakeup with no job</h4>
+<p>A finds the queue empty and waits. A producer pushes job 7 and wakes A. Before A can take the mutex, B enters the room, takes job 7 and leaves. A now owns the lock. Which part of that story broke the mutex rule? None of it. The wakeup made A eligible to run. It gave A no claim on a particular job.</p>
+
+<figure class="fig" data-figure="waitagain" id="try-waitagain">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Schedule"><button type="button" data-value="race">B wins</button><button type="button" data-value="spur">Spurious</button><button type="button" data-value="early">Early</button><button type="button" data-value="close">Close</button></div><div class="seg" role="radiogroup" aria-label="Wait"><button type="button" data-value="loop">Recheck</button><button type="button" data-value="once">One check</button></div><label class="slider"><span>Event</span> <input type="range" min="0" max="7" value="5" step="1"> <output></output></label><button type="button" class="button">Next</button><button type="button" class="button">Restart</button><button type="button" class="button">Finish</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A mutex moves between a producer and two consumers. At each event the queue and the condition for proceeding are shown."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Give B the next turn.</b> Advance one scheduling event at a time. Try the same events with one check and with a predicate loop. The one-check version stops before the invalid access. Also try notifying before A arrives and closing a queue with no jobs.</figcaption>
+</figure>
+
+<p>Write the permission to go on as a fact about data protected by one mutex. For a queue that drains existing work on shutdown, the fact is <code>closed || !jobs.empty()</code>. Here is a complete C++17 class. The same mutex guards every read and write of both parts.</p>
+<pre class="code"><code>#include &lt;condition_variable&gt;
+#include &lt;deque&gt;
+#include &lt;mutex&gt;
+#include &lt;optional&gt;
+
+class Queue {
+    std::mutex m;
+    std::condition_variable changed;
+    std::deque&lt;int&gt; jobs;
+    bool closed = false;
+
+public:
+    bool push(int id) {
+        {
+            std::lock_guard guard(m);
+            if (closed) return false;
+            jobs.push_back(id);
+        }
+        changed.notify_one();
+        return true;
+    }
+
+    std::optional&lt;int&gt; pop() {
+        std::unique_lock lock(m);
+        changed.wait(lock, [&amp;] {
+            return closed || !jobs.empty();
+        });
+        if (jobs.empty()) return std::nullopt;
+        int id = jobs.front();
+        jobs.pop_front();
+        return id;
+    }
+
+    void close() {
+        {
+            std::lock_guard guard(m);
+            closed = true;
+        }
+        changed.notify_all();
+    }
+};</code></pre>
+
+<p>The <a href="https://eel.is/c++draft/thread.condition.condvar">predicate overload of wait</a> checks under the lock. While false it performs a plain wait and checks again. The plain wait releases the mutex and enters the waiting state as one atomic step. It reacquires the mutex before returning. This is why a <code>unique_lock</code>, which can give up and regain ownership, is useful here.</p>
+<ol>
+  <li><b>The producer wins first.</b> A arrives after the notification. It sees the job under the lock and never sleeps. The queue stores the fact that work exists.</li>
+  <li><b>A tests first.</b> The producer cannot insert between A’s check and the atomic release-and-wait because it needs the same lock. Separating an ordinary unlock from “go to sleep” would open precisely that gap.</li>
+  <li><b>A returns from the wait.</b> Whether B got there first or A woke spuriously, it sees an empty open queue and waits again. If the predicate holds when the loop finishes, the mutex keeps that fact stable through the test and removal.</li>
+</ol>
+<p>Why notify everyone on close? Every blocked consumer can now make progress, including those that must return an empty optional. Waking only one could leave the rest asleep forever. The producer changes the state under the mutex and notifies after releasing it. This ordering is safe here because the queue, mutex and condition variable live until every user has finished. Stop producers, close the queue, join workers and only then destroy it.</p>
+<details>
+  <summary>Find the last job</summary>
+  <p>Seven jobs have been accepted. Six are gone, the producer closes and two workers contend. One removes the seventh because <code>jobs.empty()</code> is false even though <code>closed</code> is true. The other sees both closed and empty and exits. Each successful removal takes place under the single mutex. It cannot happen twice for the same entry. This makes no promise about fairness or which worker finishes processing first. See <a href="../operating-systems-networks-and-databases/#processes-and-files">the bounded queue in Chapter 36</a> for the extra predicate a producer needs when the shelf can fill.</p>
+</details>
 <p>What about Python? The usual Python has one big lock, the GIL, and only the thread that holds it can run Python code. But a function in C++ may put it down while it works on its numbers. That’s how a single line of PyTorch can keep all your cores busy.</p>
 
 <h3 id="threads-what-does-the-other-one-see">What does the other one see?</h3>
@@ -1041,6 +1164,10 @@ int main() {
     <summary>How can <code>noexcept</code> affect reallocation?</summary>
     <p>A nonthrowing move lets a vector transfer elements without worrying about a failure halfway through. Otherwise a copyable type may be copied. A move-only type may still be moved, with weaker guarantees on failure.</p>
   </details>
+  <details data-about="ownership">
+    <summary>Do we run the destructor of a job whose ordinary constructor threw?</summary>
+    <p>No. Destroy completed subobjects in reverse construction order. Any resource acquired before a later operation can throw needs an owner already in place.</p>
+  </details>
   <details data-about="lambdas-and-templates">
     <summary>What does the compiler make of a lambda? When do you write <code>[&amp;]</code>, and when copies?</summary>
     <p>An object with the captured things as fields, and with a function that can be called. Take <code>[&amp;]</code> if the lambda is used at once, and copies if it’s kept, returned, or run by another thread.</p>
@@ -1076,6 +1203,10 @@ int main() {
   <details data-about="threads">
     <summary>What does <code>seq_cst</code> promise in addition? Which game shows the difference?</summary>
     <p>All threads agree on one common order of these steps. Two threads each raise a flag and then look at the other one’s. Only with <code>seq_cst</code> it’s impossible that both see nothing.</p>
+  </details>
+  <details data-about="threads">
+    <summary>If wakeups were never spurious, could the queue use a single check?</summary>
+    <p>Another consumer can still take the work before the awakened thread gets the mutex. Retest under the lock, including shutdown in the predicate.</p>
   </details>
 </div>
 
