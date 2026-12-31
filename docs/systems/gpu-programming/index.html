@@ -139,9 +139,26 @@ int main() {
     cudaFree(dx);
     cudaFree(dy);
 }</code></pre>
-<p>A launch only puts an order into a queue, and the host goes on at once. So there are two kinds of errors. If the order itself is impossible, such as a block with 2,000 threads, <code>cudaGetLastError</code> says so right away. But if a kernel reads outside of an array, that happens later, while the host is somewhere else. Then some later call returns the error, and that call has nothing to do with it. After such an accident, the process can’t use the card any more, and has to be started again.</p>
+<p>A launch only puts an order into a queue, and the host goes on at once. So there are two kinds of errors. If the order itself is impossible, such as a block with 2,000 threads, <code>cudaGetLastError</code> says so right away. An out-of-bounds read may silently return unrelated data. If the access triggers a device fault during execution, some later call can report the error, and that call has nothing to do with it. After such an accident, the process can’t use the card any more, and has to be started again.</p>
 <p>So check everything while you write a program, and wait after each launch. Later the waiting has to go, because it makes everything slow. While you search for a mistake, set the variable <code>CUDA_LAUNCH_BLOCKING=1</code>. Then each launch waits for its end, and the error shows up at the right line. This also helps in PyTorch.</p>
 
+<h4>One kernel, three separate questions</h4>
+<p>We will follow a <span class="m">35\times67</span> transpose through this chapter. It is a useful first test because the shape forces both right and bottom edges, and the answer requires no rounding. Fill each input with its own index, poison the output before launch and compare every position. Before looking at the answer we must establish that the work ran at all.</p>
+
+<figure class="fig" data-figure="launchtrail" id="try-launchtrail">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Case"><button type="button" data-value="fault">Execution fault</button><button type="button" data-value="shape">Bad shape</button><button type="button" data-value="ok">Valid</button></div><div class="seg" role="radiogroup" aria-label="Stop at"><button type="button" data-value="sent">Launch</button><button type="button" data-value="join">Completion</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Host and device lanes separate launch rejection from a failure reported at the completion boundary."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Where did the error surface?</b> These are illustrative traces in an otherwise idle stream. Stop at the launch check and predict what the completion check can still discover. The example never issues a faulty GPU instruction.</figcaption>
+</figure>
+
+<p>Isolate one launch in a fresh process. Check every earlier runtime call. A diagnostic boundary in the <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/depth/transpose37.cu">transpose harness</a> looks like this. Its <code>check</code> helper names the boundary and exits on failure.</p>
+<pre class="code"><code>check(cudaStreamSynchronize(s), "earlier work");
+tiled&lt;33&gt;&lt;&lt;&lt;grid, block, 0, s&gt;&gt;&gt;(a, b, rows, cols);
+check(cudaGetLastError(), "immediate launch check");
+check(cudaStreamSynchronize(s), "first completion check");
+// Now copy back and compare every b[c * rows + r].</code></pre>
+<p>Submitting an impossible block can fail immediately. Accepted work can still fail during execution. Successful completion can still produce the wrong permutation. <code>cudaGetLastError</code> consumes the calling thread’s last runtime error and can report an earlier asynchronous failure. Discarding its result to “clear” the error loses evidence. The observation point alone rarely identifies the bad instruction. Narrow the interval, check other streams and use a memory checker. Remove per-launch waits from the throughput loop. See the <a href="https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__ERROR.html">runtime error API</a>.</p>
 <h3 id="first-kernels-any-number-of-threads">Any number of threads</h3>
 <p>One thread for each number is simple, but not always good. The other way is to take as many threads as the card likes, and to let each of them do several numbers.</p>
 <pre class="code"><code>__global__ void saxpy_any(int n, float a, const float* x, float* y) {
@@ -220,11 +237,26 @@ int main() {
     <tr><th scope="row">shared</th><td>all threads of a block</td><td>at most 227 KB, on the chip</td></tr>
     <tr><th scope="row">global</th><td>all threads, and the host can copy</td><td>80 GB, far away, 3,350 GB in a second for all together</td></tr>
     <tr><th scope="row">constant</th><td>all threads, only for reading</td><td>64 KB, with a cache of its own</td></tr>
-    <tr><th scope="row">local</th><td>one thread</td><td>lies in the global memory, and is just as slow</td></tr>
+    <tr><th scope="row">local</th><td>one thread</td><td>device-memory backing, potentially cached</td></tr>
   </tbody>
 </table></div>
 <p>The name “local” only says who may see it, and not where it is. It’s used for what doesn’t fit into the registers. Shared memory is the one that you manage yourself. There’s nothing like it on an ordinary processor, where a cache decides by itself what it keeps. Nearly all fast kernels follow one pattern. Bring a piece from global to shared memory, work on it there, and write the result back once.</p>
 
+<h4>Private to whom, near to what?</h4>
+<p>Give each thread a private array of 32 floats. A fixed subscript known at compile time may let the compiler keep the useful elements as separate register values. A subscript computed from input data may instead require an addressable array in local memory. The source code can look almost identical in both cases. A spill is another way to create local loads and stores.</p>
+
+<figure class="fig" data-figure="wherewords" id="try-wherewords">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Object"><button type="button" data-value="reg">Register</button><button type="button" data-value="spill">Spill</button><button type="button" data-value="share">Shared</button><button type="button" data-value="grid">Global</button><button type="button" data-value="const">Constant</button></div><div class="seg" role="radiogroup" aria-label="Cached load"><button type="button" data-value="hit">Hit</button><button type="button" data-value="miss">Miss</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Eight threads in two blocks show who names an object. A separate path describes where a load may be served."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Follow a single load.</b> The two groups represent ordinary blocks without cluster sharing. Choose a source, then force a cache miss in the model. The upper diagram describes the object’s scope. It stays fixed when the lower path changes.</figcaption>
+</figure>
+
+<p>Two threads using local slot three still have two different words. If neighbouring lanes use the same slot number, the physical layout of local memory can nevertheless make their requests coalesce. Conversely a warp fetching many different addresses through the constant path can lose the advantage of broadcasting one value. Scope alone predicts neither latency nor traffic. A value being addressable by several threads also gives no guarantee that their accesses are correctly ordered.</p>
+<details>
+  <summary>Find a hidden round trip</summary>
+  <p>Build with <code>nvcc -O3 -lineinfo -Xptxas=-v</code>. Compare per-kernel registers, stack frame and spill loads and stores. Inspect the final machine code and profiler source view for local accesses on the hot path. A local frame can belong to a private array even without a spill. Static byte counts do not tell how often a loop executes or how many requests missed cache. The <a href="https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html">CUDA Best Practices Guide</a> treats coalescing and local memory separately.</p>
+</details>
 <h3 id="how-the-hardware-runs-them-how-many-fit">How many fit?</h3>
 <p>There’s room for 64 warps on an SM. But a block only gets in if all that it needs is free: registers for all its threads, and its shared memory.</p>
 <div class="statement">
@@ -243,6 +275,19 @@ int main() {
 <p>The compiler gives out the registers. Each number that has to be remembered for later takes one, and that’s called <b>register pressure</b>. If a thread needs more than it may have, the rest is <b>spilled</b> into the local memory, which means into the slow one. So there are two bad ends. With many registers few warps fit, and with few registers the numbers have to travel. The option <span class="nb"><code>-maxrregcount</code></span> moves the border between them.</p>
 <p>A high occupancy isn’t a goal in itself. It helps if warps wait for the memory. If they calculate all the time, a few of them keep the SM busy. And if the bandwidth of the memory is used up, more warps only make a longer queue. A good start is a block of 128 or 256 threads. Take a multiple of 32, or the last warp marches with empty places. Then try out others, and measure.</p>
 
+<h4>The occupancy winner loses the race</h4>
+<p>Take a simplified SM with 65,536 registers, 2,048 thread slots and 32 block slots. Ignore allocation granularity and other limits. Compile three hypothetical versions using 80, 64 or 48 registers per thread. For <span class="m">T</span> threads per block and <span class="m">r</span> registers per thread the number of resident blocks is</p>
+<div class="eq">b=\min\left(32,\left\lfloor\frac{2048}{T}\right\rfloor,\left\lfloor\frac{65536}{rT}\right\rfloor\right).</div>
+
+<figure class="fig" data-figure="regfit" id="try-regfit">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Block"><button type="button" data-value="256">256</button><button type="button" data-value="128">128</button><button type="button" data-value="512">512</button></div><div class="seg" role="radiogroup" aria-label="Registers"><button type="button" data-value="0">80</button><button type="button" data-value="1">64</button><button type="button" data-value="2">48</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A grid of 64 warp positions fills in groups of whole blocks. Local traffic and synthetic elapsed time accompany each configuration."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Pack the warp slots.</b> Adjacent colours separate resident blocks. The register counts, spill pairs and times form a synthetic comparison. Each pair models one four-byte store and one four-byte reload per thread.</figcaption>
+</figure>
+
+<p>For 256 threads, the three versions admit three, four and five blocks. Occupancy rises from <span class="m">37.5\%</span> to <span class="m">50\%</span> to <span class="nb"><span class="m">62.5\%</span>.</span> The synthetic times go from 96 to 77 to 103 microseconds. In the last version six pairs of spill instructions per thread request 48 extra bytes per thread. A million threads request another 48 MB locally. This is an instruction-level byte count. Caching changes the traffic reaching memory.</p>
+<p>Change the block size to 512 with 80 registers. A second block would need 81,920 registers in total, so occupancy falls to <span class="nb"><span class="m">25\%</span>.</span> For a real tuning sweep hold the problem and numerical checks fixed, record the actual register allocation for every build, and compare local traffic, active warps and repeated timings. A requested register cap need not equal the allocation. If the supposed spill penalty occurs with no extra local traffic, look for recomputation or lost instruction parallelism before blaming spills.</p>
 <h2 id="memory-and-synchronisation">Memory and synchronisation</h2>
 <p>When thousands of threads work on the same data, they have to know who may touch what, and when. And how they stand decides how fast the memory is.</p>
 
@@ -289,6 +334,26 @@ int main() {
 <p>If two threads touch the same place in one phase, and one of them writes, that’s a <b>race</b>. Then the result depends on luck, and on the card. Two more rules. All threads of the block have to reach the same barrier, or they wait for ever. (Problem 18.) And it only holds for one block. Blocks can’t wait for each other. If that’s necessary, end the kernel and start another one.</p>
 <p>The array above is <b>static</b>, because its size is known when the program is translated. If it’s only known at the launch, write <code>extern __shared__ float table[];</code> in the kernel, and give the number of bytes as the third number of the launch: <code>shift&lt;&lt;&lt;4, 256, bytes&gt;&gt;&gt;(x, y)</code>. There can only be one such <b>dynamic</b> array. If you need two, take a large one and divide it yourself. Static arrays may have 48 KB at most, all together. For more, one needs a dynamic one, and has to ask for it with an option.<a class="cite" href="#ref-4">[4]</a></p>
 
+<h4>Divide a byte array without misaligning the second part</h4>
+<p>One block wants <span class="m">n</span> 32-bit indices followed by <span class="m">k</span> doubles. Suppose the base is eight-byte aligned. After five indices the next byte is at offset 20. A pointer cast cannot make byte 20 divisible by eight. Round the next start up, before adding the size of the second array.</p>
+
+<figure class="fig" data-figure="bytealign" id="try-bytealign">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Layout"><button type="button" data-value="raw">Pack tightly</button><button type="button" data-value="pad">Align</button></div><label class="slider"><span>Indices</span> <input type="range" min="1" max="15" value="5" step="1"> <output></output></label><label class="slider"><span>Doubles</span> <input type="range" min="1" max="8" value="3" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A dynamic shared allocation is divided into four-byte boxes. Eight-byte boundaries, padding and an invalid double start are highlighted."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Find the first legal address.</b> Each vertical mark begins an eight-byte interval. Drag the number of indices. Blue stores integers, amber fills the hole and green stores doubles. Red is a proposed invalid placement, never a real access.</figcaption>
+</figure>
+
+<pre class="code"><code>__host__ __device__ size_t second(size_t n) {
+    return ((n * sizeof(int) + 7) / 8) * 8;
+}
+// In the kernel, with sizeof(int) == 4 and alignof(double) == 8
+extern __shared__ __align__(8) unsigned char arena[];
+int* ids = reinterpret_cast&lt;int*&gt;(arena);
+double* sums = reinterpret_cast&lt;double*&gt;(arena + second(n));
+// On the host, pass this many dynamic bytes per block
+size_t bytes = second(n) + k * sizeof(double);</code></pre>
+<p>For five and three the correct request is <span class="m">24+24=48</span> bytes. Rounding only the pointer while requesting 44 would put the last four bytes outside the allocation. Use one layout calculation on both sides. For untrusted or very large sizes check multiplication and addition for overflow, then verify that the static and dynamic requirements together fit the selected kernel. Allocation solves placement. A block barrier still separates one thread writing a slot from another consuming it.</p>
 <h3 id="memory-and-synchronisation-neighbours-fetch-together">Neighbours fetch together</h3>
 <p>The global memory only gives out pieces of 32 bytes. If the threads of a warp want something, their wishes are collected first, and each piece is fetched only once. That’s called <b>coalescing</b>.<a class="cite" href="#ref-5">[5]</a> If they want 32 neighbouring numbers of 4 bytes, four pieces are enough. If each one wants something from another corner, it takes 32 pieces, and seven eighths of what comes are thrown away.</p>
 <div class="statement">
@@ -355,15 +420,31 @@ int main() {
 <p>So a tile with 32 columns is the worst of all. The cure looks like a mistake: <code>__shared__ float tile[32][33];</code>. The last column is never used. But now neighbours in a column are 33 places apart, and 33 and 32 have no common divisor.</p>
 
 <h3 id="memory-and-synchronisation-all-at-the-same-place">All at the same place</h3>
-<p>If many threads write <code>count[b]++</code>, counts get lost, as in <a href="../cpp/">C++</a>. <code>atomicAdd(&amp;count[b], 1)</code> does all of it in one step, so nothing gets lost. But threads that want the same place have to go one after the other. A warp needs as many rounds as there are threads in its fullest bin. With a single bin that’s 32.</p>
+<p>If many threads write <code>count[b]++</code>, counts get lost, as in <a href="../cpp/">C++</a>. <code>atomicAdd(&amp;count[b], 1)</code> does all of it in one step, so nothing gets lost. But threads that want the same place have to go one after the other. A single bin gives 32 competing updates per full warp. The hardware and any aggregation determine the time they take.</p>
 <figure class="fig" data-figure="crowdedbin">
   <div class="fig-controls"><label class="slider"><span>Bins</span> <input type="range" min="0" max="8" value="2"> <output></output></label><button type="button" class="button">Other numbers</button></div>
   <div class="fig-body"><canvas role="img" aria-label="The threads of a warp stacked in the bins that they want to raise. Below, the measured time against the number of bins, for shared bins and for own bins."></canvas></div>
   <p class="readout" aria-live="polite"></p>
   <figcaption><b>Figure 9.</b> The green threads are served in the first round. Below, the time to count 16.8 million numbers.</figcaption>
 </figure>
-<p>On the M1, to count 16.8 million numbers in a single bin took 27 milliseconds, and in 256 bins it took 2. The section “Count at home first” shows how it can be 1.3 in both cases. There’s one more trap. With floating-point numbers, <code>atomicAdd</code> adds in the order in which the threads happen to come. So the last digits are different in every run.</p>
+<p>On the M1, to count 16.8 million numbers in a single bin took 27 milliseconds, and in 256 bins it took 2. The section “Count at home first” shows how it can be 1.3 in both cases. There’s one more trap. With floating-point numbers, <code>atomicAdd</code> adds in the order in which the threads happen to come. The order can differ between runs, and cancellation can amplify a rounding difference.</p>
 
+<h4>Did any thread lose its turn?</h4>
+<p>Three lanes A, B and C contribute <span class="m">2^{24},1,-2^{24}</span> to one binary32 accumulator initially zero. Assume each addition is atomic at the scope covering the participants. Every update takes effect once in some serial order at that address. Predict the result for ABC and ACB before advancing.</p>
+
+<figure class="fig" data-figure="atomicturn" id="try-atomicturn">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Targets"><button type="button" data-value="one">One bin</button><button type="button" data-value="many">Split bins</button></div><label class="slider"><span>Order</span> <input type="range" min="0" max="5" value="0" step="1"> <output></output></label><button type="button" class="button">Next order</button><button type="button" class="button">Restart</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Three signed contributions are routed into different arrival orders, showing the running totals after each atomic addition."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>All six arrival orders.</b> The upper boxes are A, B and C. Trace each contribution to its place in the order. Switch to three destinations to remove this collision, then ask how to combine the bins.</figcaption>
+</figure>
+
+<p>ABC loses the one to rounding at <span class="m">2^{24}</span> and finishes at zero. ACB cancels first and finishes at one. Enumerating the six permutations gives two zeros and four ones. There is no reason to assume hardware samples them uniformly. No update went missing.</p>
+<ul>
+  <li><b>Race freedom.</b> For an integer count without overflow, appropriately scoped atomic increments prevent two threads from overwriting one another’s read-modify-write. They do not order an unrelated payload for publication.</li>
+  <li><b>Repeatability.</b> For a reproducible sum, fix the leaves, the reduction tree, the floating-point mode and the order of combining block partials. A final unordered floating-point atomic reintroduces the problem.</li>
+  <li><b>Throughput.</b> Splitting a hot bin across blocks, or aggregating equal requests within a warp first, trades fewer contended updates for extra local work and a merge. Compare uniform and concentrated inputs with identical event counts. Verify the merged answer on both.</li>
+</ul>
 <h2 id="testing-and-profiling">Testing and profiling</h2>
 <p>A kernel can be wrong without anybody noticing, and slow without anybody knowing why. For both there are tools.</p>
 
@@ -381,6 +462,22 @@ int main() {
 <p>Races in global memory aren’t found by <code>racecheck</code>. For these there’s a simple trick. Run the kernel with blocks of different sizes, and see whether anything changes.</p>
 <p>To know whether the numbers are right, write a slow and simple version for the ordinary processor, and compare. But don’t compare bit by bit. A sum in another order has other last digits, and both are fine. How far apart may they be? Let <span class="m">u</span> be the rounding error of a single step, <span class="m">6 \cdot 10^{-8}</span> for FP32 and <span class="m">5 \cdot 10^{-4}</span> for FP16. For <span class="m">n</span> positive numbers, the relative error is at most about <span class="m">nu</span> if they’re added one after the other, and <span class="m">u \log_2 n</span> in a tree (<a href="../../foundations/numerical-methods/">Numerical methods</a>). So allow a small multiple of that, relative to the result, and a tiny fixed amount for results near 0. A fixed limit such as 0.001 alone is too strict for large numbers, and too loose for small ones.</p>
 
+<h4>When a relative tolerance has no scale</h4>
+<p>For the transpose we know every index exactly. A tolerance would conceal an indexing mistake. For a sum of signed terms, a tiny answer can be the residue of two enormous partial sums. Assume finite inputs exactly represented in the working format, rounding to nearest and no overflow or underflow. Let <span class="m">S=\sum_i|x_i|</span> and let <span class="m">k</span> be the longest path of rounded additions from a leaf to the root. For <span class="m">ku&lt;1</span> a useful absolute envelope is</p>
+<div class="eq">|\hat s-s|\le\gamma_k S,\qquad \gamma_k=\frac{ku}{1-ku}.</div>
+<details>
+  <summary>Follow one leaf</summary>
+  <p>Replace each rounded addition by its exact result times <span class="m">(1+\delta)</span> with <span class="nb"><span class="m">|\delta|\le u</span>.</span> Expand the expression until each original term is multiplied by the factors on its path. A product of at most <span class="m">k</span> such factors differs from one by at most <span class="nb"><span class="m">\gamma_k</span>.</span> For instance <span class="m">(1+u)^k\le 1/(1-ku)</span> by bounding each binomial coefficient by <span class="m">k^j</span> at degree <span class="nb"><span class="m">j</span>.</span> The lower side follows from <span class="nb"><span class="m">(1-u)^k\ge1-ku</span>.</span> Apply the triangle inequality. A balanced pairwise tree reduces <span class="m">k</span> from <span class="m">n-1</span> to <span class="nb"><span class="m">\lceil\log_2 n\rceil</span>.</span></p>
+</details>
+
+<figure class="fig" data-figure="sumtest" id="try-sumtest">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Discrepancy"><button type="button" data-value="small">0.001</button><button type="button" data-value="off">1</button><button type="button" data-value="exact">0</button><button type="button" data-value="bad">Nonfinite</button></div><label class="slider"><span>Terms</span> <input type="range" min="2" max="1024" value="128" step="1"> <output></output></label><label class="slider"><span>Magnitude</span> <input type="range" min="0" max="16" value="8" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A symmetric bound expands around the reference as the sum of absolute input values or the reduction length increases."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Set the scale before seeing the error.</b> Use a sequential binary32 sum and an exact reference. The scale is logarithmically compressed on both sides of zero. Try a discrepancy of one, then a nonfinite result. These are proposed discrepancies tested against the envelope.</figcaption>
+</figure>
+
+<p>At <span class="nb"><span class="m">n=128</span>,</span> <span class="m">S=256</span> and <span class="m">u=2^{-24}</span> the bound is about <span class="nb"><span class="m">0.00194</span>.</span> A discrepancy of <span class="m">0.001</span> is compatible with the analysis even for a reference of zero. Passing a loose envelope cannot prove the program used the right elements. Also test small exactly representable cases, permutations, cancellation, tails and all-zero inputs. If the reference rounds, include a justified reference error. A contract requiring finite output must reject a nonfinite value <em>before</em> testing whether its error exceeds a tolerance. Comparisons involving NaN can quietly return false.</p>
 <h3 id="testing-and-profiling-how-long-did-it-take">How long did it take?</h3>
 <p>We multiplied the same two matrices sixty times on the M1, and asked the clock. There are four ways to do that, and three of them are wrong.</p>
 <figure class="fig" data-figure="timerfool">
@@ -411,6 +508,18 @@ int main() {
 }</code></pre>
 <p>Events have a second use. <code>cudaStreamWaitEvent(stream, event)</code> makes one queue wait for a mark in another one. The host doesn’t have to do anything for it.</p>
 
+<h4>Which launch did the customer pay for?</h4>
+<p>One request after loading a service and the thousandth request in a long queue answer different performance questions. Time the first call through completion with a host clock and say which setup it includes. Measure steady service with repeated event pairs enclosing equal batches on the same stream. Divide each interval by its batch size.</p>
+
+<figure class="fig" data-figure="firstsample" id="try-firstsample">
+  <div class="fig-controls"><label class="slider"><span>Warm-up</span> <input type="range" min="0" max="5" value="2" step="1"> <output></output></label><button type="button" class="button">Two warm-ups</button><button type="button" class="button">Keep all</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Fifteen synthetic batch means keep their original positions. A movable warm-up cutoff changes the reported mean, median and upper quantile."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Do the early samples belong?</b> The vertical scale is logarithmic. Amber batches remain visible after exclusion. Drag the cutoff and compare reporting all calls with a two-batch warm-up. These times are synthetic.</figcaption>
+</figure>
+
+<p>All fifteen batch means here average 87.2 microseconds. After the first two, the median is 52 and the nearest-rank 90th percentile is the twelfth ordered value out of thirteen, 54. The retained mean is 54.46. The 85 is still there. A percentile of batch means is not an individual-request tail percentile. A service target needs per-request observations, including queuing where appropriate.</p>
+<p>Specify the warm-up before comparing versions. Keep allocation, input generation and host copies out of a kernel-only interval. Check for stream work inserted between the events and for the host submitting too slowly. Repeat comparisons with different run orders. For a short example even event batches can be dominated by launch overhead.</p>
 <h3 id="testing-and-profiling-where-does-the-time-go">Where does the time go?</h3>
 <p>There are two tools for two questions. <b>Nsight Systems</b> shows a timeline of the whole program: what the host and the card do at each moment. You start it with <code>nsys profile python train.py</code>. Look at the row of the card first, and search for gaps. <b>Nsight Compute</b> looks into a single kernel. You start it with <span class="nb"><code>ncu ./program</code></span>. It runs the kernel several times, and counts how many warps were there, how often they waited and for what, and how near the kernel is to the roof.<a class="cite" href="#ref-2">[2]</a></p>
 <div class="table words"><table>
@@ -426,6 +535,40 @@ int main() {
 </table></div>
 <p>Always begin with the timeline. If a kernel takes 2% of the time, even a miracle can’t save more than 2%.</p>
 
+<h4>Find the empty interval first</h4>
+<p>Two transpose launches share a stream. The first starts at 10 microseconds and takes 40. At time 10 the host begins 100 microseconds of input preparation for the second. In this synthetic example the host submits the next kernel as soon as preparation finishes. How much can optimising the kernel save?</p>
+
+<figure class="fig" data-figure="hostgap" id="try-hostgap">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Kernel"><button type="button" data-value="normal">40 µs</button><button type="button" data-value="fast">20 µs</button></div><label class="slider"><span>Host work</span> <input type="range" min="0" max="120" value="100" step="1"> <output></output></label><button type="button" class="button">Input ready early</button><button type="button" class="button">Original gap</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A host preparation interval gates the second of two kernels on a single stream. The exposed idle time appears between them."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Who kept the stream empty?</b> This is a synthetic trace. Drag the host preparation boundary. Compare cutting kernel time in half with having the next input ready early. The clock stops when B finishes.</figcaption>
+</figure>
+
+<p>Write <span class="m">K</span> for kernel time and <span class="m">H</span> for preparation. The second launch starts at <span class="nb"><span class="m">10+\max(K,H)</span>,</span> so the stream is idle for <span class="m">(H-K)_+</span> and finishes at <span class="nb"><span class="m">10+\max(K,H)+K</span>.</span> At the starting values the gap is 60 and the finish is 150. Halving both kernel durations saves just 20 because the first kernel was hidden under preparation. Leave both kernels unchanged and get preparation down to 10. Now the finish is 90.</p>
+<p>On a real timeline correlate launches with their host API calls and stream IDs. A late submit suggests host work, blocking copies or synchronisation. An early submit followed by a late start instead calls for inspection of dependencies and competing device work. Annotate preparation, then replace it with the same precomputed input and check whether the predicted interval disappears. A blank strip by itself cannot tell us why the device waited.</p>
+<h4>Give the profiler a prediction it can disprove</h4>
+<p>After eliminating the host gap, isolate a full interior warp of the transpose. Model 32 lanes, 32-byte global sectors and 32 shared banks serving four-byte words. Output rows here are 64 floats apart. A lane writing down a column touches a different sector from every other lane. A warp writing consecutive floats from an aligned address touches four. Moving the first float four bytes forward can turn four into five.</p>
+
+<figure class="fig" data-figure="sectorcase" id="try-sectorcase">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Kernel"><button type="button" data-value="direct">Direct</button><button type="button" data-value="tile">Tile 32</button><button type="button" data-value="pad">Tile 33</button></div><div class="seg" role="radiogroup" aria-label="Output start"><button type="button" data-value="0">Aligned</button><button type="button" data-value="1">Shifted</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="Warp lanes converge on output sectors. A second fan shows the shared banks touched by a column read."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Change only one address rule.</b> The top fan shows addresses after the transpose. The lower fan shows distinct shared words read in one instruction. Compare direct, tiled and padded versions. Shift the output start by one float to break alignment.</figcaption>
+</figure>
+
+<p>The first change, direct to tiled, should reduce store-sector requests. The second change, shared pitch 32 to 33, leaves those global stores alone. For shared column <span class="nb"><span class="m">j</span>,</span> lane <span class="m">i</span> reads word <span class="m">pi+j</span> at pitch <span class="nb"><span class="m">p</span>.</span> Its bank is <span class="nb"><span class="m">(pi+j)\bmod32</span>.</span> At 32 all lanes request distinct words from one bank. At 33 every lane gets a different bank. This is different from a broadcast of one word.</p>
+<details>
+  <summary>Run the controlled comparison</summary>
+  <p>Use a CUDA development machine. Run the small case for correctness, then the larger case for profiling. The three kernels in the harness have the same block dimensions. Separate ordinary timing runs from profiler runs. The commands below are a starting point for the <a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html">Nsight Compute memory analysis</a>.</p>
+  <pre class="code"><code>nvcc -std=c++17 -O3 -lineinfo -Xptxas=-v tools/depth/transpose37.cu -o transpose37
+./transpose37 35 67
+./transpose37 2049 4099
+nsys profile -t cuda ./transpose37 2049 4099
+ncu --section MemoryWorkloadAnalysis --launch-skip 6 --launch-count 1 ./transpose37 2049 4099</code></pre>
+  <p>With only the harness kernels counted, each variant issues <span class="m">1+5+21\cdot20=426</span> launches. The corresponding first timed launches have zero-based indices 6, 432 and 858. Repeat with the other skip values and confirm kernel names in the report. Capture the GPU, tool versions, register counts, store sectors per request, shared-load bank conflicts and independent unprofiled timings. Replays during counter collection can perturb time.</p>
+  <p>The rectangle has partially active warps and misaligned row starts. Its aggregate need not be 32 or four. Compare an aligned multiple-of-32 case as a control. If the expected request count changes and elapsed time barely moves, inspect cache traffic, extra barriers and whether the kernel occupied much of the original step. The counts in the figure are predictions from addresses. No NVIDIA timing or profiler capture is being claimed here.</p>
+</details>
 <h2 id="parallel-patterns">Parallel patterns</h2>
 <p>Some tasks look as if they could only be done one after the other: a sum, a running total, a count. For each of them there’s a pattern with which thousands of threads can help.</p>
 
@@ -599,6 +742,28 @@ int main() {
 </figure>
 <p>That’s 4.5 times fewer. And in practice? On the M1, both ways took the same 2.5 milliseconds for 4,096 × 4,096 numbers, exactly as long as a simple copy. Its large cache collects the scattered writes, and sends whole pieces to the memory. So a theorem tells you what to try, and only a measurement tells you whether it helps on your machine.</p>
 
+<h4>Transpose the last nine elements</h4>
+<p>The square program assumes exact tiles. Try <span class="m">R=35</span> rows and <span class="m">C=67</span> columns. Launch a <span class="m">3\times2</span> grid of <span class="m">32\times8</span> blocks. Each thread with coordinates <span class="m">(x,y)</span> takes four turns <span class="nb"><span class="m">j=0,8,16,24</span>.</span> In a tile whose input begins at <span class="nb"><span class="m">(r,c)</span>,</span> load <span class="m">(r+y+j,c+x)</span> when both coordinates are valid. After a block-wide barrier, store to the <em>transposed</em> shape <span class="nb"><span class="m">C\times R</span>.</span></p>
+<pre class="code"><code>if (r+y+j &lt; R &amp;&amp; c+x &lt; C)
+    tile[y+j][x] = A[(r+y+j)*C+c+x];
+// Complete all load turns, then have the entire block synchronise.
+// In the separate store loop
+if (c+y+j &lt; C &amp;&amp; r+x &lt; R)
+    B[(c+y+j)*R+r+x] = tile[x][y+j];</code></pre>
+
+<figure class="fig" data-figure="turnedge" id="try-turnedge">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Tile"><button type="button" data-value="corner">Corner</button><button type="button" data-value="right">Right</button><button type="button" data-value="bottom">Bottom</button><button type="button" data-value="full">Full</button></div><label class="slider"><span>Store</span> <input type="range" min="0" max="100" value="50" step="1"> <output></output></label><button type="button" class="button">Last</button><button type="button" class="button">First</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A selected word crosses from an input tile to the transposed location. The live rectangle changes shape along each edge."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Find the thread that wrote this word.</b> Choose the bottom, right or corner tile. Shading marks live elements inside a 32 × 32 square. Trace the first and last valid stores. The two thread coordinates can differ even though both refer to the same word.</figcaption>
+</figure>
+
+<p>The corner begins at <span class="nb"><span class="m">(32,64)</span>.</span> Its last input is <span class="nb"><span class="m">(34,66)</span>,</span> flat offset <span class="nb"><span class="m">34\cdot67+66=2344</span>.</span> The last output has the same offset. That lucky coincidence makes it a terrible sole test. Take <span class="m">(33,66)</span> instead. The input address is 2277 and the output address is <span class="nb"><span class="m">66\cdot35+33=2343</span>.</span> Thread <span class="m">(2,1)</span> writes the shared word that thread <span class="m">(1,2)</span> reads.</p>
+<p>For a valid store let <span class="m">u=x</span> and <span class="nb"><span class="m">v=y+j</span>.</span> Its input is <span class="nb"><span class="m">(r+u,c+v)</span>,</span> guaranteed valid by the store predicate. Its unique loader has thread coordinates <span class="m">(v,u\bmod8)</span> and turn <span class="nb"><span class="m">8\lfloor u/8\rfloor</span>.</span> Thus an uninitialised padding word is never read. An early return based on one thread’s input coordinates can suppress a required store in another turn. Keep all threads in the barrier and guard the accesses separately.</p>
+<details>
+  <summary>Account for every output</summary>
+  <p>The two full tiles cover 2,048 elements. The right edge adds <span class="nb"><span class="m">32\cdot3=96</span>,</span> the bottom adds <span class="nb"><span class="m">2\cdot3\cdot32=192</span>,</span> and the corner adds nine. That gives 2,345 distinct destinations. Fill each input with its exact flat index. Require every output to equal the corresponding reference and count how often it was written in a host model. Also exercise <span class="nb"><span class="m">1\times1</span>,</span> an exact tile, a single extra row and a single extra column. A non-square edge exposes mistaken reuse of the load predicate that a square corner can hide.</p>
+</details>
 <h3 id="matrix-multiplication-tiles-again">Tiles again</h3>
 <p>The simplest kernel for <span class="m">C = AB</span> has one thread for each number of <span class="nb"><span class="m">C</span>.</span> It fetches a whole row of <span class="m">A</span> and a whole column of <span class="nb"><span class="m">B</span>,</span> so <span class="m">2n</span> numbers, and all threads together fetch <span class="nb"><span class="m">2n^3</span>.</span> Every number comes <span class="m">n</span> times. It’s better if a block looks after a whole tile of <span class="nb"><span class="m">C</span>.</span></p>
 <pre class="code"><code>__global__ void multiply(int n, const float* a, const float* b, float* c) {
@@ -648,6 +813,18 @@ int main() {
 <p>On the M1, for <span class="nb"><span class="m">n = 1{,}024</span>,</span> the simple kernel took 12.3 milliseconds, the one with tiles of 32 took 8.5, and the library 1.3. So for ordinary products always use the library. It knows more tricks than anybody wants to write down. Your own kernels are for what no library has.</p>
 <p>And what if there are ten thousand small matrices? A launch for each of them would cost more than the work. So they’re stored one behind the other in a single array, always with the same distance, the <b>stride</b>. Then one kernel does them all, with a block for each. That’s a <b>batched</b> product. In PyTorch it’s <code>torch.bmm</code>.</p>
 
+<h4>Skip the holes between batches</h4>
+<p>Multiply two batches of <span class="m">2\times3</span> by <span class="nb"><span class="m">3\times2</span>.</span> Each left matrix has six entries followed, before the next matrix, by two padding slots. Each right matrix has one padding slot. Leave two slots after the first <span class="m">2\times2</span> output as well. The batch strides in <em>elements</em> are therefore 8, 7 and 6. Row strides within the matrices are 3, 2 and 2.</p>
+<div class="eq">C[6b+2i+j]=\sum_{k=0}^2 A[8b+3i+k]\,B[7b+2k+j].</div>
+
+<figure class="fig" data-figure="batchslab" id="try-batchslab">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Addressing"><button type="button" data-value="proper">Use strides</button><button type="button" data-value="packed">Assume packed</button></div><label class="slider"><span>Output</span> <input type="range" min="0" max="7" value="4" step="1"> <output></output></label><button type="button" class="button">Next output</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Lines connect three selected entries of the left and right buffers. Negative sentinels mark gaps between batches."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Wire a dot product across two allocations.</b> Advance through the eight outputs in row-major order. Switch to the incorrect assumption that both inputs are tightly packed. The first batch passes either way. The destination stride stays fixed.</figcaption>
+</figure>
+
+<p>For <span class="m">b=1,i=j=0</span> the offsets are <span class="m">(8,9,10)</span> and <span class="nb"><span class="m">(7,9,11)</span>.</span> The dot product is <span class="m">7\cdot2+8\cdot0+9\cdot1=23</span> at output offset six. Hard-code six for both input strides and the first pair alone multiplies two padding markers. The wrong answer is 16. Using large, distinctive sentinels helps, but also verify every logical output and that no store touched the output holes. Offsets passed to a typed pointer count elements. A byte pitch from an allocator must be converted exactly once. For a library call also check its row or column convention and leading dimensions.</p>
 <h3 id="matrix-multiplication-a-machine-for-small-matrices">A machine for small matrices</h3>
 <p>Since 2017, the cards have units that can do only one thing. They multiply two small matrices and add the result to a third one, <span class="nb"><span class="m">C \leftarrow C + AB</span>,</span> all in one go. They’re called <b>Tensor Cores</b>. An H100 has 528 of them, four in each SM. A whole warp gives the order together, and each thread holds a part of the tiles in its registers. With numbers of 16 bits they reach 989 trillion operations in a second. The ordinary units reach 67 trillion, with 32 bits.<a class="cite" href="#ref-1">[1]</a></p>
 <p>These units take small numbers, but they add up with 32 bits. Why is that so important?</p>
@@ -661,8 +838,21 @@ int main() {
   <p class="readout" aria-live="polite"></p>
   <figcaption><b>Figure 14.</b> Both axes go up by factors. FP32 follows the true sum, and the two others get stuck.</figcaption>
 </figure>
-<p>If one adds ones with FP16, the sum stops at 2,048. With BF16, which has only 8 digits, it stops at 256. So a row of 4,096 numbers can’t be added up like that. With 32 bits for the sum, all products are exact, and only the additions are rounded a little. The result is rounded back to 16 bits once, at the very end.</p>
+<p>If one adds ones with FP16, the sum stops at 2,048. With BF16, which has only 8 digits, it stops at 256. So a row of 4,096 numbers can’t be added up like that. A binary32 accumulator can represent every exact product of two finite binary16 inputs. The additions can still round. A final store to a 16-bit destination adds one more rounding. Other input formats and specialised instructions need their own precision analysis.</p>
 
+<h4>What can wider accumulation repair?</h4>
+<p>Take a dot product with three ones. The other vector is <span class="nb"><span class="m">(2049,1,-2048)</span>.</span> Its exact sum is two. Binary16 rounds the first number to 2048, so even the exact dot product on the stored operands is only one. Now add the stored numbers left to right, rounding every partial sum to binary16. Adding one to 2048 again rounds down. The output becomes zero.</p>
+
+<figure class="fig" data-figure="dotround" id="try-dotround">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Inputs"><button type="button" data-value="half">FP16 inputs</button><button type="button" data-value="wide">Original</button></div><div class="seg" role="radiogroup" aria-label="Sum"><button type="button" data-value="half">FP16 sum</button><button type="button" data-value="wide">FP32 sum</button></div><label class="slider"><span>Middle</span> <input type="range" min="0" max="7" value="1" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Original values, quantised operands and running sums separate two sources of error in a cancelling dot product."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Follow the missing units.</b> Change the input and accumulator independently. Multiplication by one is exact here. Each addition rounds to nearest with ties to even. This is a scalar model of rounding locations, not an emulation of a particular matrix instruction.</figcaption>
+</figure>
+
+<p>Let <span class="m">D</span> be the exact answer for original operands, <span class="m">D_q</span> the exact answer after rounding the inputs and <span class="m">\hat D</span> the computed result before the output cast. Then</p>
+<div class="eq">\hat D-D=(D_q-D)+(\hat D-D_q).</div>
+<p>Here the two terms are <span class="m">-1</span> and <span class="nb"><span class="m">-1</span>.</span> Switching only the accumulator to binary32 turns the second term to zero. The first remains. To test a real kernel, compute high-precision references both before and after the input cast. Hold stored operands fixed while changing accumulation, and compare before the final cast if possible. A relative error based only on the small residual can make modest absolute errors from either source look enormous.</p>
 <h2 id="moving-data">Moving data</h2>
 <p>The fastest kernel is useless if the card has to wait for its data. This section is about how to hide the bridge.</p>
 
@@ -803,8 +993,29 @@ int main() {
   <p class="readout" aria-live="polite"></p>
   <figcaption><b>Figure 18.</b> Queries, keys and values have 64 numbers for each word. The room on the chip is counted in numbers.</figcaption>
 </figure>
-<p>So it’s <span class="m">\frac{M}{5d^2}</span> times fewer. For <span class="m">d = 64</span> and room for 8 million numbers, that’s 410 times. The result is exactly the same, and the memory only grows with <span class="nb"><span class="m">N</span>,</span> no longer with <span class="nb"><span class="m">N^2</span>.</span> In PyTorch it’s behind <code>scaled_dot_product_attention</code>. This is the best example for the second idea of the chapter. The calculation has even become a little larger. Still, the authors saw it run two to four times as fast as before, on an A100. (Problem 22 shows a method with even fewer trips, and that nobody can do better.)</p>
+<p>So it’s <span class="m">\frac{M}{5d^2}</span> times fewer. For <span class="m">d = 64</span> and room for 8 million numbers, that’s 410 times. The result is mathematically the same, with possible floating-point differences. For fixed head width the stored activations can grow linearly with <span class="m">N</span> instead of quadratically. In PyTorch it’s behind <code>scaled_dot_product_attention</code>. This is the best example for the second idea of the chapter. The calculation has even become a little larger. Still, the authors saw it run two to four times as fast as before, on an A100. (Problem 22 shows a method with even fewer trips, and that nobody can do better.)</p>
 
+<h4>Backwards without storing the probabilities</h4>
+<p>Work on one attention head without dropout. Write <span class="nb"><span class="m">S=QK^\top/\sqrt d</span>,</span> <span class="m">P=\operatorname{softmax}(S)</span> row by row on allowed keys, and <span class="nb"><span class="m">O=PV</span>.</span> Assume each row has an allowed key. Save <span class="m">Q,K,V</span> or keep their existing references, save the output <span class="nb"><span class="m">O</span>,</span> and retain one log normaliser <span class="m">L_i=\log\sum_j\exp S_{ij}</span> per query. If the forward calculation ends with running maximum <span class="m">m_i</span> and scaled sum <span class="nb"><span class="m">\ell_i</span>,</span> then <span class="nb"><span class="m">L_i=m_i+\log\ell_i</span>.</span></p>
+<p>For a tile in the backward pass, recreate the scores, apply the same mask and recover <span class="m">P_{ij}=\exp(S_{ij}-L_i)</span> on valid entries, zero elsewhere. Renormalising over the current tile would change the distribution. The saved normaliser already accounts for every tile.</p>
+
+<figure class="fig" data-figure="attnledger" id="try-attnledger">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Stage"><button type="button" data-value="saved">Saved</button><button type="button" data-value="prob">Rebuild</button><button type="button" data-value="grad">Backward</button></div><label class="slider"><span>Allowed</span> <input type="range" min="1" max="4" value="4" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="An output and log normaliser reconstruct attention probabilities and score gradients for one causal query."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Save one row, rebuild one tile.</b> Choose the allowed prefix. Reveal scores and probabilities, then differentiate. Values are 1, 3, −2 and 4. Masked positions contribute nothing. The incoming scalar gradient is one.</figcaption>
+</figure>
+
+<p>Let <span class="m">G</span> be the derivative of the loss with respect to <span class="nb"><span class="m">O</span>.</span> Differentiating the weighted sum gives <span class="nb"><span class="m">dP_{ij}=G_i\cdot V_j</span>.</span> The softmax derivative subtracts a row average. By linearity,</p>
+<div class="eq">D_i=\sum_j P_{ij}\,dP_{ij}=G_i\cdot O_i,\qquad
+dS_{ij}=P_{ij}(dP_{ij}-D_i).</div>
+<p>Compute <span class="m">D_i</span> once from saved output. Accumulate the contributions of each tile into</p>
+<div class="eq">dV=P^\top G,\qquad dQ=dS\,K/\sqrt d,\qquad dK=dS^\top Q/\sqrt d.</div>
+<p>For the four scores <span class="nb"><span class="m">0,\log 2,-\log 2,\log 4</span>,</span> the probabilities are <span class="nb"><span class="m">(2,4,1,8)/15</span>.</span> The output is <span class="nb"><span class="m">44/15</span>.</span> The score gradient at key three is <span class="nb"><span class="m">(1/15)(-2-44/15)=-74/225</span>.</span> All score gradients sum to zero because adding a constant to the row leaves softmax unchanged. Check that identity and compare individual entries with centred differences. A zero sum alone cannot detect a permutation.</p>
+<details>
+  <summary>Price the extra work</summary>
+  <p>For <span class="nb"><span class="m">N=4096</span>,</span> storing one dense FP16 probability matrix would need 32 MiB per head. The FP32 log normalisers occupy 16 KiB. This compares two intermediate arrays only. The output, inputs, gradients and tile workspace remain. Rebuilding the scores costs another order <span class="m">N^2d</span> arithmetic, and different tiles can contribute to the same gradient, so the implementation must assign ownership or reduce partials. With dropout, replay the same mask and scaling in backward using retained randomness information. The forward memory saving alone does not specify a correct backward kernel. <a class="cite" href="#ref-12">[12]</a></p>
+</details>
 <h2 id="pytorch-and-triton">PyTorch and Triton</h2>
 <p>You’ve written a kernel, and now it should become part of a network.</p>
 
@@ -827,6 +1038,26 @@ TORCH_LIBRARY(my_kernels, m) {
     m.def("softmax_rows", softmax_rows);
 }</code></pre>
 <p>After loading the library, <code>torch.ops.my_kernels.softmax_rows(x)</code> calls it.<a class="cite" href="#ref-13">[13]</a> Watch out for three things. A tensor may not be stored in one piece, because it’s a view of another one. If the kernel is put into another stream than all other operations, it may start before its input is ready. (Ask for the present one with <code>at::cuda::getCurrentCUDAStream()</code>.) And there’s no derivative. For training, you have to write one yourself, and compare it with differences.</p>
+<h4>Test the contract by breaking it</h4>
+<p>Take a smaller operator whose derivative we know exactly. Let <code>flip_copy</code> accept a two-dimensional strided FP32 tensor. It returns a fresh contiguous transposed tensor on the input device, with no mutation. The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/depth/view37.py">companion test</a> registers a PyTorch custom operator with a fake implementation for metadata and an explicit backward rule. It supplies a CPU indexing model and a CUDA path implemented with Triton.</p>
+
+<figure class="fig" data-figure="opcontract" id="try-opcontract">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Test"><button type="button" data-value="layout">Stride</button><button type="button" data-value="dtype">Type</button><button type="button" data-value="stream">Stream</button><button type="button" data-value="grad">Gradient</button></div><div class="seg" role="radiogroup" aria-label="Implementation"><button type="button" data-value="ok">Expected</button><button type="button" data-value="break">Break it</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A four-step operator test changes when a dense stride, wrong type, wrong stream or incorrect gradient is substituted."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Choose a contract to violate.</b> Compare each expected path with its broken version. In the stream test, follow the middle operation when it leaves the producer’s stream. The diagram models an execution contract. It does not time a device.</figcaption>
+</figure>
+
+<ol>
+  <li><b>Device and type.</b> Validate the input before reading storage. Allocate from the input so the device follows it. For a C++ CUDA launcher, guard that device and pass its current stream as the fourth launch parameter. On a multi-GPU machine test with the input on a different GPU from the default. Reject unsupported dtype and rank deliberately.</li>
+  <li><b>Layout and aliasing.</b> Test dense, transposed, sliced and expanded views. A zero input stride means reuse, not a missing dimension. Assert shape, dtype, device and contiguity separately from values. For an empty dimension allocate the correctly shaped result and skip the launch.</li>
+  <li><b>Stream.</b> On a side stream produce the input, run the operator, then consume the result. Record an event after the consumer. Synchronise that event before host inspection. Check the launch stream on a timeline too. A value test can pass accidentally when independent streams happen to run in a convenient order. A device-wide wait inserted between every step would hide the mistake.</li>
+  <li><b>Derivative.</b> With upstream weights <span class="nb"><span class="m">W</span>,</span> the loss is <span class="nb"><span class="m">\sum_{ij}W_{ji}X_{ij}</span>,</span> hence <span class="nb"><span class="m">dX=W^\top</span>.</span> Use unequal weights. An all-ones gradient would miss a mistaken reshape. Compare to autograd through the library transpose. <code>torch.library.opcheck</code> checks registration behaviour and cannot establish this derivative on its own. <a class="cite" href="#ref-13">[13]</a></li>
+</ol>
+<details>
+  <summary>Back to the softmax</summary>
+  <p>For a row output <span class="m">y</span> and incoming gradient <span class="nb"><span class="m">g</span>,</span> the required input gradient is <span class="nb"><span class="m">y\odot(g-\sum_j g_j y_j)</span>.</span> Save the output for this formula. A function that casts inputs to FP32 has a different dtype contract from one that rejects other dtypes. Test the chosen contract explicitly. For finite differences use an implementation supporting adequate precision and perturb a nonconstant weighted loss. A row sum alone is constant and its derivative should vanish.</p>
+</details>
 <p>The other way is much shorter. <b>Triton</b> is a language inside Python.<a class="cite" href="#ref-14">[14]</a> You don’t write what one thread does, but what a whole block does, with whole tiles. The compiler decides which thread does what, when they wait, and what lies in the shared memory.</p>
 <pre class="code"><code>import torch
 import triton
@@ -855,6 +1086,27 @@ tiles = triton.cdiv(n, T)                                # rounded up
 multiply[(tiles, tiles)](a, b, c, n, T)
 torch.allclose(c, a @ b, atol=1e-3)                      # True</code></pre>
 <p><code>program_id</code> is the number of the block. The <code>mask</code> does the work of <span class="nb"><code>if (i &lt; n)</code></span>. What lies outside is read as 0, and never written. That’s why 100 doesn’t have to be a multiple of 32. And <code>tl.dot</code> uses the Tensor Cores by itself. For numbers with 32 bits, it would first round them to 11 binary digits. If you don’t want that, ask for <code>"ieee"</code>.</p>
+<h4>The mask knows the shape. Who knows the stride?</h4>
+<p>Slice a contiguous <span class="m">5\times15</span> tensor as <code>base[:, 1::2]</code>. The result has shape <span class="nb"><span class="m">5\times7</span>,</span> row stride 15 and column stride two. Its first element is already one float into the allocation. For block side four, program <span class="m">(1,1)</span> proposes rows four through seven and columns four through seven. Only three positions exist. Can a perfect mask still read the wrong values?</p>
+
+<figure class="fig" data-figure="tailview" id="try-tailview">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Program"><button type="button" data-value="3">1,1</button><button type="button" data-value="0">0,0</button><button type="button" data-value="1">0,1</button><button type="button" data-value="2">1,0</button></div><div class="seg" role="radiogroup" aria-label="Stride"><button type="button" data-value="real">Actual</button><button type="button" data-value="packed">Packed</button></div><label class="slider"><span>Lane</span> <input type="range" min="0" max="15" value="0" step="1"> <output></output></label><button type="button" class="button">Next lane</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="One program’s logical lanes map into physical buffer cells. Crosses suppress out-of-range accesses. A selected lane reports the output index."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Take the corner of a sliced tensor.</b> The top numbers are offsets from the beginning of the underlying allocation. The lower rows show that allocation. Move between lanes of the last tile, then use the incorrect packed rule with exactly the same mask.</figcaption>
+</figure>
+
+<p>For <span class="m">(4,4),(4,5),(4,6)</span> the physical offsets are 69, 71 and 73. Substituting a row stride of seven and a column stride of one gives 33, 34 and 35. All three incorrect addresses are inside the allocation. A memory checker may be silent. The input pointer passed to the kernel already points at the start of the view. The explicit offset of one belongs in the diagram and must not be applied a second time.</p>
+<pre class="code"><code>r = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+c = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
+ok = (r[:, None] &lt; m) &amp; (c[None, :] &lt; n)
+v = tl.load(x + r[:, None]*sx + c[None, :]*sy, mask=ok, other=0.0)
+tl.store(y + c[None, :]*m + r[:, None], v, mask=ok)</code></pre>
+<p>The output is contiguous with shape <span class="nb"><span class="m">n\times m</span>.</span> Both pointer arrays have logical shape <code>BLOCK × BLOCK</code>. Pair the same logical lane with its destination and reuse the mask here. The earlier shared-memory transpose exchanged ownership between threads and required a different store predicate. For a reduction, choose the masked value for that operation. Zero works for a sum, but can beat every legitimate entry in a maximum of negative numbers. See the <a href="https://triton-lang.org/main/getting-started/tutorials/03-matrix-multiplication.html">Triton stride examples</a>.</p>
+<p><b>Reproduce the test.</b> The program uses side 16 and includes a <span class="m">35\times67</span> view into a <span class="m">35\times135</span> allocation. On the CPU path with PyTorch 2.8, seven layout cases, two expected rejections, the weighted gradient comparison and all four registration checks passed. This tests the index model and wrapper. The CUDA and Triton paths require a separate device run and are unmeasured here.</p>
+<pre class="code"><code>python tools/depth/view37.py
+# With a compatible CUDA device, PyTorch and Triton
+python tools/depth/view37.py --cuda</code></pre>
 <p>And here’s the attention of a language model without a table, the whole idea of FlashAttention in one kernel. A block looks after <span class="m">T</span> queries. The keys and values up to them pass by in tiles.</p>
 <pre class="code"><code>@triton.jit
 def attention(q, k, v, out, n, scale, d: tl.constexpr, T: tl.constexpr):
@@ -908,6 +1160,10 @@ torch.allclose(out, right, atol=1e-5)                    # True</code></pre>
     <summary>A kernel reads outside of an array. When does one hear of it?</summary>
     <p>Later, from some other call, because a launch doesn’t wait. With <code>CUDA_LAUNCH_BLOCKING=1</code> it shows up at the right line.</p>
   </details>
+  <details data-about="first-kernels">
+    <summary>Why check an accepted launch twice?</summary>
+    <p>Submission can succeed before execution fails. Check prior work, the launch, stream completion and then the values.</p>
+  </details>
   <details data-about="how-the-hardware-runs-them">
     <summary>What’s a warp?</summary>
     <p>32 threads of a block that do the same instruction at the same time, each with registers of its own.</p>
@@ -927,6 +1183,14 @@ torch.allclose(out, right, atol=1e-5)                    # True</code></pre>
   <details data-about="how-the-hardware-runs-them">
     <summary>What limits how many blocks fit on a multiprocessor? Is more always better?</summary>
     <p>The registers of all their threads, the shared memory, and 64 places for warps. More of them only help if the warps wait for the memory, and the bandwidth isn’t used up.</p>
+  </details>
+  <details data-about="how-the-hardware-runs-them">
+    <summary>How can thread-private storage be coalesced?</summary>
+    <p>Local memory has private addresses but neighbouring lanes accessing the same slot can still request neighbouring physical words.</p>
+  </details>
+  <details data-about="how-the-hardware-runs-them">
+    <summary>What evidence would make a register cap suspect?</summary>
+    <p>Compare actual allocation, resident warps, local traffic and elapsed time. More active warps with heavy new spill traffic may be slower.</p>
   </details>
   <details data-about="memory-and-synchronisation">
     <summary>When does the order of the threads not matter?</summary>
@@ -948,6 +1212,14 @@ torch.allclose(out, right, atol=1e-5)                    # True</code></pre>
     <summary>How long does a warp need for its atomic additions?</summary>
     <p>As many rounds as there are threads in its fullest bin.</p>
   </details>
+  <details data-about="memory-and-synchronisation">
+    <summary>Where do three doubles go after five integer indices?</summary>
+    <p>At byte 24 on an eight-byte-aligned base. Four padding bytes make 48 dynamic bytes in total.</p>
+  </details>
+  <details data-about="memory-and-synchronisation">
+    <summary>Does an atomic sum determine a unique float?</summary>
+    <p>It serialises updates at the address. The order can still change the rounded result. Contention is a separate cost.</p>
+  </details>
   <details data-about="testing-and-profiling">
     <summary>How does one test a kernel?</summary>
     <p>Compare with a slow and simple version, with a tolerance relative to the result. Try strange sizes and other blocks. And let <span class="nb"><code>compute-sanitizer</code></span> look for bad addresses, races and barriers.</p>
@@ -959,6 +1231,22 @@ torch.allclose(out, right, atol=1e-5)                    # True</code></pre>
   <details data-about="testing-and-profiling">
     <summary>A training is slow. What do you look at first?</summary>
     <p>At the timeline of the whole program, with <code>nsys</code>. If the row of the card has gaps, the host is too slow, or it waits for something. Only then look into the largest kernel, with <code>ncu</code>.</p>
+  </details>
+  <details data-about="testing-and-profiling">
+    <summary>What sets the absolute error scale after cancellation?</summary>
+    <p>Use the sum of absolute inputs times a bound for the longest rounded path. Check finiteness and the reference error separately.</p>
+  </details>
+  <details data-about="testing-and-profiling">
+    <summary>Why keep a first-call measurement?</summary>
+    <p>Initialisation can dominate one-shot use. Report it separately from a distribution of warmed samples with explicit timing boundaries.</p>
+  </details>
+  <details data-about="testing-and-profiling">
+    <summary>What distinguishes a late launch from a delayed kernel?</summary>
+    <p>Correlate the host submission and device start. Test preparation with a precomputed input and examine stream dependencies.</p>
+  </details>
+  <details data-about="testing-and-profiling">
+    <summary>Which counter should move when shared pitch grows from 32 to 33?</summary>
+    <p>A distinct-word column read should lose its bank conflicts. The global store addresses stay fixed.</p>
   </details>
   <details data-about="parallel-patterns">
     <summary>How many rounds does a sum of <span class="m">n</span> numbers need, and how large does its error get?</summary>
@@ -984,6 +1272,18 @@ torch.allclose(out, right, atol=1e-5)                    # True</code></pre>
     <summary>Why do Tensor Cores add up with 32 bits, although they multiply numbers with 16?</summary>
     <p>The products are then exact. And with 11 binary digits, a sum of ones would stop at 2,048.</p>
   </details>
+  <details data-about="matrix-multiplication">
+    <summary>Who loads the shared word for a valid edge store?</summary>
+    <p>For tile row <span class="m">u</span> and column <span class="m">v</span> the loader has thread coordinates <span class="m">(v,u\bmod8)</span> and turn <span class="nb"><span class="m">8\lfloor u/8\rfloor</span>.</span></p>
+  </details>
+  <details data-about="matrix-multiplication">
+    <summary>Why can batch zero hide a bad stride?</summary>
+    <p>Its base offset is zero for every batch stride. Check later matrices and padding sentinels.</p>
+  </details>
+  <details data-about="matrix-multiplication">
+    <summary>Which error survives exact accumulation?</summary>
+    <p>Quantising the operands changes the mathematical dot product before summation begins.</p>
+  </details>
   <details data-about="moving-data">
     <summary>How long do <span class="m">n</span> batches take if copying in, calculating and copying out overlap?</summary>
     <p><span class="nb"><span class="m">a + b + c + (n - 1)\max(a, b, c)</span>.</span> It needs several streams, several sets of buffers, and pinned memory.</p>
@@ -1004,9 +1304,21 @@ torch.allclose(out, right, atol=1e-5)                    # True</code></pre>
     <summary>What’s the idea of FlashAttention? Is it an approximation?</summary>
     <p>No, the result is exact. The table of scores is made in tiles on the chip, joined to a running softmax, and never written down. About <span class="m">\frac{N^2d^2}{M}</span> numbers move, in place of <span class="nb"><span class="m">N^2</span>.</span></p>
   </details>
+  <details data-about="attention-on-a-gpu">
+    <summary>Why save a log normaliser per query?</summary>
+    <p>It rebuilds probabilities on a tile using the whole row’s denominator. The saved output gives <span class="nb"><span class="m">D_i=G_i\cdot O_i</span>.</span></p>
+  </details>
   <details data-about="pytorch-and-triton">
     <summary>What does one write in Triton, and what does its compiler decide?</summary>
     <p>One writes what a whole block does with whole tiles. The compiler decides which thread does what, when they wait, and what lies in the shared memory.</p>
+  </details>
+  <details data-about="pytorch-and-triton">
+    <summary>Why use unequal upstream gradients for transpose?</summary>
+    <p>A wrong reshape can return exactly the same all-ones gradient. Unequal weights expose the permutation.</p>
+  </details>
+  <details data-about="pytorch-and-triton">
+    <summary>How can a masked tail pass memory checking but fail numerically?</summary>
+    <p>The mask enforces logical bounds. Bad strides can silently select other valid words inside the allocation.</p>
   </details>
 </div>
 
