@@ -364,7 +364,7 @@ np.array_equal(C @ r, A @ (B @ r))      # False</code></pre>
 
 <h3 id="running-code-it-works-on-this-computer">It works on this computer</h3>
 <p>What a program does depends on more than its text. It also depends on the versions of all libraries, on the compiler, on the settings of the system. If somebody else should get the same result, all of that has to travel along.</p>
-<p>The first step is a list of exact versions, a <b>lock file</b>. The second step is a <b>container</b>. That’s an ordinary process to which the system tells a few more lies. It sees a different tree of files. It sees no other processes. It has a network address of its own, and it can’t use more than a certain share of the memory and the cores. Nothing is imitated, so it runs at full speed and starts at once. A <b>virtual machine</b> imitates a whole computer, with a system of its own inside. That’s safer and heavier.</p>
+<p>The first step is a list of exact versions, a <b>lock file</b>. The second step is a <b>container</b>. That’s an ordinary process to which the system tells a few more lies. It can see its own file tree, process IDs and network interfaces. The runtime can also limit its memory and CPU use. These choices depend on configuration. A native Linux container shares its host kernel. A <b>virtual machine</b> can instead run a separate guest kernel, and that guest can itself host containers.</p>
 <p>The tree of files is called an <b>image</b>, and it’s built in layers. Each layer contains what one step has changed, and its name is the fingerprint of its contents. So a layer that two images have in common is stored and sent only once. And as long as a step and all steps before it stay the same, the old layer is used again. That’s why the order counts.</p>
 <pre class="code"><code>FROM python:3.13-slim
 COPY requirements.txt .
@@ -375,6 +375,27 @@ COPY . /app
 CMD ["python", "/app/train.py"]</code></pre>
 <p>If the code were copied first, each changed letter would install all libraries again.</p>
 <p>A container can’t bring along the processor, the graphics card and its driver. And even on one machine, two runs often differ in the last digits. Threads add up their parts in the order in which they’re ready, and the sum of floating-point numbers depends on the order. During a training, small differences grow. So there are two goals. To find a mistake, you want the same bits. For science, you want the same conclusion with other seeds, and that’s what counts in the end.</p>
+<h4>The image matches. Does the experiment?</h4>
+<p>Look again at <code>FROM python:3.13-slim</code>. The tag is a name that can be moved. For a rebuild, record the resolved base image digest, the source revision, the build arguments and the dependency artifacts. For a rerun, record the actual image digest and selected platform. Neither operation freezes the contents of a directory mounted at run time.</p>
+<p>Take a tiny classifier. Add four values in binary32 and trigger if the result is at least <span class="nb"><span class="m">1.5</span>.</span> The original input is <span class="nb"><span class="m">(2^{24},1,-2^{24},1)</span>.</span> We have the same executable in both runs. There are two ways to divide the work between threads.</p>
+
+<figure class="fig" data-figure="samerun" id="try-samerun">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Pairs"><button type="button" data-value="beside">Neighbours</button><button type="button" data-value="cancel">Cancel first</button></div><div class="seg" role="radiogroup" aria-label="Snapshot"><button type="button" data-value="before">Original</button><button type="button" data-value="after">Edited</button></div><div class="seg" role="radiogroup" aria-label="Arithmetic"><button type="button" data-value="single">Binary32</button><button type="button" data-value="wide">Binary64</button></div></div>
+  <div class="fig-body"><canvas role="img" aria-label="A tree shows four inputs, two rounded partial sums and one final decision. The executable stays fixed as the execution order or input changes."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Rebuild the reduction.</b> Try each pairing before changing the data. Binary32 rounds after every addition. The edited snapshot changes the second input from one to three. The original run paired neighbours in binary32.</figcaption>
+</figure>
+
+<p>Above <span class="m">2^{24}</span> the next binary32 number is two units away. The first pair lands halfway and rounds to the even significand <span class="nb"><span class="m">2^{24}</span>.</span> Just below that power of two the spacing is one, so <span class="m">-2^{24}+1</span> is exact. The sum is one. Cancel the two large terms first and the result is two. The same image and same inputs produced opposite decisions. Now edit the snapshot. Even exact arithmetic should change the answer.</p>
+<details>
+  <summary>What should travel with a run?</summary>
+  <ol>
+    <li><b>Build.</b> Save the resolved image, platform, code, package artifacts and compiler settings. Run a small known input through the executable. A version label alone may identify several builds.</li>
+    <li><b>Inputs.</b> Freeze a data manifest with content identifiers, split membership, order, preprocessing and checkpoint. Record a transformed batch by stable example ID. A path called <code>latest</code> identifies a location.</li>
+    <li><b>Execution.</b> Record hardware model and count, host driver, runtime, numerical mode, thread and worker counts, seeds and deterministic settings. Compare the first mismatching intermediate. A changed batch, a different first forward pass and a divergence after shuffling suggest different tests.</li>
+    <li><b>Claim.</b> For exact replay compare bytes. For numerical agreement state tolerances and check borderline decisions separately. For a claim about training performance repeat across seeds and compare distributions. Matching one seed cannot certify that last claim.</li>
+  </ol>
+</details>
 <p>Even to find versions that fit together is hard. Problem 19 shows that there can’t be a quick method for all cases, unless P equals NP.</p>
 
 <h2 id="networks">Networks</h2>
@@ -500,6 +521,22 @@ Content-Length: 31
 bank = Bank()
 bank.pay("order 7", 30), bank.pay("order 7", 30), bank.money     # (70, 70, 70)</code></pre>
 <p>Something that may be done twice without harm is called <b>idempotent</b>. Then you can simply try again. But don’t do it at once, and don’t do it together. Wait twice as long each time, plus a random bit, so that a thousand clients don’t knock at the same moment. And only one layer should try again. If three layers each try three times, a single click turns into 27 requests.</p>
+<h4>The clock expires after the debit</h4>
+<p>The little Python dictionary assumes one uninterrupted process. Give the real service an end-to-end budget of 160 ms, measured with a monotonic clock. The client sends the debit of 30 at time zero with a stable operation key. Its first attempt has a cap of 80 ms. Compare two histories. In one, the request disappears. In the other the server commits at 45 ms and the reply disappears. At 80 ms the client has exactly the same evidence.</p>
+
+<figure class="fig" data-figure="lostreply" id="try-lostreply">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Lost packet"><button type="button" data-value="reply">Reply</button><button type="button" data-value="request">Request</button></div><div class="seg" role="radiogroup" aria-label="Retry"><button type="button" data-value="same">Same key</button><button type="button" data-value="new">New key</button><button type="button" data-value="stop">Stop</button></div><label class="slider"><span>Deadline</span> <input type="range" min="80" max="180" value="160" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Requests travel between a client and server. A missing request and a missing reply give the same timeout but different ledger states."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Move the deadline across the reply.</b> A cross marks the lost packet. The client waits 20 ms after the timeout, then tries only if the whole simulated second call fits. Move the deadline across 130 ms. Change the retry key and inspect the ledger separately from the client’s observation.</figcaption>
+</figure>
+
+<p>At 100 ms only 60 ms remain. The second server visit and response here take 30 ms. A retry with the same key either performs the missing debit or retrieves the stored result. Both paths leave 70. A new key after a lost reply leaves 40. At a shorter deadline of 120 ms this client declines to start the retry. The client must report an <em>unknown outcome</em>, even though the ledger can already contain the debit.</p>
+<p>A useful contract scopes the key to a caller and operation, binds it to the original request fields and rejects reuse with a different amount. Atomically store the effect and its result. A repeat returns that result, even if later business has changed the balance. Give the caller a way to reconcile by the same key and retain receipts through the retry horizon. A business refusal, such as an insufficient balance, needs a defined result too. Retrying it as if the network failed can change what the user authorised.</p>
+<details>
+  <summary>Who owns the deadline?</summary>
+  <p>Deduct each attempt, backoff and queue delay from one budget. Cap each downstream call by the remaining time, reserving time to return its answer. A fixed 30 ms duration is a convenience of the figure. Real calls have uncertain tails. Use bounded attempts and randomised backoff for retryable failures, and stop issuing work once it cannot help. A cancellation can save computation but cannot roll back a completed transaction. The <a href="https://grpc.io/docs/guides/deadlines/">gRPC deadline guide</a> describes propagating the time left without assuming identical clocks.</p>
+</details>
 <p>An interface is hard to change later, because others rely on it. These habits help. Offer few things that can be combined. Hand out long lists page by page, each time from a mark onwards. Say in each error whether it makes sense to try again. Add new fields, but never change the meaning of an old one. And set a limit for everything: for sizes, for times, and for the number of requests.</p>
 
 <h2 id="databases">Databases</h2>
@@ -673,6 +710,23 @@ plan(question)                    # 'SEARCH scores USING INDEX by_run (run=?)'</
 </table></div>
 <p>In many databases, such as PostgreSQL, the first level is what you get if you don’t ask for another one. So ask. Or put reading and writing into a single step: <code>update accounts set money = money - 30 where id = 1 and money &gt;= 30</code>.</p>
 
+<h4>Two readers find no receipt</h4>
+<p>Order 47 earns ten points. First try a ledger with a primary key on <em>attempt</em>, so two workers can write different rows. Both transactions ask whether an award exists for this order. If their own answer is no, each inserts an award. The total is the sum of committed rows. There is no common balance row here to create an accidental write conflict.</p>
+
+<figure class="fig" data-figure="claimrace" id="try-claimrace">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Protection"><button type="button" data-value="weak">Read committed</button><button type="button" data-value="serial">Serialisable</button><button type="button" data-value="key">Unique key</button></div><div class="seg" role="radiogroup" aria-label="A fails"><button type="button" data-value="after">After commit</button><button type="button" data-value="before">Before commit</button></div><label class="slider"><span>Step</span> <input type="range" min="1" max="7" value="4" step="1"> <output></output></label><button type="button" class="button">Next</button><button type="button" class="button">Restart</button><button type="button" class="button">Finish</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two worker timelines share a committed points ledger. Reading an absent order races with another writer. Isolation and a uniqueness constraint can be changed."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Which fact did the transaction protect?</b> Replay the same two reads. The first two modes use distinct attempt IDs. The last uses a unique order claim at Read Committed. Move A’s crash across commit. This is a model of possible schedules. The serialisable example chooses B as the victim.</figcaption>
+</figure>
+
+<p>Under <b>Read Committed</b> an ordinary read can see no committed award, and the later insert can still rely on that obsolete decision. Two different attempt IDs commit. Each transaction was atomic. The business key was never protected. Rechecking on a later delivery leaves the duplicate in place.</p>
+<p>Under <b>Serialisable</b>, suppose both writers commit after reading absence. In either serial order the second transaction must have seen the first award. No serial execution has the proposed result. A correct implementation must prevent that history. In the illustrated PostgreSQL schedule one transaction fails with SQLSTATE <code>40001</code>. Which one fails and at which step are implementation and timing dependent. Roll it back and retry the <em>entire decision</em> in a fresh transaction. Reissuing only the insert would preserve the stale premise. Bound retries and surface persistent failures. See <a href="https://www.postgresql.org/docs/current/mvcc-serialization-failure-handling.html">PostgreSQL’s retry guidance</a>.</p>
+<p>The third route moves the invariant into a unique key on the logical operation. The early lookups are now optional. Only a successful atomic claim authorises the award. At Read Committed, B’s conflicting insert can wait on A even if its initial statement snapshot did not show A. If A aborts, B can win. If A commits, B’s <code>ON CONFLICT DO NOTHING RETURNING</code> can yield no row. Use a subsequent statement with a fresh snapshot to read the stored result, assuming the claim is retained. The queue section below implements this protocol. <a class="cite" href="#ref-39">[39]</a></p>
+<details>
+  <summary>Can the receipt go by email?</summary>
+  <p>Suppose A’s database change and an outbox row both commit, then the relay sends a receipt and crashes before marking the row sent. The relay must be prepared to send again. The database still shows ten points. An email service without duplicate detection may accept two messages. Put a stable message key at that next boundary if the receiving service supports it. Even one provider acceptance cannot establish that a human opened the receipt.</p>
+</details>
 <h2 id="many-machines">Many machines</h2>
 <p>One machine isn’t enough, because there’s too much to do, or because it may fail. So one takes several. But then they have to agree on what’s true, and every message between them can get lost. This section is about how much agreement one needs, and what it costs.</p>
 
@@ -812,6 +866,25 @@ RETURNING order_id;</code></pre>
   <figcaption><b>Figure 18.</b> A million examples were used for the training. The change is measured in standard deviations.</figcaption>
 </figure>
 <p>But not each change does harm, and not each harm shows in the inputs. What counts is in the chapter <a href="../../learning/evaluating-models/">Evaluating models</a>. And whoever looks every day will see an alarm by chance some day. Problem 24 builds one that may look as often as it likes.</p>
+<h4>The alert is identical in three different worlds</h4>
+<p>A classifier predicts a return visit if a session lasts at least 60 seconds. Four of the last twenty sessions crossed this threshold. Today eight do. The feature dashboard and the score dashboard both move. Outcome labels mature seven days after each session. Which version would you roll back today?</p>
+
+<figure class="fig" data-figure="twodrifts" id="try-twodrifts">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="World"><button type="button" data-value="bug">A</button><button type="button" data-value="new">B</button><button type="button" data-value="shift">C</button></div><div class="seg" role="radiogroup" aria-label="Evidence"><button type="button" data-value="now">Alert</button><button type="button" data-value="pair">Replay</button><button type="button" data-value="late">Day seven</button></div><label class="slider"><span>Request</span> <input type="range" min="1" max="20" value="2" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Aligned rows show live decisions, point-in-time replays and later outcome labels for the same requests. A cursor links one request through time."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Open the same twenty requests twice.</b> Blue means positive. Red marks disagreement with the served decision. Drag across the same requests. First replay the features available at the time, then reveal the mature labels. All cases begin with the same live decisions and scores.</figcaption>
+</figure>
+
+<p><b>World A.</b> Request 2 had 45 seconds of activity. A new client already sends seconds, but a version-specific serving branch doubles the number as if it counted two-second intervals. The model saw 90. Four rows have this discrepancy. Reproduce it with a fixture carrying the raw number, unit and schema version. Check 59, 60 and 61 seconds, plus missing values and a legacy client that really does report ticks. Compare the actual feature before thresholding. A wrong value can leave a decision unchanged.</p>
+<p>Our release rule treats a confirmed unit violation as a correctness failure. Stop the rollout, restore the previous transformation with the same model and verify parity on these rows and on new traffic. This decision can precede the labels. On day seven the live version has four mistakes, the old transformation zero. A rollback that only swaps model weights would leave the defective input intact.</p>
+<p><b>World B.</b> The four additional sessions genuinely lasted 90 seconds. Replay agrees. All eight predicted visitors return. The changed input mix is real and this cohort has no errors. A rule that rolls back every time the score distribution changes would have fired needlessly.</p>
+<p><b>World C.</b> Same features and scores as B, yet the four extra visitors never return. Both transformations make four mistakes. The marginal shift cannot distinguish B from C. Investigate label collection and performance by client and time before attributing the difference to a change in the outcome mechanism. A known-good alternative needs evidence on the current population.</p>
+<details>
+  <summary>Which rows belong in the test?</summary>
+  <p>Log a request identifier, decision time, raw-event version, feature values, model and transformation versions. Replay only information available at decision time. A new event arriving tomorrow must not change yesterday’s reference calculation. Join outcomes by request and compare cohorts at equal maturity, reporting label coverage. Treating pending labels as negatives would turn a delay into an apparent failure.</p>
+  <p>These are constructed examples with complete labels and no effect of the prediction on return visits. Twenty observations illustrate a diagnosis. They cannot establish a stable population error rate. If predictions affect which labels are observed, a paired replay alone may not answer the causal question. Use a suitable controlled comparison and monitor selection as well as loss.</p>
+</details>
 <p>A new model shouldn’t get all requests at once. First let it run along in the shadow, and only write down what it would have said. Then give it one percent of the requests, compare, and give it more (<a href="../../uncertainty/experiments-and-causality/">Experiments and causality</a>). And make sure that the old one can come back in a single step. In the end that’s once more the idea of the whole chapter. Everything will fail some day, so write down how it was before.</p>
 
 <h2 id="by-heart">By heart</h2>
@@ -885,6 +958,10 @@ RETURNING order_id;</code></pre>
     <summary>What’s a container, and what can’t it bring along?</summary>
     <p>An ordinary process with its own view of files, processes and network, and with a limited share of the machine. It can’t bring the processor, the graphics card and its driver.</p>
   </details>
+  <details data-about="running-code">
+    <summary>How can the same image and data lead to different decisions?</summary>
+    <p>Execution can group floating-point additions differently. Compare the first mismatching intermediate, record the numerical and hardware settings and define the agreement required.</p>
+  </details>
   <details data-about="networks">
     <summary>How does TCP turn packets that get lost into a line that loses nothing?</summary>
     <p>It numbers all bytes. What isn’t confirmed is sent again, what comes twice is thrown away, and the receiver sorts by number.</p>
@@ -920,6 +997,10 @@ RETURNING order_id;</code></pre>
   <details data-about="networks">
     <summary>What does idempotent mean, and how does one get there?</summary>
     <p>Repeating the operation gives the same effect as doing it once. For a balance increment, give every retry the original key and commit the unique claim and increment together.</p>
+  </details>
+  <details data-about="networks">
+    <summary>What does a timeout say about a successful debit?</summary>
+    <p>It tells us the caller lacks a timely reply. The debit may already have committed. Reconcile by a stable operation key and bound any retry by the time left.</p>
   </details>
   <details data-about="databases">
     <summary>When may one cut a table into <span class="m">(A, B)</span> and <span class="m">(A, C)</span> without losing anything?</summary>
@@ -957,6 +1038,10 @@ RETURNING order_id;</code></pre>
     <summary>What’s write skew?</summary>
     <p>Two transactions see the same snapshot, and each changes a different row. Each one alone is allowed, but both together break a rule. Two doctors both leave because the other one is there.</p>
   </details>
+  <details data-about="databases">
+    <summary>Why can two atomic award transactions still double the points?</summary>
+    <p>Distinct attempt IDs can both pass an earlier absence check. Protect the logical key or enforce serialisable execution with a full retry of the decision.</p>
+  </details>
   <details data-about="many-machines">
     <summary>Which share of the requests does a copy with the lifetime <span class="m">T</span> answer?</summary>
     <p><span class="nb"><span class="m">\frac{\lambda T}{1 + \lambda T}</span>,</span> for <span class="m">\lambda</span> requests in a second. So popular things only need a short time.</p>
@@ -992,6 +1077,10 @@ RETURNING order_id;</code></pre>
   <details data-about="models-in-production">
     <summary>The population stability index is 0.08. Is that much?</summary>
     <p>It depends on the number of examples. With <span class="m">B</span> bins, chance alone gives <span class="m">(B - 1)(\frac1n + \frac1m)</span> on average. For ten bins and 100 examples that’s 0.09, and for 100,000 it’s 0.0001.</p>
+  </details>
+  <details data-about="models-in-production">
+    <summary>Which test can justify rolling back a feature before labels mature?</summary>
+    <p>Replay the same raw event at its decision time and reproduce a violation of the feature contract. Distribution change alone cannot identify this failure.</p>
   </details>
 </div>
 
