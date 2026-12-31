@@ -15,7 +15,7 @@ const {timings}=await fig('hotpath'),{impulse}=await fig('decaystate');
 const slug='systems/efficiency';
 const html=await readFile(new URL('../../content/chapters/'+slug+'.html',import.meta.url),'utf8');
 for(const [key,n] of [['class="problem"',24],['<summary>Solution</summary>',24],
-  ['data-about=',37],['data-figure=',24],['<li id="ref-',35]])assert.equal(html.split(key).length-1,n);
+  ['data-about=',47],['data-figure=',34],['<li id="ref-',35]])assert.equal(html.split(key).length-1,n);
 assert.deepEqual(Array.from(html.matchAll(/data-covers="([^"]+)"/g),m=>m[1]),outline[slug].flatMap(s=>s[1]));
 for(const [,name] of html.matchAll(/data-figure="([^"]+)"/g))assert.equal(typeof (await fig(name)).default,'function');
 for(const [,id] of html.matchAll(/data-about="([^"]+)"/g))assert.ok(html.includes('<h2 id="'+id+'">'));
@@ -131,4 +131,4 @@ for(let i=0;i<=10;i++)for(let j=0;j<=10-i;j++)for(let m=0;m<=10;m++)for(let n=0;
 near(advance(.8,4),3.3616);near(advance(1,4),5);near(advance(0,4),1);
 for(const data of timings)for(const [lo,mid,hi] of data)assert.ok(lo>0&&lo<=mid&&mid<=hi);
 near(timings[0][1][1],2244.17);near(timings[1][3][1],44.74);
-console.log('Efficiency passed',count,'numerical comparisons, structure and all 24 figure imports.');
+console.log('Efficiency passed',count,'numerical comparisons, structure and all 34 figure imports.');
