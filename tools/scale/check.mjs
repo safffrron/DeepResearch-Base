@@ -15,7 +15,7 @@ let count=0;
 function close(a,b,tol=1e-9){assert.ok(Math.abs(a-b)<tol,a+' differs from '+b);count++;}
 const slug='systems/training-at-scale';
 const html=await readFile(new URL('../../content/chapters/'+slug+'.html',import.meta.url),'utf8');
-for(const [key,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',31],['data-figure=',21],['<li id="ref-',31]])assert.equal(html.split(key).length-1,n);
+for(const [key,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',38],['data-figure=',28],['<li id="ref-',31]])assert.equal(html.split(key).length-1,n);
 assert.deepEqual(Array.from(html.matchAll(/data-covers="([^"]+)"/g),m=>m[1]),outline[slug].flatMap(s=>s[1]));
 for(const [,name] of html.matchAll(/data-figure="([^"]+)"/g))assert.equal(typeof (await fig(name)).default,'function');
 for(const [,id] of html.matchAll(/data-about="([^"]+)"/g))assert.ok(html.includes('<h2 id="'+id+'">'));
