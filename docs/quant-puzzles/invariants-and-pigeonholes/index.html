@@ -162,9 +162,30 @@
   <details><summary>The next question</summary>
     <ol>
       <li><b>And on a board with <span class="m">m \times n</span> squares?</b> The same argument gives <span class="nb"><span class="m">4k \ge 2(m + n)</span>,</span> so at least <span class="nb"><span class="m">\frac{m + n}2</span>,</span> rounded up. This many are also enough. If the board is longer than wide, take the diagonal of the square at one end, and then one square in every second column, up to the last column.</li>
-      <li><b>Is a random start with eight enough?</b> Hardly ever. The edge must not lose anything, neither at the beginning nor on the way. There are 4.4 billion ways to choose eight squares, and only 7 million of them work. That’s one in 632.</li>
+      <li><b>Is a random start with eight enough?</b> Hardly ever. The edge must not lose anything, neither at the beginning nor on the way. Among 4,426,165,368 equally likely sets of eight squares, 7,006,916 work. That’s about one in 632. The count below is reproducible.</li>
       <li><b>Where does one use this in practice?</b> For everything that spreads when two neighbours push: a bank that fails when two of its partners have failed, or a rumour that one believes after hearing it twice. A quantity that can’t grow tells you how far it can get at most.</li>
     </ol>
+  </details>
+  <details><summary>Count every start</summary>
+    <p><b>Does the order matter?</b> Given a set <span class="nb"><span class="m">S</span>,</span> add all currently eligible neighbours simultaneously to form <span class="nb"><span class="m">F(S)</span>.</span> Repeat to a fixed point <span class="nb"><span class="m">S^*</span>.</span> Any closed set containing the seeds contains each successive round by induction, so <span class="m">S^*</span> is the smallest such set. Adding eligible cells one at a time never leaves <span class="nb"><span class="m">S^*</span>.</span> When this process stops its result is itself closed, so it must also contain <span class="nb"><span class="m">S^*</span>.</span> The final set is unique even though the clock can differ.</p>
+    <p><b>Start with a board small enough to distrust your program.</b> Number cells row by row. Enumerate increasing lists of <span class="m">n</span> distinct numbers from 0 through <span class="nb"><span class="m">n^2-1</span>.</span> Each unordered start appears once. On the <span class="m">3\times3</span> board just 14 of 84 starts fill. On the <span class="m">4\times4</span> board it is 130 of 1,820. No symmetry factors or pruning enter these two checks.</p>
+
+<figure class="fig" data-figure="boardcount" id="try-boardcount">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Board"><button type="button" data-value="3">3 × 3</button><button type="button" data-value="4">4 × 4</button></div><div class="seg" role="radiogroup" aria-label="View"><button type="button" data-value="final">Closure</button><button type="button" data-value="seed">Seeds</button></div><button type="button" class="button">Next success</button><button type="button" class="button">Next failure</button><button type="button" class="button">Sample 100</button><button type="button" class="button">Clear sample</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="A catalogue of grid starts. Cells filled later are pale. The selected board labels each cell by its first round."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Browse the entire population.</b> Each miniature is a different start. Choose the next success or failure, then inspect the selected board. Sample with replacement from this exact list and compare the estimate to the full census.</figcaption>
+</figure>
+
+    <p><b>Make eight by eight affordable.</b> Use one eight-bit mask per row. Build the rows from top to bottom with exactly eight set bits in total. Reject a partial board as soon as any necessary condition fails.</p>
+    <ol>
+      <li>Two seeds sharing an edge start below the required perimeter of 32. Reject adjacent ones within a mask or a shared bit in neighbouring masks.</li>
+      <li>An empty outer row can never acquire its first cell. Two consecutive empty interior rows are equally permanent. Every cell in the strip has at most one neighbour outside it. Apply both tests to columns as well, using the bitwise union of the row masks.</li>
+      <li>With <span class="m">r</span> rows left to place, at least <span class="m">\lceil r/2\rceil</span> more seeds are needed. Pair rows from the front and, if one remains, it is the bottom edge. Prune if the budget is smaller.</li>
+    </ol>
+    <p>These are necessary tests. The four-by-four board leaves 176 candidates, including 46 failures. On the full board 91,230,944 starts survive the filters. For each one pack the board into a 64-bit word. Shift it in each direction, masking horizontal wraps. If <span class="m">L,R,U,D</span> mark cells with a neighbour on the respective side, eligibility is</p>
+    <div class="eq">(L\cap R)\cup(U\cap D)\cup((L\cup R)\cap(U\cup D)).</div>
+    <p>Union this with the current board until it stops changing. The <a href="https://github.com/safffrron/DeepResearch-Base/blob/main/tools/depth/boards48.cpp">C++20 counter</a> finds 7,006,916 full closures. Divide by <span class="nb"><span class="m">\binom{64}{8}</span>,</span> <em>including</em> the starts discarded by pruning, to get approximately <span class="nb"><span class="m">0.15831\%</span>.</span> A uniform sample of a thousand starts has about a 21% chance of seeing no successes at all, since <span class="nb"><span class="m">(1-0.001583)^{1000}\approx0.205</span>.</span></p>
   </details>
 </div>
 
@@ -552,6 +573,21 @@
       <li><b>And with other lengths <span class="m">p</span> and <span class="nb"><span class="m">q</span>?</span></b> <span class="nb"><span class="m">p + q - \gcd(p, q) - 1</span>.</span> The same number comes up with words. If a word has more letters than this, and repeats itself after <span class="m">p</span> and also after <span class="m">q</span> letters, it repeats itself after <span class="m">\gcd(p, q)</span> letters. This is the theorem by Fine and Wilf.<a class="cite" href="#ref-5">[5]</a></li>
       <li><b>What’s the lesson for practice?</b> The same price can fall over every five days and rise over every eight days. So choose the window before you look at the data.</li>
     </ol>
+  </details>
+  <details><summary>Cut the cycle</summary>
+    <p><b>Two certificates are needed.</b> One rules out an extra number. One produces an actual row at the claimed maximum. Let every length-<span class="m">p</span> sum be negative and every length-<span class="m">q</span> sum positive. The vertices are prefix indices <span class="nb"><span class="m">0,\ldots,N</span>.</span> Draw arrows from smaller required sum to larger, so the allowed jumps are <span class="m">+q</span> and <span class="m">-p</span> whenever both ends exist.</p>
+    <p>Set <span class="nb"><span class="m">d=\gcd(p,q)</span>,</span> <span class="nb"><span class="m">m=p+q</span>.</span> On the full set of residues <span class="nb"><span class="m">0,\ldots,m-1</span>,</span> the two jumps are the same move modulo <span class="nb"><span class="m">m</span>.</span> Exactly one stays in range from each vertex. Repeatedly adding <span class="m">q</span> visits a whole residue class modulo <span class="nb"><span class="m">d</span>,</span> since <span class="m">q/d</span> is coprime to <span class="nb"><span class="m">m/d</span>.</span> There are <span class="m">d</span> disjoint directed cycles.</p>
+
+<figure class="fig" data-figure="sumcycle" id="try-sumcycle">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Negative and positive lengths"><button type="button" data-value="5 8">5 and 8</button><button type="button" data-value="4 6">4 and 6</button><button type="button" data-value="3 4">3 and 4</button></div><div class="seg" role="radiogroup" aria-label="Length"><button type="button" data-value="extra">One too many</button><button type="button" data-value="fit">Attainable</button></div><button type="button" class="button">Next arrow</button><button type="button" class="button">Restart</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Prefix indices are arranged in jump order. A missing vertex cuts each cycle into an increasing chain. Toggle the last prefix to restore a contradiction."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Delete a prefix, recover a row.</b> Start with one prefix too many. Follow the arrows, then cut the last prefix. In the second example the two cycles must each lose a vertex. Inspect the constructed row and check the signed window totals.</figcaption>
+</figure>
+
+    <p><b>Upper bound.</b> At <span class="m">N=m-d</span> all the multiples of <span class="m">d</span> up to <span class="m">m-d</span> are still present. That whole cycle survives. Its strict inequalities imply <span class="nb"><span class="m">s_0&lt;s_0</span>,</span> impossible. Every longer row has a forbidden prefix of this length.</p>
+    <p><b>Construction.</b> At <span class="m">N=m-d-1</span> exactly the last <span class="m">d</span> vertices have gone, one per cycle. Rank the remaining vertices from zero upwards along each resulting chain, and subtract the rank of vertex zero from every rank. Each required arrow raises the sum by one. Put <span class="nb"><span class="m">x_i=s_i-s_{i-1}</span>.</span> Telescoping now gives <span class="m">-1</span> on every length-<span class="m">p</span> window and <span class="m">+1</span> on every length-<span class="m">q</span> window that exists.</p>
+    <p>For <span class="nb"><span class="m">p=5,q=8</span>,</span> begin at vertex 7 just after missing vertex 12. The chain goes <span class="nb"><span class="m">7,2,10,5,0,8,3,11,6,1,9,4</span>.</span> In index order the shifted ranks are <span class="nb"><span class="m">0,5,-3,2,7,-1,4,-4,1,6,-2,3</span>.</span> Their differences give the eleven numbers above. This verifies all seven negative windows and all four positive ones in one construction.</p>
   </details>
 </div>
 
