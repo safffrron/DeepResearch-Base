@@ -166,6 +166,24 @@ J(\pi_*)-J(\tilde\pi)
 <p>Group the sum on the left by <span class="m">f(s')</span> to prove it. Begin finite-horizon planning at zero terminal value, or at a terminal value that is itself constant inside each group. If the continuation values agree, the equation gives identical scores for every action, hence identical maxima. Induction proves that every horizon agrees. Discounted convergence gives the same conclusion in the continuing case. Equality of one-step rewards alone misses the next-state condition.</p>
 <p>Those conditions are strong. The idea of <b>value equivalence</b> asks for agreement of Bellman updates on specified classes of policies and functions. Agreement for a small test class can be useful even if the simulator produces quite different pictures. To reuse the identity repeatedly, check that the functions produced by planning are covered too. A model that agrees only when tested with a zero leaf value has demonstrated reward agreement and little else. <a class="cite" href="#ref-3">[3]</a></p>
 
+<h4>Can we reuse yesterday’s model?</h4>
+<p>Two equally frequent tickets, A and B, arrive at the press. Sell immediately for one, or use the dryer for zero now and collect a fee on the next turn. The ticket is visible but our encoder discards it. The dryer remembers which job went in. Set <span class="m">\gamma=1</span> for these two turns. With only today’s income in the target, the scores in the order (sell, dry) are <span class="m">(1,0)</span> on both tickets. Even if we plan two turns ahead they still agree, now at <span class="nb"><span class="m">(1,2)</span>,</span> under a flat drying fee of two.</p>
+<p>A customer changes the contract. Tomorrow a dry A pays four and a dry B pays zero. The <em>average</em> drying fee is still two. Before touching the controls, predict whether retraining just the fee predictor can recover all the money.</p>
+
+<figure class="fig" data-figure="twinplates" id="try-twinplates">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Contract"><button type="button" data-value="new">New fees</button><button type="button" data-value="flat">Flat fee</button><button type="button" data-value="now">Today only</button></div><label class="slider"><span>Dry</span> <input type="range" min="0" max="100" value="60" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Tickets A and B feed the same encoder. A shared rule splits both into selling and drying."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>The tickets that became one.</b> Drag the common drying probability. The lower fork on each side shows what happens to the actual order. The clerk must use the same probability at both forks.</figcaption>
+</figure>
+
+<p>With the ticket, dry A and sell B for <span class="nb"><span class="m">(4+1)/2=2.5</span>.</span> A clerk who dries with probability <span class="m">p</span> given the shared code earns</p>
+<div class="eq">\tfrac12[(1-p)+4p]+\tfrac12[(1-p)+0p]=1+p\le 2.</div>
+<p>Perfect prediction of the <em>conditional mean</em> fee achieves that upper bound. So does sampling the correct distribution of fees and averaging indefinitely. Neither can close the remaining <span class="nb"><span class="m">0.5</span>.</span> Training a better head cannot put the missing ticket back into the decision.</p>
+<details>
+  <summary>Probe the dryer outcomes</summary>
+  <p>Give the two dryer outcomes separate names. A constant test function returns two on either, so both transition laws integrate it to two. Now probe with the indicator of outcome A. The expectations are one and zero, which a single predicted transition law cannot match. The new contract is exactly four times that probe. Preserving every action score for one continuation only imposes one moment constraint per action. To support a family of future rewards, test the continuation functions that planning those rewards will produce. If even the successors have been merged, first ask whether their new rewards can be written on the compressed states at all.</p>
+</details>
 <h4>What a learned rollout actually contains</h4>
 <p>Let <span class="m">h_t</span> record observations and actions available at decision time. An encoder supplies a starting representation. A dynamics model predicts the next representation from a candidate action. Reward and value heads attach numbers to those representations. For one deterministic imagined path of length <span class="nb"><span class="m">H</span>,</span></p>
 <div class="eq">z_0=e_\theta(h_t),\qquad (\hat r_{j+1},z_{j+1})=g_\theta(z_j,a_j),\qquad
@@ -342,6 +360,25 @@ V_h(b)=\max\{D(b),-c+uV_{h-1}(b^+)+(1-u)V_{h-1}(b^-)\}.</div>
 <p>There is a subtle way for a simulator to cheat. Draw a hidden ink, hand it to the planner and let the planner choose the correct ink without testing. Average those payments and we get one. This computes <span class="nb"><span class="m">\mathbb E_S[\max_a r(S,a)]</span>.</span> A real clerk with no observation can achieve only <span class="nb"><span class="m">\max_a\mathbb E_S[r(S,a)]</span>,</span> here 0.60. Optimising inside the expectation gave advance knowledge of the hidden state.</p>
 <p><b>Partially observable Monte Carlo planning</b> (POMCP) can sample a possible hidden state at the root of a simulation and use it inside a generative model. The search statistics are attached to histories of actions and visible observations. Simulations that are indistinguishable to the acting clerk share a decision. A collection of sampled states, or particles, can approximate the belief. A rare observation can leave very few compatible particles. A planner still needs a credible way to update or replenish its state samples. <a class="cite" href="#ref-11">[11]</a></p>
 
+<h4>When a fourth particle hurts</h4>
+<p>Isolate one approximation. Draw <span class="m">n</span> possible inks independently from the prior. Use the fraction <span class="m">K/n</span> that are Blue as the entire belief. Solve the one-test problem <em>exactly</em> under this belief. No search budget or other randomness enters the planner. A fresh real order comes from the original prior, independently of the planner’s sample.</p>
+<p>There are only four deterministic maps from report to ink. The constant ones earn <span class="m">b</span> or <span class="m">1-b</span> before cost and can be implemented for free by skipping inspection. Inverting a report earns <span class="m">0.20</span> before cost. Following it earns <span class="m">0.80</span> before cost, irrespective of the ink. Hence <span class="nb"><span class="m">V_1(b)=\max\{b,1-b,0.74\}</span>.</span> Break ties by committing. The clerk buys information exactly when <span class="nb"><span class="m">0.26&lt;K/n&lt;0.74</span>.</span></p>
+
+<figure class="fig" data-figure="inkcloud" id="try-inkcloud">
+  <div class="fig-controls"><label class="slider"><span>Particles</span> <input type="range" min="1" max="32" value="4" step="1"> <output></output></label><label class="slider"><span>Prior Blue</span> <input type="range" min="1" max="99" value="60" step="1"> <output></output></label><button type="button" class="button">Draw again</button><button type="button" class="button">First draw</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="One sample of ink particles above the exact probability distribution of the number of blue particles."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>The drawer of possible inks.</b> The ring marks your draw. Each stem gives the probability of one count, coloured by the resulting decision. Drag the true prior, then redraw. The averages include every count, so they stay put when you redraw.</figcaption>
+</figure>
+
+<p>At <span class="nb"><span class="m">b=0.60</span>,</span> three particles trigger inspection at counts one and two. Their probability is <span class="nb"><span class="m">1-0.6^3-0.4^3=0.72</span>.</span> With four, counts one and three have moved just outside the buying region. Only count two qualifies and its probability is <span class="nb"><span class="m">6(0.6)^2(0.4)^2=0.3456</span>.</span> Yet the probability of retaining <em>both inks</em> has increased to <span class="nb"><span class="m">0.8448</span>.</span> Keeping both possibilities alive did not preserve their decision weights.</p>
+<p>Let <span class="m">d_k</span> denote the decision at count <span class="nb"><span class="m">k</span>.</span> Score that fixed plan on real orders using <span class="nb"><span class="m">J_b(\text{Blue})=b</span>,</span> <span class="m">J_b(\text{Amber})=1-b</span> and <span class="nb"><span class="m">J_b(\text{inspect})=0.74</span>.</span> The price of compression is</p>
+<div class="eq">V_1(b)-\sum_{k=0}^{n}\binom nk b^k(1-b)^{n-k}J_b(d_k).</div>
+<p>For four particles the clerk chooses Amber with probability <span class="m">0.1792</span> and Blue with probability <span class="nb"><span class="m">0.4752</span>.</span> The return is <span class="nb"><span class="m">0.612544</span>.</span> Only <span class="m">0.012544</span> of the available <span class="m">0.14</span> improvement over always choosing Blue survives. Using <span class="m">V_1(K/n)</span> as the score would give credit for knowing a sample that has no bearing on which ink the next order needs.</p>
+<details>
+  <summary>Bound the loss</summary>
+  <p>Each of the three return functions has slope of magnitude at most one. Compare the true optimum to the chosen plan by moving both scores to <span class="nb"><span class="m">K/n</span>,</span> where the chosen plan wins, and back. The loss is at most <span class="nb"><span class="m">2|K/n-b|</span>.</span> Its expectation is at most <span class="m">2\sqrt{b(1-b)/n}</span> by the variance of a binomial fraction. This diminishing upper bound permits individual reversals. Right at a decision boundary the chosen action may keep changing even as its cost tends to zero. This calculation isolates belief error. A full tree search also estimates the returns of the branches.</p>
+</details>
 <h2 id="games">Games</h2>
 <h3 id="games-what-if-the-customer-is-choosing-too">What if the customer is choosing too?</h3>
 <p>The ink is no longer fixed by a sheet of paper. A shop must stock Blue or Amber. A buyer must request Blue or Amber. They choose privately and simultaneously. If both say Blue the buyer pays the shop two units. If both say Amber the buyer pays one. Otherwise nothing changes hands. The shop maximises payment and the buyer minimises it. Each knows the rules and can anticipate the other’s strategy. Neither sees the other’s realised choice when deciding.</p>
@@ -391,6 +428,22 @@ u_2(x_*,y_*)\ge u_2(x_*,y)\quad\text{for every }x,y.</div>
 <p>The <b>duality gap</b> <span class="m">u(y)-\ell(x)</span> equals the sum of the two possible unilateral gains. Insert the actual payment <span class="m">x^\top My</span> between the endpoints to see each one. A gap of at most <span class="m">\epsilon</span> makes each deviation worth at most <span class="nb"><span class="m">\epsilon</span>.</span> Some authors call half this sum exploitability. We report the full gap throughout.</p>
 <p>Knowing only the observed payoff is dangerous. Suppose row always stocks Blue and column uses its equilibrium mixture. The expected payment is exactly <span class="nb"><span class="m">2/3</span>,</span> the game value. Yet column can reduce that payment to zero by switching to Amber. One player’s equilibrium strategy has made the other look competent against this particular opponent.</p>
 
+<h4>Change the buyer’s payoff and keep the shop’s ledger</h4>
+<p>Imagine a sponsor paying <em>both</em> parties for a match. They each receive the entry of <span class="nb"><span class="m">M</span>.</span> The shop still prefers Blue when <span class="nb"><span class="m">2y&gt;1-y</span>,</span> so its switch occurs at <span class="nb"><span class="m">y=1/3</span>.</span> The buyer now prefers Blue when <span class="nb"><span class="m">2x&gt;1-x</span>.</span> This reverses one set of arrows in the space of policies.</p>
+
+<figure class="fig" data-figure="bestreply" id="try-bestreply">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Payoffs"><button type="button" data-value="team">Sponsor pays both</button><button type="button" data-value="duel">Buyer pays shop</button></div><label class="slider"><span>Shop Blue</span> <input type="range" min="0" max="60" value="60" step="1"> <output></output></label><label class="slider"><span>Buyer Blue</span> <input type="range" min="0" max="60" value="0" step="1"> <output></output></label><button type="button" class="button">Both Blue</button><button type="button" class="button">Both Amber</button><button type="button" class="button">Mix</button><button type="button" class="button">One of each</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Best response directions in the square of two ink probabilities. Rings show all Nash equilibria."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Follow the profitable deviations.</b> Move the point in both directions. Blue arrows show how the shop can improve, amber arrows the buyer. Try the two matching corners, then take one policy from each. Switch the payment rule without moving the point.</figcaption>
+</figure>
+
+<p>Above the horizontal line the shop’s unique best reply is <span class="nb"><span class="m">x=1</span>.</span> That forces <span class="m">y=1</span> in equilibrium. Below it the same argument gives <span class="nb"><span class="m">(0,0)</span>.</span> On the line the buyer is mixing, so must be indifferent too. This forces <span class="nb"><span class="m">x=1/3</span>.</span> Those are all three equilibria. The respective payment to each is two, one and <span class="nb"><span class="m">2/3</span>.</span> Neither party can improve <em>alone</em> at the inferior equilibria.</p>
+<p>What survives? Against an arbitrary buyer the shop can still secure <span class="nb"><span class="m">\min(2x,1-x)</span>,</span> maximised at <span class="nb"><span class="m">2/3</span>.</span> That calculation uses only the shop’s ledger. The step that failed was identifying the buyer’s best reply with the worst case for the shop. At <span class="m">(1,1)</span> the zero-sum expression <span class="m">u(y)-\ell(x)</span> is two, although both genuine deviation gains are zero.</p>
+<details>
+  <summary>Swap partners</summary>
+  <p>Take the shop’s component of <span class="m">(1,1)</span> and the buyer’s component of <span class="nb"><span class="m">(0,0)</span>.</span> Both earn zero. The shop gains one by switching and the buyer gains two. In the zero-sum game any two security-optimal components squeeze the payment between the same lower and upper value. That argument explains interchangeability there and pinpoints the missing premise here. For general payoffs compute each player’s own best-response gain at the proposed <em>pair</em>.</p>
+</details>
 <h4>Move order changes the game</h4>
 <p>Let column see the actual stocked ink before requesting. It can always request the opposite and pay zero. Let row see the actual request before stocking instead. Row can always match, and column can keep the payment down to one by requesting Amber. The simultaneous value <span class="m">2/3</span> is between those two values. Announcing a mixing probability and revealing its realised draw are different information structures.</p>
 <p>In a finite sequential game with visible moves and perfect information, backwards induction takes a maximum at a row decision, a minimum at a column decision and an expectation at chance. A simultaneous subgame instead needs the value of its payoff matrix. Treating it as a sequence of observable moves silently gives someone extra information. A hidden hand in a card game creates the same issue across many histories. Decisions sharing an information set must use a common rule.</p>
@@ -452,6 +505,27 @@ R_c=\sum_t s_t-\min_y\sum_{t=1}^T x_t^\top My.</div>
 <p>In an AlphaZero-style system a network supplies a policy prior and a value. Tree search uses those predictions and the game rules. Actions chosen from search generate a game. The resulting search visit distribution and final outcome provide supervision for a new policy and value. The opponent changes as the system changes. In a two-player alternating game take care with whose payoff the value predicts. A value from the next player’s perspective changes sign when backed up to the previous player in a zero-sum game. A second move by the same player requires no such sign change. <a class="cite" href="#ref-15">[15]</a></p>
 <p>To evaluate progress, freeze a panel of opponents and estimate a cross-play matrix, including both sides and matched starting positions. A new checkpoint can beat its predecessor and lose to an older one. In a population method such as policy-space response oracles, solve a restricted game over existing policies, train a response to an opponent mixture, add the response and evaluate the enlarged game. A tiny gap inside the restricted matrix leaves open how well an unrepresented strategy could do. A successful approximate best response supplies evidence of exploitability. A failed optimiser cannot certify safety against every response. <a class="cite" href="#ref-16">[16]</a></p>
 <p>With imperfect information, regret can be decomposed by information set. <b>Counterfactual regret minimisation</b> compares alternative actions at such a set, weighting histories by the reach contributed by chance and the other players. Even a decision rarely reached because of our own present strategy needs a sensible continuation. In finite two-player zero-sum games with perfect recall, controlling these local counterfactual regrets yields guarantees for a suitable average strategy. The average at an information set uses the player’s own reach weights. The full-history strategy of an omniscient simulator is inadmissible. <a class="cite" href="#ref-17">[17]</a></p>
+<h4>One update behind the counter</h4>
+<p>Return to the competitive contract. The shop first elects to enter with probability <span class="nb"><span class="m">e=0.2</span>.</span> An independent line opens with probability <span class="nb"><span class="m">g=0.75</span>.</span> If either step fails the game ends for zero. Otherwise the buyer secretly requests Blue with probability <span class="m">y=0.6</span> or Amber with probability <span class="nb"><span class="m">0.4</span>.</span> The shop knows a request arrived but cannot see its colour. Begin with <span class="m">x=0.5</span> at this information set <span class="nb"><span class="m">I</span>.</span> We will study the continuation, holding the entry decisions fixed by round.</p>
+<p>There are two histories. Their actual reaches are <span class="m">0.2(0.75)(0.6)=0.09</span> and <span class="nb"><span class="m">0.2(0.75)(0.4)=0.06</span>.</span> Their <em>counterfactual</em> reaches remove the shop’s earlier factor, giving <span class="m">0.45</span> and <span class="nb"><span class="m">0.30</span>.</span> They sum to <span class="nb"><span class="m">0.75</span>.</span> Normalising them to one would instead answer a question conditional on a request arriving.</p>
+<p>Force a single action on both histories. The counterfactual action values are <span class="m">v_B=2(0.45)=0.90</span> and <span class="nb"><span class="m">v_A=1(0.30)=0.30</span>.</span> Matching each secret independently would report <span class="nb"><span class="m">1.20</span>,</span> an illegal peek. Even the best legal rule only earns <span class="m">0.90</span> in these units. The current mix earns <span class="nb"><span class="m">v_I=0.60</span>.</span> Starting at zero cumulative regret, add</p>
+<div class="eq">\Delta R(I)=\big(v_B-v_I,\ v_A-v_I\big)=(+0.30,-0.30).</div>
+<p><b>Regret matching</b> normalises the positive parts of the cumulative regrets, here giving <span class="m">(1,0)</span> for the next visit. Use a uniform rule if every positive part vanishes. Actual reach weighting instead gives <span class="nb"><span class="m">(+0.06,-0.06)</span>.</span> The same first choice hides the difference. At zero entry it would produce no signal at all. A full traversal of both branches can still learn the continuation that would make entry worthwhile.</p>
+
+<figure class="fig" data-figure="secretorder" id="try-secretorder">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Reach"><button type="button" data-value="cf">Counterfactual</button><button type="button" data-value="actual">Actual visits</button></div><label class="slider"><span>Buyer Blue</span> <input type="range" min="0" max="100" value="60" step="1"> <output></output></label><label class="slider"><span>Entry</span> <input type="range" min="0" max="100" value="20" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Private requests merge at one information set. Reach weights and action gains change when our own decision is factored out."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Two secrets, one decision.</b> Compare the two ways to count histories and the gains under each ink. Drag first-round entry to zero. The rings below always use counterfactual regret matching and show the probability of stocking Blue. Round two enters with probability 0.8.</figcaption>
+</figure>
+
+<p>Now deploy a mixture of two complete shop policies, choosing the round by a fair coin at the start. Round two enters with probability <span class="m">0.8</span> and uses the new ink policy. Among visits to <span class="nb"><span class="m">I</span>,</span> round two is four times as likely as round one. The common line factor cancels. To reproduce this mixture locally use the shop’s <em>own</em> reach, the very factor omitted above.</p>
+<div class="eq">\bar x(I)=\frac{0.2(0.5)+0.8(1)}{0.2+0.8}=0.90.</div>
+<p>A buyer who knows the mixture but cannot see the chosen round requests Amber. The shop receives <span class="m">\min(2\bar x,1-\bar x)=0.10</span> per open order, <span class="m">0.5667</span> below the continuation security value. From the root this best reply leaves <span class="nb"><span class="m">0.5(0.75)(0.10)=0.0375</span>.</span> The unweighted mean <span class="m">0.75</span> would predict a payment of <span class="m">0.25</span> per order against its worst reply and would misdescribe the deployed policy.</p>
+<details>
+  <summary>What is guaranteed?</summary>
+  <p>No. The calculation measured a real vulnerability against the full set of replies in the continuation. The convergence result needs small accumulated counterfactual regrets relative to time, for both sides and across their information sets. Here we prescribed entry, updated only one information set and have yet to train the buyer. A local update, an average policy and a certificate of low exploitability are three different things.</p>
+</details>
 <p>We have now met three kinds of uncertainty at the same counter. A test with a known pass rate calls for an expectation. A working ink hidden behind a noisy report calls for a belief and a plan that can react to evidence. A buyer who anticipates the shop’s strategy calls for reasoning about replies. Before paying for the next thousand simulations, check which of those decisions the simulator is actually letting the clerk make.</p>
 
 <h2 id="by-heart">By heart</h2>
@@ -501,6 +575,10 @@ R_c=\sum_t s_t-\min_y\sum_{t=1}^T x_t^\top My.</div>
   <summary>When can a deeper rollout make the return estimate worse?</summary>
   <p>When the additional model errors outweigh the improvement from discounting the remaining leaf error.</p>
 </details>
+<details data-about="world-models">
+  <summary>Why can a perfect average fee predictor still cost half a unit?</summary>
+  <p>With the ticket the shop earns <span class="nb"><span class="m">2.5</span>.</span> Both tickets share one drying probability after compression, so their mean return is <span class="nb"><span class="m">1+p\le 2</span>.</span> The old contract tested only a constant continuation.</p>
+</details>
 <details data-about="search-and-hidden-state">
   <summary>Which count goes inside the logarithm in UCT?</summary>
   <p>Visits to the current parent. The denominator counts selections of the particular action at that parent.</p>
@@ -537,6 +615,10 @@ R_c=\sum_t s_t-\min_y\sum_{t=1}^T x_t^\top My.</div>
   <summary>Where is a sampled hidden state allowed in POMCP?</summary>
   <p>Inside the simulator. Search decisions must respect the information in the observable history.</p>
 </details>
+<details data-about="search-and-hidden-state">
+  <summary>Why can four ink particles buy less information than three?</summary>
+  <p>Buying requires <span class="nb"><span class="m">0.26&lt;K/n&lt;0.74</span>.</span> Both interior counts qualify at three. At four only a two-two split qualifies. Evaluate the decision under the true prior.</p>
+</details>
 <details data-about="games">
   <summary>Whom does a player’s equilibrium mixture make indifferent?</summary>
   <p>The other player, between the actions that the other player uses with positive probability.</p>
@@ -568,6 +650,14 @@ R_c=\sum_t s_t-\min_y\sum_{t=1}^T x_t^\top My.</div>
 <details data-about="games">
   <summary>Why is a small gap in a cross-play table insufficient?</summary>
   <p>A best response outside the evaluated population may be far stronger than any strategy in it.</p>
+</details>
+<details data-about="games">
+  <summary>Which zero-sum claim breaks when both players are paid for a match?</summary>
+  <p>The security calculation still prices the worst reply. The buyer now maximises the same payment. Equilibria need not share a value, and exchanging their components can leave both parties wanting to deviate.</p>
+</details>
+<details data-about="games">
+  <summary>Whose reach enters the regret and whose enters the average?</summary>
+  <p>For counterfactual regret retain chance and opponents. For the behavioural mixture weight each round’s local action rule by our own probability of arriving through our previous choices.</p>
 </details>
 </div>
 
@@ -743,7 +833,7 @@ R_c=\sum_t s_t-\min_y\sum_{t=1}^T x_t^\top My.</div>
     <p>When states agree, use the same action. Two transition rows <span class="m">p,q</span> share mass <span class="nb"><span class="m">\sum_j\min(p_j,q_j)=1-\operatorname{TV}(p,q)</span>.</span> Sample a common destination from that overlapping mass with its total probability, then use the respective residuals otherwise. Conditional on no previous split, the chance of another matched transition is at least <span class="nb"><span class="m">1-\epsilon</span>.</span></p>
     <p>At time <span class="m">t</span> the probability of having split is at most <span class="nb"><span class="m">1-(1-\epsilon)^t</span>.</span> For expectations we can compare the deterministic reward means. Until a split the rewards agree. After one their difference is bounded by one. Sum the discounted probabilities,</p>
     <div class="eq">\sum_{t\ge0}\gamma^t[1-(1-\epsilon)^t]
-    &lt;p&gt;=\frac1{1-\gamma}-\frac1{1-\gamma(1-\epsilon)}.</div></p>
+    =\frac1{1-\gamma}-\frac1{1-\gamma(1-\epsilon)}.</div>
     <p>Subtract the fractions to obtain the claim. One model of the live machine never breaks and the other breaks irreversibly with probability <span class="m">\epsilon</span> after each payment. There the first split loses the whole remaining stream, so equality holds.</p>
   </details>
 </div>
@@ -763,7 +853,7 @@ R_c=\sum_t s_t-\min_y\sum_{t=1}^T x_t^\top My.</div>
   <details><summary>Solution</summary>
     <p>If <span class="m">K</span> tests pass, the model accepts Blue exactly when <span class="nb"><span class="m">K&gt;np_0</span>,</span> using Ordinary for ties. Conditional regret is <span class="m">0.60-p^5</span> on that event and zero otherwise. Thus</p>
     <div class="eq">\mathbb E L=(0.60-p^5)\Pr\{\operatorname{Bin}(n,p)\ge\lfloor np_0\rfloor+1\}
-    &lt;p&gt;\le(0.60-p^5)e^{-2n(p_0-p)^2}.</div></p>
+    \le(0.60-p^5)e^{-2n(p_0-p)^2}.</div>
     <p>The exponential bound decreases with <span class="nb"><span class="m">n</span>.</span> The exact probability can jump. At <span class="m">n=10</span> all ten must pass. At <span class="m">n=11</span> ten of eleven suffice. The latter probability is <span class="nb"><span class="m">p^{11}+11p^{10}(1-p)=p^{10}(11-10p)</span>,</span> strictly larger for <span class="nb"><span class="m">0&lt;p&lt;1</span>.</span></p>
     <p>The decision boundary moves in discrete counts. A single learning curve that worsens after another trial can be consistent with an estimator that is converging to the truth.</p>
   </details>
@@ -806,8 +896,8 @@ R_c=\sum_t s_t-\min_y\sum_{t=1}^T x_t^\top My.</div>
     <p>The episode mixture gives <span class="nb"><span class="m">(1/2,1/2,0)</span>.</span> Averaging separately at each decision gives <span class="nb"><span class="m">(1/2,1/4,1/4)</span>.</span> It creates an Enter–Right path that neither policy ever produces. Reaching the room already tells us which member of the episode mixture was drawn.</p>
     <p>Let mixture weight be <span class="m">\lambda_k</span> and the probability of the player’s own past actions leading to information set <span class="m">I</span> under policy <span class="m">k</span> be <span class="nb"><span class="m">\rho_k(I)</span>.</span> Under perfect recall this own sequence is common to histories in the set. For fixed opponents and chance, their reach contributions for a given history are common across <span class="m">k</span> and cancel in the conditional probability. Hence</p>
     <div class="eq">\bar\pi(a\mid I)=
-    &lt;p&gt;\frac{\sum_k\lambda_k\rho_k(I)\pi_k(a\mid I)}&lt;/p&gt;
-    &lt;p&gt;{\sum_k\lambda_k\rho_k(I)}.</div></p>
+    \frac{\sum_k\lambda_k\rho_k(I)\pi_k(a\mid I)}
+    {\sum_k\lambda_k\rho_k(I)}.</div>
     <p>Here the reach probabilities are one and zero at the room. The formula chooses Left with certainty. If the denominator is zero no policy in the mixture can reach the set through its own choices. The local rule there may be specified arbitrarily for this equivalence.</p>
   </details>
 </div>
