@@ -309,9 +309,13 @@ def noise_loss(net, clean, beta):
 <p>The network needs a way to know the time. The very same grey patch might be a confident observation of a grey wall at low noise or almost no evidence at high noise. A common design embeds time or log signal-to-noise with sines and cosines, transforms the embedding with a small network and feeds it to many layers. Training uses one network call per noisy example regardless of how long the sampling chain will be.</p>
 
 <h3 id="diffusion-why-the-score-appears-twice">Why the score appears twice</h3>
-<p>Let a continuous forward process have drift <span class="m">f(x,t)</span> and noise amplitude <span class="nb"><span class="m">g(t)</span>,</span> a scalar independent of position. Write <span class="m">p_t</span> for its density and <span class="nb"><span class="m">s_t=\nabla\ln p_t</span>.</span> Under smoothness and decay conditions,</p>
-<div class="eq">dX_t=f(X_t,t)\,dt+g(t)\,dW_t,\qquad \partial_t p_t=-\nabla\cdot(f p_t)+\tfrac12 g^2\Delta p_t.</div>
-<p>There are two ways back. For clarity, use a clock <span class="m">r=T-t</span> that <i>increases</i> on the return journey. The reverse stochastic equation is<a class="cite" href="#ref-11">[11]</a></p>
+<p>Let a continuous forward process have drift <span class="m">f(x,t)</span> and noise amplitude <span class="nb"><span class="m">g(t)</span>,</span> a scalar independent of position. Write <span class="m">p_t</span> for its density and <span class="nb"><span class="m">s_t=\nabla\ln p_t</span>.</span> In one dimension, start with the motion of a point.</p>
+<div class="eq">dX_t=f(X_t,t)\,dt+g(t)\,dW_t.</div>
+<p>Condition on <span class="nb"><span class="m">X_t=x</span>.</span> Over a short time <span class="m">h</span> the displacement <span class="m">H</span> is, to leading order, <span class="m">fh+g\sqrt h\,Z</span> for a standard normal <span class="nb"><span class="m">Z</span>.</span> Its mean is <span class="m">fh+o(h)</span> and its second moment is <span class="nb"><span class="m">g^2h+o(h)</span>.</span> The drift squared only contributes at order <span class="nb"><span class="m">h^2</span>.</span> Test the cloud with any smooth function <span class="m">\phi</span> of compact support. Taylor expansion and averaging give</p>
+<div class="eq">\frac{d}{dt}\int \phi p_t\,dx=\int \left(f\phi'+\tfrac12 g^2\phi''\right)p_t\,dx.</div>
+<p>Integrate the first term by parts once and the second twice. The boundary terms vanish. The first derivative changes sign, the second keeps its sign. Since this holds for every such <span class="nb"><span class="m">\phi</span>,</span> a smooth density satisfies <span class="nb"><span class="m">\partial_t p_t=-\partial_x(fp_t)+\tfrac12g^2\partial_{xx}p_t</span>.</span> In several dimensions, with an independent kick along each axis, this reads</p>
+<div class="eq">\partial_t p_t=-\nabla\cdot(f p_t)+\tfrac12g^2\Delta p_t.</div>
+<p><b>Data to noise.</b> Forward time <span class="m">t</span> and angle <span class="m">\theta</span> both increase. <b>Noise to data.</b> They both decrease. There are two ways back. For clarity, use a clock <span class="m">r=T-t</span> that <i>increases</i> on the return journey. The reverse stochastic equation is<a class="cite" href="#ref-11">[11]</a></p>
 <div class="eq">dY_r=\left[-f(Y_r,t)+g(t)^2s_t(Y_r)\right]dr+g(t)\,d\bar W_r.</div>
 <p>The deterministic <b>probability flow ODE</b> on that same return clock is</p>
 <div class="eq">\frac{dY_r}{dr}=-f(Y_r,t)+\tfrac12 g(t)^2s_t(Y_r).</div>
@@ -349,7 +353,7 @@ def noise_loss(net, clean, beta):
   <figcaption><b>Figure 9.</b> For standard Gaussian data the exact velocity is zero. Blue is the right answer at every time. Amber is deterministic DDIM using that exact prediction. With one step the vertical stroke marks a point mass.</figcaption>
 </figure>
 
-<p>Here is the whole deterministic sampler for a velocity network trained on the angle clock. Supply a batch of independent normal seeds and a strictly decreasing list of angles ending at zero. The network receives angles in radians, one for each example. Put it in evaluation mode before sampling.</p>
+<p><b>Noise to data.</b> A step from <span class="m">1.0</span> to <span class="m">0.9</span> radians has <span class="nb"><span class="m">\Delta\theta=-0.1</span>.</span> The code calls the two angles <span class="m">t</span> and <span class="m">s</span> and subtracts <span class="m">\sin(t-s)</span> times the velocity. Here is the whole deterministic sampler for a velocity network trained on the angle clock. Supply a batch of independent normal seeds and a strictly decreasing list of angles ending at zero. The network receives angles in radians, one for each example. Put it in evaluation mode before sampling.</p>
 <pre class="code"><code>import math
 import torch
 
@@ -414,7 +418,7 @@ torch.testing.assert_close(out, seed / 2)</code></pre>
 <h2 id="flow-matching">Flow matching</h2>
 <h3 id="flow-matching-learn-which-way-the-crowd-is-going">Learn which way the crowd is going</h3>
 <p>The useful part of the previous calculation was general. Draw two endpoints. Choose a path between them. At a randomly chosen time ask a network how fast the point is moving. The target need only be available on the training path. Will the average answer at each place carry the right distribution to its destination?</p>
-<p>Here we change clocks. Let <span class="m">u</span> run from zero at <b>noise</b> to one at <b>data</b>. Write <span class="m">A</span> for a draw from the easy source, <span class="m">B</span> for a draw from the target and <span class="m">\pi</span> for their joint law. One particularly simple choice is the straight interpolation</p>
+<p><b>Noise to data.</b> Like the return clock <span class="nb"><span class="m">r</span>,</span> the new clock increases while the angle decreases. Let <span class="m">u</span> run from zero at <b>noise</b> to one at <b>data</b>. Write <span class="m">A</span> for a draw from the easy source, <span class="m">B</span> for a draw from the target and <span class="m">\pi</span> for their joint law. One particularly simple choice is the straight interpolation</p>
 <div class="eq">Y_u=(1-u)A+uB,\qquad \dot Y_u=B-A.</div>
 <p>Draw <span class="m">u</span> uniformly and independently. Minimise the <b>flow matching</b> loss for this path,<a class="cite" href="#ref-16">[16]</a><a class="cite" href="#ref-17">[17]</a></p>
 <div class="eq">\E\norm{v_\theta(Y_u,u)-(B-A)}^2.</div>
@@ -798,7 +802,7 @@ s_p(x,\theta)=\frac{a\mu r_p-x}{V}.</div>
 </div>
 
 <h2 id="problems">Problems</h2>
-<p>Pick the clock before writing an equation. Here <span class="m">t</span> and the angle <span class="m">\theta</span> increase towards noise. The time <span class="m">u</span> in flow matching increases towards data. The questions marked “in practice” concern choices that can change an experiment.</p>
+<p>Pick the clock before writing an equation. Here <span class="m">t</span> and the angle <span class="m">\theta</span> increase towards noise. The return clock <span class="m">r</span> and the time <span class="m">u</span> in flow matching increase towards data. The questions marked “in practice” concern choices that can change an experiment.</p>
 
 <h3 id="problems-easy">Easy</h3>
 <p>A piece of paper and a picture of a bell curve will do for these.</p>

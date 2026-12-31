@@ -367,12 +367,14 @@ $$\nabla_\theta\mathbb E_{\pi_\theta}r
 </div>
 <p>The <b>advantage</b> of an action is its expected return minus the value of the state before it. We often estimate it. In one implementation we sample using a snapshot $\pi_{\rm old}$, score the final reply and subtract $\beta\log(\pi_{\rm old}(y_t\mid s_t)/\rho(y_t\mid s_t))$ at each step. These individual charges can be negative. Their sum averaged over on-policy replies is $\beta D_{\rm KL}(\pi_{\rm old}\Vert\rho)$ by the same chain rule as in distillation. At the sampling policy the explicit derivative of the log ratio inside the expectation has mean zero. This is why a stopped, sampled charge has the right first-order policy gradient there.</p>
 <p>Fit a <b>critic</b> $V(s_t)$ to predict the remaining return. For undiscounted finite replies the one-step prediction error is $\delta_t=r_t+V(s_{t+1})-V(s_t)$, with zero terminal value at a true end. One estimate of advantage is $\hat A_t=\sum_{l\ge0}\lambda^l\delta_{t+l}$ through the end. At $\lambda=1$ all intermediate values cancel and the result is the observed return minus $V(s_t)$. At zero it relies on one step and the critic. A length cutoff is a distinct event. Deciding whether to bootstrap a value there changes the task.</p>
+<p>That is enough to follow the update below. For the longer derivation, <a href="../../decisions/bandits-and-mdps/">Bandits and Markov decision processes</a> builds the value equation and <a href="../../decisions/reinforcement-learning/">Reinforcement learning</a> develops these return estimates. Both are optional here.</p>
 
 <h3>Three policies in one update</h3>
 <p>Generating the replies was expensive. Proximal policy optimisation (PPO) takes several steps on the same batch. Keep the sampled tokens, their old log probabilities and the estimated advantages fixed. For a token use <a class="cite" href="#ref-19">[19]</a></p>
 $$u_t=\frac{\term{new}{\pi_\theta(y_t\mid s_t)}}{\term{old}{\pi_{\rm old}(y_t\mid s_t)}},\qquad
 L_t=\min\!\left\{u_t\hat A_t,\ \operatorname{clip}(u_t,1-\epsilon,1+\epsilon)\hat A_t\right\}.$$
 <p>Maximise the mean of these terms. The <span class="term" data-term="new">current policy</span> changes after each step. The <span class="term" data-term="old">sampling snapshot</span> stays put during the batch, then refreshes. The reference $\rho$ used for the KL charge may stay fixed through the whole training run. Substituting the reference for the snapshot silently changes the ratio.</p>
+<p>Keep one prefix and one token in view. The snapshot that drew it gave it probability $0.20$. The current model gives it $0.30$ and the reference gives it $0.15$. On this batch the PPO ratio is $0.30/0.20=1.5$. Only the numerator moves during the update. The KL calculation later asks a different question. For a draw from the current model it uses reference over current, here $0.15/0.30=0.5$.</p>
 
 <figure class="fig" data-figure="oldpolicy">
   <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Advantage"><button type="button" data-value="1">Positive</button><button type="button" data-value="-1">Negative</button></div><label class="slider"><span>Policy ratio</span> <input type="range" min="0" max="200" step="1" value="150"> <output></output></label><label class="slider"><span>Clip width</span> <input type="range" min="1" max="60" step="1" value="20"> <output></output></label></div>
@@ -496,7 +498,8 @@ $$A_{\rm pass}=\sqrt{\frac{G-k}{k}},\qquad A_{\rm fail}=-\sqrt{\frac{k}{G-k}}.$$
 <div class="statement">
   <details>
     <summary>A KL estimate with a twist</summary>
-    <p>At one fixed prefix let $a$ be sampled from the current policy $p$, with reference $q$ and common positive support. Set $v=q(a)/p(a)$. Then $v-1-\log v$ is nonnegative for every draw. Since $\mathbb E_p v=1$,</p>
+    <p>Recall the token with current probability $0.30$ and reference probability $0.15$. Its ratio here is $0.5$. Averaging over the old snapshot would give that token weight $0.20$ instead of the required $0.30$.</p>
+<p>At one fixed prefix let $a$ be sampled from the current policy $p$, with reference $q$ and common positive support. Set $v=q(a)/p(a)$. Then $v-1-\log v$ is nonnegative for every draw. Since $\mathbb E_p v=1$,</p>
     $$\mathbb E_p[v-1-\log v]=D_{\rm KL}(p\Vert q).$$
     <p>At $p=q$ this estimator is zero. For close policies its first-order term in $v-1$ cancels. This identity concerns the value at samples from $p$. With samples from another policy, the averaging distribution is different. Even on-policy, differentiating only the integrand with a sampled action held fixed generally misses the derivative of its sampling probability. An unbiased estimate of a value need not give an unbiased gradient by automatic differentiation. One of the problems computes both derivatives explicitly.</p>
   </details>

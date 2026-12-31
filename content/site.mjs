@@ -113,7 +113,7 @@ export const topics = [
       { slug: 'representation-learning', name: 'Representation learning', line: 'Features that transfer, with and without labels.', needs: ['learning/unsupervised-learning', 'modelling/convolution-and-vision', 'modelling/sequence-models-and-attention'] },
       { slug: 'generative-models', name: 'Generative models', line: 'VAEs, flows and GANs, and how to judge what they make.', needs: ['modelling/representation-learning', 'uncertainty/bayesian-inference'] },
       { slug: 'energy-and-diffusion', name: 'Energy-based models and diffusion', line: 'Shaping an energy landscape, and walking from noise to data.', needs: ['modelling/generative-models', 'foundations/fourier-and-differential-equations'] },
-      { slug: 'language-models', name: 'Language models', line: 'Scaling laws, pretraining, and everything that happens after it.', needs: ['modelling/sequence-models-and-attention', 'decisions/reinforcement-learning'] },
+      { slug: 'language-models', name: 'Language models', line: 'Scaling laws, pretraining, and everything that happens after it.', needs: ['modelling/sequence-models-and-attention'] },
       { slug: 'reasoning-retrieval-and-agents', name: 'Reasoning, retrieval and agents', line: 'Getting a language model to think, look things up and act.', needs: ['modelling/language-models'] },
     ],
   },

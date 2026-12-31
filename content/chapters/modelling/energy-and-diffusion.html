@@ -253,9 +253,13 @@ def noise_loss(net, clean, beta):
 <p>The network needs a way to know the time. The very same grey patch might be a confident observation of a grey wall at low noise or almost no evidence at high noise. A common design embeds time or log signal-to-noise with sines and cosines, transforms the embedding with a small network and feeds it to many layers. Training uses one network call per noisy example regardless of how long the sampling chain will be.</p>
 
 <h3>Why the score appears twice</h3>
-<p>Let a continuous forward process have drift $f(x,t)$ and noise amplitude $g(t)$, a scalar independent of position. Write $p_t$ for its density and $s_t=\nabla\ln p_t$. Under smoothness and decay conditions,</p>
-$$dX_t=f(X_t,t)\,dt+g(t)\,dW_t,\qquad \partial_t p_t=-\nabla\cdot(f p_t)+\tfrac12 g^2\Delta p_t.$$
-<p>There are two ways back. For clarity, use a clock $r=T-t$ that <i>increases</i> on the return journey. The reverse stochastic equation is<a class="cite" href="#ref-11">[11]</a></p>
+<p>Let a continuous forward process have drift $f(x,t)$ and noise amplitude $g(t)$, a scalar independent of position. Write $p_t$ for its density and $s_t=\nabla\ln p_t$. In one dimension, start with the motion of a point.</p>
+$$dX_t=f(X_t,t)\,dt+g(t)\,dW_t.$$
+<p>Condition on $X_t=x$. Over a short time $h$ the displacement $H$ is, to leading order, $fh+g\sqrt h\,Z$ for a standard normal $Z$. Its mean is $fh+o(h)$ and its second moment is $g^2h+o(h)$. The drift squared only contributes at order $h^2$. Test the cloud with any smooth function $\phi$ of compact support. Taylor expansion and averaging give</p>
+$$\frac{d}{dt}\int \phi p_t\,dx=\int \left(f\phi'+\tfrac12 g^2\phi''\right)p_t\,dx.$$
+<p>Integrate the first term by parts once and the second twice. The boundary terms vanish. The first derivative changes sign, the second keeps its sign. Since this holds for every such $\phi$, a smooth density satisfies $\partial_t p_t=-\partial_x(fp_t)+\tfrac12g^2\partial_{xx}p_t$. In several dimensions, with an independent kick along each axis, this reads</p>
+$$\partial_t p_t=-\nabla\cdot(f p_t)+\tfrac12g^2\Delta p_t.$$
+<p><b>Data to noise.</b> Forward time $t$ and angle $\theta$ both increase. <b>Noise to data.</b> They both decrease. There are two ways back. For clarity, use a clock $r=T-t$ that <i>increases</i> on the return journey. The reverse stochastic equation is<a class="cite" href="#ref-11">[11]</a></p>
 $$dY_r=\left[-f(Y_r,t)+g(t)^2s_t(Y_r)\right]dr+g(t)\,d\bar W_r.$$
 <p>The deterministic <b>probability flow ODE</b> on that same return clock is</p>
 $$\frac{dY_r}{dr}=-f(Y_r,t)+\tfrac12 g(t)^2s_t(Y_r).$$
@@ -293,7 +297,7 @@ $$x_\phi=\cos\delta\,x_\theta-\sin\delta\,\widehat v(x_\theta,\theta).$$
   <figcaption><b>Figure 9.</b> For standard Gaussian data the exact velocity is zero. Blue is the right answer at every time. Amber is deterministic DDIM using that exact prediction. With one step the vertical stroke marks a point mass.</figcaption>
 </figure>
 
-<p>Here is the whole deterministic sampler for a velocity network trained on the angle clock. Supply a batch of independent normal seeds and a strictly decreasing list of angles ending at zero. The network receives angles in radians, one for each example. Put it in evaluation mode before sampling.</p>
+<p><b>Noise to data.</b> A step from $1.0$ to $0.9$ radians has $\Delta\theta=-0.1$. The code calls the two angles $t$ and $s$ and subtracts $\sin(t-s)$ times the velocity. Here is the whole deterministic sampler for a velocity network trained on the angle clock. Supply a batch of independent normal seeds and a strictly decreasing list of angles ending at zero. The network receives angles in radians, one for each example. Put it in evaluation mode before sampling.</p>
 <pre class="code"><code>import math
 import torch
 
@@ -358,7 +362,7 @@ $$\tilde p_t(x)\propto p_t(x\mid c)^w\,p_t(x)^{1-w}$$
 <h2 id="flow-matching">Flow matching</h2>
 <h3 data-covers="Flow matching and rectified flows">Learn which way the crowd is going</h3>
 <p>The useful part of the previous calculation was general. Draw two endpoints. Choose a path between them. At a randomly chosen time ask a network how fast the point is moving. The target need only be available on the training path. Will the average answer at each place carry the right distribution to its destination?</p>
-<p>Here we change clocks. Let $u$ run from zero at <b>noise</b> to one at <b>data</b>. Write $A$ for a draw from the easy source, $B$ for a draw from the target and $\pi$ for their joint law. One particularly simple choice is the straight interpolation</p>
+<p><b>Noise to data.</b> Like the return clock $r$, the new clock increases while the angle decreases. Let $u$ run from zero at <b>noise</b> to one at <b>data</b>. Write $A$ for a draw from the easy source, $B$ for a draw from the target and $\pi$ for their joint law. One particularly simple choice is the straight interpolation</p>
 $$Y_u=(1-u)A+uB,\qquad \dot Y_u=B-A.$$
 <p>Draw $u$ uniformly and independently. Minimise the <b>flow matching</b> loss for this path,<a class="cite" href="#ref-16">[16]</a><a class="cite" href="#ref-17">[17]</a></p>
 $$\E\norm{v_\theta(Y_u,u)-(B-A)}^2.$$
@@ -742,7 +746,7 @@ $$v_*=\tfrac12 v_1+\frac{v_2}{2c}-\frac{s}{2c}x.$$
 </div>
 
 <h2 id="problems">Problems</h2>
-<p>Pick the clock before writing an equation. Here $t$ and the angle $\theta$ increase towards noise. The time $u$ in flow matching increases towards data. The questions marked “in practice” concern choices that can change an experiment.</p>
+<p>Pick the clock before writing an equation. Here $t$ and the angle $\theta$ increase towards noise. The return clock $r$ and the time $u$ in flow matching increase towards data. The questions marked “in practice” concern choices that can change an experiment.</p>
 
 <h3>Easy</h3>
 <p>A piece of paper and a picture of a bell curve will do for these.</p>
