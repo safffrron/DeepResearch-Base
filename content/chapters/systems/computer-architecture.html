@@ -1,5 +1,5 @@
-<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>The way is long.</b> In the time that a single number needs to come from the memory, one core of a processor can do ten thousand calculations. So the time of a program is mostly the time that its data spend on the road. Count bytes before you count operations. <b>Never wait alone.</b> Nobody can make the way shorter. But many things can be on their way at the same time. Pipelines, vectors, threads and graphics processors are all answers to one question: what can be done in the meantime?</p>
-<p>Two programs multiply the same two matrices, with the same two billion operations. One takes 23 milliseconds, and the other one 5,697. Nothing in the theory of algorithms tells you why. For that one has to open the box and look at how the machine works. This chapter does it, from the caches to the bridge that leads to a graphics processor. We measured everything on one laptop with an Apple M1, and you can repeat it on yours. There are 18 figures and 24 problems.</p>
+<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>The way is long.</b> A trip to main memory here takes about 105 ns. At one M1 core’s peak of 102.4 operations per nanosecond that leaves room for $105\times102.4=10{,}752$ single-precision operations. Chasing a pointer? The next address has to wait for this one. Multiplying two unrelated vectors? That work may go ahead. Which instructions can your program actually run during the wait? <b>Never wait alone.</b> Nobody can make the way shorter. But many things can be on their way at the same time. Pipelines, vectors, threads and graphics processors are all answers to one question: what can be done in the meantime?</p>
+<p>Two programs multiply the same two matrices, with the same two billion operations. One takes 23 milliseconds, and the other one 5,697. Nothing in the theory of algorithms tells you why. For that one has to open the box and look at how the machine works. This chapter does it, from the caches to the bridge that leads to a graphics processor. We measured everything on one laptop with an Apple M1, and you can repeat it on yours. There are 18 numbered figures, four further experiments and 24 problems.</p>
 
 <div class="statement">
   <details>
@@ -94,14 +94,14 @@
   <p><b>Theorem (Little’s law).</b> Things come in, stay for a while, and leave. In a time $T$, let $\lambda$ be the number that comes in per unit of time, let $W$ be their mean stay, and let $L$ be the mean number of things inside. If nothing is inside at the beginning and at the end, then $L = \lambda W$.</p>
 </div>
 <p><b>Proof.</b> Draw each thing as a bar, from the moment when it comes to the moment when it leaves, and add up all lengths. If $N$ things have come, that’s $NW$. Now add in another way. At each moment, count the bars that are there. The mean of this count is $L$, so the sum over the whole time is $TL$. It’s the same sum. So $L = NW/T = \lambda W$.<span class="end"></span></p>
-<p>For the memory: 60 bytes come in every nanosecond, and each one is on its way for 106. So $60 \cdot 106 = 6{,}400$ bytes have to be on the road at every moment, and that’s 50 lines. Who asks for one line at a time only gets a fiftieth of what this road can carry.</p>
+<p>Suppose we sustain 60 bytes per nanosecond and the mean trip at that rate takes 105 ns. Little’s law gives $60\times105=6{,}300$ bytes in flight <i>on average</i>. At 128 bytes per line that is about 49.2 lines. The instantaneous count is an integer. It can swing above and below the mean. With only one line in flight we would get about $128/105=1.22$ bytes per nanosecond.</p>
 <figure class="fig" data-figure="manytrucks">
   <div class="fig-controls"><label class="slider"><span>Lines on the way</span> <input type="range" min="1" max="64" value="8"> <output></output></label></div>
   <div class="fig-body"><canvas role="img" aria-label="Requests that travel from the core to the memory, and lines that travel back. Below, a graph of the bandwidth against the number of lines on the way, which rises and then stays flat."></canvas></div>
   <p class="readout" aria-live="polite"></p>
   <figcaption><b>Figure 6.</b> What Little’s law allows. The amber points in the graph are measured, for a core that follows several rings at the same time.</figcaption>
 </figure>
-<p>The walk around the ring can’t be sped up, because nobody knows the next address before the last line has come. But if there are 32 rings that have nothing to do with each other, one core can follow all of them at once. Then a step takes only 7 nanoseconds, in place of 106. We’ll come back to this.</p>
+<p>The walk around the ring can’t be sped up, because nobody knows the next address before the last line has come. But if there are 32 rings that have nothing to do with each other, one core can follow all of them at once. Then a step takes only 7 nanoseconds, in place of the 106 ns measured in that separate ring experiment. We’ll come back to this.</p>
 
 <h3 data-covers="Matrix blocking for cache reuse">Work in tiles</h3>
 <p>Now we can understand the matrices from the beginning. All these programs do the same $2n^3$ operations, for $n = 1{,}024$ about 2.1 billion.</p>
@@ -338,7 +338,7 @@
   <tbody>
     <tr><th scope="row">additions, one core of the M1</th><td>3 beats</td><td>4 per beat</td><td>12</td></tr>
     <tr><th scope="row">FMA on vectors, one core of the M1</th><td>4 beats</td><td>4 per beat</td><td>16</td></tr>
-    <tr><th scope="row">lines from the memory, M1</th><td>106 ns</td><td>60 GB/s</td><td>50</td></tr>
+    <tr><th scope="row">lines from the memory, M1</th><td>105 ns</td><td>60 GB/s</td><td>≈ 49.2 on average</td></tr>
   </tbody>
 </table></div>
 <p>Who takes care of that? Sometimes the hardware does, with prefetching and out-of-order execution. If it can’t, you have to arrange the program so that the independent things stand next to each other. Suppose that you have to look up many words in a huge table. One after the other, each one waits for the memory. But the look-ups don’t need each other. So follow several of them at the same time.</p>
@@ -556,7 +556,7 @@ $$R\ \lesssim\ \min\{P,\ BI,\ kF/\lambda\}.$$
   </details>
   <details data-about="the-memory-hierarchy">
     <summary>What does Little’s law say, and what does it mean for the memory?</summary>
-    <p>The number of things under way is the arrivals per second times the time that each one stays. To get 60 GB/s with a latency of 106 ns, 50 lines have to be on their way at every moment.</p>
+    <p>Mean occupancy equals throughput times mean time in the system. At 60 GB/s and an assumed mean latency of 105 ns, that is 6,300 bytes, about 49.2 lines of 128 bytes on average. The count at a particular instant can differ.</p>
   </details>
   <details data-about="the-memory-hierarchy">
     <summary>Why is “row times column” a bad way to multiply matrices? What’s better?</summary>

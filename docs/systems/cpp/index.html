@@ -45,8 +45,8 @@
     <p class="subtitle">Memory, ownership and layout, close to the machine.</p>
     <p class="needs">Builds on nothing else, so you can start here.</p>
   </header>
-<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>Know where it lies.</b> In C++ every value has an address. You decide where it lives, how long, and what lies next to it. That’s why one can write programs that run as fast as the machine allows. <b>Say who owns it.</b> Whatever a program takes, it has to give back: memory, files, locks. In good C++, each of these things belongs to exactly one object, and when this object goes, it gives back what it owns. The freedom has a price. The compiler believes you. It doesn’t check whether you keep the rules. It builds on it.</p>
-<p>Nearly everything in machine learning that has to be fast is written in C++ or in a close relative: the insides of PyTorch, the kernels for graphics processors, the engines that run language models. One can use them for years without knowing the language. But when a layer is too slow, when a tensor lies in the memory in the wrong way, or when a kernel is missing, one ends up here. This isn’t a first course in programming. We assume that you know Python or something like it, and ask what’s underneath. All programs were compiled as C++23 with Clang 21, and what they print comes from running them. Times were measured on a laptop with an Apple M1 processor. There are 19 figures and 24 problems.</p>
+<p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>Know where it lies.</b> Write <code>int a = 7, b = 7;</code>. One value, two objects. You may ask for <code>&amp;a</code> and <code>&amp;b</code> and get different addresses. Try <code>&amp;7</code> and the compiler objects. The literal gives you a value, with no object you can take the address of here. You decide how long your objects live and how to arrange them. That’s why one can write programs that run as fast as the machine allows. <b>Say who owns it.</b> Memory, files and locks need owners. One useful design gives each resource an object that releases it when its lifetime ends. The freedom has a price. The compiler believes you. It doesn’t check whether you keep the rules. It builds on it.</p>
+<p>Nearly everything in machine learning that has to be fast is written in C++ or in a close relative: the insides of PyTorch, the kernels for graphics processors, the engines that run language models. One can use them for years without knowing the language. But when a layer is too slow, when a tensor lies in the memory in the wrong way, or when a kernel is missing, one ends up here. This isn’t a first course in programming. We assume that you know Python or something like it, and ask what’s underneath. All programs were compiled as C++23 with Clang 21, and what they print comes from running them. Times were measured on a laptop with an Apple M1 processor. There are 19 numbered figures, two further experiments and 24 problems.</p>
 
 <div class="statement">
   <details>
@@ -212,7 +212,18 @@ int main() {
 <p>The memory of a program is one long row of bytes, and each byte has a number, its <b>address</b>. In Python you never see it. In C++ you can ask for it, calculate with it, and go there. This section is about what one can do with that, and how it goes wrong.</p>
 
 <h3 id="pointers-and-memory-the-same-thing-or-a-copy">The same thing, or a copy</h3>
-<p>In Python a name is a label. After <span class="nb"><code>b = a</code></span> both labels hang on the same list. In C++ a variable is a place in the memory, and <span class="nb"><code>b = a</code></span> copies what’s in it. If a vector with a million numbers is given to a function, the function gets a million numbers of its own. Often one doesn’t want that. So there are other ways to hand something over.</p>
+<p>In Python two names can refer to the same list after <code>b = a</code>. Compare two calls in C++. In each case we write the same argument, <code>v</code>. Which call changes the caller’s first number?</p>
+<pre class="code"><code>#include &lt;vector&gt;
+
+void change_copy(std::vector&lt;int&gt; x) { x[0] = 9; }
+void change_original(std::vector&lt;int&gt;&amp; x) { x[0] = 9; }
+
+int main() {
+    std::vector&lt;int&gt; v(1'000'000, 7);
+    change_copy(v);
+    change_original(v);
+}</code></pre>
+<p>The first parameter is a vector <b>by value</b>. Calling it with the named vector makes a separate copy of a million integers. The caller still sees 7. The second parameter is a <b>reference</b> to the caller’s vector. Now the caller sees 9. The difference is in the two function declarations.</p>
 <div class="table words"><table>
   <thead><tr><th scope="col">Parameter</th><th scope="col">What the function gets</th><th scope="col">Take it for</th></tr></thead>
   <tbody>
@@ -260,11 +271,12 @@ const int** q = &amp;p;    // suppose that this were allowed
 <p>Note what const doesn’t say. It speaks of the way to a thing, and not of the thing. A <span class="nb"><code>const int&amp;</code></span> can show a new value every time you look, because somebody else may change the number under another name.</p>
 
 <h3 id="pointers-and-memory-how-long-does-it-live">How long does it live?</h3>
-<p>There are two places for things that are made while the program runs.</p>
+<p>Two common ways of storing objects explain the next pictures. They describe a typical implementation. C++ specifies storage duration and lifetime, leaving the physical arrangement to the implementation.</p>
 <ul>
-  <li><b>The stack.</b> Each call of a function gets a piece of it for its variables, right behind the piece of its caller. When the function is over, the piece is given back. To take it and to give it back is a single subtraction and a single addition, so it costs nothing. But the size has to be known beforehand, and there are only a few megabytes. An array with ten million numbers doesn’t fit.</li>
-  <li><b>The heap.</b> Here one can ask for memory of any size, at any time, and it stays until somebody gives it back. A manager keeps lists of the free pieces. To take a piece and to give it back took 25 nanoseconds here. A <code>std::vector</code> is a small thing with three numbers on the stack (or wherever you put it), and its elements lie on the heap.</li>
+  <li><b>The stack.</b> An ordinary local variable often lives in the call’s stack frame, though it may stay in a register or disappear altogether. Returning releases the frame. Space is limited, so an array of ten million integers can easily overflow the stack.</li>
+  <li><b>The heap.</b> Here one can ask for a block of memory while the program runs, and it stays until somebody gives it back. A manager keeps lists of the free pieces. To take a piece and to give it back took 25 nanoseconds here. A <code>std::vector</code> is a small thing with three numbers on the stack (or wherever you put it), and its elements lie on the heap.</li>
 </ul>
+<p>Try <code>int next() { static int n = 0; return ++n; }</code>. Two successive calls give 1 and 2. The name is local to the function, but the same object survives both calls. It has <b>static storage duration</b>.</p>
 <div class="statement">
   <p><b>Rule (lifetimes).</b> A pointer or a reference must not live longer than the thing it leads to. If it does, it <b>dangles</b>, and to use it is forbidden.</p>
 </div>
@@ -689,8 +701,9 @@ int main() {
 }</code></pre>
 
 <h3 id="ownership-take-it-dont-copy-it">Take it, don’t copy it</h3>
-<p>A <code>std::vector</code> is a small thing. It knows where its elements begin, how many there are, and how many would fit. The elements lie on the heap. To <b>copy</b> a vector, one needs a second block, and every element is written once more. But often the original isn’t needed any more. Then one can <b>move</b> it. The new vector takes over the three numbers, and the old one is left empty. That costs the same for ten elements and for ten million.</p>
+<p>A <code>std::vector</code> is a small thing. It knows where its elements begin, how many there are, and how many would fit. The elements lie on the heap. To <b>copy</b> a vector, one needs a second block, and every element is written once more. But often the original isn’t needed any more. Then one can <b>move</b> it. In ordinary move construction the new vector takes over the storage. Treat the source as valid with an unspecified state. You can assign to it again. That costs the same for ten elements and for ten million.</p>
 <p>How does the compiler know what you mean? By looking at the thing. If it has no name and is about to vanish, like the result of a function, it may be plundered. If it has a name, you might still need it, so it’s copied. If you don’t need it any more, say so with <code>std::move(x)</code>. This function doesn’t move anything. It only hands on x as “something that may be plundered”. The type of such a thing is written <code>T&amp;&amp;</code>, and a class can say what to do with it: <span class="nb"><code>Net(Net&amp;&amp; other)</code></span> is its <b>move constructor</b>.</p>
+<p>Return to our million integers. Start with a fresh <code>v</code> and include <code>&lt;utility&gt;</code>. Now <code>change_copy(std::move(v))</code> can move the buffer into the by-value parameter, which is destroyed after the call. Check the size before indexing <code>v</code> again. To change the caller’s first element and keep the buffer there, the call is still <code>change_original(v)</code>.</p>
 <pre class="code"><code>#include &lt;print&gt;
 #include &lt;utility&gt;
 #include &lt;vector&gt;
@@ -1158,7 +1171,7 @@ int main() {
   </details>
   <details data-about="ownership">
     <summary>What does <code>std::move(x)</code> do?</summary>
-    <p>Nothing but say that x may be plundered. The move itself is done by the move constructor of the new object. For a vector it takes over three numbers, and leaves x empty.</p>
+    <p>Nothing but say that x may be plundered. The move itself is done by the move constructor of the new object. An ordinary vector move constructor can take over the buffer. The source remains valid. Check its state before using an element.</p>
   </details>
   <details data-about="ownership">
     <summary>How can <code>noexcept</code> affect reallocation?</summary>

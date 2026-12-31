@@ -46,7 +46,7 @@
     <p class="needs">Builds on: <a href="../../systems/computer-architecture/" data-needs="systems/computer-architecture">Computer architecture</a>, <a href="../../modelling/sequence-models-and-attention/" data-needs="modelling/sequence-models-and-attention">Sequence models and attention</a></p>
   </header>
 <p class="lede"><strong>In short</strong> Two ideas carry this chapter. <b>Thirty-two in step.</b> A CUDA program can have tens of thousands of threads. The card groups them into warps of 32. Each instruction does its work for the active members of the warp. So let them take the same way, let them want neighbours in the memory, and never send all of them through one door. <b>Fetch once, use often.</b> Calculating is cheap, and the memory is far away. So bring a tile into the small memory beside the threads, do as much as you can with it, and never write down what you need again at once.</p>
-<p>We multiplied a matrix by a vector on the graphics processor of a laptop, with two programs that do the same calculations. One took 4.6 milliseconds, and the other one 18.5. The only difference is which thread takes which number. This chapter explains why, and how to write fast programs for sums, for sorting out, for products of matrices, and for attention. They’re written in CUDA, the language for cards of NVIDIA. We don’t have such a card here. So we ran every CUDA program in a small simulator of our own, three times and with other orders of the threads, and checked the results. The times come from the graphics processor of an Apple M1, which also works in groups of 32. Numbers of other machines come from their data sheets. There are 18 figures and 24 problems.</p>
+<p>We multiplied a matrix by a vector on the graphics processor of a laptop, with two programs that do the same calculations. One took 4.6 milliseconds, and the other one 18.5. The only difference is which thread takes which number. This chapter explains why, and how to write fast programs for sums, for sorting out, for products of matrices, and for attention. They’re written in CUDA, the language for cards of NVIDIA. We don’t have such a card here. So we ran every CUDA program in a small simulator of our own, three times and with other orders of the threads, and checked the results. The times come from the graphics processor of an Apple M1, which also works in groups of 32. Numbers of other machines come from their data sheets. There are 18 numbered figures, fifteen further experiments and 24 problems.</p>
 
 <div class="statement">
   <details>
@@ -95,7 +95,8 @@
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i &lt; n) y[i] = a * x[i] + y[i];
 }</code></pre>
-<p>There’s no loop. Every thread runs the whole function, and each one looks after a single number. The threads come in <b>blocks</b> of up to 1,024, and the blocks form a <b>grid</b>. The launch says how many there should be: <code>saxpy&lt;&lt;&lt;blocks, 256&gt;&gt;&gt;(n, 2, x, y)</code>. The threads of a block stay together on one part of the card. They can wait for each other, and they share a small and fast memory. Blocks know nothing of each other, and they run in any order. That’s why the same program runs on a small card and on a large one.</p>
+<p>There’s no loop. Each thread launched for this kernel computes an index and tests whether there is a number for it to update. The threads come in <b>blocks</b> of up to 1,024, and the blocks form a <b>grid</b>. The launch gives the grid and block sizes in <code>saxpy&lt;&lt;&lt;blocks, 256&gt;&gt;&gt;(n, 2, x, y)</code>. The threads of a block stay together on one part of the card. They can wait for each other, and they share a small and fast memory. Blocks know nothing of each other, and they run in any order. That’s why the same program runs on a small card and on a large one.</p>
+<p>Set <span class="m">n=257</span> and launch two blocks of 256. Point to the last thread that writes. It is thread 0 of block 1, with index 256. All 512 threads test <code>i &lt; n</code>. Exactly 257 update an element. The other 255 leave the arrays alone.</p>
 <div class="statement">
   <p><b>Theorem (every thread knows its place).</b> There are <span class="m">\lfloor \frac{n + b - 1}{b} \rfloor</span> blocks with <span class="m">b</span> threads each. Let thread <span class="m">t</span> of block <span class="m">k</span> take the number <span class="nb"><span class="m">i = kb + t</span>.</span> Then each of the numbers from 0 to <span class="m">n - 1</span> is taken exactly once. Fewer than <span class="m">b</span> threads get an <span class="nb"><span class="m">i \ge n</span>,</span> and have nothing to do.</p>
 </div>
@@ -219,7 +220,7 @@ int main() {
   <p>beats.</p>
 </div>
 <p><b>Proof.</b> The warp goes the first way unless none of its threads does. All 32 stay away with the chance <span class="nb"><span class="m">(1 - p)^{32}</span>.</span> In the same way, it’s spared the second way only if all take the first one, with the chance <span class="nb"><span class="m">p^{32}</span>.</span><span class="end"></span></p>
-<p>So rare cases aren’t rare. If one thread in a hundred goes the other way, 27.5% of all warps have to. We gave the M1 a million numbers, with two long calculations of the same length. With 1% it took 1.24 times as long as with none, and with 10% already 1.81 times. After sorting the numbers, all of that was gone.</p>
+<p>So rare cases aren’t rare. Take 3,200 threads and 32 exceptional inputs. Arrange them so that no warp takes both paths. Now try to make as many warps as possible split. One whole aligned warp gives zero splits. One exception in each of 32 different warps gives 32 splits in 100. If instead each thread chooses the rare path independently with probability <span class="nb"><span class="m">0.01</span>,</span> the expected fraction of split warps is <span class="nb"><span class="m">1-0.99^{32}-0.01^{32}\approx27.5\%</span>.</span> We gave the M1 a million numbers, with two long calculations of the same length. With 1% it took 1.24 times as long as with none, and with 10% already 1.81 times. After sorting the numbers, all of that was gone.</p>
 <figure class="fig" data-figure="splitpaths">
   <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="The order of the numbers"><button type="button" data-value="mixed">Mixed</button><button type="button" data-value="sorted">Sorted</button></div><label class="slider"><span>Go the red way</span> <input type="range" min="1" max="50" value="5"> <output></output></label><button type="button" class="button">Other numbers</button></div>
   <div class="fig-body"><canvas role="img" aria-label="Eight warps with 32 threads each, coloured by the way that each thread takes, and the time of each warp. Below, the time against the share of the threads."></canvas></div>
@@ -702,9 +703,9 @@ int main() {
 
 <h3 id="matrix-multiplication-a-matrix-and-a-vector">A matrix and a vector</h3>
 <div class="statement">
-  <p><b>Rule (two operations for each number).</b> In <span class="nb"><span class="m">y = Ax</span>,</span> each number of <span class="m">A</span> is used once, for one multiplication and one addition. If the memory brings <span class="m">B</span> bytes in a second, and a number takes <span class="m">c</span> bytes, then no machine does more than <span class="m">\frac{2B}{c}</span> operations in a second.</p>
+  <p><b>Rule (two operations for each number).</b> In <span class="nb"><span class="m">y = Ax</span>,</span> each number of <span class="m">A</span> is used once, for one multiplication and one addition. If each matrix entry must cross a memory link of bandwidth <span class="m">B</span> bytes per second at least once, and an entry takes <span class="m">c</span> bytes, then the useful arithmetic rate is at most <span class="m">\frac{2B}{c}</span> operations in a second.</p>
 </div>
-<p>For an H100 with 32 bits, that’s <span class="m">2 \cdot 3{,}350 / 4 = 1{,}675</span> billion. It could do 67,000 billion, so it’s busy for 2.5% of the time. On the M1 our better program reached 29 billion, with 58 GB in a second. The same chip does 1,640 billion in a product of matrices. No kernel can change that. Only smaller numbers help, because then the memory brings more of them. A language model that writes one word after the other mostly multiplies matrices by vectors. That’s why it’s stored with 8 or even 4 bits for each weight.</p>
+<p>For an H100 with 32 bits, that’s <span class="m">2 \cdot 3{,}350 / 4 = 1{,}675</span> billion. Against a peak of 67,000 billion operations per second that is at most <span class="m">1{,}675/67{,}000=2.5\%</span> of peak FP32 throughput. This ratio says nothing about the fraction of time the card is busy. The memory link could be working the whole time. On the M1 our better program reached 29 billion, with 58 GB in a second. The same chip does 1,640 billion in a product of matrices. To raise the ceiling, we can move fewer bytes per weight. Or change the job. What happens when four vectors share one read of the same matrix? Each entry now buys eight operations. That is the point of batching. A language model that writes one word after the other mostly multiplies matrices by vectors. That’s why it’s stored with 8 or even 4 bits for each weight.</p>
 
 <h3 id="matrix-multiplication-turning-tiles">Turning tiles</h3>
 <p>To flip a matrix, one reads along rows, and writes down columns. Then 32 neighbouring threads write into 32 different rows. So the reading is fine, and the writing is as bad as it can be. The cure is to turn a small tile in the shared memory, where columns cost nothing.</p>
@@ -1146,7 +1147,7 @@ torch.allclose(out, right, atol=1e-5)                    # True</code></pre>
 <div class="recall">
   <details data-about="first-kernels">
     <summary>What’s a kernel, and who starts it?</summary>
-    <p>A function with <code>__global__</code>. The host launches it, and every thread on the card runs all of it. It returns nothing. Its results go into the memory of the card.</p>
+    <p>A CUDA kernel is a <code>__global__</code> function. Here the host launches a grid of threads. Each starts the kernel and follows its own path. In the 257-element example, all 512 launched threads test the guard and only 257 write. The function returns <code>void</code>.</p>
   </details>
   <details data-about="first-kernels">
     <summary>Which number does thread <span class="m">t</span> of block <span class="m">k</span> take, with <span class="m">b</span> threads in a block? And how many blocks do <span class="m">n</span> numbers need?</summary>
@@ -1173,8 +1174,8 @@ torch.allclose(out, right, atol=1e-5)                    # True</code></pre>
     <p>It keeps up to 64 warps ready, and changes between them for free. If each instruction makes a warp wait for <span class="m">L</span> beats, <span class="m">W</span> warps keep a scheduler busy for <span class="m">\min(1, \frac WL)</span> of the time.</p>
   </details>
   <details data-about="how-the-hardware-runs-them">
-    <summary>One thread in a hundred goes another way. How many warps have to go both ways?</summary>
-    <p><span class="m">1 - 0.99^{32} = 27.5\%</span> of them.</p>
+    <summary>If each lane takes a rare path with probability 1%, what else do we need to predict how many warps split?</summary>
+    <p>We need to know how the choices are grouped. With independent lanes, subtract both ways a warp can agree. The split probability is <span class="nb"><span class="m">1-0.99^{32}-0.01^{32}\approx27.5\%</span>.</span> Place all 32 exceptions among 3,200 threads in one aligned warp and no warp splits.</p>
   </details>
   <details data-about="how-the-hardware-runs-them">
     <summary>Which kinds of memory are there, and where does “local” memory lie?</summary>
@@ -1261,8 +1262,8 @@ torch.allclose(out, right, atol=1e-5)                    # True</code></pre>
     <p>Each block counts in bins of its own, in the shared memory, and adds them to the common ones in the end.</p>
   </details>
   <details data-about="matrix-multiplication">
-    <summary>Why is a matrix times a vector so slow on every machine?</summary>
-    <p>Each number of the matrix is used for only two operations. So the memory sets the speed. An H100 is busy for 2.5% of the time.</p>
+    <summary>Why can a matrix times a vector fall far short of peak arithmetic throughput?</summary>
+    <p>Each matrix entry buys just two operations. If every FP32 entry crosses the memory link once, the H100 example reaches at most 2.5% of peak FP32 throughput. Sharing a read across several vectors changes the bound.</p>
   </details>
   <details data-about="matrix-multiplication">
     <summary>What do tiles bring for a product of matrices?</summary>
