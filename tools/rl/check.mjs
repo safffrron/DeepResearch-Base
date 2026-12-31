@@ -22,7 +22,7 @@ function close(a,b,tol=1e-9){
 }
 const slug='decisions/reinforcement-learning';
 const html=await readFile(new URL('../../content/chapters/'+slug+'.html',import.meta.url),'utf8');
-for(const [key,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',29],['data-figure=',20],['<li id="ref-',24]])assert.equal(html.split(key).length-1,n);
+for(const [key,n] of [['class="problem"',24],['<summary>Solution</summary>',24],['data-about=',34],['data-figure=',25],['<li id="ref-',24]])assert.equal(html.split(key).length-1,n);
 assert.deepEqual(Array.from(html.matchAll(/data-covers="([^"]+)"/g),m=>m[1]),outline[slug].flatMap(s=>s[1]));
 for(const [,name] of html.matchAll(/data-figure="([^"]+)"/g))assert.equal(typeof (await fig(name)).default,'function');
 for(const [,id] of html.matchAll(/data-about="([^"]+)"/g))assert.ok(html.includes('<h2 id="'+id+'">'));

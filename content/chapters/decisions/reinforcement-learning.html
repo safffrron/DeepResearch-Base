@@ -210,6 +210,19 @@ L(\theta)=\frac1B\sum_{i=1}^B\ell(Q_\theta(s_i,a_i)-y_i).$$
   <figcaption><b>Figure 8.</b> One transition and one optimisation step arrive at each tick. Grey has been evicted. Blue can be sampled uniformly. Amber marks completed copies after the indicated update. The target is also initialised at step zero.</figcaption>
 </figure>
 
+<p><b>Two clocks, one budget.</b> A target network can make a regression easier to follow. A replay buffer can keep useful examples alive. Each can also make yesterday’s problem look like today’s. To separate them give a press one state, one action and a self-loop. A good print pays one. After 48 jobs its probability falls from $0.75$ to $0.25$. With discount $0.75$, the stationary values on either side are 3 and 1. These are the values if the current regime continues.</p>
+<p>Begin both tables at 3. For each of 96 new observations take exactly one update. Draw one reward uniformly from the most recent $B$ observations including this one. Write $\bar Q$ for the frozen table and apply</p>
+$$Q\leftarrow Q+0.4[R_{\rm replay}+0.75\bar Q-Q].$$
+<p>After every $k$ updates copy the result into $\bar Q$. All settings use the same reward draws and the same uniforms to choose a replay age. Even the first update after the switch has two separate sources of stale information. With $B=32$ the replayed reward is old with probability $31/32$. With $B=1$ the reward is current, but the bootstrap may still predict a profitable future.</p>
+
+<figure class="fig" data-figure="targetclock" id="try-targetclock">
+  <div class="fig-controls"><label class="slider"><span>Buffer</span> <input type="range" min="1" max="48" value="32" step="1"> <output></output></label><label class="slider"><span>Copy period</span> <input type="range" min="1" max="16" value="8" step="1"> <output></output></label><label class="slider"><span>Update</span> <input type="range" min="1" max="96" value="54" step="1"> <output></output></label><button type="button" class="button">New tape</button><button type="button" class="button">First tape</button></div>
+  <div class="fig-body"><canvas role="img" aria-label="Two value trajectories track a change in a press. A pointer from the selected update identifies the observation that was replayed."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Which day supplied this target?</b> The green steps are the two stationary values. The lower strip marks which regime supplied each reward. Move to update 49 and follow the red pointer. Hold the copy period fixed when changing the replay buffer.</figcaption>
+</figure>
+
+<p>Repeat over the first 128 tapes. With $B=1$, increasing the copy period from one to eight reduces root mean squared error on updates 18 through 48 from $0.399$ to $0.313$. It <i>increases</i> mean absolute error over the first 16 updates after the shift from $0.916$ to $1.384$. With buffer 32 the latter errors are $1.793$ and $1.867$. A quiet target can be slow to follow news. This scalar experiment isolates those clocks. It has neither neural approximation error nor competition between actions.</p>
 <p>In <b>Double DQN</b> the online network selects the continuation and the delayed network evaluates it. The two networks share ancestry. The selection and evaluation errors may remain correlated. Here is the target in PyTorch for two transitions. The first is a true end and the second is a time cutoff with a valid final observation. <a class="cite" href="#ref-9">[9]</a></p>
 <pre class="code"><code>import torch
 
@@ -313,6 +326,18 @@ $$\delta_t=R_{t+1}+\gamma V_w(S_{t+1})-V_w(S_t),$$
 <p>With error $e$, the extra term $-e(S_t)$ is an action-independent baseline. It drops out of the expected actor update. The other term $\gamma\mathbb E[e(S_{t+1})\mid s,a]$ can depend on the action. A critic that systematically overvalues the state reached by Service can teach the actor to service too frequently. A small mean squared error under another state distribution gives little protection at this particular choice.</p>
 <p>It helps to ask whether the critic can keep up with the changing policy. A critic fitted on many old trajectories may describe yesterday’s clerk. A fast actor can visit states for which that critic has seen little evidence. This feedback is one reason to monitor prediction quality, policy change and the states covered by training together.</p>
 
+<p><b>Where should the gradient stop?</b> Give the two heads a single shared scalar $h$. Let the actor choose action one with probability $p=\sigma(h)$ and let the critic predict $V=h$. We observed action one and a terminal reward of one. The numerical advantage is $1-h$. For gradient descent the actor loss is</p>
+$$L_\pi=-\operatorname{stop}(1-h)\log p.$$
+<p>The stop operator returns its input in the forward calculation and sends back zero derivative. The desired actor derivative is $-(1-h)(1-p)$. Remove the stop and the product rule adds $\log p$. The critic would now be able to change the reported actor loss by changing its baseline.</p>
+
+<figure class="fig" data-figure="stopbranch" id="try-stopbranch">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Gradient paths"><button type="button" data-value="stop">Stop</button><button type="button" data-value="open">Open</button><button type="button" data-value="joint">Add critic</button></div><label class="slider"><span>Shared h</span> <input type="range" min="-10" max="20" value="10" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="A computation graph compares a stopped actor advantage, a leaking derivative and a separately trained critic on a shared scalar."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>Cut one path through the shared state.</b> Set h to one. The advantage is exactly zero. Open the branch and the derivative reappears. Then restore the stop and include the critic loss. Follow which arrows can still change the shared state.</figcaption>
+</figure>
+
+<p>At $h=1$ the erroneous extra derivative is $\log\sigma(1)\simeq-0.3133$, although the sample has zero advantage. A separate critic loss $\tfrac12(h-1)^2$ legitimately adds $h-1$. At $h=0$ the stopped actor contributes $-0.5$ and the critic contributes $-1$. Detach the advantage in the actor product. Detaching the entire shared representation would also throw away gradients we wanted.</p>
 <h3 data-covers="Generalised advantage estimation (GAE)">How far should a surprise travel?</h3>
 <p><b>Generalised advantage estimation</b> (GAE) reuses the lambda identity. Take the discounted sum of future TD errors for the current trajectory and subtract no additional baseline. The current prediction has already been subtracted once inside the identity. <a class="cite" href="#ref-13">[13]</a></p>
 $$\widehat A_t^{\gamma,\lambda}=\sum_{j=0}^{m-1}(\gamma\lambda)^j\delta_{t+j}
@@ -344,6 +369,27 @@ a = gae([4, 4, -2, 4, 1], [10, 10, 5, 10, 5],
 print(round(a[0], 6))  # 1.321974</code></pre>
 <p>At a true end both the bootstrap and trace continuation stop. At a batch cutoff we may have a valid next observation to bootstrap from but no next error in this batch. At a reset the trace must not cross into the next episode. In a vectorised environment keep a separate accumulator for every stream. If the simulator automatically resets, retrieve the final observation belonging to the truncated transition.</p>
 
+<p><b>A four-row rollout we can audit.</b> The collector stops after two decisions on press A. It records the final observation, whose predicted value is 3, then starts a new job on B. B really terminates after two decisions. Freeze all predictions. Let $b_t$ allow a bootstrap from the stored successor and let $c_t$ allow the next <i>row</i> to contribute to this trace.</p>
+$$\delta_t=r_t+0.9b_t V'_t-V_t,\qquad
+\hat A_t=\delta_t+0.9\lambda c_t\hat A_{t+1}.$$
+<div class="table"><table>
+<thead><tr><th scope="col">Row</th><th scope="col">Reward</th><th scope="col">Value now / next</th><th scope="col">b, c</th><th scope="col">TD error</th><th scope="col">Advantage at λ = 0.8</th></tr></thead>
+<tbody>
+<tr><th scope="row">1</th><td>0</td><td>1 / 1</td><td>1, 1</td><td>−0.1</td><td>1.124</td></tr>
+<tr><th scope="row">2, cut</th><td>0</td><td>1 / 3</td><td>1, 0</td><td>1.7</td><td>1.7</td></tr>
+<tr><th scope="row">3</th><td>0</td><td>1 / 2</td><td>1, 1</td><td>0.8</td><td>0.08</td></tr>
+<tr><th scope="row">4, end</th><td>1</td><td>2 / 0</td><td>0, 0</td><td>−1</td><td>−1</td></tr>
+</tbody></table></div>
+<p>Work backwards. Row 3 gives $0.8+0.72(-1)=0.08$. This quantity never enters row 2. Row 2 uses $0.9\cdot3-1=1.7$. Row 1 then gives $-0.1+0.72\cdot1.7=1.124$. The corresponding frozen value targets are $V+\hat A=(2.124,2.7,1.08,1)$.</p>
+
+<figure class="fig" data-figure="twomasks" id="try-twomasks">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="At row two"><button type="button" data-value="right">Correct</button><button type="button" data-value="end">End</button><button type="button" data-value="join">Join</button><button type="button" data-value="reset">Reset</button></div><label class="slider"><span>λ</span> <input type="range" min="0" max="10" value="8" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four stored transitions show the two masks and backward propagation of advantage estimates across a truncation and a terminal episode."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>A stop is not always an ending.</b> Compare three mistakes. End drops the last observation. Join lets an error cross jobs. Reset uses the first state of B for the last bootstrap on A. At zero trace length the erroneous join disappears while the wrong successor still matters.</figcaption>
+</figure>
+
+<p>Using the reset observation makes row 2’s error $-0.1$ and the first advantage $-0.172$. That single indexing mistake reverses the sign of the actor’s evidence. If the deadline itself defines the task, it may instead be a genuine terminal event. Ask what the value function predicts beyond this observation.</p>
 <h2 id="steadier-policies">Steadier policies</h2>
 <h3 data-covers="Entropy regularisation and soft actor–critic">What is it worth to keep alternatives alive?</h3>
 <p>Suppose the critic’s first estimates are poor. A policy that makes an action vanishingly unlikely may collect little fresh evidence to correct them. One choice is to pay a bonus for retaining uncertainty in the action distribution. For a finite action space let $H(\pi)=-\sum_a\pi(a)\log\pi(a)$. At a single state consider</p>
@@ -387,6 +433,19 @@ $$\alpha\log\pi_\theta(a\mid s)-\min_j Q_{w_j}(s,a).$$
   </details>
 </div>
 
+<p><b>Which entropy does the thermostat see?</b> For one action coordinate take $U\sim\mathcal N(\mu,1)$ and command $A=L\tanh U$ with $L>0$. Taking the expectation of the negative corrected log density gives</p>
+$$H(A)=\tfrac12\log(2\pi e)+\log L+\mathbb E[\log(1-\tanh^2 U)].$$
+<p>The Gaussian entropy is always $1.419$ nats. At unit scale the actual entropy is about $0.670$ when centred and $-1.367$ at $\mu=2$. Negative differential entropy is allowed. Many distinct Gaussian draws have been squeezed against the end of the dial.</p>
+
+<figure class="fig" data-figure="bounddial" id="try-bounddial">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Units"><button type="button" data-value="unit">Unit</button><button type="button" data-value="raw">Triple</button><button type="button" data-value="scale">Shift target</button></div><label class="slider"><span>Mean</span> <input type="range" min="-30" max="30" value="20" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Equal increments before the squash crowd together near a bounded action limit. Compare the entropy target in normalised and rescaled coordinates."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>The same noise on a bounded dial.</b> Drag the Gaussian towards an endpoint. Triple the action range, then change the target with it. The lines show mapped locations. The expectation uses Gaussian weights on a fine grid.</figcaption>
+</figure>
+
+<p>For a lower entropy target $H_*$ one possible dual update minimises $\alpha\,\operatorname{stop}(H-H_*)$ in $\alpha\ge0$. If entropy is too small the derivative is negative and descent raises the temperature, strengthening the incentive to explore. In log temperature the derivative gains a positive factor $\alpha$. Libraries may name the negative of one of these quantities, so check the loss.</p>
+<p>Tripling the action unit adds $\ln 3$ to the entropy. Add the same amount to a target of $0.5$ nats and the controller’s error is unchanged. Without this adjustment the algorithm changes its request merely because we changed coordinates. At a centred unit Gaussian, omitting the squash correction would even suggest an attainable target above $\ln 2$, the maximum entropy of any density on $[-1,1]$.</p>
 <h3 data-covers="Natural policy gradients and the Fisher metric">How far did the policy actually move?</h3>
 <p>Take a one-step problem paying one on A and zero on B. Set the chance of A to $p=\sigma(c\theta)$. The scale $c&gt;0$ changes the units of the parameter. Two programmers choosing $c=1$ and $c=10$ can represent exactly the same policy. The objective is $p$, so the ordinary gradient is $cp(1-p)$. A step of size $\eta$ in that parameter changes the logit by $\eta c^2p(1-p)$. The second programmer made a hundredfold larger logit change at the same probability.</p>
 <p>A <b>natural policy gradient</b> measures local distance using changes in the policy distribution. Under a fixed state weighting $d$, take the mean divergence from the old policy to the new one and expand for a small parameter displacement $u$. <a class="cite" href="#ref-16">[16]</a></p>
@@ -458,6 +517,29 @@ $$\min\{u\hat A,\ \operatorname{clip}(u,1-\epsilon,1+\epsilon)\hat A\}.$$
 <p>Suppose the old policy was fair, the advantages are $+1,-1$ and $p$ is the new probability of the first action. The raw objective is $2p-1$. With equal sample weight the clipped objective is $\min(2p-1,\epsilon)$. At $\epsilon=0.2$, $p=0.6$ and $p=0.99$ have the same clipped value. The latter has much larger KL divergence. Shared parameters, optimiser momentum, entropy bonuses and other samples can all move an already flat term. Clipping does not enforce a distance constraint.</p>
 <p>Before the first update recompute the old ratios. With identical inputs, masks, sampling law and deterministic model evaluation they should be one. Keep the sampling snapshot fixed across the batch. Log divergence, the distribution of ratios, clipped fractions, entropy, estimated and actual returns. In the <a href="../../modelling/language-models/#instructions-and-preferences">language model example</a> the model used for a separate reference penalty may be much older than the sampling snapshot. Mixing up those denominators changes the update.</p>
 
+<p><b>Use the same rollout twice.</b> Bring back the <a href="#try-twomasks">two jobs above</a>. We will update only a binary actor with one shared parameter. The four state features are $x=(2,0.5,1,1)$, the recorded actions $a=(1,1,1,0)$. The probability of action one is $p_i=\sigma(\theta x_i)$. We collected at $\theta=0$, so every saved log probability is $-\ln 2$. These four numbers, the actions, the observations and the advantages $(1.124,1.7,0.08,-1)$ stay fixed. Use the unnormalised advantages, no entropy term, one full batch per epoch, $\epsilon=0.2$ and an ascent step of $0.5$.</p>
+<p>On a row where the unclipped ratio supplies the gradient, differentiate its log. For a Bernoulli policy this gives</p>
+$$\frac{d}{d\theta}(u_i\hat A_i)=\hat A_i u_i x_i(a_i-p_i).$$
+<p>The flat side gives zero. Initially every ratio is one. The four contributions before averaging are $1.124$, $0.425$, $0.04$ and $0.5$. Their mean is $0.52225$, so the first step lands at $0.261125$. Recompute probabilities <i>there</i>, keeping the original denominators.</p>
+
+<figure class="fig" data-figure="epochroll" id="try-epochroll">
+  <div class="fig-controls"><div class="seg" role="radiogroup" aria-label="Denominator"><button type="button" data-value="frozen">Frozen</button><button type="button" data-value="reset">Overwrite</button></div><label class="slider"><span>Step size</span> <input type="range" min="5" max="120" value="50" step="5"> <output></output></label><label class="slider"><span>Updates</span> <input type="range" min="0" max="2" value="1" step="1"> <output></output></label></div>
+  <div class="fig-body"><canvas role="img" aria-label="Four action likelihood ratios evolve from the same rollout through two full-batch PPO updates. Switch to a faulty moving reference to compare."></canvas></div>
+  <p class="readout" aria-live="polite"></p>
+  <figcaption><b>The ratio that keeps moving.</b> Drag the clock through the two updates. Green marks the ratio interval. Red marks a flat contribution. Resetting the denominator treats the current policy as the reference at every pass. The separate KL diagnostic always compares with the true collection policy.</figcaption>
+</figure>
+
+<div class="table"><table>
+<thead><tr><th scope="col">Updates</th><th scope="col">Parameter</th><th scope="col">Ratios in row order</th><th scope="col">Outside</th><th scope="col">Mean KL</th></tr></thead>
+<tbody>
+<tr><th scope="row">0</th><td>0</td><td>1, 1, 1, 1</td><td>0%</td><td>0</td></tr>
+<tr><th scope="row">1</th><td>0.26113</td><td>1.255, 1.065, 1.130, 0.870</td><td>25%</td><td>0.01321</td></tr>
+<tr><th scope="row">2</th><td>0.38039</td><td>1.363, 1.095, 1.188, 0.812</td><td>25%</td><td>0.02778</td></tr>
+</tbody></table></div>
+<p>Row one is already flat before the second step. The other three rows still give a mean gradient over all four of $0.23852$. Because they share $\theta$, the first ratio moves <i>further</i> outside the interval. The clipped fraction stays unchanged while divergence more than doubles.</p>
+<p>We know both actions’ probabilities, so we can average the exact conditional KL over these four states. The old policy is fair. Each row contributes $-\tfrac12\ln[4p_i(1-p_i)]$. Compare this with the sample mean of the old log probability minus the new one on just the sampled actions. After one update that estimate is $-0.0684$. All four observed actions became likelier. There is no contradiction with nonnegative KL. We used only four actions and even fitted on them.</p>
+<details><summary>What does overwriting the snapshot do?</summary>
+<p>Copy the current log probabilities into a detached denominator immediately before each gradient calculation. Every displayed ratio now reads one. Its derivative through the numerator remains nonzero. The first step is identical, but the second takes $\theta$ to $0.49038$ because row one keeps pushing. A test checking only the very first ratio would pass. Check that the saved log probabilities remain byte-for-byte unchanged after an optimiser step as well.</p></details>
 <h3 data-covers="Deterministic policy gradients for continuous actions">Turn the pressure dial</h3>
 <p>Now a technician can choose any roller pressure between $-1$ and $1$. A discrete maximum over a short list would throw away resolution. A deterministic actor $a=\mu_\theta(s)$ proposes a pressure. A differentiable critic predicts its consequences. Under smoothness and suitable bounded derivatives, the deterministic policy gradient for our discounted start objective is <a class="cite" href="#ref-19">[19]</a></p>
 $$\nabla_\theta J=\frac1{1-\gamma}\mathbb E_{s\sim d^\mu}
@@ -648,6 +730,10 @@ $$D_i=L_{Q,i}-L_{\text{Double},i},\quad
   <summary>Which network chooses the next action in Double DQN?</summary>
   <p>The online network. The delayed one supplies its value.</p>
 </details>
+<details data-about="function-approximation">
+  <summary>How can a quieter target lose after a switch?</summary>
+  <p>A lagged target can lower steady-state fluctuations while carrying stale predictions across a change. Old replayed rewards add a second delay. Compare at equal updates.</p>
+</details>
 <details data-about="policy-gradients">
   <summary>What is the state distribution in the discounted policy gradient?</summary>
   <p>The normalised discounted visits under the current policy from the specified start distribution. For the unnormalised return multiply by $1/(1-\gamma)$.</p>
@@ -672,6 +758,14 @@ $$D_i=L_{Q,i}-L_{\text{Double},i},\quad
   <summary>What stops at a rollout cutoff with a valid next observation?</summary>
   <p>Stop the recursion into an unrelated row. Keep the bootstrap through that observation if the task continues.</p>
 </details>
+<details data-about="policy-gradients">
+  <summary>Where should an actor stop gradients?</summary>
+  <p>Hold the advantage constant in the policy loss. Preserve the policy path through shared features and train the critic with its own loss.</p>
+</details>
+<details data-about="policy-gradients">
+  <summary>Which mask survives an artificial cutoff?</summary>
+  <p>Bootstrap from the last real observation, but do not carry an advantage backwards from a different episode.</p>
+</details>
 <details data-about="steadier-policies">
   <summary>How does temperature enter a discrete soft optimum?</summary>
   <p>Probabilities are proportional to $\exp(Q(a)/\alpha)$. A larger positive temperature flattens the distribution.</p>
@@ -691,6 +785,14 @@ $$D_i=L_{Q,i}-L_{\text{Double},i},\quad
 <details data-about="steadier-policies">
   <summary>What derivative does a deterministic actor need from a critic?</summary>
   <p>The gradient of action value with respect to the action, evaluated at the actor’s own output.</p>
+</details>
+<details data-about="steadier-policies">
+  <summary>What happens to the entropy target under a change of units?</summary>
+  <p>Multiplying a scalar action by a positive scale adds its log to differential entropy. Shift the target equally to preserve the controller error.</p>
+</details>
+<details data-about="steadier-policies">
+  <summary>Can a flat PPO term keep moving?</summary>
+  <p>Its own gradient vanishes there, but other samples update shared weights. Keep the behaviour snapshot fixed and measure the movement directly.</p>
 </details>
 <details data-about="making-it-work">
   <summary>What survives a finite sum of discounted potential payments?</summary>
@@ -806,7 +908,7 @@ $$D_i=L_{Q,i}-L_{\text{Double},i},\quad
   <details><summary>Solution</summary>
     <p>The error consists of the discounted sum of centred reward noises and the constant $\gamma^n e$. Independent variances add, so with $B=\sigma^2/(1-\gamma^2)$,</p>
     $$M_n=B+\gamma^{2n}(e^2-B),\qquad
-    <p>M_{n+1}-M_n=\gamma^{2n}(1-\gamma^2)(B-e^2).$$</p>
+    M_{n+1}-M_n=\gamma^{2n}(1-\gamma^2)(B-e^2).$$
     <p>Here $B\simeq5.263$. With error two the error square is four, so the risk rises with the horizon. With error three it falls. At equality all horizons tie. In a multi-state chain the terminal estimate has its own random error and covariance with the intervening rewards. An interior optimum is then possible.</p>
   </details>
 </div>
